@@ -1047,6 +1047,17 @@ type SeedCandidate struct {
 	Features      []ConfigFeatures `yaml:"features,omitempty"`
 }
 
+// SeedFunnel counts how many samples reached each stage of the gate chain.
+// Sampled is the total; Geometry counts samples that passed the geometry / gap /
+// edge checks, Paraxial the ones that also met EFL/EPD/track, Throughput the
+// ones that also delivered the pupil, and Feasible the scored survivors.
+type SeedFunnel struct {
+	Geometry   int `yaml:"geometry"`
+	Paraxial   int `yaml:"paraxial"`
+	Throughput int `yaml:"throughput"`
+	Feasible   int `yaml:"feasible"`
+}
+
 // SeedResult is the report written by `rayweave seed` (the seed_result YAML
 // section). Sampled counts the drawn vectors, Evaluated the ones whose gates
 // and score were computed, Feasible the ones that passed every gate, and Kept
@@ -1058,6 +1069,7 @@ type SeedResult struct {
 	Kept               int             `yaml:"kept"`
 	BestIndex          int             `yaml:"best_index"`
 	FirstFeasibleIndex int             `yaml:"first_feasible_index"`
+	Funnel             SeedFunnel      `yaml:"funnel"`
 	Rejected           map[string]int  `yaml:"rejected,omitempty"`
 	Params             SeedParams      `yaml:"params"`
 	Candidates         []SeedCandidate `yaml:"candidates"`

@@ -97,13 +97,17 @@ what the fixed stop delivers.
    `target / EPD` (EPD is linear in the stop diameter for a fixed layout), then
    clamped to the variable bounds.
 4. **Gates** — in order:
+   The cheap geometry and paraxial gates run before the chief grid, so a sample
+   that fails the first order never pays for a pupil trace and `rejected` names
+   the gate that actually stopped it.
+
    | Gate | Rejection key |
    |---|---|
    | no negative thickness, geometry present | `geometry:<config>` |
-   | paraxial \|EFL\| within `efl_tolerance` of the cam/`efl` target | `efl:<config>` |
-   | paraxial EPD within `epd_tolerance` of the `entrance_pupil_diameter` target | `epd:<config>` |
    | a pre-image surface's thickness ≥ `min_gap` (a cam that closed an airspace is not a usable zoom) | `gap:<config>/<surface>` |
    | a glass edge is not geometrically impossible (≥ 0.1 mm) | `edge:<config>/<surface>` |
+   | paraxial \|EFL\| within `efl_tolerance` of the cam/`efl` target | `efl:<config>` |
+   | paraxial EPD within `epd_tolerance` of the `entrance_pupil_diameter` target | `epd:<config>` |
    | total track ≤ `max_track` | `track:<config>` |
    | every field keeps ≥ `min_throughput` of its prescribed pupil | `throughput:<config>/<field>=<ratio>` |
    | a field whose pupil grid is empty | `field_unreachable:<config>` |
@@ -140,6 +144,11 @@ seed_result:
   best_index: 0
   first_feasible_index: 5      # sample index of the first candidate that passed
                                # every gate (-1 = none)
+  funnel:                      # samples reaching each gate stage
+    geometry: 9980             # geometry / gap / edge passed
+    paraxial: 812              # EFL / EPD / track passed
+    throughput: 500            # prescribed pupil passed
+    feasible: 431              # scored survivors
   rejected:
     efl:config3: 21
     epd:config2: 3
@@ -181,11 +190,19 @@ seed_result:
 ```
 
 `rejected` counts samples by the gate that stopped them, so a run that finds no
-seed says why (`efl`, `gap`, `track`, `throughput:<config>/<field>`, …).
+seed says why (`efl`, `gap`, `track`, `throughput:<config>/<field>`, …), and
+`funnel` shows how many samples reached each stage.
 `first_feasible_index` is the first sample that passed every gate (`-1` when
 none), and each candidate's `sample_index` is the sampler position it came from,
 so a run's "samples to first hit" and the cost of the best candidate are
 recoverable from the document.
+
+If **no** candidate passes every gate, `kept` is 0, `candidates` is empty,
+`first_feasible_index` is `-1`, and the output document's
+`configs[].surfaces` is the **input unchanged** — the command never writes an
+infeasible sample back. The `rejected` counts are then the record of what
+stopped the search; rerun with a narrower box, a looser `epd_tolerance` /
+`max_track`, or a lower `min_throughput` to see which gate is binding.
 
 ## Determinism
 

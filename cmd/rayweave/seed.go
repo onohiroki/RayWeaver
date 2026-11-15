@@ -228,9 +228,9 @@ func runSeed(data []byte) {
 			opt := factory()
 			for idx := range next {
 				x := scatter(x0, active, samples[idx])
-				cand, ok, reason := evaluateSeedSample(opt, x, ctx)
+				cand, stage, reason := evaluateSeedSample(opt, x, ctx)
 				cand.Index = idx
-				results[idx] = sampleResult{index: idx, cand: cand, ok: ok, reason: reason}
+				results[idx] = sampleResult{index: idx, cand: cand, stage: stage, ok: stage >= 4, reason: reason}
 			}
 		}()
 	}
@@ -246,11 +246,22 @@ func runSeed(data []byte) {
 	rejected := make(map[string]int)
 	evaluated, feasible := 0, 0
 	firstFeasible := -1
+	funnel := types.SeedFunnel{}
 	for i := range results {
 		if results[i].reason != "" {
 			rejected[results[i].reason]++
 		}
+		if results[i].stage >= 1 {
+			funnel.Geometry++
+		}
+		if results[i].stage >= 2 {
+			funnel.Paraxial++
+		}
+		if results[i].stage >= 3 {
+			funnel.Throughput++
+		}
 		if results[i].ok {
+			funnel.Feasible++
 			feasible++
 			if firstFeasible < 0 {
 				firstFeasible = i
@@ -270,6 +281,7 @@ func runSeed(data []byte) {
 		Kept:               len(selected),
 		BestIndex:          0,
 		FirstFeasibleIndex: firstFeasible,
+		Funnel:             funnel,
 		Rejected:           rejected,
 		Params: types.SeedParams{
 			Space:         sc.Space,
@@ -363,6 +375,7 @@ type sampleResult struct {
 	index  int
 	cand   seed.Candidate
 	ok     bool
+	stage  int // highest gate stage passed: 0 geometry, 1 paraxial, 2 throughput, 4 feasible
 	reason string
 }
 
@@ -380,7 +393,7 @@ const seedSpotScale = 0.01
 // put each position on its EFL target and focus, and the per-config stop
 // diameters put the entrance pupil on its target. Both are first-order, so a
 // sample that is still rejected after them is genuinely not a usable start.
-func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) (seed.Candidate, bool, string) {
+func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) (seed.Candidate, int, string) {
 	geo, _ := opt.FinalConfigs(x)
 
 	// Stop-diameter repair: EPD is linear in the stop diameter for a fixed
@@ -422,25 +435,34 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		}
 	}
 
-	var powers []float64
-	score := 0.0
-	maxSpot := 0.0
-	throughputMin := 1.0
+	// Stage 0→1: geometry. The cheap first-order gates run here, before the
+	// expensive chief grid, so a sample that fails EFL/EPD/track never pays for
+	// a pupil trace and the rejection reason names the gate that actually
+	// stopped it.
+	type cfgEval struct {
+		cfg       *optimize.ConfigInput
+		surfaces  []types.Surface
+		sys       types.System
+		fields    []types.FieldDef
+		epdTarget float64
+		deferEPD  bool
+	}
+	evals := make([]cfgEval, 0, len(ctx.configs))
 	for ci := range ctx.configs {
 		cfg := &ctx.configs[ci]
 		surfaces := geo[cfg.ID]
 		if len(surfaces) == 0 {
-			return seed.Candidate{}, false, "no_geometry:" + cfg.ID
+			return seed.Candidate{}, 0, "no_geometry:" + cfg.ID
 		}
 		for i := range surfaces {
 			if surfaces[i].Thickness < -1e-9 {
-				return seed.Candidate{}, false, "geometry:" + cfg.ID
+				return seed.Candidate{}, 0, "geometry:" + cfg.ID
 			}
 			// The last surface is the image plane (a dummy thickness); every
 			// surface before it needs a real separation. A cam that drives an
 			// airspace to zero has not found a usable zoom.
 			if i < len(surfaces)-1 && surfaces[i].Thickness < ctx.minGap {
-				return seed.Candidate{}, false, fmt.Sprintf("gap:%s/%d", cfg.ID, surfaces[i].ID)
+				return seed.Candidate{}, 0, fmt.Sprintf("gap:%s/%d", cfg.ID, surfaces[i].ID)
 			}
 		}
 		for _, sid := range ctx.edgeSurfaces {
@@ -449,75 +471,104 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 				Surface: sid, Lower: 0.1, Active: true,
 			}
 			if constraint.Evaluate(op, surfaces, 0, ctx.gc, 0, 1, cfg.StopSurface, 0, 0) < 0.1 {
-				return seed.Candidate{}, false, fmt.Sprintf("edge:%s/%d", cfg.ID, sid)
+				return seed.Candidate{}, 0, fmt.Sprintf("edge:%s/%d", cfg.ID, sid)
 			}
 		}
 		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
-		fields := fieldDefsFromItems(cfg.Fields)
+		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
+			return seed.Candidate{}, 1, "numerical:" + cfg.ID
+		}
+		efl := math.Abs(pr.FocalLength)
+		if t := ctx.eflTargets[cfg.ID]; t > 0 && math.Abs(efl-t) > ctx.eflTol*t {
+			return seed.Candidate{}, 1, "efl:" + cfg.ID
+		}
+		if ctx.maxTrack > 0 && pr.TotalTrack > ctx.maxTrack {
+			return seed.Candidate{}, 1, "track:" + cfg.ID
+		}
+		e := cfgEval{
+			cfg:      cfg,
+			surfaces: surfaces,
+			sys:      sys,
+			fields:   fieldDefsFromItems(cfg.Fields),
+		}
+		if t := ctx.epdTargets[cfg.ID]; t > 0 {
+			if pr.EntrancePupilDiameter > 0 {
+				if math.Abs(pr.EntrancePupilDiameter-t) > ctx.epdTol*t {
+					return seed.Candidate{}, 1, "epd:" + cfg.ID
+				}
+			} else {
+				// A stop-free system reports its EPD only once the chief grid
+				// has found the pupil; check it after the grid.
+				e.deferEPD = true
+				e.epdTarget = t
+			}
+		}
+		evals = append(evals, e)
+	}
+
+	// Stage 1→2: throughput and spot, on the same chief grid `zoom` uses.
+	var powers []float64
+	score := 0.0
+	maxSpot := 0.0
+	throughputMin := 1.0
+	for ei := range evals {
+		e := &evals[ei]
 		results := chief.DetermineChiefRaysGridMode(
-			sys, fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
-			false, ctx.gridType, nil, nil, wavelengthValues(cfg.Wavelengths),
+			e.sys, e.fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
+			false, ctx.gridType, nil, nil, wavelengthValues(e.cfg.Wavelengths),
 			ctx.pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
 		)
 		if len(results) == 0 {
-			return seed.Candidate{}, false, "field_unreachable:" + cfg.ID
+			return seed.Candidate{}, 2, "field_unreachable:" + e.cfg.ID
 		}
 		for fi, r := range results {
 			if r.PrescribedTotal == 0 {
-				return seed.Candidate{}, false, "field_unreachable:" + cfg.ID
+				return seed.Candidate{}, 2, "field_unreachable:" + e.cfg.ID
 			}
 			ratio := float64(r.PrescribedTraced) / float64(r.PrescribedTotal)
 			if ratio < throughputMin {
 				throughputMin = ratio
 			}
 			if ratio < ctx.minThroughput {
-				return seed.Candidate{}, false, fmt.Sprintf("throughput:%s/%d=%.2f", cfg.ID, fi, ratio)
+				return seed.Candidate{}, 2, fmt.Sprintf("throughput:%s/%d=%.2f", e.cfg.ID, fi, ratio)
 			}
 			if r.SpotStats == nil {
 				continue
 			}
 			spot := r.SpotStats.RMS_R
 			if math.IsNaN(spot) || math.IsInf(spot, 0) {
-				return seed.Candidate{}, false, "numerical:" + cfg.ID
+				return seed.Candidate{}, 3, "numerical:" + e.cfg.ID
 			}
 			w := 1.0
-			if ci < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ci]) && ctx.fieldWeights[ci][fi] > 0 {
-				w = ctx.fieldWeights[ci][fi]
+			if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
+				w = ctx.fieldWeights[ei][fi]
 			}
-			score += cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
+			score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
 			if spot > maxSpot {
 				maxSpot = spot
 			}
 		}
-
-		chiefRays := make([]types.ChiefRayResult, 0, len(results))
-		for _, r := range results {
-			chiefRays = append(chiefRays, types.ChiefRayResult{
-				FieldAngle:    r.FieldAngle,
-				EntrancePupil: r.EntrancePupil,
-				ImageHeight:   r.ImageHeight,
-			})
+		if e.deferEPD {
+			chiefRays := make([]types.ChiefRayResult, 0, len(results))
+			for _, r := range results {
+				chiefRays = append(chiefRays, types.ChiefRayResult{
+					FieldAngle:    r.FieldAngle,
+					EntrancePupil: r.EntrancePupil,
+					ImageHeight:   r.ImageHeight,
+				})
+			}
+			pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
+			if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
+				return seed.Candidate{}, 2, "epd:" + e.cfg.ID
+			}
 		}
-		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
-		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
-			return seed.Candidate{}, false, "numerical:" + cfg.ID
-		}
-		efl := math.Abs(pr.FocalLength)
-		if t := ctx.eflTargets[cfg.ID]; t > 0 && math.Abs(efl-t) > ctx.eflTol*t {
-			return seed.Candidate{}, false, "efl:" + cfg.ID
-		}
-		if t := ctx.epdTargets[cfg.ID]; t > 0 && math.Abs(pr.EntrancePupilDiameter-t) > ctx.epdTol*t {
-			return seed.Candidate{}, false, "epd:" + cfg.ID
-		}
-		if ctx.maxTrack > 0 && pr.TotalTrack > ctx.maxTrack {
-			return seed.Candidate{}, false, "track:" + cfg.ID
-		}
-		if ci == 0 {
-			powers = paraxial.ElementPowers(surfaces, ctx.wavelength, ctx.gc)
+		if ei == 0 {
+			powers = paraxial.ElementPowers(e.surfaces, ctx.wavelength, ctx.gc)
 		}
 	}
 	if math.IsNaN(score) || math.IsInf(score, 0) {
-		return seed.Candidate{}, false, "numerical"
+		return seed.Candidate{}, 3, "numerical"
 	}
 	return seed.Candidate{
 		X:             x,
@@ -526,7 +577,7 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		Pattern:       seed.Pattern(powers),
 		ThroughputMin: throughputMin,
 		MaxSpot:       maxSpot,
-	}, true, ""
+	}, 4, ""
 }
 
 // stopDiameter returns the diameter of the surface with the given ID.
