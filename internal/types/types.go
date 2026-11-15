@@ -1004,6 +1004,14 @@ type SeedConfig struct {
 	// have (default 0.05): a seed is a start, and the stop diameter is a
 	// first-order repair, so a few percent of f/# error is acceptable.
 	EPDTolerance float64 `yaml:"epd_tolerance,omitempty"`
+	// StopMargin multiplies the stop diameter after the EPD repair (default
+	// 1.0). A value > 1 opens the stop to pass an off-axis beam at the cost of
+	// a slower f/#; use it together with a matching epd_tolerance.
+	StopMargin float64 `yaml:"stop_margin,omitempty"`
+	// MinEdge is the geometric edge floor in mm (default 0.1). It is not the
+	// document's manufacturing floor: a value near zero keeps only edges that
+	// are physically possible (a negative edge is not).
+	MinEdge float64 `yaml:"min_edge,omitempty"`
 	// MaxTrack rejects a candidate whose total track exceeds this many mm
 	// (0 = no track gate).
 	MaxTrack float64 `yaml:"max_track,omitempty"`
@@ -1087,6 +1095,8 @@ type SeedParams struct {
 	MinThroughput float64 `yaml:"min_throughput"`
 	EFLTolerance  float64 `yaml:"efl_tolerance"`
 	EPDTolerance  float64 `yaml:"epd_tolerance"`
+	StopMargin    float64 `yaml:"stop_margin"`
+	MinEdge       float64 `yaml:"min_edge"`
 	MaxTrack      float64 `yaml:"max_track,omitempty"`
 	MinGap        float64 `yaml:"min_gap"`
 	Diversity     float64 `yaml:"diversity"`

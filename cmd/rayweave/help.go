@@ -864,6 +864,11 @@ Options:
   --coarse-rays N      pupil-grid rays for the throughput gate and the optical
                        score (default: seed.coarse_rays, else 16)
   --min-throughput R   smallest surviving field fraction (default 0.9)
+  --epd-tolerance R    relative EPD error a sample may have (default 0.05)
+  --stop-margin F      multiply the EPD-repaired stop diameter (default 1.0;
+                       >1 opens the stop for the off-axis beam)
+  --min-edge MM        geometric edge floor (default 0.1; a tiny value keeps
+                       only edges that are physically possible)
   --max-track MM       reject candidates with a total track above MM (0 = off)
   --diversity D        minimum normalised distance between kept candidates
                        (default 0.15; 0 disables the diversity filter)
@@ -885,6 +890,8 @@ Input YAML — seed section:
       min_throughput: 0.9
       efl_tolerance: 0.01       # relative EFL error a sample may have
       epd_tolerance: 0.05       # relative EPD error a sample may have
+      stop_margin: 1.0          # >1 opens the stop after the EPD repair
+      min_edge: 0.1             # geometric edge floor (not the 0.5 mm manufacturing floor)
       max_track: 350
       min_gap: 0.05             # reject a cam solution that closes an airspace
       diversity: 0.15

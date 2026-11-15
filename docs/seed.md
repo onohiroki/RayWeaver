@@ -26,6 +26,8 @@ rayweave seed [--samples N] [--top-n N] [--mode uniform|lhs]
 | `--jitter F` | jitter half-width as a fraction of the variable range (default 0.3; `space: jitter` only) |
 | `--coarse-rays N` | pupil-grid rays for the throughput gate and the spot score (default `seed.coarse_rays`, else 16) |
 | `--min-throughput R` | smallest surviving fraction any field of any config may have (default 0.9) |
+| `--epd-tolerance R` | relative entrance-pupil-diameter error a sample may have (default `seed.epd_tolerance`, else 0.05) |
+| `--stop-margin F` | multiply the EPD-repaired stop diameter (default `seed.stop_margin`, else 1.0); values > 1 open the stop to pass an off-axis beam at the cost of a slower f/# |
 | `--max-track MM` | reject a candidate whose total track exceeds MM (0 = no track gate) |
 | `--diversity D` | minimum distance between kept candidates (default 0.15; 0 disables) |
 | `--seed N` | deterministic sampler seed (default 1) |
@@ -49,6 +51,7 @@ optimization:
     min_throughput: 0.9
     efl_tolerance: 0.01      # relative EFL error a sample may have
     epd_tolerance: 0.05      # relative EPD error a sample may have
+    stop_margin: 1.0         # >1 opens the stop after the EPD repair
     max_track: 350           # 0 disables the track gate
     min_gap: 0.05            # reject a cam solution that closes an airspace
     diversity: 0.15
@@ -94,8 +97,8 @@ what the fixed stop delivers.
    `hold_image_plane: false`).
 3. **Stop repair** — for every config with a stop-diameter variable and an
    `entrance_pupil_diameter` target, the diameter is scaled by
-   `target / EPD` (EPD is linear in the stop diameter for a fixed layout), then
-   clamped to the variable bounds.
+   `target / EPD` (EPD is linear in the stop diameter for a fixed layout),
+   multiplied by `stop_margin`, then clamped to the variable bounds.
 4. **Gates** — in order:
    The cheap geometry and paraxial gates run before the chief grid, so a sample
    that fails the first order never pays for a pupil trace and `rejected` names
@@ -109,8 +112,14 @@ what the fixed stop delivers.
    | paraxial \|EFL\| within `efl_tolerance` of the cam/`efl` target | `efl:<config>` |
    | paraxial EPD within `epd_tolerance` of the `entrance_pupil_diameter` target | `epd:<config>` |
    | total track ≤ `max_track` | `track:<config>` |
-   | every field keeps ≥ `min_throughput` of its prescribed pupil | `throughput:<config>/<field>=<ratio>` |
+   | every field keeps ≥ `min_throughput` of its prescribed pupil | `throughput:<config>/<field>=<ratio>[@<surface>]` |
    | a field whose pupil grid is empty | `field_unreachable:<config>` |
+
+   The optional `@<surface>` on a throughput rejection is the surface on which
+   most of that field's failed grid rays stopped (the chief result's
+   `ErrorSurface`). It separates "the stop is too small" (surface 5 in a typical
+   document) from "a lens clear aperture clips" — the first is fixed with
+   `stop_margin`, the second with aperture sizing.
    | no NaN/Inf | `numerical` |
 
    **Edge thickness is only a geometric gate at 0.1 mm**, not the document's
@@ -163,6 +172,7 @@ seed_result:
     min_throughput: 0.9
     efl_tolerance: 0.01
     epd_tolerance: 0.05
+    stop_margin: 1.0
     max_track: 350
     min_gap: 0.05
     diversity: 0.15

@@ -185,6 +185,8 @@ func runSeed(data []byte) {
 		minThroughput: sc.MinThroughput,
 		eflTol:        sc.EFLTolerance,
 		epdTol:        sc.EPDTolerance,
+		stopMargin:    sc.StopMargin,
+		minEdge:       sc.MinEdge,
 		coarseRays:    sc.CoarseRays,
 	}
 	for ci := range configs {
@@ -293,6 +295,8 @@ func runSeed(data []byte) {
 			MinThroughput: sc.MinThroughput,
 			EFLTolerance:  sc.EFLTolerance,
 			EPDTolerance:  sc.EPDTolerance,
+			StopMargin:    sc.StopMargin,
+			MinEdge:       sc.MinEdge,
 			MaxTrack:      sc.MaxTrack,
 			MinGap:        sc.MinGap,
 			Diversity:     sc.Diversity,
@@ -348,6 +352,8 @@ type seedContext struct {
 	minThroughput float64
 	eflTol        float64
 	epdTol        float64
+	stopMargin    float64
+	minEdge       float64
 	coarseRays    int
 	// hasAutoAperture reports that at least one lens surface is auto_aperture;
 	// the evaluator then sizes the clear apertures to the sampled beam before
@@ -413,7 +419,7 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		if d <= 0 || pr.EntrancePupilDiameter <= 0 || math.IsNaN(pr.EntrancePupilDiameter) {
 			continue
 		}
-		newD := d * target / pr.EntrancePupilDiameter
+		newD := d * target / pr.EntrancePupilDiameter * ctx.stopMargin
 		if newD < sv.min {
 			newD = sv.min
 		}
@@ -428,13 +434,6 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 	if changed {
 		geo, _ = opt.FinalConfigs(x)
 	}
-	if ctx.hasAutoAperture {
-		aps := opt.FinalApertures(x)
-		for id, surfaces := range geo {
-			applyApertures(surfaces, aps[id])
-		}
-	}
-
 	// Stage 0→1: geometry. The cheap first-order gates run here, before the
 	// expensive chief grid, so a sample that fails EFL/EPD/track never pays for
 	// a pupil trace and the rejection reason names the gate that actually
@@ -470,7 +469,7 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
 				Surface: sid, Lower: 0.1, Active: true,
 			}
-			if constraint.Evaluate(op, surfaces, 0, ctx.gc, 0, 1, cfg.StopSurface, 0, 0) < 0.1 {
+			if constraint.Evaluate(op, surfaces, 0, ctx.gc, 0, 1, cfg.StopSurface, 0, 0) < ctx.minEdge {
 				return seed.Candidate{}, 0, fmt.Sprintf("edge:%s/%d", cfg.ID, sid)
 			}
 		}
@@ -507,6 +506,16 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		evals = append(evals, e)
 	}
 
+	// Size the auto apertures only for the paraxial survivors: the geometric
+	// 8-ray extent sizing costs ~78 ms per sample, and only a fraction of a
+	// percent reaches this stage.
+	if ctx.hasAutoAperture {
+		aps := opt.FinalApertures(x)
+		for ei := range evals {
+			applyApertures(evals[ei].surfaces, aps[evals[ei].cfg.ID])
+		}
+	}
+
 	// Stage 1→2: throughput and spot, on the same chief grid `zoom` uses.
 	var powers []float64
 	score := 0.0
@@ -531,7 +540,11 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 				throughputMin = ratio
 			}
 			if ratio < ctx.minThroughput {
-				return seed.Candidate{}, 2, fmt.Sprintf("throughput:%s/%d=%.2f", e.cfg.ID, fi, ratio)
+				reason := fmt.Sprintf("throughput:%s/%d=%.2f", e.cfg.ID, fi, ratio)
+				if sid := clipSurface(r); sid > 0 {
+					reason += fmt.Sprintf("@%d", sid)
+				}
+				return seed.Candidate{}, 2, reason
 			}
 			if r.SpotStats == nil {
 				continue
@@ -578,6 +591,25 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		ThroughputMin: throughputMin,
 		MaxSpot:       maxSpot,
 	}, 4, ""
+}
+
+// clipSurface returns the surface on which most of a field's failed grid rays
+// stopped (0 when the result carries no failed-point detail). It turns a
+// throughput rejection into "which surface is the wall".
+func clipSurface(r chief.Result) int {
+	counts := make(map[int]int)
+	for _, gp := range r.GridPoints {
+		if gp.ImageX == nil && gp.ErrorSurface > 0 {
+			counts[gp.ErrorSurface]++
+		}
+	}
+	best, n := 0, 0
+	for sid, c := range counts {
+		if c > n || (c == n && sid < best) {
+			best, n = sid, c
+		}
+	}
+	return best
 }
 
 // stopDiameter returns the diameter of the surface with the given ID.
@@ -717,6 +749,15 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	if o.Set("min-throughput") {
 		sc.MinThroughput = o.Float("min-throughput")
 	}
+	if o.Set("epd-tolerance") {
+		sc.EPDTolerance = o.Float("epd-tolerance")
+	}
+	if o.Set("stop-margin") {
+		sc.StopMargin = o.Float("stop-margin")
+	}
+	if o.Set("min-edge") {
+		sc.MinEdge = o.Float("min-edge")
+	}
 	if o.Set("max-track") {
 		sc.MaxTrack = o.Float("max-track")
 	}
@@ -757,6 +798,12 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	}
 	if eff.EPDTolerance <= 0 {
 		eff.EPDTolerance = 0.05
+	}
+	if eff.StopMargin <= 0 {
+		eff.StopMargin = 1.0
+	}
+	if eff.MinEdge <= 0 {
+		eff.MinEdge = 0.1
 	}
 	if eff.MinGap <= 0 {
 		eff.MinGap = 0.05
