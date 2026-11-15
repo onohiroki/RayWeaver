@@ -104,6 +104,72 @@ func runSeed(data []byte) {
 
 	var powerIdx []int
 	var powerBnds []seed.Bounds
+	var allPowerIdx []int
+	var allPowerBnds []seed.Bounds
+	for i := range vars {
+		if vars[i].Param == "power" && vars[i].Max > vars[i].Min {
+			allPowerIdx = append(allPowerIdx, i)
+			allPowerBnds = append(allPowerBnds, seed.Bounds{Min: vars[i].Min, Max: vars[i].Max})
+		}
+	}
+	if sc.FirstOrder != nil && sc.FirstOrder.Enabled && len(allPowerIdx) != 6 {
+		errExitf("Error: optimization.seed.first_order needs exactly six active power variables (found %d)", len(allPowerIdx))
+	}
+
+	var foGroups []foGroup
+	var foFocus map[string]thicknessVar
+	focusSurface := 0
+	if sc.FirstOrder != nil && sc.FirstOrder.Enabled {
+		if sc.GroupPower == nil || !sc.GroupPower.Enabled || len(sc.GroupPower.Groups) != 3 {
+			errExitf("Error: optimization.seed.first_order needs group_power with exactly three groups")
+		}
+		for gi, g := range sc.GroupPower.Groups {
+			if len(g.Variables) != 2 {
+				errExitf("Error: optimization.seed.group_power.groups[%d] needs two power variables for first_order", gi)
+			}
+			var fg foGroup
+			for j, name := range g.Variables {
+				found := -1
+				for vi := range vars {
+					if vars[vi].Name == name {
+						found = vi
+						break
+					}
+				}
+				if found < 0 || vars[found].Param != "power" {
+					errExitf("Error: optimization.seed.group_power: %q is not an active power variable", name)
+				}
+				fg.idx[j] = found
+				fg.bnds[j] = seed.Bounds{Min: vars[found].Min, Max: vars[found].Max}
+			}
+			fg.min, fg.max = g.Min, g.Max
+			foGroups = append(foGroups, fg)
+		}
+		focusSurface = sc.FirstOrder.FocusSurface
+		if focusSurface <= 0 {
+			errExitf("Error: optimization.seed.first_order needs focus_surface")
+		}
+		foFocus = make(map[string]thicknessVar)
+		for i := range input.Optimization.LocalVariables {
+			lv := &input.Optimization.LocalVariables[i]
+			if !lv.Active || lv.Target.ID != focusSurface || lv.Target.Param != "thickness" {
+				continue
+			}
+			found := -1
+			for vi := range vars {
+				if vars[vi].Name == lv.Name {
+					found = vi
+					break
+				}
+			}
+			if found >= 0 {
+				foFocus[lv.Config] = thicknessVar{idx: found, min: lv.Min, max: lv.Max}
+			}
+		}
+		if len(foFocus) != len(configs) {
+			errExitf("Error: optimization.seed.first_order: focus_surface %d needs a thickness variable in every config (found %d of %d)", focusSurface, len(foFocus), len(configs))
+		}
+	}
 	if sc.PowerRepair {
 		if len(sc.PowerRepairVariables) != 3 {
 			errExitf("Error: optimization.seed.power_repair needs exactly three power_repair_variables (got %d)", len(sc.PowerRepairVariables))
@@ -243,11 +309,23 @@ func runSeed(data []byte) {
 		coarseRays:      sc.CoarseRays,
 		thicknessRepair: sc.ThicknessRepair,
 		thicknessVars:   thicknessVars,
-		powerRepair:     sc.PowerRepair,
-		powerRepairIdx:  powerIdx,
-		powerRepairBnds: powerBnds,
-		powerRepairIter: sc.PowerRepairIterations,
-		powerRepairStep: 1e-4,
+		firstOrder:      sc.FirstOrder != nil && sc.FirstOrder.Enabled,
+		firstOrderIter: func() int {
+			if sc.FirstOrder != nil && sc.FirstOrder.Iterations > 0 {
+				return sc.FirstOrder.Iterations
+			}
+			return 8
+		}(),
+		powerAllIdx:      allPowerIdx,
+		powerAllBnds:     allPowerBnds,
+		firstOrderGroups: foGroups,
+		firstOrderFocus:  foFocus,
+		focusSurface:     focusSurface,
+		powerRepair:      sc.PowerRepair,
+		powerRepairIdx:   powerIdx,
+		powerRepairBnds:  powerBnds,
+		powerRepairIter:  sc.PowerRepairIterations,
+		powerRepairStep:  1e-4,
 	}
 	for ci := range configs {
 		for si := range configs[ci].Surfaces {
@@ -361,6 +439,7 @@ func runSeed(data []byte) {
 			StopMargin:            sc.StopMargin,
 			MinEdge:               sc.MinEdge,
 			ThicknessRepair:       sc.ThicknessRepair,
+			FirstOrder:            sc.FirstOrder != nil && sc.FirstOrder.Enabled,
 			GroupPower:            sc.GroupPower,
 			PowerRepair:           sc.PowerRepair,
 			PowerRepairVariables:  append([]string(nil), sc.PowerRepairVariables...),
@@ -426,6 +505,15 @@ type seedContext struct {
 	// Thickness repair: the shared element-thickness variables by surface ID.
 	thicknessRepair bool
 	thicknessVars   map[int]thicknessVar
+	// First-order synthesis: solve every element power from the EFL/focus
+	// conditions with the sampled zoom gaps fixed.
+	firstOrder       bool
+	firstOrderIter   int
+	powerAllIdx      []int
+	powerAllBnds     []seed.Bounds
+	firstOrderGroups []foGroup
+	firstOrderFocus  map[string]thicknessVar
+	focusSurface     int
 	// First-order power repair (optional): the three power-variable indices,
 	// their bounds, the iteration cap and the finite-difference step.
 	powerRepair     bool
@@ -443,6 +531,16 @@ type seedContext struct {
 	// 0.1 mm), not the document's manufacturing floor (usually 0.5 mm): the
 	// latter is what optimize repairs.
 	edgeSurfaces []int
+}
+
+// foGroup is one zoom group for the first-order synthesis: two element power
+// variables whose sum is the group total, the element bounds, and the group
+// total range.
+type foGroup struct {
+	idx  [2]int
+	bnds [2]seed.Bounds
+	min  float64
+	max  float64
 }
 
 // thicknessVar is one shared element-thickness variable: its index and bounds.
@@ -485,6 +583,11 @@ const seedSpotScale = 0.01
 // diameters put the entrance pupil on its target. Both are first-order, so a
 // sample that is still rejected after them is genuinely not a usable start.
 func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) (seed.Candidate, int, string) {
+	if ctx.firstOrder && len(ctx.firstOrderGroups) == 3 {
+		repairFirstOrderGroups(opt, x, ctx)
+	} else if ctx.firstOrder {
+		repairFirstOrder6(opt, x, ctx)
+	}
 	if ctx.powerRepair {
 		repairFirstOrder(opt, x, ctx)
 	}
@@ -682,6 +785,343 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		ThroughputMin: throughputMin,
 		MaxSpot:       maxSpot,
 	}, 4, ""
+}
+
+// repairFirstOrderGroups is the three-group first-order synthesis: the three
+// group total powers drive the three configs' EFLs and the three back-focus
+// gaps drive their focus (six Newton variables, six residuals). The element
+// splits are fixed from the sample; only the totals and the focus gaps move.
+func repairFirstOrderGroups(opt *optimize.Optimizer, x []float64, ctx *seedContext) {
+	nG := len(ctx.firstOrderGroups)
+	nC := len(ctx.configs)
+	if nG != 3 || nC != 3 || len(ctx.firstOrderFocus) != nC {
+		return
+	}
+	var target [3]float64
+	for i := range ctx.configs {
+		t := ctx.eflTargets[ctx.configs[i].ID]
+		if t <= 0 {
+			return
+		}
+		target[i] = t
+	}
+	focusIdx := make([]int, nC)
+	focusBnds := make([]thicknessVar, nC)
+	for i := range ctx.configs {
+		fv, ok := ctx.firstOrderFocus[ctx.configs[i].ID]
+		if !ok {
+			return
+		}
+		focusIdx[i] = fv.idx
+		focusBnds[i] = fv
+	}
+	totals := make([]float64, nG)
+	splits := make([]float64, nG)
+	for gi := range ctx.firstOrderGroups {
+		g := &ctx.firstOrderGroups[gi]
+		t := x[g.idx[0]] + x[g.idx[1]]
+		if t != 0 {
+			splits[gi] = x[g.idx[0]] / t
+		} else {
+			splits[gi] = 0.5
+		}
+		totals[gi] = t
+	}
+	bestX := append([]float64(nil), x...)
+	best := math.Inf(1)
+	lm := 1e-3
+	for iter := 0; iter < ctx.firstOrderIter; iter++ {
+		f := firstOrder6Residual(opt, x, ctx, target)
+		norm := maxAbsSlice(f)
+		if norm < 1e-4 {
+			return
+		}
+		if norm < best {
+			best = norm
+			copy(bestX, x)
+		}
+		n := nG + nC
+		jac := make([][]float64, n)
+		for i := range jac {
+			jac[i] = make([]float64, n)
+		}
+		for gj := 0; gj < nG; gj++ {
+			xt := append([]float64(nil), x...)
+			setGroupPower(xt, gj, totals[gj]+1e-4, splits[gj], ctx)
+			fp := firstOrder6Residual(opt, xt, ctx, target)
+			for i := 0; i < n; i++ {
+				jac[i][gj] = (fp[i] - f[i]) / 1e-4
+			}
+		}
+		for ci := 0; ci < nC; ci++ {
+			xt := append([]float64(nil), x...)
+			xt[focusIdx[ci]] += 1e-4
+			fp := firstOrder6Residual(opt, xt, ctx, target)
+			for i := 0; i < n; i++ {
+				jac[i][nG+ci] = (fp[i] - f[i]) / 1e-4
+			}
+		}
+		// Levenberg-Marquardt: (JᵀJ + λ·diag) dx = −Jᵀf. The normal
+		// equations handle the ill-conditioned EFL block that made the plain
+		// Newton step explode.
+		A := make([][]float64, n)
+		g := make([]float64, n)
+		for i := 0; i < n; i++ {
+			A[i] = make([]float64, n)
+			for j := 0; j < n; j++ {
+				sum := 0.0
+				for k := 0; k < n; k++ {
+					sum += jac[k][i] * jac[k][j]
+				}
+				A[i][j] = sum
+			}
+			sum := 0.0
+			for k := 0; k < n; k++ {
+				sum += jac[k][i] * f[k]
+			}
+			g[i] = sum
+		}
+		improved := false
+		for attempt := 0; attempt < 6; attempt++ {
+			M := make([][]float64, n)
+			rhs := make([]float64, n)
+			for i := 0; i < n; i++ {
+				M[i] = make([]float64, n)
+				copy(M[i], A[i])
+				d := A[i][i]
+				if d < 1e-12 {
+					d = 1e-12
+				}
+				M[i][i] += lm * d
+				rhs[i] = -g[i]
+			}
+			dx, ok := solveLinear(M, rhs)
+			if !ok {
+				lm *= 10
+				continue
+			}
+			xt := append([]float64(nil), x...)
+			for gj := 0; gj < nG; gj++ {
+				setGroupPower(xt, gj, totals[gj]+dx[gj], splits[gj], ctx)
+			}
+			for ci := 0; ci < nC; ci++ {
+				v := x[focusIdx[ci]] + dx[nG+ci]
+				if v < focusBnds[ci].min {
+					v = focusBnds[ci].min
+				} else if v > focusBnds[ci].max {
+					v = focusBnds[ci].max
+				}
+				xt[focusIdx[ci]] = v
+			}
+			if fn := maxAbsSlice(firstOrder6Residual(opt, xt, ctx, target)); fn < norm {
+				copy(x, xt)
+				for gj := 0; gj < nG; gj++ {
+					totals[gj] += dx[gj]
+					if gg := ctx.firstOrderGroups[gj]; totals[gj] < gg.min {
+						totals[gj] = gg.min
+					} else if totals[gj] > gg.max {
+						totals[gj] = gg.max
+					}
+				}
+				lm /= 3
+				improved = true
+				break
+			}
+			lm *= 10
+		}
+		if !improved {
+			break
+		}
+	}
+	if final := maxAbsSlice(firstOrder6Residual(opt, x, ctx, target)); final > best {
+		copy(x, bestX)
+	}
+}
+
+// setGroupPower writes a group total split into its two element power
+// variables, clamped to each element's bounds.
+func setGroupPower(x []float64, gi int, total, split float64, ctx *seedContext) {
+	g := &ctx.firstOrderGroups[gi]
+	if total < g.min {
+		total = g.min
+	} else if total > g.max {
+		total = g.max
+	}
+	v0 := total * split
+	v1 := total * (1 - split)
+	if v0 < g.bnds[0].Min {
+		v0 = g.bnds[0].Min
+	} else if v0 > g.bnds[0].Max {
+		v0 = g.bnds[0].Max
+	}
+	if v1 < g.bnds[1].Min {
+		v1 = g.bnds[1].Min
+	} else if v1 > g.bnds[1].Max {
+		v1 = g.bnds[1].Max
+	}
+	x[g.idx[0]] = v0
+	x[g.idx[1]] = v1
+}
+
+// repairFirstOrder6 is the group-level first-order synthesis: a six-variable
+// Newton on every element power with the sampled zoom gaps fixed, driving the
+// three configs' paraxial EFL and focus (six residuals) to their targets. The
+// cam is not used here; the gaps are searched by the sampler.
+func repairFirstOrder6(opt *optimize.Optimizer, x []float64, ctx *seedContext) {
+	if len(ctx.powerAllIdx) != 6 || len(ctx.configs) != 3 {
+		return
+	}
+	var target [3]float64
+	for i := range ctx.configs {
+		t := ctx.eflTargets[ctx.configs[i].ID]
+		if t <= 0 {
+			return
+		}
+		target[i] = t
+	}
+	bestX := append([]float64(nil), x...)
+	best := math.Inf(1)
+	for iter := 0; iter < ctx.firstOrderIter; iter++ {
+		f := firstOrder6Residual(opt, x, ctx, target)
+		norm := maxAbsSlice(f)
+		if norm < 1e-6 {
+			return
+		}
+		if norm < best {
+			best = norm
+			copy(bestX, x)
+		}
+		n := 6
+		jac := make([][]float64, n)
+		for i := range jac {
+			jac[i] = make([]float64, n)
+		}
+		for j, idx := range ctx.powerAllIdx {
+			xp := append([]float64(nil), x...)
+			xp[idx] += 1e-4
+			fp := firstOrder6Residual(opt, xp, ctx, target)
+			for i := 0; i < n; i++ {
+				jac[i][j] = (fp[i] - f[i]) / 1e-4
+			}
+		}
+		step, ok := solveLinear(jac, f)
+		if !ok {
+			break
+		}
+		// Backtracking line search: a full Newton step on a random zoom can
+		// overshoot; halve it until the residual norm improves.
+		lambda := 1.0
+		accepted := false
+		for trial := 0; trial < 4; trial++ {
+			xt := append([]float64(nil), x...)
+			for j, idx := range ctx.powerAllIdx {
+				v := x[idx] - lambda*step[j]
+				if b := ctx.powerAllBnds[j]; v < b.Min {
+					v = b.Min
+				} else if v > b.Max {
+					v = b.Max
+				}
+				xt[idx] = v
+			}
+			if fn := maxAbsSlice(firstOrder6Residual(opt, xt, ctx, target)); fn < norm {
+				copy(x, xt)
+				accepted = true
+				break
+			}
+			lambda *= 0.5
+		}
+		if !accepted {
+			break
+		}
+	}
+	if final := maxAbsSlice(firstOrder6Residual(opt, x, ctx, target)); final > best {
+		copy(x, bestX)
+	}
+}
+
+// firstOrder6Residual returns three EFL errors followed by three defocus
+// errors (BFL − airspace to the image plane).
+func firstOrder6Residual(opt *optimize.Optimizer, x []float64, ctx *seedContext, target [3]float64) []float64 {
+	r := make([]float64, 0, 6)
+	geo, _ := opt.FinalConfigs(x)
+	for ci := range ctx.configs {
+		surfaces := geo[ctx.configs[ci].ID]
+		if len(surfaces) == 0 {
+			r = append(r, 1e6, 1e6)
+			continue
+		}
+		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: ctx.configs[ci].StopSurface}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
+			r = append(r, 1e6, 1e6)
+			continue
+		}
+		r = append(r, math.Abs(pr.FocalLength)-target[ci], pr.SecondPrincipalFocus-distanceToImagePlane(surfaces))
+	}
+	return r
+}
+
+// distanceToImagePlane is the airspace from the last refracting surface to the
+// image plane, the same measure the cam uses for its defocus residual.
+func distanceToImagePlane(surfaces []types.Surface) float64 {
+	b := len(surfaces) - 1
+	for b > 0 && surfaces[b].Radius() == 0 && surfaces[b].Thickness == 0 {
+		b--
+	}
+	d := 0.0
+	for j := b; j < len(surfaces)-1; j++ {
+		d += surfaces[j].Thickness
+	}
+	return d
+}
+
+func maxAbsSlice(v []float64) float64 {
+	m := 0.0
+	for _, x := range v {
+		if a := math.Abs(x); a > m {
+			m = a
+		}
+	}
+	return m
+}
+
+// solveLinear solves the n×n system a·x = b with Gauss-Jordan elimination.
+func solveLinear(a [][]float64, b []float64) ([]float64, bool) {
+	n := len(b)
+	if n == 0 || len(a) != n {
+		return nil, false
+	}
+	m := make([][]float64, n)
+	for i := 0; i < n; i++ {
+		m[i] = make([]float64, n+1)
+		copy(m[i], a[i])
+		m[i][n] = b[i]
+	}
+	for col := 0; col < n; col++ {
+		piv := col
+		for r := col + 1; r < n; r++ {
+			if math.Abs(m[r][col]) > math.Abs(m[piv][col]) {
+				piv = r
+			}
+		}
+		if math.Abs(m[piv][col]) < 1e-12 {
+			return nil, false
+		}
+		m[col], m[piv] = m[piv], m[col]
+		for r := 0; r < n; r++ {
+			if r == col {
+				continue
+			}
+			f := m[r][col] / m[col][col]
+			for c := col; c <= n; c++ {
+				m[r][c] -= f * m[col][c]
+			}
+		}
+	}
+	out := make([]float64, n)
+	for i := 0; i < n; i++ {
+		out[i] = m[i][n] / m[i][i]
+	}
+	return out, true
 }
 
 // repairThickness grows each shared element thickness by the amount its worst
@@ -1065,6 +1505,11 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	}
 	if eff.PowerRepair && eff.PowerRepairIterations <= 0 {
 		eff.PowerRepairIterations = 3
+	}
+	if eff.FirstOrder != nil && eff.FirstOrder.Enabled && eff.FirstOrder.Iterations <= 0 {
+		gp := *eff.FirstOrder
+		gp.Iterations = 8
+		eff.FirstOrder = &gp
 	}
 	if gp := eff.GroupPower; gp != nil {
 		copyGP := *gp

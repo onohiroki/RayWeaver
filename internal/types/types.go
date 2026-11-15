@@ -1012,6 +1012,12 @@ type SeedConfig struct {
 	// document's manufacturing floor: a value near zero keeps only edges that
 	// are physically possible (a negative edge is not).
 	MinEdge float64 `yaml:"min_edge,omitempty"`
+	// FirstOrder turns the draw into a first-order synthesis: the six element
+	// power variables are solved (Newton, with the sampled zoom gaps fixed) so
+	// every config's paraxial EFL and focus meet their targets. It requires
+	// exactly six active power variables, three configs with EFL targets, and
+	// the zoom gaps as active thickness variables; the cam must be off.
+	FirstOrder *SeedFirstOrderConfig `yaml:"first_order,omitempty"`
 	// ThicknessRepair grows the shared element thicknesses until every glass
 	// edge meets MinEdge at the current apertures (default off). It needs the
 	// element thicknesses as active shared variables.
@@ -1047,6 +1053,16 @@ type SeedConfig struct {
 	Seed int64 `yaml:"seed,omitempty"`
 	// Workers is the evaluation worker count (0 = GOMAXPROCS).
 	Workers int `yaml:"workers,omitempty"`
+}
+
+// SeedFirstOrderConfig configures the group-level first-order synthesis.
+type SeedFirstOrderConfig struct {
+	Enabled    bool `yaml:"enabled,omitempty"`
+	Iterations int  `yaml:"iterations,omitempty"`
+	// FocusSurface is the surface whose following airspace is solved for the
+	// focus (the back-focus gap, typically 14). The three configs each need
+	// that surface as an active thickness variable.
+	FocusSurface int `yaml:"focus_surface,omitempty"`
 }
 
 // SeedGroupPowerConfig samples group total powers instead of independent
@@ -1139,6 +1155,7 @@ type SeedParams struct {
 	StopMargin            float64               `yaml:"stop_margin"`
 	MinEdge               float64               `yaml:"min_edge"`
 	ThicknessRepair       bool                  `yaml:"thickness_repair,omitempty"`
+	FirstOrder            bool                  `yaml:"first_order,omitempty"`
 	GroupPower            *SeedGroupPowerConfig `yaml:"group_power,omitempty"`
 	PowerRepair           bool                  `yaml:"power_repair,omitempty"`
 	PowerRepairVariables  []string              `yaml:"power_repair_variables,omitempty"`
