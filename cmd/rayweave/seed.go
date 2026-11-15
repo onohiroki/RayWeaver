@@ -127,6 +127,33 @@ func runSeed(data []byte) {
 		}
 	}
 
+	thicknessVars := make(map[int]thicknessVar)
+	if sc.ThicknessRepair {
+		for i := range input.Optimization.SharedVariables {
+			sv := &input.Optimization.SharedVariables[i]
+			if len(sv.Bindings) == 0 || sv.Bindings[0].Param != "thickness" {
+				continue
+			}
+			if len(sv.Name) < len("_thickness") || sv.Name[len(sv.Name)-len("_thickness"):] != "_thickness" {
+				continue
+			}
+			found := -1
+			for j := range vars {
+				if vars[j].Name == sv.Name {
+					found = j
+					break
+				}
+			}
+			if found < 0 {
+				continue
+			}
+			thicknessVars[sv.Bindings[0].ID] = thicknessVar{idx: found, min: vars[found].Min, max: vars[found].Max}
+		}
+		if len(thicknessVars) == 0 {
+			errOut("Warning: optimization.seed.thickness_repair is on but no active shared *_thickness variable was found")
+		}
+	}
+
 	// Active variables define the sampling vector; inactive ones (Min == Max)
 	// keep their initial value.
 	var active []int
@@ -214,6 +241,8 @@ func runSeed(data []byte) {
 		stopMargin:      sc.StopMargin,
 		minEdge:         sc.MinEdge,
 		coarseRays:      sc.CoarseRays,
+		thicknessRepair: sc.ThicknessRepair,
+		thicknessVars:   thicknessVars,
 		powerRepair:     sc.PowerRepair,
 		powerRepairIdx:  powerIdx,
 		powerRepairBnds: powerBnds,
@@ -331,6 +360,7 @@ func runSeed(data []byte) {
 			EPDTolerance:          sc.EPDTolerance,
 			StopMargin:            sc.StopMargin,
 			MinEdge:               sc.MinEdge,
+			ThicknessRepair:       sc.ThicknessRepair,
 			GroupPower:            sc.GroupPower,
 			PowerRepair:           sc.PowerRepair,
 			PowerRepairVariables:  append([]string(nil), sc.PowerRepairVariables...),
@@ -393,6 +423,9 @@ type seedContext struct {
 	stopMargin    float64
 	minEdge       float64
 	coarseRays    int
+	// Thickness repair: the shared element-thickness variables by surface ID.
+	thicknessRepair bool
+	thicknessVars   map[int]thicknessVar
 	// First-order power repair (optional): the three power-variable indices,
 	// their bounds, the iteration cap and the finite-difference step.
 	powerRepair     bool
@@ -410,6 +443,13 @@ type seedContext struct {
 	// 0.1 mm), not the document's manufacturing floor (usually 0.5 mm): the
 	// latter is what optimize repairs.
 	edgeSurfaces []int
+}
+
+// thicknessVar is one shared element-thickness variable: its index and bounds.
+type thicknessVar struct {
+	idx int
+	min float64
+	max float64
 }
 
 // stopVar is one config's stop-diameter variable: its index in the optimizer's
@@ -447,6 +487,9 @@ const seedSpotScale = 0.01
 func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) (seed.Candidate, int, string) {
 	if ctx.powerRepair {
 		repairFirstOrder(opt, x, ctx)
+	}
+	if ctx.thicknessRepair {
+		repairThickness(opt, x, ctx)
 	}
 	geo, _ := opt.FinalConfigs(x)
 
@@ -639,6 +682,48 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		ThroughputMin: throughputMin,
 		MaxSpot:       maxSpot,
 	}, 4, ""
+}
+
+// repairThickness grows each shared element thickness by the amount its worst
+// config's glass edge is below minEdge. The edge scales 1:1 with the centre
+// thickness at a fixed diameter, so one pass is exact; the growth is clamped to
+// the variable bounds and shared across configs (the max requirement wins).
+func repairThickness(opt *optimize.Optimizer, x []float64, ctx *seedContext) {
+	if len(ctx.thicknessVars) == 0 {
+		return
+	}
+	geo, _ := opt.FinalConfigs(x)
+	need := make(map[int]float64)
+	for ci := range ctx.configs {
+		surfaces := geo[ctx.configs[ci].ID]
+		if len(surfaces) == 0 {
+			continue
+		}
+		for _, sid := range ctx.edgeSurfaces {
+			op := types.ConstraintOperand{
+				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
+				Surface: sid, Lower: ctx.minEdge, Active: true,
+			}
+			edge := constraint.Evaluate(op, surfaces, 0, ctx.gc, 0, 1, ctx.configs[ci].StopSurface, 0, 0)
+			if d := ctx.minEdge - edge; d > need[sid] {
+				need[sid] = d
+			}
+		}
+	}
+	for sid, d := range need {
+		tv, ok := ctx.thicknessVars[sid]
+		if !ok || d <= 0 {
+			continue
+		}
+		v := x[tv.idx] + d
+		if v < tv.min {
+			v = tv.min
+		}
+		if v > tv.max {
+			v = tv.max
+		}
+		x[tv.idx] = v
+	}
 }
 
 // repairFirstOrder is the first-order power solve: a 3-variable Newton on the

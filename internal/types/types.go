@@ -1012,6 +1012,10 @@ type SeedConfig struct {
 	// document's manufacturing floor: a value near zero keeps only edges that
 	// are physically possible (a negative edge is not).
 	MinEdge float64 `yaml:"min_edge,omitempty"`
+	// ThicknessRepair grows the shared element thicknesses until every glass
+	// edge meets MinEdge at the current apertures (default off). It needs the
+	// element thicknesses as active shared variables.
+	ThicknessRepair bool `yaml:"thickness_repair,omitempty"`
 	// GroupPower replaces the independent sampling of the listed power
 	// variables with a group-level draw: each group's total power is sampled in
 	// [min,max] and split between its element power variables. The cam then
@@ -1134,6 +1138,7 @@ type SeedParams struct {
 	EPDTolerance          float64               `yaml:"epd_tolerance"`
 	StopMargin            float64               `yaml:"stop_margin"`
 	MinEdge               float64               `yaml:"min_edge"`
+	ThicknessRepair       bool                  `yaml:"thickness_repair,omitempty"`
 	GroupPower            *SeedGroupPowerConfig `yaml:"group_power,omitempty"`
 	PowerRepair           bool                  `yaml:"power_repair,omitempty"`
 	PowerRepairVariables  []string              `yaml:"power_repair_variables,omitempty"`

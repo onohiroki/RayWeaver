@@ -894,6 +894,7 @@ Input YAML — seed section:
       min_edge: 0.1             # geometric edge floor (not the 0.5 mm manufacturing floor)
       max_track: 350
       min_gap: 0.05             # reject a cam solution that closes an airspace
+      thickness_repair: true    # grow shared element thicknesses to meet min_edge
       group_power:              # optional: sample group totals, not element powers
         enabled: true
         groups:

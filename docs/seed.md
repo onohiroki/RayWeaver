@@ -54,6 +54,7 @@ optimization:
     stop_margin: 1.0         # >1 opens the stop after the EPD repair
     max_track: 350           # 0 disables the track gate
     min_gap: 0.05            # reject a cam solution that closes an airspace
+    thickness_repair: true   # grow shared element thicknesses to meet min_edge
     group_power:             # optional: sample group totals instead of element powers
       enabled: true
       groups:
@@ -135,6 +136,13 @@ what the fixed stop delivers.
    repairs, but an edge that is geometrically impossible (below 0.1 mm) is not a
    usable start. The same applies to the document's other constraints
    (distortion, image height, …): they belong to the refinement stage.
+   **Thickness repair** (`seed.thickness_repair`): when enabled, each shared
+   element thickness is grown by the amount its worst config's glass edge is
+   below `min_edge` before the geometry gate. The edge scales 1:1 with the
+   centre thickness at a fixed diameter, so one pass is exact; the growth is
+   clamped to the variable bounds and shared across configs. It needs the
+   element thicknesses as active shared variables.
+
    **Group power sampling** (`seed.group_power`): when enabled, the listed
    power variables are not drawn independently. Each group's **total** power is
    drawn in `[min,max]` and split between its one or two element variables by
