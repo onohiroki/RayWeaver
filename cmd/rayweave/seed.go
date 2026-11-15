@@ -13,6 +13,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/constraint"
+	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
@@ -101,6 +102,31 @@ func runSeed(data []byte) {
 	}
 	initial := probe.InitialState()
 
+	var powerIdx []int
+	var powerBnds []seed.Bounds
+	if sc.PowerRepair {
+		if len(sc.PowerRepairVariables) != 3 {
+			errExitf("Error: optimization.seed.power_repair needs exactly three power_repair_variables (got %d)", len(sc.PowerRepairVariables))
+		}
+		for _, name := range sc.PowerRepairVariables {
+			found := -1
+			for i := range vars {
+				if vars[i].Name == name {
+					found = i
+					break
+				}
+			}
+			if found < 0 {
+				errExitf("Error: optimization.seed.power_repair_variables: no variable named %q", name)
+			}
+			if vars[found].Param != "power" {
+				errExitf("Error: optimization.seed.power_repair_variables: %q is a %q variable, not a power variable", name, vars[found].Param)
+			}
+			powerIdx = append(powerIdx, found)
+			powerBnds = append(powerBnds, seed.Bounds{Min: vars[found].Min, Max: vars[found].Max})
+		}
+	}
+
 	// Active variables define the sampling vector; inactive ones (Min == Max)
 	// keep their initial value.
 	var active []int
@@ -164,30 +190,35 @@ func runSeed(data []byte) {
 		objectHeight = input.Paraxial.ObjectHeight
 	}
 	ctx := &seedContext{
-		configs:       configs,
-		fieldWeights:  fieldWeights,
-		eflTargets:    eflTargets,
-		epdTargets:    epdTargets,
-		stopSurface:   stopSurface,
-		stopVars:      stopVars,
-		wavelength:    wl,
-		gc:            gc,
-		pol:           polarization(input),
-		gridType:      input.Chief.GridType,
-		numRings:      input.Chief.NumRings,
-		numSpokes:     input.Chief.NumSpokes,
-		rayDefinition: chiefRayDefinition(input),
-		refSurface:    chiefRefSurface(input),
-		objectHeight:  objectHeight,
-		pupilModel:    input.Chief.PupilModel,
-		maxTrack:      sc.MaxTrack,
-		minGap:        sc.MinGap,
-		minThroughput: sc.MinThroughput,
-		eflTol:        sc.EFLTolerance,
-		epdTol:        sc.EPDTolerance,
-		stopMargin:    sc.StopMargin,
-		minEdge:       sc.MinEdge,
-		coarseRays:    sc.CoarseRays,
+		configs:         configs,
+		fieldWeights:    fieldWeights,
+		eflTargets:      eflTargets,
+		epdTargets:      epdTargets,
+		stopSurface:     stopSurface,
+		stopVars:        stopVars,
+		wavelength:      wl,
+		gc:              gc,
+		pol:             polarization(input),
+		gridType:        input.Chief.GridType,
+		numRings:        input.Chief.NumRings,
+		numSpokes:       input.Chief.NumSpokes,
+		rayDefinition:   chiefRayDefinition(input),
+		refSurface:      chiefRefSurface(input),
+		objectHeight:    objectHeight,
+		pupilModel:      input.Chief.PupilModel,
+		maxTrack:        sc.MaxTrack,
+		minGap:          sc.MinGap,
+		minThroughput:   sc.MinThroughput,
+		eflTol:          sc.EFLTolerance,
+		epdTol:          sc.EPDTolerance,
+		stopMargin:      sc.StopMargin,
+		minEdge:         sc.MinEdge,
+		coarseRays:      sc.CoarseRays,
+		powerRepair:     sc.PowerRepair,
+		powerRepairIdx:  powerIdx,
+		powerRepairBnds: powerBnds,
+		powerRepairIter: sc.PowerRepairIterations,
+		powerRepairStep: 1e-4,
 	}
 	for ci := range configs {
 		for si := range configs[ci].Surfaces {
@@ -208,6 +239,9 @@ func runSeed(data []byte) {
 
 	rng := rand.New(rand.NewSource(sc.Seed))
 	samples := seed.Sample(rng, bounds, subset(x0, active), sc.Samples, sc.Mode, sc.Space, sc.Jitter)
+	if gp := sc.GroupPower; gp != nil && gp.Enabled {
+		applyGroupPowerSamples(rng, samples, vars, active, gp)
+	}
 
 	results := make([]sampleResult, len(samples))
 	workers := sc.Workers
@@ -286,23 +320,27 @@ func runSeed(data []byte) {
 		Funnel:             funnel,
 		Rejected:           rejected,
 		Params: types.SeedParams{
-			Space:         sc.Space,
-			Mode:          sc.Mode,
-			Samples:       sc.Samples,
-			TopN:          sc.TopN,
-			Jitter:        sc.Jitter,
-			CoarseRays:    sc.CoarseRays,
-			MinThroughput: sc.MinThroughput,
-			EFLTolerance:  sc.EFLTolerance,
-			EPDTolerance:  sc.EPDTolerance,
-			StopMargin:    sc.StopMargin,
-			MinEdge:       sc.MinEdge,
-			MaxTrack:      sc.MaxTrack,
-			MinGap:        sc.MinGap,
-			Diversity:     sc.Diversity,
-			Seed:          sc.Seed,
-			Workers:       workers,
-			CamSolve:      input.Cam != nil && input.Optimization.CamSolve,
+			Space:                 sc.Space,
+			Mode:                  sc.Mode,
+			Samples:               sc.Samples,
+			TopN:                  sc.TopN,
+			Jitter:                sc.Jitter,
+			CoarseRays:            sc.CoarseRays,
+			MinThroughput:         sc.MinThroughput,
+			EFLTolerance:          sc.EFLTolerance,
+			EPDTolerance:          sc.EPDTolerance,
+			StopMargin:            sc.StopMargin,
+			MinEdge:               sc.MinEdge,
+			GroupPower:            sc.GroupPower,
+			PowerRepair:           sc.PowerRepair,
+			PowerRepairVariables:  append([]string(nil), sc.PowerRepairVariables...),
+			PowerRepairIterations: sc.PowerRepairIterations,
+			MaxTrack:              sc.MaxTrack,
+			MinGap:                sc.MinGap,
+			Diversity:             sc.Diversity,
+			Seed:                  sc.Seed,
+			Workers:               workers,
+			CamSolve:              input.Cam != nil && input.Optimization.CamSolve,
 		},
 	}
 
@@ -355,6 +393,13 @@ type seedContext struct {
 	stopMargin    float64
 	minEdge       float64
 	coarseRays    int
+	// First-order power repair (optional): the three power-variable indices,
+	// their bounds, the iteration cap and the finite-difference step.
+	powerRepair     bool
+	powerRepairIdx  []int
+	powerRepairBnds []seed.Bounds
+	powerRepairIter int
+	powerRepairStep float64
 	// hasAutoAperture reports that at least one lens surface is auto_aperture;
 	// the evaluator then sizes the clear apertures to the sampled beam before
 	// tracing the throughput grid, so a random layout is not rejected by the
@@ -400,6 +445,9 @@ const seedSpotScale = 0.01
 // diameters put the entrance pupil on its target. Both are first-order, so a
 // sample that is still rejected after them is genuinely not a usable start.
 func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) (seed.Candidate, int, string) {
+	if ctx.powerRepair {
+		repairFirstOrder(opt, x, ctx)
+	}
 	geo, _ := opt.FinalConfigs(x)
 
 	// Stop-diameter repair: EPD is linear in the stop diameter for a fixed
@@ -591,6 +639,131 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		ThroughputMin: throughputMin,
 		MaxSpot:       maxSpot,
 	}, 4, ""
+}
+
+// repairFirstOrder is the first-order power solve: a 3-variable Newton on the
+// named element powers, with the cam re-solved at every trial, so the three
+// configs' paraxial EFLs meet their targets. It keeps the best point seen (a
+// Newton step can overshoot) and clamps every update to the variable bounds.
+func repairFirstOrder(opt *optimize.Optimizer, x []float64, ctx *seedContext) {
+	if len(ctx.powerRepairIdx) != 3 || len(ctx.configs) != 3 {
+		return
+	}
+	var target [3]float64
+	for i := range ctx.configs {
+		t := ctx.eflTargets[ctx.configs[i].ID]
+		if t <= 0 {
+			return
+		}
+		target[i] = t
+	}
+	bestX := append([]float64(nil), x...)
+	best := math.Inf(1)
+	for iter := 0; iter < ctx.powerRepairIter; iter++ {
+		f := firstOrderResidual(opt, x, ctx, target)
+		norm := maxAbs3(f)
+		if norm < 1e-6 {
+			return
+		}
+		if norm < best {
+			best = norm
+			copy(bestX, x)
+		}
+		var jac [3][3]float64
+		for j, idx := range ctx.powerRepairIdx {
+			xp := append([]float64(nil), x...)
+			xp[idx] += ctx.powerRepairStep
+			fp := firstOrderResidual(opt, xp, ctx, target)
+			for i := 0; i < 3; i++ {
+				jac[i][j] = (fp[i] - f[i]) / ctx.powerRepairStep
+			}
+		}
+		step, ok := solve3(jac, f)
+		if !ok {
+			break
+		}
+		for j, idx := range ctx.powerRepairIdx {
+			v := x[idx] - step[j]
+			if b := ctx.powerRepairBnds[j]; v < b.Min {
+				v = b.Min
+			} else if v > b.Max {
+				v = b.Max
+			}
+			x[idx] = v
+		}
+	}
+	if final := maxAbs3(firstOrderResidual(opt, x, ctx, target)); final > best {
+		copy(x, bestX)
+	}
+}
+
+// firstOrderResidual returns |EFL| − target for every config, with the cam
+// re-solved for the trial power vector.
+func firstOrderResidual(opt *optimize.Optimizer, x []float64, ctx *seedContext, target [3]float64) [3]float64 {
+	var r [3]float64
+	geo, _ := opt.FinalConfigs(x)
+	for i := range ctx.configs {
+		surfaces := geo[ctx.configs[i].ID]
+		if len(surfaces) == 0 {
+			r[i] = 1e6
+			continue
+		}
+		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: ctx.configs[i].StopSurface}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
+			r[i] = 1e6
+			continue
+		}
+		r[i] = math.Abs(pr.FocalLength) - target[i]
+	}
+	return r
+}
+
+// solve3 solves the 3x3 system jac·x = rhs with Gauss-Jordan elimination and
+// returns x.
+func solve3(jac [3][3]float64, rhs [3]float64) ([3]float64, bool) {
+	var m [3][4]float64
+	for i := 0; i < 3; i++ {
+		for j := 0; j < 3; j++ {
+			m[i][j] = jac[i][j]
+		}
+		m[i][3] = rhs[i]
+	}
+	for col := 0; col < 3; col++ {
+		piv := col
+		for r := col + 1; r < 3; r++ {
+			if math.Abs(m[r][col]) > math.Abs(m[piv][col]) {
+				piv = r
+			}
+		}
+		if math.Abs(m[piv][col]) < 1e-12 {
+			return [3]float64{}, false
+		}
+		m[col], m[piv] = m[piv], m[col]
+		for r := 0; r < 3; r++ {
+			if r == col {
+				continue
+			}
+			f := m[r][col] / m[col][col]
+			for c := col; c < 4; c++ {
+				m[r][c] -= f * m[col][c]
+			}
+		}
+	}
+	var out [3]float64
+	for i := 0; i < 3; i++ {
+		out[i] = m[i][3] / m[i][i]
+	}
+	return out, true
+}
+
+func maxAbs3(v [3]float64) float64 {
+	m := 0.0
+	for _, x := range v {
+		if a := math.Abs(x); a > m {
+			m = a
+		}
+	}
+	return m
 }
 
 // clipSurface returns the surface on which most of a field's failed grid rays
@@ -805,6 +978,16 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	if eff.MinEdge <= 0 {
 		eff.MinEdge = 0.1
 	}
+	if eff.PowerRepair && eff.PowerRepairIterations <= 0 {
+		eff.PowerRepairIterations = 3
+	}
+	if gp := eff.GroupPower; gp != nil {
+		copyGP := *gp
+		if copyGP.SplitMin == 0 && copyGP.SplitMax == 0 {
+			copyGP.SplitMin, copyGP.SplitMax = -0.5, 1.5
+		}
+		eff.GroupPower = &copyGP
+	}
 	if eff.MinGap <= 0 {
 		eff.MinGap = 0.05
 	}
@@ -837,6 +1020,22 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if sc.MinGap < 0 {
 		return fmt.Errorf("optimization.seed.min_gap %v: want a positive length or 0", sc.MinGap)
 	}
+	if gp := sc.GroupPower; gp != nil && gp.Enabled {
+		if len(gp.Groups) == 0 {
+			return fmt.Errorf("optimization.seed.group_power: at least one group is required")
+		}
+		for i, g := range gp.Groups {
+			if len(g.Variables) < 1 || len(g.Variables) > 2 {
+				return fmt.Errorf("optimization.seed.group_power.groups[%d]: want one or two variables", i)
+			}
+			if !(g.Min < g.Max) {
+				return fmt.Errorf("optimization.seed.group_power.groups[%d]: min %v must be below max %v", i, g.Min, g.Max)
+			}
+		}
+		if !(gp.SplitMin == 0 && gp.SplitMax == 0) && !(gp.SplitMin < gp.SplitMax) {
+			return fmt.Errorf("optimization.seed.group_power: split_min %v must be below split_max %v", gp.SplitMin, gp.SplitMax)
+		}
+	}
 	return nil
 }
 
@@ -867,6 +1066,75 @@ func stopVariableIndices(opt *types.OptimizationConfig, stopSurface int) map[str
 		}
 	}
 	return out
+}
+
+// applyGroupPowerSamples overwrites the group's element power variables with a
+// group-level draw: the group total is sampled in [min,max] and split between
+// its element variables (a split outside [0,1] gives the elements opposite
+// signs). The other variables keep their independent draw. The values are
+// clamped to each variable's bounds.
+func applyGroupPowerSamples(rng *rand.Rand, samples [][]float64, vars []dls.VariableInfo, active []int, gp *types.SeedGroupPowerConfig) {
+	activePos := make(map[int]int, len(active))
+	for j, vi := range active {
+		activePos[vi] = j
+	}
+	type grp struct {
+		idx    []int
+		lo, hi float64
+	}
+	var groups []grp
+	for _, g := range gp.Groups {
+		var idx []int
+		for _, name := range g.Variables {
+			found := -1
+			for i := range vars {
+				if vars[i].Name == name {
+					found = i
+					break
+				}
+			}
+			if found < 0 {
+				errExitf("Error: optimization.seed.group_power: no variable named %q", name)
+			}
+			if vars[found].Param != "power" {
+				errExitf("Error: optimization.seed.group_power: %q is a %q variable, not a power variable", name, vars[found].Param)
+			}
+			if _, ok := activePos[found]; !ok {
+				errExitf("Error: optimization.seed.group_power: %q is pinned (Min == Max)", name)
+			}
+			idx = append(idx, found)
+		}
+		if len(idx) < 1 || len(idx) > 2 {
+			errExitf("Error: optimization.seed.group_power: each group needs one or two variables (got %d)", len(idx))
+		}
+		groups = append(groups, grp{idx: idx, lo: g.Min, hi: g.Max})
+	}
+	lo, hi := gp.SplitMin, gp.SplitMax
+	if lo == 0 && hi == 0 {
+		lo, hi = -0.5, 1.5
+	}
+	for i := range samples {
+		for _, g := range groups {
+			phi := g.lo + rng.Float64()*(g.hi-g.lo)
+			if len(g.idx) == 1 {
+				samples[i][activePos[g.idx[0]]] = clampPower(vars[g.idx[0]], phi)
+				continue
+			}
+			r := lo + rng.Float64()*(hi-lo)
+			samples[i][activePos[g.idx[0]]] = clampPower(vars[g.idx[0]], phi*r)
+			samples[i][activePos[g.idx[1]]] = clampPower(vars[g.idx[1]], phi*(1-r))
+		}
+	}
+}
+
+func clampPower(v dls.VariableInfo, x float64) float64 {
+	if x < v.Min {
+		return v.Min
+	}
+	if x > v.Max {
+		return v.Max
+	}
+	return x
 }
 
 // subset returns the values of x at the active indices.

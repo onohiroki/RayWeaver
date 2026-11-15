@@ -54,6 +54,14 @@ optimization:
     stop_margin: 1.0         # >1 opens the stop after the EPD repair
     max_track: 350           # 0 disables the track gate
     min_gap: 0.05            # reject a cam solution that closes an airspace
+    group_power:             # optional: sample group totals instead of element powers
+      enabled: true
+      groups:
+        - {variables: [s2_power, s4_power], min: -0.03, max: -0.003}
+        - {variables: [s7_power, s8_power], min: 0.005, max: 0.04}
+        - {variables: [s12_power, s14_power], min: 0.003, max: 0.03}
+      split_min: -0.5        # fraction of the total on the first element
+      split_max: 1.5         # outside [0,1] gives the pair opposite signs
     diversity: 0.15
     seed: 1
     workers: 10
@@ -127,6 +135,12 @@ what the fixed stop delivers.
    repairs, but an edge that is geometrically impossible (below 0.1 mm) is not a
    usable start. The same applies to the document's other constraints
    (distortion, image height, …): they belong to the refinement stage.
+   **Group power sampling** (`seed.group_power`): when enabled, the listed
+   power variables are not drawn independently. Each group's **total** power is
+   drawn in `[min,max]` and split between its one or two element variables by
+   `split`; the cam then only has to solve the intervals for the EFL/focus,
+   instead of inventing a zoom power arrangement. A split outside `[0,1]` lets a
+   front negative group's two elements carry opposite signs.
 5. **Score** — `Σ configWeight · fieldWeight · (spotRMS / 0.01 mm)²` over every
    config and field, measured by the same chief grid `zoom` uses. A score of
    100 is a weighted 0.1 mm spot; lower is better.

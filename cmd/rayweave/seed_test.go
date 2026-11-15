@@ -1,8 +1,10 @@
 package main
 
 import (
+	"math/rand"
 	"testing"
 
+	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -52,5 +54,36 @@ func TestStopDiameter(t *testing.T) {
 	}
 	if got := stopDiameter(surfaces, 9); got != 0 {
 		t.Fatalf("stopDiameter(missing) = %v, want 0", got)
+	}
+}
+
+// TestGroupPowerSamples pins the group-level draw: the two element powers sum
+// to the sampled group total, and a [0,1] split keeps a negative group's pair
+// negative.
+func TestGroupPowerSamples(t *testing.T) {
+	vars := []dls.VariableInfo{
+		{Name: "a", Param: "power", Min: -0.2, Max: 0.2},
+		{Name: "b", Param: "power", Min: -0.2, Max: 0.2},
+	}
+	gp := &types.SeedGroupPowerConfig{
+		Enabled: true,
+		Groups: []types.SeedPowerGroup{{
+			Variables: []string{"a", "b"}, Min: -0.02, Max: -0.01,
+		}},
+		SplitMin: 0, SplitMax: 1,
+	}
+	samples := make([][]float64, 200)
+	for i := range samples {
+		samples[i] = make([]float64, 2)
+	}
+	applyGroupPowerSamples(rand.New(rand.NewSource(1)), samples, vars, []int{0, 1}, gp)
+	for i := range samples {
+		sum := samples[i][0] + samples[i][1]
+		if sum < -0.0201 || sum > -0.0099 {
+			t.Fatalf("sample %d: group sum = %v, want in [-0.02,-0.01]", i, sum)
+		}
+		if samples[i][0] > 0 || samples[i][1] > 0 {
+			t.Fatalf("sample %d: split [0,1] of a negative group gave a positive element: %v", i, samples[i])
+		}
 	}
 }

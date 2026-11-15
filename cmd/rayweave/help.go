@@ -894,6 +894,14 @@ Input YAML — seed section:
       min_edge: 0.1             # geometric edge floor (not the 0.5 mm manufacturing floor)
       max_track: 350
       min_gap: 0.05             # reject a cam solution that closes an airspace
+      group_power:              # optional: sample group totals, not element powers
+        enabled: true
+        groups:
+          - {variables: [s2_power, s4_power], min: -0.03, max: -0.003}
+          - {variables: [s7_power, s8_power], min: 0.005, max: 0.04}
+          - {variables: [s12_power, s14_power], min: 0.003, max: 0.03}
+        split_min: -0.5
+        split_max: 1.5
       diversity: 0.15
       seed: 1
       workers: 10

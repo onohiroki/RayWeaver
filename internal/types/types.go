@@ -1012,6 +1012,23 @@ type SeedConfig struct {
 	// document's manufacturing floor: a value near zero keeps only edges that
 	// are physically possible (a negative edge is not).
 	MinEdge float64 `yaml:"min_edge,omitempty"`
+	// GroupPower replaces the independent sampling of the listed power
+	// variables with a group-level draw: each group's total power is sampled in
+	// [min,max] and split between its element power variables. The cam then
+	// only has to solve the intervals, not invent a zoom power arrangement.
+	GroupPower *SeedGroupPowerConfig `yaml:"group_power,omitempty"`
+	// PowerRepair turns the draw into a first-order solve: before the gates a
+	// small Newton on the three PowerRepairVariables re-solves those element
+	// powers so every config's paraxial EFL hits its target, with the cam
+	// re-solved at each trial. It requires exactly three power variables and
+	// three configs with EFL targets.
+	PowerRepair bool `yaml:"power_repair,omitempty"`
+	// PowerRepairVariables names the three `power` variables the repair
+	// adjusts (one per zoom group, typically the front, middle and rear
+	// element).
+	PowerRepairVariables []string `yaml:"power_repair_variables,omitempty"`
+	// PowerRepairIterations is the Newton iteration cap (default 3).
+	PowerRepairIterations int `yaml:"power_repair_iterations,omitempty"`
 	// MaxTrack rejects a candidate whose total track exceeds this many mm
 	// (0 = no track gate).
 	MaxTrack float64 `yaml:"max_track,omitempty"`
@@ -1026,6 +1043,26 @@ type SeedConfig struct {
 	Seed int64 `yaml:"seed,omitempty"`
 	// Workers is the evaluation worker count (0 = GOMAXPROCS).
 	Workers int `yaml:"workers,omitempty"`
+}
+
+// SeedGroupPowerConfig samples group total powers instead of independent
+// element powers. Each group's total (the sum of its element powers) is drawn
+// in [Min,Max]; the first element takes Split of it and the second the rest.
+// A split outside [0,1] lets the group's two elements carry opposite signs,
+// which a front negative group needs.
+type SeedGroupPowerConfig struct {
+	Enabled  bool             `yaml:"enabled,omitempty"`
+	Groups   []SeedPowerGroup `yaml:"groups,omitempty"`
+	SplitMin float64          `yaml:"split_min,omitempty"`
+	SplitMax float64          `yaml:"split_max,omitempty"`
+}
+
+// SeedPowerGroup is one group of element power variables and the range its
+// total power is sampled in (1/mm).
+type SeedPowerGroup struct {
+	Variables []string `yaml:"variables"`
+	Min       float64  `yaml:"min"`
+	Max       float64  `yaml:"max"`
 }
 
 // SeedMetric is one candidate's value for one config, with the document's
@@ -1086,23 +1123,27 @@ type SeedResult struct {
 // SeedParams records the effective search settings, so a run is reproducible
 // from its output document.
 type SeedParams struct {
-	Space         string  `yaml:"space"`
-	Mode          string  `yaml:"mode"`
-	Samples       int     `yaml:"samples"`
-	TopN          int     `yaml:"top_n"`
-	Jitter        float64 `yaml:"jitter,omitempty"`
-	CoarseRays    int     `yaml:"coarse_rays"`
-	MinThroughput float64 `yaml:"min_throughput"`
-	EFLTolerance  float64 `yaml:"efl_tolerance"`
-	EPDTolerance  float64 `yaml:"epd_tolerance"`
-	StopMargin    float64 `yaml:"stop_margin"`
-	MinEdge       float64 `yaml:"min_edge"`
-	MaxTrack      float64 `yaml:"max_track,omitempty"`
-	MinGap        float64 `yaml:"min_gap"`
-	Diversity     float64 `yaml:"diversity"`
-	Seed          int64   `yaml:"seed"`
-	Workers       int     `yaml:"workers"`
-	CamSolve      bool    `yaml:"cam_solve"`
+	Space                 string                `yaml:"space"`
+	Mode                  string                `yaml:"mode"`
+	Samples               int                   `yaml:"samples"`
+	TopN                  int                   `yaml:"top_n"`
+	Jitter                float64               `yaml:"jitter,omitempty"`
+	CoarseRays            int                   `yaml:"coarse_rays"`
+	MinThroughput         float64               `yaml:"min_throughput"`
+	EFLTolerance          float64               `yaml:"efl_tolerance"`
+	EPDTolerance          float64               `yaml:"epd_tolerance"`
+	StopMargin            float64               `yaml:"stop_margin"`
+	MinEdge               float64               `yaml:"min_edge"`
+	GroupPower            *SeedGroupPowerConfig `yaml:"group_power,omitempty"`
+	PowerRepair           bool                  `yaml:"power_repair,omitempty"`
+	PowerRepairVariables  []string              `yaml:"power_repair_variables,omitempty"`
+	PowerRepairIterations int                   `yaml:"power_repair_iterations,omitempty"`
+	MaxTrack              float64               `yaml:"max_track,omitempty"`
+	MinGap                float64               `yaml:"min_gap"`
+	Diversity             float64               `yaml:"diversity"`
+	Seed                  int64                 `yaml:"seed"`
+	Workers               int                   `yaml:"workers"`
+	CamSolve              bool                  `yaml:"cam_solve"`
 }
 
 // FieldResolution records how one config field declared by image_height was
