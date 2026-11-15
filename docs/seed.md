@@ -55,6 +55,11 @@ optimization:
     max_track: 350           # 0 disables the track gate
     min_gap: 0.05            # reject a cam solution that closes an airspace
     thickness_repair: true   # grow shared element thicknesses to meet min_edge
+    first_order:             # optional: three-group EFL/focus synthesis (experimental)
+      enabled: true
+      iterations: 8
+      focus_surface: 14
+    power_repair: false      # optional: three-power Newton (experimental)
     group_power:             # optional: sample group totals instead of element powers
       enabled: true
       groups:
@@ -149,6 +154,20 @@ what the fixed stop delivers.
    `split`; the cam then only has to solve the intervals for the EFL/focus,
    instead of inventing a zoom power arrangement. A split outside `[0,1]` lets a
    front negative group's two elements carry opposite signs.
+
+   **First-order synthesis** (`seed.first_order`, experimental): the three
+   group total powers are solved for the three configs' EFLs and the
+   `focus_surface` thickness in every config for their focus, with a
+   Levenberg-Marquardt iteration. It needs three `group_power` groups of two
+   power variables, a focus-surface thickness variable per config, and the cam
+   off. The current prototype starts from a random gap/power point and does
+   **not** converge (one paraxial pass per 10 000 in the S-neutral experiment);
+   a closed-form three-group zoom initial solution is the missing step.
+
+   **First-order power repair** (`seed.power_repair`, experimental): a Newton
+   on three named `power` variables, with the cam re-solved at every trial. It
+   did not raise the paraxial rate in the S-neutral experiment and is a
+   diagnostic option, not the synthesis path.
 5. **Score** — `Σ configWeight · fieldWeight · (spotRMS / 0.01 mm)²` over every
    config and field, measured by the same chief grid `zoom` uses. A score of
    100 is a weighted 0.1 mm spot; lower is better.
