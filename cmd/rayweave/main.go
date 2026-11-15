@@ -289,6 +289,8 @@ func main() {
 		runScale(data)
 	case "cam":
 		runCam(data)
+	case "seed":
+		runSeed(data)
 	case "asphere":
 		runAsphere(data)
 	case "psf":

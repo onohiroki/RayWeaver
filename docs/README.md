@@ -21,6 +21,7 @@ system → ray bundle → quantities
 | [paraxial.md](paraxial.md) | `rayweave paraxial` | first-order (paraxial) analysis: EFL, pupils, cardinal points |
 | [zoom.md](zoom.md) | `rayweave zoom` | per-config summary of a multi-config (zoom) system: first order, spot RMS, vignetting |
 | [cam.md](cam.md) | `rayweave cam` | first-order cam solve: the group airspaces per zoom position so every position hits its EFL with the focus on one fixed image plane |
+| [seed.md](seed.md) | `rayweave seed` | random-sampling + top-N initial solutions: cam/stop repair, EFL/EPD/throughput/track gates, diverse top-N by chief-grid spot RMS |
 | [tmm.md](tmm.md) | `rayweave tmm` | thin-film coating analysis (transfer-matrix method) |
 | [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and `auto_aperture` diameters with the dynamic pupil |
 | [plot.md](plot.md) | `rayweave plot` | SVG / PNG cross-section diagrams |

@@ -133,6 +133,15 @@ var cliCases = []cliCase{
 			{"-r", "zoom_summary.configs[0].color.white_back_focal"},
 		}},
 
+	{name: "seed", stdin: "simple-zoom.yaml",
+		steps: [][]string{{"seed", "--samples", "24", "--top-n", "3"}},
+		probes: [][]string{
+			{"-r", "seed_result.sampled"},
+			{"-r", "seed_result.evaluated"},
+			{"-r", "seed_result.params.space"},
+			{"-r", "seed_result.params.mode"},
+		}},
+
 	{name: "scale", stdin: "6elements-init.yaml", steps: [][]string{{"scale", "--efl", "50"}},
 		probes: [][]string{
 			{"-r", "scale.efl"},

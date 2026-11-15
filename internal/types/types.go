@@ -965,6 +965,122 @@ type OptimizationConfig struct {
 	// optimised at the closest reachable angle instead, and this is the record
 	// that says so. Fields declared by angle need no resolution and are omitted.
 	FieldResolution []FieldResolution `yaml:"field_resolution,omitempty"`
+	// Seed configures `rayweave seed`, the random-sampling + top-N initial
+	// solution search. It samples the declared optimisation variables, repairs
+	// each sample with the document's cam airspaces and per-config stop
+	// diameters, gates it on the EFL/EPD targets, throughput and total track,
+	// and ranks the survivors by the chief-grid spot RMS. It never runs DLS.
+	Seed *SeedConfig `yaml:"seed,omitempty"`
+}
+
+// SeedConfig configures `rayweave seed` (the optimization.seed YAML section).
+// Every field is optional; CLI flags override the YAML value and the effective
+// value is written back into this section.
+type SeedConfig struct {
+	// Samples is the number of random variable vectors to draw.
+	Samples int `yaml:"samples,omitempty"`
+	// TopN is the number of diverse candidates to keep and report.
+	TopN int `yaml:"top_n,omitempty"`
+	// Mode is the sampling distribution: "uniform" (default) or "lhs"
+	// (Latin hypercube, one sample per stratum of every variable).
+	Mode string `yaml:"mode,omitempty"`
+	// Space selects the sampling box: "bounds" (default) samples the declared
+	// variable min/max, "jitter" samples the nominal (current) value inside
+	// ±Jitter·(max−min), still clamped to [min,max].
+	Space string `yaml:"space,omitempty"`
+	// Jitter is the half-width of the jitter box as a fraction of the variable
+	// range (default 0.3). Only used when Space is "jitter".
+	Jitter float64 `yaml:"jitter,omitempty"`
+	// CoarseRays is the pupil-grid ray count of the throughput gate and of the
+	// spot score (default 16). The full candidate is re-measured by `zoom`
+	// after the search.
+	CoarseRays int `yaml:"coarse_rays,omitempty"`
+	// MinThroughput is the smallest surviving fraction any field of any config
+	// may have (default 0.9).
+	MinThroughput float64 `yaml:"min_throughput,omitempty"`
+	// EFLTolerance is the relative EFL error a sample may have (default 0.01).
+	EFLTolerance float64 `yaml:"efl_tolerance,omitempty"`
+	// EPDTolerance is the relative entrance-pupil-diameter error a sample may
+	// have (default 0.05): a seed is a start, and the stop diameter is a
+	// first-order repair, so a few percent of f/# error is acceptable.
+	EPDTolerance float64 `yaml:"epd_tolerance,omitempty"`
+	// MaxTrack rejects a candidate whose total track exceeds this many mm
+	// (0 = no track gate).
+	MaxTrack float64 `yaml:"max_track,omitempty"`
+	// MinGap is the smallest air/glass thickness a seed may have before the
+	// image plane (default 0.05 mm). It rejects the degenerate cam solution
+	// where two surfaces are driven to zero separation.
+	MinGap float64 `yaml:"min_gap,omitempty"`
+	// Diversity is the minimum distance two kept candidates must have in the
+	// combined normalised variable / element-power metric (default 0.15).
+	Diversity float64 `yaml:"diversity,omitempty"`
+	// Seed seeds the deterministic sampler (default 1).
+	Seed int64 `yaml:"seed,omitempty"`
+	// Workers is the evaluation worker count (0 = GOMAXPROCS).
+	Workers int `yaml:"workers,omitempty"`
+}
+
+// SeedMetric is one candidate's value for one config, with the document's
+// target and the signed residual when the document declares one.
+type SeedMetric struct {
+	Config   string  `yaml:"config"`
+	Value    float64 `yaml:"value"`
+	Target   float64 `yaml:"target,omitempty"`
+	Residual float64 `yaml:"residual,omitempty"`
+}
+
+// SeedCandidate is one kept seed. The full prescription is written to File
+// when --save is given, and the best candidate is also written back into the
+// output document's configs[].surfaces.
+type SeedCandidate struct {
+	Index         int              `yaml:"index"`
+	SampleIndex   int              `yaml:"sample_index"`
+	Score         float64          `yaml:"score"`
+	PowerPattern  string           `yaml:"power_pattern,omitempty"`
+	File          string           `yaml:"file,omitempty"`
+	EFL           []SeedMetric     `yaml:"efl,omitempty"`
+	EPD           []SeedMetric     `yaml:"epd,omitempty"`
+	Track         []SeedMetric     `yaml:"track,omitempty"`
+	ThroughputMin float64          `yaml:"throughput_min"`
+	MaxSpotRMS    float64          `yaml:"max_spot_rms,omitempty"`
+	Variables     []GlobalVarState `yaml:"variables"`
+	Features      []ConfigFeatures `yaml:"features,omitempty"`
+}
+
+// SeedResult is the report written by `rayweave seed` (the seed_result YAML
+// section). Sampled counts the drawn vectors, Evaluated the ones whose gates
+// and score were computed, Feasible the ones that passed every gate, and Kept
+// the diverse candidates in Candidates.
+type SeedResult struct {
+	Sampled            int             `yaml:"sampled"`
+	Evaluated          int             `yaml:"evaluated"`
+	Feasible           int             `yaml:"feasible"`
+	Kept               int             `yaml:"kept"`
+	BestIndex          int             `yaml:"best_index"`
+	FirstFeasibleIndex int             `yaml:"first_feasible_index"`
+	Rejected           map[string]int  `yaml:"rejected,omitempty"`
+	Params             SeedParams      `yaml:"params"`
+	Candidates         []SeedCandidate `yaml:"candidates"`
+}
+
+// SeedParams records the effective search settings, so a run is reproducible
+// from its output document.
+type SeedParams struct {
+	Space         string  `yaml:"space"`
+	Mode          string  `yaml:"mode"`
+	Samples       int     `yaml:"samples"`
+	TopN          int     `yaml:"top_n"`
+	Jitter        float64 `yaml:"jitter,omitempty"`
+	CoarseRays    int     `yaml:"coarse_rays"`
+	MinThroughput float64 `yaml:"min_throughput"`
+	EFLTolerance  float64 `yaml:"efl_tolerance"`
+	EPDTolerance  float64 `yaml:"epd_tolerance"`
+	MaxTrack      float64 `yaml:"max_track,omitempty"`
+	MinGap        float64 `yaml:"min_gap"`
+	Diversity     float64 `yaml:"diversity"`
+	Seed          int64   `yaml:"seed"`
+	Workers       int     `yaml:"workers"`
+	CamSolve      bool    `yaml:"cam_solve"`
 }
 
 // FieldResolution records how one config field declared by image_height was
@@ -3060,6 +3176,7 @@ type Output struct {
 	Vignetting       *VignettingResult       `yaml:"vignetting_result,omitempty"`
 	ZoomSummary      *ZoomSummary            `yaml:"zoom_summary,omitempty"`
 	CamResult        *CamResult              `yaml:"cam_result,omitempty"`
+	SeedResult       *SeedResult             `yaml:"seed_result,omitempty"`
 	AsphereResult    *AsphereCandidateResult `yaml:"asphere_candidate_result,omitempty"`
 	PsfResults       []PSFResult             `yaml:"psf_results,omitempty"`
 	FocusComparison  *FocusComparison        `yaml:"focus_comparison,omitempty"`

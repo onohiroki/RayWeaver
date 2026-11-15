@@ -836,6 +836,70 @@ Example:
   rayweave cam < zoom.yaml | rayweave zoom | rayweave query --each
       'zoom_summary.configs[]:id,focal_length,image_plane_z'
 `)
+	case "seed":
+		printHelpText(`Usage: rayweave seed [--samples N] [--top-n N] [--mode uniform|lhs]
+                    [--space bounds|jitter] [--jitter F] [--coarse-rays N]
+                    [--min-throughput R] [--max-track MM] [--diversity D]
+                    [--seed N] [--workers N] [--save FILE] [--verbose]
+                    [--glass-dir DIR] < system.yaml
+
+Random-sampling + top-N initial-solution search for a multi-config (zoom)
+system. Draws variable vectors from the declared min/max bounds, repairs each
+one with the document's cam airspaces and per-config stop diameters, and gates
+it on the first-order EFL/EPD targets, a throughput floor and a total-track cap.
+Survivors are ranked by the same chief-grid spot RMS the zoom command reports; the seed
+gates ignore edge thickness (a thin edge is a manufacturability constraint that
+optimize repairs, not a ray-passage failure). It never runs DLS: the output is
+a set of starts for optimize/escape, and the best candidate is also written into
+configs[].surfaces. The report is a seed_result section.
+
+Options:
+  --samples N          number of variable vectors to draw
+                       (default: optimization.seed.samples, else 1000)
+  --top-n N            diverse candidates to keep (default: seed.top_n, else 10)
+  --mode uniform|lhs   sampling distribution (default: seed.mode, else uniform)
+  --space bounds|jitter  sampling box: the declared min/max (default) or the
+                       nominal value ±jitter×(max-min), clamped to the bounds
+  --jitter F           jitter half-width as a fraction of the range (default 0.3)
+  --coarse-rays N      pupil-grid rays for the throughput gate and the optical
+                       score (default: seed.coarse_rays, else 16)
+  --min-throughput R   smallest surviving field fraction (default 0.9)
+  --max-track MM       reject candidates with a total track above MM (0 = off)
+  --diversity D        minimum normalised distance between kept candidates
+                       (default 0.15; 0 disables the diversity filter)
+  --seed N             deterministic sampler seed (default 1)
+  --workers N          evaluation workers (default GOMAXPROCS)
+  --save FILE          save each kept candidate to FILE0.yaml, FILE1.yaml, ...
+  --verbose            print a search summary to stderr
+  --glass-dir DIR      AGF glass catalog directory
+
+Input YAML — seed section:
+  optimization:
+    cam_solve: true              # required for the zoom linkage
+    seed:
+      samples: 10000
+      top_n: 10
+      mode: uniform              # uniform | lhs
+      space: bounds              # bounds | jitter
+      coarse_rays: 16
+      min_throughput: 0.9
+      efl_tolerance: 0.01       # relative EFL error a sample may have
+      epd_tolerance: 0.05       # relative EPD error a sample may have
+      max_track: 350
+      min_gap: 0.05             # reject a cam solution that closes an airspace
+      diversity: 0.15
+      seed: 1
+      workers: 10
+  cam:
+    surfaces: [4, 12]            # the zoom airspaces the repair solves
+    targets: [{config: wide, efl: 34.32}, ...]
+    image_plane: 15
+    hold_image_plane: true
+
+Example:
+  rayweave seed --samples 10000 --top-n 10 --save seed < zoom.yaml > seed.yaml
+  rayweave zoom < seed0.yaml
+`)
 	case "asphere":
 		fmt.Print(`Usage: rayweave asphere [--t-bins 8] [--pupil-samples 21] [--top-k 3] [--sag-scale 0.2] < system.yaml
 

@@ -1,0 +1,6 @@
+exit: 0
+stderr:
+probe -r seed_result.sampled: 24
+probe -r seed_result.evaluated: 24
+probe -r seed_result.params.space: bounds
+probe -r seed_result.params.mode: uniform
