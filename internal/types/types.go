@@ -1039,6 +1039,13 @@ type SeedConfig struct {
 	PowerRepairVariables []string `yaml:"power_repair_variables,omitempty"`
 	// PowerRepairIterations is the Newton iteration cap (default 3).
 	PowerRepairIterations int `yaml:"power_repair_iterations,omitempty"`
+	// ChiefFit keeps the sampled beam inside the declared clear apertures.
+	// After the cam the repair scales the front group's power variables and
+	// re-solves the cam, keeping the scaling that minimises the largest
+	// beam-extent-to-clear-aperture ratio. A stronger front group bends the
+	// off-axis chief ray back towards the axis, which is what a zoom needs at
+	// the wide end; without it the corner field is clipped a group downstream.
+	ChiefFit *SeedChiefFitConfig `yaml:"chief_fit,omitempty"`
 	// MaxTrack rejects a candidate whose total track exceeds this many mm
 	// (0 = no track gate).
 	MaxTrack float64 `yaml:"max_track,omitempty"`
@@ -1075,6 +1082,31 @@ type SeedGroupPowerConfig struct {
 	Groups   []SeedPowerGroup `yaml:"groups,omitempty"`
 	SplitMin float64          `yaml:"split_min,omitempty"`
 	SplitMax float64          `yaml:"split_max,omitempty"`
+}
+
+// SeedChiefFitConfig keeps the sampled beam inside the declared clear
+// apertures. After the cam the repair scales the named power variables and
+// re-solves the cam, keeping the scaling that minimises the largest
+// beam-extent-to-clear-aperture ratio. A stronger front group bends the
+// off-axis chief ray back towards the axis, which is what a zoom needs at the
+// wide end; without it the corner field is clipped a group downstream.
+type SeedChiefFitConfig struct {
+	Enabled bool `yaml:"enabled,omitempty"`
+	// Surfaces limits the measurement to these surface IDs (empty = every
+	// powered surface except the stop and the reference/image surface).
+	Surfaces []int `yaml:"surfaces,omitempty"`
+	// MaxRatio is the largest allowed beam extent divided by the clear radius
+	// (default 1.0).
+	MaxRatio float64 `yaml:"max_ratio,omitempty"`
+	// Group names the power variables to scale (default: the first group of
+	// group_power).
+	Group []string `yaml:"group,omitempty"`
+	// ScaleSteps are the multipliers tried on the group powers (default
+	// 1.15, 1.35, 1.6, 2.0).
+	ScaleSteps []float64 `yaml:"scale_steps,omitempty"`
+	// Rays is the pupil-grid ray count used for the envelope measurement
+	// (default 12).
+	Rays int `yaml:"rays,omitempty"`
 }
 
 // SeedPowerGroup is one group of element power variables and the range its

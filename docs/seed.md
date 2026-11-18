@@ -60,6 +60,12 @@ optimization:
       iterations: 8
       focus_surface: 14
     power_repair: false      # optional: three-power Newton (experimental)
+    chief_fit:               # optional: keep the beam inside the clear apertures
+      enabled: true
+      max_ratio: 0.9         # beam extent / clear radius a fit must reach
+      group: [s2_power, s4_power]   # default: group_power.groups[0]
+      scale_steps: [1.2, 1.5, 1.9, 2.4]
+      rays: 8
     group_power:             # optional: sample group totals instead of element powers
       enabled: true
       groups:
@@ -163,6 +169,21 @@ what the fixed stop delivers.
    off. The current prototype starts from a random gap/power point and does
    **not** converge (one paraxial pass per 10 000 in the S-neutral experiment);
    a closed-form three-group zoom initial solution is the missing step.
+
+   **Chief-ray / aperture fit** (`seed.chief_fit`): after the cam, the repair
+   scales the named `power` variables (the front group, by default
+   `group_power.groups[0]`) and re-solves the cam, keeping the scaling that
+   minimises the largest **beam extent / clear radius** over every lens surface.
+   The measurement is the traced beam envelope (`chief.BeamEnvelope`), not the
+   chief ray alone, and a trial is discarded when it closes a cam airspace below
+   `min_gap` or moves a paraxial EFL outside `efl_tolerance`. A stronger front
+   group bends the off-axis chief ray towards the axis before the beam reaches
+   the middle of the barrel, which is what a wide-to-tele zoom needs at its wide
+   end; without it the corner field is clipped a group downstream of the stop.
+   The fit costs 4-8 cam + envelope evaluations per paraxial survivor, so it is
+   the most expensive seed option (tens of ms per sample). It needs the front
+   group's `power` variables to have room above the sampled range, otherwise
+   `clamp` stops the scaling at the variable maximum.
 
    **First-order power repair** (`seed.power_repair`, experimental): a Newton
    on three named `power` variables, with the cam re-solved at every trial. It

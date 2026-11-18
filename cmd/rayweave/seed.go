@@ -17,7 +17,9 @@ import (
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/seed"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -193,6 +195,42 @@ func runSeed(data []byte) {
 		}
 	}
 
+	// chief_fit: after the cam, scale the named group powers and re-solve the
+	// cam, keeping the scaling that brings the beam closest to the declared
+	// clear apertures. This is the repair that makes the wide end pass its own
+	// front group: a stronger front group bends the off-axis chief ray towards
+	// the axis before it reaches the middle of the barrel.
+	var chiefFitCfg *types.SeedChiefFitConfig
+	var chiefFitIdx []int
+	var chiefFitBnds []seed.Bounds
+	if sc.ChiefFit != nil && sc.ChiefFit.Enabled {
+		chiefFitCfg = sc.ChiefFit
+		names := sc.ChiefFit.Group
+		if len(names) == 0 && sc.GroupPower != nil && len(sc.GroupPower.Groups) > 0 {
+			names = sc.GroupPower.Groups[0].Variables
+		}
+		if len(names) == 0 {
+			errExitf("Error: optimization.seed.chief_fit needs group variables (set group:, or group_power.groups[0])")
+		}
+		for _, name := range names {
+			found := -1
+			for i := range vars {
+				if vars[i].Name == name {
+					found = i
+					break
+				}
+			}
+			if found < 0 {
+				errExitf("Error: optimization.seed.chief_fit: no variable named %q", name)
+			}
+			if vars[found].Param != "power" {
+				errExitf("Error: optimization.seed.chief_fit: %q is a %q variable, not a power variable", name, vars[found].Param)
+			}
+			chiefFitIdx = append(chiefFitIdx, found)
+			chiefFitBnds = append(chiefFitBnds, seed.Bounds{Min: vars[found].Min, Max: vars[found].Max})
+		}
+	}
+
 	thicknessVars := make(map[int]thicknessVar)
 	if sc.ThicknessRepair {
 		for i := range input.Optimization.SharedVariables {
@@ -326,6 +364,13 @@ func runSeed(data []byte) {
 		powerRepairBnds:  powerBnds,
 		powerRepairIter:  sc.PowerRepairIterations,
 		powerRepairStep:  1e-4,
+		chiefFit:         chiefFitCfg != nil,
+		chiefFitIdx:      chiefFitIdx,
+		chiefFitBnds:     chiefFitBnds,
+		chiefFitSurfaces: chiefFitSurfaces(chiefFitCfg),
+		chiefFitRatio:    chiefFitRatio(chiefFitCfg),
+		chiefFitSteps:    chiefFitSteps(chiefFitCfg),
+		chiefFitRays:     chiefFitRays(chiefFitCfg),
 	}
 	for ci := range configs {
 		for si := range configs[ci].Surfaces {
@@ -345,80 +390,92 @@ func runSeed(data []byte) {
 	}
 
 	rng := rand.New(rand.NewSource(sc.Seed))
-	samples := seed.Sample(rng, bounds, subset(x0, active), sc.Samples, sc.Mode, sc.Space, sc.Jitter)
-	if gp := sc.GroupPower; gp != nil && gp.Enabled {
-		applyGroupPowerSamples(rng, samples, vars, active, gp)
-	}
-
-	results := make([]sampleResult, len(samples))
+	// The group-power prior draws from its own stream so a batch boundary never
+	// changes the values (the generic stream is consumed in the same order as a
+	// single pass).
+	groupRng := rand.New(rand.NewSource(sc.Seed ^ 0x5eed5eed))
 	workers := sc.Workers
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
-	if workers > len(samples) {
-		workers = len(samples)
-	}
 	if workers < 1 {
 		workers = 1
 	}
-
-	var wg sync.WaitGroup
-	next := make(chan int)
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			opt := factory()
-			for idx := range next {
-				x := scatter(x0, active, samples[idx])
-				cand, stage, reason := evaluateSeedSample(opt, x, ctx)
-				cand.Index = idx
-				results[idx] = sampleResult{index: idx, cand: cand, stage: stage, ok: stage >= 4, reason: reason}
-			}
-		}()
-	}
-	for i := range samples {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
-
-	// Collect in sample order so the held set and its tie-breaks are
-	// independent of the worker count.
+	// Evaluate in batches: a 1e8-sample run must not hold every vector and
+	// result in memory (that was ~9 GB of samples alone).
+	const batchCap = 200000
 	collector := seed.NewCollector(maxInt(sc.TopN*20, 200))
 	rejected := make(map[string]int)
 	evaluated, feasible := 0, 0
 	firstFeasible := -1
 	funnel := types.SeedFunnel{}
-	for i := range results {
-		if results[i].reason != "" {
-			rejected[results[i].reason]++
+	for start := 0; start < sc.Samples; start += batchCap {
+		n := sc.Samples - start
+		if n > batchCap {
+			n = batchCap
 		}
-		if results[i].stage >= 1 {
-			funnel.Geometry++
+		samples := seed.Sample(rng, bounds, subset(x0, active), n, sc.Mode, sc.Space, sc.Jitter)
+		if gp := sc.GroupPower; gp != nil && gp.Enabled {
+			applyGroupPowerSamples(groupRng, samples, vars, active, gp)
 		}
-		if results[i].stage >= 2 {
-			funnel.Paraxial++
+		results := make([]sampleResult, n)
+		batchWorkers := workers
+		if batchWorkers > n {
+			batchWorkers = n
 		}
-		if results[i].stage >= 3 {
-			funnel.Throughput++
+		var wg sync.WaitGroup
+		next := make(chan int)
+		for w := 0; w < batchWorkers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				opt := factory()
+				for idx := range next {
+					x := scatter(x0, active, samples[idx])
+					cand, stage, reason := evaluateSeedSample(opt, x, ctx)
+					cand.Index = start + idx
+					results[idx] = sampleResult{index: start + idx, cand: cand, stage: stage, ok: stage >= 4, reason: reason}
+				}
+			}()
 		}
-		if results[i].ok {
-			funnel.Feasible++
-			feasible++
-			if firstFeasible < 0 {
-				firstFeasible = i
+		for i := 0; i < n; i++ {
+			next <- i
+		}
+		close(next)
+		wg.Wait()
+
+		// Collect in global sample order so the held set and its tie-breaks are
+		// independent of the worker count and the batch size.
+		for i := range results {
+			if results[i].reason != "" {
+				rejected[results[i].reason]++
 			}
-			collector.Add(results[i].cand)
+			if results[i].stage >= 1 {
+				funnel.Geometry++
+			}
+			if results[i].stage >= 2 {
+				funnel.Paraxial++
+			}
+			if results[i].stage >= 3 {
+				funnel.Throughput++
+			}
+			if results[i].ok {
+				funnel.Feasible++
+				feasible++
+				if firstFeasible < 0 {
+					firstFeasible = start + i
+				}
+				collector.Add(results[i].cand)
+			}
+			evaluated++
 		}
-		evaluated++
 	}
 
 	selected := seed.SelectDiverse(collector.Items(), sc.TopN, sc.Diversity, scales)
 
 	template := factory()
 	result := types.SeedResult{
-		Sampled:            len(samples),
+		Sampled:            sc.Samples,
 		Evaluated:          evaluated,
 		Feasible:           feasible,
 		Kept:               len(selected),
@@ -472,7 +529,7 @@ func runSeed(data []byte) {
 	writeYAML(&output)
 
 	if opts.Bool("verbose") {
-		reportSeed(result, len(samples), len(results))
+		reportSeed(result, sc.Samples, evaluated)
 	}
 }
 
@@ -521,6 +578,15 @@ type seedContext struct {
 	powerRepairBnds []seed.Bounds
 	powerRepairIter int
 	powerRepairStep float64
+	// chiefFit scales the front group powers so the sampled beam fits the
+	// declared clear apertures (see SeedChiefFitConfig).
+	chiefFit         bool
+	chiefFitIdx      []int
+	chiefFitBnds     []seed.Bounds
+	chiefFitSurfaces []int
+	chiefFitRatio    float64
+	chiefFitSteps    []float64
+	chiefFitRays     int
 	// hasAutoAperture reports that at least one lens surface is auto_aperture;
 	// the evaluator then sizes the clear apertures to the sampled beam before
 	// tracing the throughput grid, so a random layout is not rejected by the
@@ -582,6 +648,162 @@ const seedSpotScale = 0.01
 // put each position on its EFL target and focus, and the per-config stop
 // diameters put the entrance pupil on its target. Both are first-order, so a
 // sample that is still rejected after them is genuinely not a usable start.
+// chiefFitSurfaces / chiefFitRatio / chiefFitSteps / chiefFitRays are the
+// documented defaults of optimization.seed.chief_fit.
+func chiefFitSurfaces(cfg *types.SeedChiefFitConfig) []int {
+	if cfg == nil {
+		return nil
+	}
+	return cfg.Surfaces
+}
+
+func chiefFitRatio(cfg *types.SeedChiefFitConfig) float64 {
+	if cfg != nil && cfg.MaxRatio > 0 {
+		return cfg.MaxRatio
+	}
+	return 1.0
+}
+
+func chiefFitSteps(cfg *types.SeedChiefFitConfig) []float64 {
+	if cfg != nil && len(cfg.ScaleSteps) > 0 {
+		return cfg.ScaleSteps
+	}
+	return []float64{1.15, 1.35, 1.6, 2.0}
+}
+
+func chiefFitRays(cfg *types.SeedChiefFitConfig) int {
+	if cfg != nil && cfg.Rays > 0 {
+		return cfg.Rays
+	}
+	return 12
+}
+
+func seedContainsInt(xs []int, v int) bool {
+	for _, x := range xs {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// apertureFitRatio returns the largest beam extent divided by the clear radius
+// over the lens surfaces of every config: 1.0 means the beam exactly fills the
+// declared aperture, >1 means it is clipped.
+func apertureFitRatio(opt *optimize.Optimizer, x []float64, ctx *seedContext) float64 {
+	geo, _ := opt.FinalConfigs(x)
+	worst := 0.0
+	for ci := range ctx.configs {
+		cfg := &ctx.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			return math.Inf(1)
+		}
+		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
+		// A scaling that closes the cam airspaces is not a fit either: a
+		// stronger front group should let the cam keep the variator open, and
+		// a scaling that only works with a shut barrel is useless.
+		for i := range surfaces {
+			if surfaces[i].Thickness < -1e-9 {
+				return math.Inf(1)
+			}
+			if i < len(surfaces)-1 && surfaces[i].Thickness < ctx.minGap {
+				return math.Inf(1)
+			}
+		}
+		// A scaling that breaks the EFL target is not a fit: the cam can only
+		// restore the EFL by moving the gaps, and past a point it cannot.
+		if t := ctx.eflTargets[cfg.ID]; t > 0 {
+			pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+			if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) || math.Abs(math.Abs(pr.FocalLength)-t) > ctx.eflTol*t {
+				return math.Inf(1)
+			}
+		}
+		results := chief.DetermineChiefRaysGridMode(
+			sys, fieldDefsFromItems(cfg.Fields), ctx.refSurface, ctx.chiefFitRays,
+			ctx.gc, ctx.pol, ctx.wavelength, false, ctx.gridType, nil, nil,
+			wavelengthValues(cfg.Wavelengths), ctx.pupilModel,
+			ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+		)
+		if len(results) == 0 {
+			return math.Inf(1)
+		}
+		surface.Precompute(surfaces)
+		path := dls.BuildPath(surfaces)
+		env := chief.BeamEnvelope(results, ray.NewEngine(ctx.gc, nil), surfaces, path, ctx.wavelength, ctx.pol)
+		for i := range surfaces {
+			s := &surfaces[i]
+			if s.ID == ctx.refSurface || s.ID == ctx.stopSurface || s.Diameter <= 0 {
+				continue
+			}
+			if len(ctx.chiefFitSurfaces) > 0 && !seedContainsInt(ctx.chiefFitSurfaces, s.ID) {
+				continue
+			}
+			if e := env[s.ID]; e > 0 {
+				if r := e / (s.Diameter / 2); r > worst {
+					worst = r
+				}
+			}
+		}
+	}
+	return worst
+}
+
+// fitChiefRays scales the group powers named by chief_fit and keeps the
+// scaling whose beam fits the clear apertures best. The cam is re-solved at
+// every trial, so the EFL target still holds; only the front group's strength
+// (and the gaps the cam picks around it) changes. A stronger front group bends
+// the off-axis chief ray towards the axis before the beam reaches the middle
+// of the barrel, which is where a flat-plate zoom is otherwise clipped.
+func fitChiefRays(opt *optimize.Optimizer, x []float64, ctx *seedContext) {
+	if len(ctx.chiefFitIdx) == 0 {
+		return
+	}
+	best := apertureFitRatio(opt, x, ctx)
+	if best <= ctx.chiefFitRatio {
+		return
+	}
+	base := append([]float64(nil), x...)
+	bestK := 1.0
+	for _, k := range ctx.chiefFitSteps {
+		copy(x, base)
+		for j, idx := range ctx.chiefFitIdx {
+			v := base[idx] * k
+			if j < len(ctx.chiefFitBnds) {
+				if v < ctx.chiefFitBnds[j].Min {
+					v = ctx.chiefFitBnds[j].Min
+				}
+				if v > ctx.chiefFitBnds[j].Max {
+					v = ctx.chiefFitBnds[j].Max
+				}
+			}
+			x[idx] = v
+		}
+		r := apertureFitRatio(opt, x, ctx)
+		if r < best {
+			best, bestK = r, k
+		}
+		if r <= ctx.chiefFitRatio {
+			break
+		}
+	}
+	copy(x, base)
+	if bestK != 1.0 {
+		for j, idx := range ctx.chiefFitIdx {
+			v := base[idx] * bestK
+			if j < len(ctx.chiefFitBnds) {
+				if v < ctx.chiefFitBnds[j].Min {
+					v = ctx.chiefFitBnds[j].Min
+				}
+				if v > ctx.chiefFitBnds[j].Max {
+					v = ctx.chiefFitBnds[j].Max
+				}
+			}
+			x[idx] = v
+		}
+	}
+}
+
 func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) (seed.Candidate, int, string) {
 	if ctx.firstOrder && len(ctx.firstOrderGroups) == 3 {
 		repairFirstOrderGroups(opt, x, ctx)
@@ -593,6 +815,9 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 	}
 	if ctx.thicknessRepair {
 		repairThickness(opt, x, ctx)
+	}
+	if ctx.chiefFit {
+		fitChiefRays(opt, x, ctx)
 	}
 	geo, _ := opt.FinalConfigs(x)
 
