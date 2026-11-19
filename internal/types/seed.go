@@ -1,0 +1,181 @@
+package types
+
+// SeedConfig configures `rayweave seed`, the Sobol + element-power clustering
+// initial-solution search (the optimization.seed YAML section). Every field is
+// optional; CLI flags override the YAML value and the effective value is
+// written back into this section.
+type SeedConfig struct {
+	// Samples is the number of variable vectors to draw.
+	Samples int `yaml:"samples,omitempty"`
+	// TopN is the number of diverse seeds to keep.
+	TopN int `yaml:"top_n,omitempty"`
+	// Mode selects the sampler: "sobol" (default), "uniform" or "lhs".
+	Mode string `yaml:"mode,omitempty"`
+	// Space is the sampling box: "bounds" (default) or "jitter".
+	Space string `yaml:"space,omitempty"`
+	// Jitter is the half-width as a fraction of the variable range when Space
+	// is "jitter" (default 0.3).
+	Jitter float64 `yaml:"jitter,omitempty"`
+	// Scramble selects the Sobol digital shift. It is not a random-number
+	// seed: the same value reproduces the same points, and 0 leaves the
+	// sequence unscrambled (the first point is the box corner).
+	Scramble *int64 `yaml:"scramble,omitempty"`
+	// CoarseRays is the pupil-grid ray count used for the throughput gate and
+	// the spot score.
+	CoarseRays int `yaml:"coarse_rays,omitempty"`
+	// MinThroughput rejects a candidate when any field keeps less than this
+	// fraction of its prescribed pupil (0 disables the gate).
+	MinThroughput float64 `yaml:"min_throughput,omitempty"`
+	// EFLTolerance is the relative EFL error a candidate may have.
+	EFLTolerance float64 `yaml:"efl_tolerance,omitempty"`
+	// EPDTolerance is the relative entrance-pupil-diameter error a candidate
+	// may have.
+	EPDTolerance float64 `yaml:"epd_tolerance,omitempty"`
+	// StopMargin multiplies the EPD-repaired stop diameter (>1 opens the stop
+	// at the cost of a slower f/#).
+	StopMargin float64 `yaml:"stop_margin,omitempty"`
+	// MaxTrack rejects a candidate whose total track exceeds this many mm
+	// (0 = no track gate).
+	MaxTrack float64 `yaml:"max_track,omitempty"`
+	// MinGap rejects a sample whose cam closed an airspace below this value.
+	MinGap float64 `yaml:"min_gap,omitempty"`
+	// MinEdge is the geometric glass-edge floor of the gate (0 = 0.1 mm).
+	MinEdge float64 `yaml:"min_edge,omitempty"`
+	// MaxPoints caps the feasible set that is clustered and stored (the best
+	// candidates by score are kept).
+	MaxPoints int `yaml:"max_points,omitempty"`
+	// Cluster configures the family detection (nil = enabled with defaults).
+	Cluster *SeedClusterConfig `yaml:"cluster,omitempty"`
+	// Workers is the evaluation worker count (0 = GOMAXPROCS).
+	Workers int `yaml:"workers,omitempty"`
+}
+
+// SeedClusterConfig configures HDBSCAN over the wide-config element powers.
+type SeedClusterConfig struct {
+	// Enabled turns clustering on (default true). With clustering off the
+	// candidates are ranked by score only.
+	Enabled *bool `yaml:"enabled,omitempty"`
+	// MinClusterSize is the smallest group that counts as a family (default:
+	// max(5, 2% of the feasible set)).
+	MinClusterSize int `yaml:"min_cluster_size,omitempty"`
+	// MinSamples is the neighbourhood size for the core distance (default:
+	// MinClusterSize).
+	MinSamples int `yaml:"min_samples,omitempty"`
+	// Epsilon follows HDBSCAN's cluster_selection_epsilon: a family whose
+	// separation from its parent level is below epsilon is merged upward
+	// (0 = no merge).
+	Epsilon float64 `yaml:"epsilon,omitempty"`
+	// AllowSingleCluster returns one family when the feasible set is a single
+	// dense group (default true).
+	AllowSingleCluster *bool `yaml:"allow_single_cluster,omitempty"`
+	// Whitening normalises every power dimension by its spread across the
+	// feasible set (default true).
+	Whitening *bool `yaml:"whitening,omitempty"`
+	// Config selects the config whose element powers form the fingerprint; the
+	// default is the wide end (smallest |EFL| target).
+	Config string `yaml:"config,omitempty"`
+	// PatternWeight is the distance added when two solutions have different
+	// element-power sign patterns (default 0.5).
+	PatternWeight float64 `yaml:"pattern_weight,omitempty"`
+}
+
+// SeedResult is the `seed_result` section appended by `rayweave seed`.
+type SeedResult struct {
+	Sampled            int             `yaml:"sampled"`
+	Evaluated          int             `yaml:"evaluated"`
+	Feasible           int             `yaml:"feasible"`
+	Kept               int             `yaml:"kept"`
+	BestIndex          int             `yaml:"best_index"`
+	FirstFeasibleIndex int             `yaml:"first_feasible_index"`
+	CandidateCount     int             `yaml:"candidate_count"`
+	Funnel             SeedFunnel      `yaml:"funnel"`
+	Rejected           map[string]int  `yaml:"rejected,omitempty"`
+	Params             SeedParams      `yaml:"params"`
+	Clusters           []SeedCluster   `yaml:"clusters,omitempty"`
+	Noise              int             `yaml:"noise"`
+	Candidates         []SeedCandidate `yaml:"candidates"`
+}
+
+// SeedFunnel counts how many samples reached each gate stage.
+type SeedFunnel struct {
+	Geometry   int `yaml:"geometry"`
+	Paraxial   int `yaml:"paraxial"`
+	Throughput int `yaml:"throughput"`
+	Feasible   int `yaml:"feasible"`
+}
+
+// SeedParams records the effective settings of a run.
+type SeedParams struct {
+	Space              string  `yaml:"space"`
+	Mode               string  `yaml:"mode"`
+	Samples            int     `yaml:"samples"`
+	TopN               int     `yaml:"top_n"`
+	Scramble           int64   `yaml:"scramble"`
+	CoarseRays         int     `yaml:"coarse_rays"`
+	MinThroughput      float64 `yaml:"min_throughput"`
+	EFLTolerance       float64 `yaml:"efl_tolerance"`
+	EPDTolerance       float64 `yaml:"epd_tolerance"`
+	StopMargin         float64 `yaml:"stop_margin"`
+	MaxTrack           float64 `yaml:"max_track"`
+	MinGap             float64 `yaml:"min_gap"`
+	MinEdge            float64 `yaml:"min_edge"`
+	MaxPoints          int     `yaml:"max_points"`
+	Cluster            bool    `yaml:"cluster"`
+	MinClusterSize     int     `yaml:"min_cluster_size"`
+	MinSamples         int     `yaml:"min_samples"`
+	ClusterEpsilon     float64 `yaml:"cluster_epsilon,omitempty"`
+	AllowSingleCluster bool    `yaml:"allow_single_cluster"`
+	Whitening          bool    `yaml:"whitening"`
+	ClusterConfig      string  `yaml:"cluster_config"`
+	PatternWeight      float64 `yaml:"pattern_weight"`
+	Workers            int     `yaml:"workers"`
+}
+
+// SeedCluster is one detected family of solutions.
+type SeedCluster struct {
+	ID         int       `yaml:"id"`
+	Size       int       `yaml:"size"`
+	BestIndex  int       `yaml:"best_index"`
+	BestScore  float64   `yaml:"best_score"`
+	Pattern    string    `yaml:"pattern"`
+	Centre     []float64 `yaml:"centre"`
+	Spread     float64   `yaml:"spread"`
+	Stability  float64   `yaml:"stability,omitempty"`
+	Candidates []int     `yaml:"candidates"`
+}
+
+// SeedCandidate is one kept seed.
+type SeedCandidate struct {
+	Index         int            `yaml:"index"`
+	SampleIndex   int            `yaml:"sample_index"`
+	Score         float64        `yaml:"score"`
+	Cluster       int            `yaml:"cluster"`
+	Membership    float64        `yaml:"membership,omitempty"`
+	Outlier       float64        `yaml:"outlier,omitempty"`
+	PowerPattern  string         `yaml:"power_pattern"`
+	ElementPowers []float64      `yaml:"element_powers,omitempty"`
+	EFL           []SeedMetric   `yaml:"efl,omitempty"`
+	EPD           []SeedMetric   `yaml:"epd,omitempty"`
+	Track         []SeedMetric   `yaml:"track,omitempty"`
+	ThroughputMin float64        `yaml:"throughput_min"`
+	MaxSpotRMS    float64        `yaml:"max_spot_rms,omitempty"`
+	Variables     []SeedVariable `yaml:"variables,omitempty"`
+	File          string         `yaml:"file,omitempty"`
+}
+
+// SeedMetric is one candidate's value for one config, with the document's
+// target and the signed residual.
+type SeedMetric struct {
+	Config   string  `yaml:"config"`
+	Value    float64 `yaml:"value"`
+	Target   float64 `yaml:"target,omitempty"`
+	Residual float64 `yaml:"residual,omitempty"`
+}
+
+// SeedVariable is the post-sample value of one optimisation variable.
+type SeedVariable struct {
+	Name    string  `yaml:"name"`
+	Param   string  `yaml:"param"`
+	Surface int     `yaml:"surf,omitempty"`
+	Value   float64 `yaml:"value"`
+}

@@ -1470,9 +1470,63 @@ Examples:
   rayweave focus psf --planes all,best < lens.yaml | rayweave list focus
   rayweave focus mtf --frequencies 30,50,80 < lens.yaml | rayweave list focus --format csv
 `)
+	case "seed":
+		fmt.Print(`Usage: rayweave seed [options] < zoom.yaml
+
+Samples the optimization variable box with a Sobol low-discrepancy sequence,
+repairs and gates every sample (cam, stop diameter, first-order targets, pupil
+throughput), scores the survivors on the chief-grid spot, and groups them into
+solution families by the wide config's element paraxial powers with HDBSCAN.
+The kept seeds are diverse starts for ` + "`optimize`" + ` / ` + "`escape`" + `; the best one is
+also written into configs[].surfaces.
+
+Options:
+  --samples N            variable vectors to draw (default 1000)
+  --top-n N              seeds to keep (default 10)
+  --mode sobol|uniform|lhs   sampler (default sobol)
+  --space bounds|jitter  sampling box (default bounds)
+  --jitter F             jitter half-width as a fraction of the range
+                         (default 0.3; space jitter only)
+  --scramble N           Sobol digital-shift seed, not a random seed
+                         (0 = unscrambled; default 1)
+  --coarse-rays N        pupil-grid rays for the gates and the score (default 16)
+  --min-throughput R     smallest surviving pupil fraction (default 0.9; 0 = no gate)
+  --efl-tolerance R      relative EFL error a sample may have (default 0.01)
+  --epd-tolerance R      relative EPD error a sample may have (default 0.05)
+  --stop-margin F        multiply the EPD-repaired stop diameter (default 1.0)
+  --max-track MM         reject a candidate above this total track (0 = off)
+  --min-gap MM           smallest airspace a cam solve may leave (default 0.05)
+  --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
+  --max-points N         feasible candidates that are clustered/stored
+                         (default 20000; the best by score are kept)
+  --cluster true|false   group the seeds into families (default true)
+  --min-cluster-size N   smallest family (default: max(5, 2% of feasible))
+  --min-samples N        HDBSCAN neighbourhood size (default: min-cluster-size)
+  --cluster-epsilon F    HDBSCAN cluster_selection_epsilon: merge a family whose
+                         separation is below F (default 0 = no merge)
+  --allow-single-cluster true|false   one family when the set is a single dense
+                         group (default true)
+  --whitening true|false normalise each power dimension by its spread
+                         (default true)
+  --cluster-config ID    config whose element powers form the fingerprint
+                         (default: the wide end, i.e. the smallest |EFL|)
+  --pattern-weight F     distance added when the sign patterns differ (default 0.5)
+  --workers N            evaluation workers (default GOMAXPROCS)
+  --save FILE            save every kept seed to FILE0.yaml, FILE1.yaml, ...
+  --verbose              print a search summary to stderr
+  --glass-dir DIR        AGF glass catalog directory
+
+YAML settings live under optimization.seed (and optimization.seed.cluster).
+The sampler draws the declared optimization variables; a sample that fails a
+gate never reaches the next one, and ` + "`seed_result.rejected`" + ` records what
+stopped it.
+
+Examples:
+  rayweave seed --samples 10000 --top-n 10 --verbose < zoom.yaml > seed.yaml
+  rayweave seed --samples 10000 --save seed < zoom.yaml > seed.yaml
+`)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml
-
 Strips calculation results from a pipeline document, keeping only
 configuration settings. The metadata.tool section is overwritten with
 this tool's own identity.
@@ -1508,6 +1562,7 @@ Subcommands:
   optimize   DLS optimization of lens surfaces
   escape     Escape-function global optimization (multiple local minima)
   pso        PSO global optimization (particle swarm, no escape bumps)
+  seed       Sobol-sampled initial solutions clustered by element power
   scale      Scale a system so its EFL equals --efl TARGET
   cam        First-order cam solve of a zoom (airspaces, fixed image plane)
   asphere    Rank surfaces for asphere introduction, estimate initial coefficients

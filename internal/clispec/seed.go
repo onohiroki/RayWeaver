@@ -1,0 +1,94 @@
+package clispec
+
+import "github.com/hiroki/rayweaver/internal/types"
+
+// Seed is the flag surface of `rayweave seed`.
+var Seed = Spec{Command: "seed", Flags: []Flag{
+	{Name: "samples", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.samples",
+		Help: "variable vectors to draw (default 1000)"},
+	{Name: "top-n", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.top_n",
+		Help: "seeds to keep (default 10)"},
+	{Name: "mode", Kind: String, Role: RoleSetting, YAML: "optimization.seed.mode",
+		Help: "sampler: sobol | uniform | lhs (default sobol)"},
+	{Name: "space", Kind: String, Role: RoleSetting, YAML: "optimization.seed.space",
+		Help: "sampling box: bounds | jitter (default bounds)"},
+	{Name: "jitter", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.jitter",
+		Help: "jitter half-width as a fraction of the variable range (default 0.3; space jitter only)"},
+	{Name: "scramble", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.scramble",
+		Help: "Sobol digital-shift seed (not a random seed; 0 = unscrambled; default 1)"},
+	{Name: "coarse-rays", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.coarse_rays",
+		Help: "pupil-grid rays for the throughput gate and the spot score (default 16)"},
+	{Name: "min-throughput", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.min_throughput",
+		Help: "smallest surviving pupil fraction any field may have (default 0.9; 0 = no gate)"},
+	{Name: "efl-tolerance", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.efl_tolerance",
+		Help: "relative EFL error a sample may have (default 0.01)"},
+	{Name: "epd-tolerance", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.epd_tolerance",
+		Help: "relative entrance-pupil-diameter error a sample may have (default 0.05)"},
+	{Name: "stop-margin", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.stop_margin",
+		Help: "multiply the EPD-repaired stop diameter (default 1.0; >1 opens the stop)"},
+	{Name: "max-track", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.max_track",
+		Help: "reject a candidate whose total track exceeds this many mm (0 = off)"},
+	{Name: "min-gap", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.min_gap",
+		Help: "smallest airspace a cam solve may leave (default 0.05 mm)"},
+	{Name: "min-edge", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.min_edge",
+		Help: "geometric glass-edge floor of the gate (default 0.1 mm)"},
+	{Name: "max-points", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.max_points",
+		Help: "cap on the feasible set that is clustered and stored (default 20000)"},
+	{Name: "cluster", Kind: BoolString, Role: RoleSetting,
+		Apply: seedClusterBool("cluster", 0),
+		Help:  "cluster the feasible seeds into families (default true; true|false)"},
+	{Name: "min-cluster-size", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.cluster.min_cluster_size",
+		Help: "smallest group that counts as a family (default: max(5, 2% of feasible))"},
+	{Name: "min-samples", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.cluster.min_samples",
+		Help: "HDBSCAN neighbourhood size (default: min_cluster_size)"},
+	{Name: "cluster-epsilon", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.cluster.epsilon",
+		Help: "HDBSCAN cluster_selection_epsilon: merge a family whose separation is below this (default 0 = no merge)"},
+	{Name: "allow-single-cluster", Kind: BoolString, Role: RoleSetting,
+		Apply: seedClusterBool("allow-single-cluster", 1),
+		Help:  "return one family when the feasible set is a single dense group (default true; true|false)"},
+	{Name: "whitening", Kind: BoolString, Role: RoleSetting,
+		Apply: seedClusterBool("whitening", 2),
+		Help:  "normalise every power dimension by its spread (default true; true|false)"},
+	{Name: "cluster-config", Kind: String, Role: RoleSetting, YAML: "optimization.seed.cluster.config",
+		Help: "config whose element powers form the fingerprint (default: the wide end)"},
+	{Name: "pattern-weight", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.cluster.pattern_weight",
+		Help: "distance added when the power sign patterns differ (default 0.5)"},
+	{Name: "workers", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.workers",
+		Help: "evaluation workers (default GOMAXPROCS)"},
+	{Name: "save", Kind: String, Role: RoleOutput,
+		Help: "save every kept seed to FILE0.yaml, FILE1.yaml, ..."},
+	{Name: "verbose", Kind: Bool, Role: RoleAction,
+		Help: "print a search summary to stderr"},
+	{Name: "glass-dir", Kind: String, Role: RoleSetting,
+		Help: "AGF glass catalog directory"},
+}}
+
+// seedClusterBool writes a two-valued cluster flag into
+// optimization.seed.cluster. which selects the field: 0 enabled, 1
+// allow_single_cluster, 2 whitening.
+func seedClusterBool(name string, which int) func(*types.Input, *Options) {
+	return func(input *types.Input, o *Options) {
+		v, given, err := o.BoolString(name)
+		if err != nil || !given {
+			return
+		}
+		if input.Optimization == nil {
+			input.Optimization = &types.OptimizationConfig{}
+		}
+		if input.Optimization.Seed == nil {
+			input.Optimization.Seed = &types.SeedConfig{}
+		}
+		if input.Optimization.Seed.Cluster == nil {
+			input.Optimization.Seed.Cluster = &types.SeedClusterConfig{}
+		}
+		c := input.Optimization.Seed.Cluster
+		switch which {
+		case 0:
+			c.Enabled = &v
+		case 1:
+			c.AllowSingleCluster = &v
+		case 2:
+			c.Whitening = &v
+		}
+	}
+}

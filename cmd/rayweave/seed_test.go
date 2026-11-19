@@ -1,0 +1,249 @@
+package main
+
+import (
+	"bytes"
+	"flag"
+	"io"
+	"os"
+	"reflect"
+	"testing"
+
+	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/hiroki/rayweaver/internal/types"
+	"gopkg.in/yaml.v3"
+)
+
+const seedSmokeYAML = `glass_catalog:
+  entries:
+    - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}
+chief:
+  reference_surface: 3
+  reference_wavelength: 0.00058756
+  num_rays: 8
+  grid_type: polar
+  stop_surface: 2
+  fields:
+    - {angle: 0, weight: 1}
+    - {angle: 4, weight: 1}
+configs:
+  - id: wide
+    active: true
+    weight: 1
+    fields:
+      - {id: 0, angle_deg: 0, weight: 1}
+      - {id: 1, angle_deg: 4, weight: 1}
+    wavelengths:
+      - {id: 0, value: 0.00058756, weight: 1}
+    surfaces:
+      - {id: 1, type: sphere, radius: 60, thickness: 5, material: N-BK7, diameter: 24}
+      - {id: 2, type: sphere, radius: -200, thickness: 4, material: N-BK7, diameter: 22}
+      - {id: 3, type: sphere, radius: 0, thickness: 40, material: AIR, diameter: 22}
+  - id: tele
+    active: true
+    weight: 1
+    fields:
+      - {id: 0, angle_deg: 0, weight: 1}
+      - {id: 1, angle_deg: 4, weight: 1}
+    wavelengths:
+      - {id: 0, value: 0.00058756, weight: 1}
+    surfaces:
+      - {id: 1, type: sphere, radius: 90, thickness: 5, material: N-BK7, diameter: 24}
+      - {id: 2, type: sphere, radius: -260, thickness: 4, material: N-BK7, diameter: 22}
+      - {id: 3, type: sphere, radius: 0, thickness: 70, material: AIR, diameter: 22}
+optimization:
+  shared_variables:
+    - name: s1_curvature
+      min: 0.008
+      max: 0.022
+      active: true
+      bindings:
+        - {config: wide, id: 1, param: curvature}
+        - {config: tele, id: 1, param: curvature}
+    - name: s2_curvature
+      min: -0.012
+      max: -0.003
+      active: true
+      bindings:
+        - {config: wide, id: 2, param: curvature}
+        - {config: tele, id: 2, param: curvature}
+`
+
+// runSeedForTest runs the command with the given extra flags and returns the
+// parsed pipeline output.
+func runSeedForTest(t *testing.T, input string, extra ...string) types.Output {
+	t.Helper()
+	oldArgs := os.Args
+	oldStdout := os.Stdout
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ew, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	os.Stderr = ew
+	os.Args = append([]string{"rayweave", "seed"}, extra...)
+	func() {
+		defer func() {
+			os.Args = oldArgs
+			os.Stdout = oldStdout
+			os.Stderr = oldStderr
+		}()
+		runSeed([]byte(input))
+		w.Close()
+		ew.Close()
+	}()
+	var out bytes.Buffer
+	if _, err := io.Copy(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	var parsed types.Output
+	if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
+		t.Fatalf("output yaml.Unmarshal: %v", err)
+	}
+	return parsed
+}
+
+func TestSeedEndToEnd(t *testing.T) {
+	out := runSeedForTest(t, seedSmokeYAML, "--samples", "32", "--top-n", "4", "--min-throughput", "0.5", "--coarse-rays", "8")
+	res := out.SeedResult
+	if res == nil {
+		t.Fatal("no seed_result section")
+	}
+	if res.Sampled != 32 || res.Evaluated != 32 {
+		t.Fatalf("sampled/evaluated = %d/%d, want 32/32", res.Sampled, res.Evaluated)
+	}
+	if res.Feasible != 32 {
+		t.Fatalf("feasible = %d, want 32", res.Feasible)
+	}
+	if res.Kept != 4 || len(res.Candidates) != 4 {
+		t.Fatalf("kept = %d (%d candidates), want 4", res.Kept, len(res.Candidates))
+	}
+	if len(res.Clusters) != 1 {
+		t.Fatalf("clusters = %d, want 1", len(res.Clusters))
+	}
+	if res.Params.Mode != "sobol" || res.Params.Scramble != 1 {
+		t.Fatalf("params mode/scramble = %q/%d, want sobol/1", res.Params.Mode, res.Params.Scramble)
+	}
+	if res.Params.MinClusterSize < 2 || res.Params.MinSamples < 2 {
+		t.Fatalf("resolved cluster sizes not reported: %d/%d", res.Params.MinClusterSize, res.Params.MinSamples)
+	}
+	if res.FirstFeasibleIndex != 0 {
+		t.Fatalf("first_feasible_index = %d, want 0", res.FirstFeasibleIndex)
+	}
+	if res.BestIndex != 0 || res.Candidates[0].Index != 0 {
+		t.Fatalf("best candidate is not first: %+v (best_index %d)", res.Candidates[0], res.BestIndex)
+	}
+	if res.Candidates[0].Cluster != 0 {
+		t.Fatalf("best candidate cluster = %d, want 0", res.Candidates[0].Cluster)
+	}
+	if len(res.Candidates[0].Variables) != 2 {
+		t.Fatalf("candidate variables = %d, want 2", len(res.Candidates[0].Variables))
+	}
+	// The best candidate's prescription is written back into the document.
+	if len(out.Configs) != 2 || len(out.Configs[0].Surfaces) != 3 {
+		t.Fatalf("configs were not written back: %+v", out.Configs)
+	}
+}
+
+func TestSeedDeterministicAcrossWorkers(t *testing.T) {
+	a := runSeedForTest(t, seedSmokeYAML, "--samples", "48", "--top-n", "5", "--min-throughput", "0.5", "--workers", "1")
+	b := runSeedForTest(t, seedSmokeYAML, "--samples", "48", "--top-n", "5", "--min-throughput", "0.5", "--workers", "5")
+	if a.SeedResult == nil || b.SeedResult == nil {
+		t.Fatal("missing seed_result")
+	}
+	a.SeedResult.Params.Workers = 0
+	b.SeedResult.Params.Workers = 0
+	if !reflect.DeepEqual(a.SeedResult, b.SeedResult) {
+		t.Fatal("seed_result depends on the worker count")
+	}
+}
+
+func TestSeedUniformMode(t *testing.T) {
+	out := runSeedForTest(t, seedSmokeYAML, "--samples", "24", "--top-n", "3", "--min-throughput", "0.5", "--mode", "uniform")
+	if out.SeedResult == nil || out.SeedResult.Params.Mode != "uniform" {
+		t.Fatalf("uniform mode did not run: %+v", out.SeedResult)
+	}
+	if out.SeedResult.Feasible != 24 {
+		t.Fatalf("feasible = %d, want 24", out.SeedResult.Feasible)
+	}
+}
+
+func TestSeedStopVariableIndices(t *testing.T) {
+	opt := &types.OptimizationConfig{
+		LocalVariables: []types.LocalVariableDef{
+			{Name: "wide_stop", Config: "wide", Active: true,
+				Target: types.VariableTarget{Type: "surface", ID: 5, Param: "diameter"}},
+			{Name: "mid_curvature", Config: "mid", Active: true,
+				Target: types.VariableTarget{Type: "surface", ID: 5, Param: "curvature"}},
+			{Name: "tele_stop", Config: "tele", Active: true,
+				Target: types.VariableTarget{Type: "surface", ID: 5, Param: "diameter"}},
+		},
+	}
+	vars := []dls.VariableInfo{
+		{Name: "wide_stop"}, {Name: "mid_curvature"}, {Name: "tele_stop"},
+	}
+	got := seedStopVariableIndices(opt, vars, 5)
+	if len(got) != 2 {
+		t.Fatalf("got %d stop variables, want 2: %+v", len(got), got)
+	}
+	if sv, ok := got["wide"]; !ok || sv.idx != 0 {
+		t.Fatalf("wide stop = %+v, want idx 0", sv)
+	}
+	if _, ok := got["mid"]; ok {
+		t.Fatal("mid curvature variable was treated as a stop control")
+	}
+	if sv, ok := got["tele"]; !ok || sv.idx != 2 {
+		t.Fatalf("tele stop = %+v, want idx 2", sv)
+	}
+}
+
+func TestSeedResolveDefaults(t *testing.T) {
+	input := types.Input{Optimization: &types.OptimizationConfig{}}
+	o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
+	_ = o.Parse(nil)
+	sc := resolveSeedConfig(&input, o)
+	if sc.Mode != "sobol" || sc.Space != "bounds" || sc.Samples != 1000 || sc.TopN != 10 {
+		t.Fatalf("unexpected defaults: %+v", sc)
+	}
+	if sc.Scramble == nil || *sc.Scramble != 1 {
+		t.Fatalf("scramble default = %v, want 1", sc.Scramble)
+	}
+	if sc.Cluster == nil || sc.Cluster.Enabled == nil || !*sc.Cluster.Enabled {
+		t.Fatal("clustering is not enabled by default")
+	}
+	if sc.Cluster.AllowSingleCluster == nil || !*sc.Cluster.AllowSingleCluster {
+		t.Fatal("allow_single_cluster is not enabled by default")
+	}
+	if sc.Cluster.Whitening == nil || !*sc.Cluster.Whitening {
+		t.Fatal("whitening is not enabled by default")
+	}
+	if sc.Cluster.PatternWeight != 0.5 {
+		t.Fatalf("pattern weight = %v, want 0.5", sc.Cluster.PatternWeight)
+	}
+}
+
+func TestSeedResolveCLIWins(t *testing.T) {
+	input := types.Input{Optimization: &types.OptimizationConfig{Seed: &types.SeedConfig{
+		Samples: 7, TopN: 2, Mode: "uniform",
+	}}}
+	o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
+	if err := o.Parse([]string{"--samples", "99", "--cluster", "false", "--scramble", "0"}); err != nil {
+		t.Fatal(err)
+	}
+	sc := resolveSeedConfig(&input, o)
+	if sc.Samples != 99 || sc.Mode != "uniform" || sc.TopN != 2 {
+		t.Fatalf("CLI did not win: %+v", sc)
+	}
+	if sc.Cluster.Enabled == nil || *sc.Cluster.Enabled {
+		t.Fatal("--cluster false was not applied")
+	}
+	if sc.Scramble == nil || *sc.Scramble != 0 {
+		t.Fatalf("scramble = %v, want the explicit 0", sc.Scramble)
+	}
+}

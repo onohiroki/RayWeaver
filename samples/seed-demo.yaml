@@ -1,0 +1,94 @@
+metadata:
+  tool:
+    name: RayWeaver
+    url: https://github.com/onohiroki/RayWeaver
+    schema_version: 1
+  notes: |
+    Input of seed-demo.bash: the US2645157 triplet (EFL ~25 mm) with four
+    curvatures sampled around (and across) their nominal values. The declared
+    efl constraint is the seed's first-order gate, so the samples are real
+    25 mm lenses rather than degenerate plates; the back-focus solve keeps the
+    image plane on the paraxial focus, so the score measures aberrations rather
+    than defocus. The curvature ranges cross zero, so the sampled designs fall
+    into two first-order families (the point of the demo).
+    The scores are pre-optimization: the seeds are starts for optimize/escape.
+glass_catalog:
+  entries:
+    - name: "SK18"
+      nd: 1.63854
+      vd: 55.42
+    - name: "SF12"
+      nd: 1.64831
+      vd: 33.84
+optimization:
+  method: dls
+  max_iter: 50
+  num_rays: 64
+  back_focus_solve:
+    enabled: true
+    type: paraxial
+  seed:
+    samples: 8000
+    top_n: 8
+    mode: sobol
+    scramble: 1
+    coarse_rays: 16
+    min_throughput: 0.5
+    efl_tolerance: 0.05
+    min_gap: 0.05
+    min_edge: 0.1
+    cluster:
+      enabled: true
+      pattern_weight: 0.5
+  variables:
+    - name: s1_curvature
+      target: {type: surface, id: 1, param: curvature}
+      min: -0.010
+      max: 0.140
+      active: true
+    - name: s3_curvature
+      target: {type: surface, id: 3, param: curvature}
+      min: -0.110
+      max: 0.010
+      active: true
+    - name: s6_curvature
+      target: {type: surface, id: 6, param: curvature}
+      min: -0.005
+      max: 0.023
+      active: true
+    - name: s7_curvature
+      target: {type: surface, id: 7, param: curvature}
+      min: -0.140
+      max: 0.005
+      active: true
+  constraints:
+    - {kind: band, measure: efl, target: 25.0333, weight: 1, active: true}
+configs:
+  - id: config1
+    weight: 1
+    active: true
+    merit:
+      type: weighted_sum
+      terms:
+        - {kind: spot_rms, field: 0, weight: 1.0}
+        - {kind: spot_rms, field: 1, weight: 1.0}
+        - {kind: spot_rms, field: 2, weight: 0.5}
+    surfaces:
+      - {id: 1, type: sphere, radius: 10.2871491742, thickness: 1.524, material: {key: SK18}, diameter: 10.0}
+      - {id: 2, type: sphere, radius: -239.3967954752, thickness: 2.3368, material: AIR, diameter: 10.0}
+      - {id: 3, type: sphere, radius: -12.8269871730, thickness: 0.508, material: {key: SF12}, diameter: 6.0}
+      - {id: 4, type: sphere, radius: 10.5917184406, thickness: 1.4986, material: AIR, diameter: 6.0}
+      - {id: 5, type: sphere, radius: 0.0, thickness: 1.016, material: AIR, diameter: 3.7825297358}
+      - {id: 6, type: sphere, radius: 61.8456294200, thickness: 1.524, material: {key: SK18}, diameter: 6.0}
+      - {id: 7, type: sphere, radius: -10.0074859032, thickness: 21.36695183553, material: AIR, diameter: 6.0}
+      - {id: 8, type: sphere, radius: 0.0, thickness: 0.0, material: AIR, diameter: 60.0}
+chief:
+  reference_surface: 7
+  reference_wavelength: 0.00058756
+  num_rays: 64
+  grid_type: hex
+  stop_surface: 5
+  fields:
+    - {angle: 0.0, weight: 1}
+    - {angle: 16.0, weight: 1}
+    - {angle: 24.0, weight: 1}

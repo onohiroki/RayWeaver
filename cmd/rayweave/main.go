@@ -245,6 +245,8 @@ func main() {
 		runParaxial(data)
 	case "zoom":
 		runZoom(data)
+	case "seed":
+		runSeed(data)
 	case "tmm":
 		runTMM(data)
 	case "plot":

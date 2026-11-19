@@ -21,6 +21,8 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `glass-color-demo.yaml` | The US2645157 Cooke triplet with the flint/crown glasses **swapped** (the negative element carries a crown, the positive one a flint), so the axial + lateral colour is obvious. Declares the colour merit explicitly (`longitudinal_color` + per-field `lateral_color`); the script adds the nd/vd glass variables with `--glass-variables` and pins the element powers with `--power-solve`, so a lower merit is a true glass rebalance. |
 | `multi-config-zoom.yaml` | 3-config zoom demo. Uses `entrance_pupil_diameter` **equality** constraints (now supported), `edge_thickness` with the `back_surface` field, and vignetting constraints. |
 | `multi-config-zoom-demo.bash` | Multi-config zoom under hard engineering gates: DLS with an EPD equality constraint (20 mm), a per-field vignetting floor (`VF ≥ 0.5`) and the on-axis spot-RMS merit. Prints before/after RMS + vignetting factor per config/field, EFL and EPD per config, and the ray-overlaid layouts; every config must pass all gates. |
+| `seed-demo.yaml` | Input of `seed-demo.bash`: the US2645157 triplet with four curvatures sampled across zero. The declared `efl` constraint is the seed's first-order gate, `back_focus_solve` keeps the image plane on the paraxial focus, and the curvature ranges span sign changes so the samples fall into two first-order families. Scores are pre-optimization (the seeds are starts for `optimize`/`escape`). |
+| `seed-demo.bash` | Sobol initial-solution search demo: samples 8000 variable vectors, prints the gate funnel, the detected families (size, best score, power pattern, spread) and the kept seeds, and saves one file per seed. `--clean` removes the result, the summary and the saved seeds. |
 | `simple-zoom.yaml` | 3-config zoom with fuzzy image-height / incident-angle constraints and `ray_paths` (render-only metadata). |
 | `simple-zoom-demo.bash` | Multi-config (shared-variable) zoom optimisation: one set of shared variables plus per-config local air gaps over wide/mid/tele. Runs `optimize --verbose --log`, then reports before/after EFL and on-axis RMS per config (gate: RMS < 0.3 mm each), draws the per-config ray-overlaid layouts, draws the before/after **multi-config layouts** (`chief --all-configs | trace | plot --multi-config`: all three positions in one PNG at a shared scale, image planes aligned, each with its own rays) and checks the lens air gap never falls below 5 mm. |
 | `asphere-optimize.yaml` | Singlet whose first surface is `asphere_polynomial`; optimizes `conic` and `a4`/`a6` coefficients (asphere variables). |
@@ -111,6 +113,14 @@ script accepts `--clean` to delete exactly the files it generated.
 | `optimize-demo-old.log` / `optimize-demo-new.log` | DLS logs; the new one ends with the per-term `{"event":"breakdown"}` for the new merit. |
 | `optimize-demo-result.txt` | Per-field spot RMS before / old / new (chief measurement, same sampling), the new-merit final values (RMS_T/S/worst, weighted RMS, EE80), and the on-axis threshold check. |
 | `optimize-demo-init.png` / `-old.png` / `-new.png` | Raytrace diagrams of the degraded start and the two optima. |
+
+### Output of `seed-demo.bash`
+
+| File | Description |
+|---|---|
+| `seed-demo-result.yaml` | Pipeline document with the best seed's prescription written into `configs[].surfaces` and the full `seed_result` section (funnel, rejected counts, params, families, kept seeds). |
+| `seed-demo-summary.txt` | The printed summary: gate funnel, one row per family (size, best score, power pattern, spread) and one row per kept seed. |
+| `seed-demo-seed0.yaml` … `seed-demo-seed7.yaml` | One saved seed per kept candidate (the best is `seed0`), each a complete input for `optimize`/`escape`. |
 
 ### Output of `6elements-optimization-demo.bash`
 

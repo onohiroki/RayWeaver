@@ -1,0 +1,345 @@
+# `rayweave seed` — Sobol-sampled initial solutions, clustered by element power
+
+Draws variable vectors for a lens (single config or a zoom) with a **Sobol
+low-discrepancy sequence**, repairs each one into a usable first-order layout
+(cam airspaces, stop diameter, optionally thicknesses), **gates** it on the
+first-order targets, throughput and total track, scores the survivors on the
+same chief-grid spot RMS `zoom` reports, and groups them into **solution
+families** with HDBSCAN over the wide config's element paraxial powers. It never
+runs DLS: the output is a set of diverse starts for `optimize` / `escape`, and
+the best candidate is also written into `configs[].surfaces`.
+
+```
+rayweave seed [--samples N] [--top-n N] [--mode sobol|uniform|lhs]
+              [--space bounds|jitter] [--jitter F] [--scramble N]
+              [--coarse-rays N] [--min-throughput R] [--efl-tolerance R]
+              [--epd-tolerance R] [--stop-margin F] [--max-track MM]
+              [--min-gap MM] [--min-edge MM] [--max-points N]
+              [--cluster true|false] [--min-cluster-size N] [--min-samples N]
+              [--cluster-epsilon F] [--allow-single-cluster true|false]
+              [--whitening true|false] [--cluster-config ID]
+              [--pattern-weight F] [--workers N] [--save FILE] [--verbose]
+              [--glass-dir DIR] < zoom.yaml
+```
+
+## Why Sobol, and what it is not
+
+The Sobol sequence is **not a random-number generator**: it is a deterministic
+low-discrepancy sequence whose prefixes cover the variable box evenly (the first
+2^m points of a projection form a (t,m,s)-net). Every extra sample refines the
+coverage instead of adding an independent draw, and the first N points of an
+N-sample run are the first N points of a 2N-sample run.
+
+`--scramble` is therefore a **digital-shift seed**, not a random seed. It XORs a
+fixed per-dimension bit pattern into every point, which decorrelates the
+coordinates and moves the origin corner; `0` leaves the sequence unscrambled
+(the first point is the box's minimum corner). The stream is a pure function of
+(mode, scramble, bounds), so a run is reproducible bit-for-bit.
+
+`--mode uniform` and `--mode lhs` are kept for comparison. They use the same
+box mapping, so the three modes answer the same question with different
+coverage. (A Latin hypercube is drawn per evaluation batch.)
+
+The direction-number table covers 66 dimensions. A document with more active
+variables than that must use `--mode uniform` (the error says so).
+
+## Input
+
+```yaml
+optimization:
+  cam_solve: true              # optional: the cam airspaces are part of the repair
+  seed:
+    samples: 10000
+    top_n: 10
+    mode: sobol
+    space: bounds              # bounds | jitter
+    jitter: 0.3                # jitter half-width as a fraction of the range
+    scramble: 1                # digital shift (0 = unscrambled)
+    coarse_rays: 16
+    min_throughput: 0.9
+    efl_tolerance: 0.01
+    epd_tolerance: 0.05
+    stop_margin: 1.0
+    max_track: 350             # 0 disables the track gate
+    min_gap: 0.05
+    min_edge: 0.1
+    max_points: 20000
+    workers: 10
+    cluster:
+      enabled: true
+      min_cluster_size: 0      # 0 = auto: max(5, 2% of feasible)
+      min_samples: 0           # 0 = min_cluster_size
+      epsilon: 0               # 0 = no merge
+      allow_single_cluster: true
+      whitening: true
+      config: ""               # "" = the wide end (smallest |EFL|)
+      pattern_weight: 0.5
+cam:
+  surfaces: [4, 12, 14]        # the airspaces the cam repairs
+  targets:
+    - {config: wide, efl: 34.32}
+    - {config: mid,  efl: 59.42}
+    - {config: tele, efl: 102.88}
+  image_plane: 15
+```
+
+The search samples the declared optimisation variables (`shared_variables`,
+`local_variables`, or a single-config document's `variables`). At least one
+variable must have `min < max`; pinned variables keep their initial value. A
+single-config document without a `configs[]` wrapper is supported and becomes
+one synthetic config.
+
+`space: jitter` narrows every variable to `x0 ± jitter·(max−min)` (clamped to
+its declared bounds), for exploring around a known layout.
+
+## What a sample goes through
+
+1. **Draw** — the unit-box point is mapped to the variable box, in a fixed
+   order, so the samples are independent of the worker count.
+2. **Cam repair** — `optimization.cam_solve` re-solves the `cam.surfaces`
+   airspaces of every position, so the sample reaches its EFL targets with the
+   focus on the plane.
+3. **Stop repair** — for every config with a stop-diameter variable and an
+   `entrance_pupil_diameter` target, the diameter is scaled by
+   `target / EPD` (EPD is linear in the stop diameter at a fixed layout),
+   multiplied by `stop_margin`, then clamped to the variable bounds.
+4. **Gates** — in order, cheapest first, so a sample that fails the first order
+   never pays for a pupil trace:
+
+   | Gate | Rejection key |
+   |---|---|
+   | no negative thickness, geometry present | `geometry:<config>` |
+   | every separation ≥ `min_gap` | `gap:<config>/<surface>` |
+   | a glass edge is geometrically possible (≥ `min_edge`) | `edge:<config>/<surface>` |
+   | paraxial \|EFL\| within `efl_tolerance` of the target | `efl:<config>` |
+   | paraxial EPD within `epd_tolerance` of the target | `epd:<config>` |
+   | total track ≤ `max_track` | `track:<config>` |
+   | every field keeps ≥ `min_throughput` of its prescribed pupil | `throughput:<config>/<field>[@surface]` |
+   | a field whose pupil grid is empty | `field_unreachable:<config>` |
+   | no NaN/Inf | `numerical:<config>` |
+
+   Auto apertures are sized only after the paraxial gates pass, because the
+   geometric extent sizing is the most expensive repair.
+5. **Score** — `Σ configWeight · fieldWeight · (spotRMS / 0.01 mm)²` over every
+   config and field, measured by the same chief grid `zoom` uses. A score of
+   100 is a weighted 0.1 mm spot; lower is better.
+6. **Fingerprint** — the wide config's element paraxial powers, normalised so
+   Σ|p| = 1, plus their sign pattern.
+7. **Cluster** — HDBSCAN over the feasible fingerprints (see below).
+8. **Select** — cluster coverage first, score second (see below).
+
+## Solution families
+
+Two seeds are in the same family when their **wide-config element powers** are
+close. The wide config is the one with the smallest |EFL| target (the tightest
+first-order constraint); `cluster.config` overrides it, and a document without
+EFL targets falls back to the widest field, then to the first config.
+
+The distance between two fingerprints is
+
+```
+d = sqrt( Σ_j ((p̂_a[j] − p̂_b[j]) / scale_j)² + w² · [pattern_a ≠ pattern_b] )
+```
+
+- `p̂` is the normalised element-power vector, so a layout and its uniformly
+  scaled copy are the same family.
+- `scale_j` is the population standard deviation of that element power across
+  the feasible set (`whitening: true`, the default), so one high-power element
+  cannot dominate every distance.
+- `w` is `cluster.pattern_weight` (default 0.5): a sign-pattern difference is a
+  different first-order valley even when the magnitudes are small.
+
+HDBSCAN (`internal/cluster`) is density-based, so the number of families does
+not have to be declared and families separated by an empty region stay
+separate. The implementation is a port of the reference algorithm:
+
+- core distance from `min_samples` nearest neighbours,
+- mutual-reachability minimum spanning tree (Prim, on the fly: O(n²) distance
+  evaluations, O(n) memory),
+- condensed tree with `min_cluster_size` runt pruning,
+- excess-of-mass cluster selection, optional `cluster_selection_epsilon`, GLOSH
+  outlier scores and DBCV-style membership strength.
+
+`epsilon` (> 0) follows HDBSCAN's `cluster_selection_epsilon`: a cluster whose
+separation from its parent level is below `epsilon` is merged upward, so with
+`allow_single_cluster: true` a large `epsilon` can collapse every family into
+the root. Two families that sit directly under the root and `allow_single_cluster:
+false` stay separate (the reference behaviour); the default is 0 (no merge).
+
+`min_cluster_size` defaults to `max(5, ceil(0.02·feasible))`; `min_samples`
+defaults to `min_cluster_size`. `allow_single_cluster: true` returns one family
+when the feasible set is a single dense group (the sparse fringe is still
+noise). Noise points are not discarded: they are the reservoir for the last
+selection slots, so a rare one-off design is not lost.
+
+Clustering runs on the best `max_points` feasible candidates (default 20 000,
+ranked by score), which bounds both memory and the O(n²) tree.
+
+## Selection
+
+`top_n` seeds are chosen in this order:
+
+1. the best candidate of every family (families ordered by their best score),
+2. the member closest to each family's centre (the best seed can sit on a
+   family's edge; the centre is more representative),
+3. a round-robin of the remaining members, best family first,
+4. noise candidates by score, then anything left by score.
+
+The kept list is sorted by score. With `--cluster false` the seeds are simply
+the `top_n` best scorers.
+
+## Output
+
+The best candidate's prescription (cam solve and sized apertures included) is
+written back into `configs[].surfaces`, and a `seed_result` section reports the
+search:
+
+```yaml
+seed_result:
+  sampled: 10000
+  evaluated: 10000
+  feasible: 431
+  kept: 10
+  best_index: 0
+  first_feasible_index: 5
+  candidate_count: 431
+  funnel:
+    geometry: 9980
+    paraxial: 812
+    throughput: 500
+    feasible: 431
+  rejected:
+    efl:config3: 9211
+    throughput:config1/4@5: 551
+    track:config1: 39
+  params:
+    space: bounds
+    mode: sobol
+    samples: 10000
+    top_n: 10
+    scramble: 1
+    coarse_rays: 16
+    min_throughput: 0.9
+    efl_tolerance: 0.01
+    epd_tolerance: 0.05
+    stop_margin: 1.0
+    max_track: 350
+    min_gap: 0.05
+    min_edge: 0.1
+    max_points: 20000
+    cluster: true
+    min_cluster_size: 9
+    min_samples: 9
+    allow_single_cluster: true
+    whitening: true
+    cluster_config: wide
+    pattern_weight: 0.5
+    workers: 10
+  clusters:
+    - id: 0
+      size: 96
+      best_index: 25853
+      best_score: 293.164
+      pattern: "+--+-+"
+      centre: [0.41, -0.22, 0.09, -0.11, 0.14, 0.03]
+      spread: 0.12
+      stability: 184.2
+      candidates: [25853, 26110, 26402]
+  noise: 23
+  candidates:
+    - index: 0
+      sample_index: 25853
+      score: 293.164
+      cluster: 0
+      membership: 0.91
+      outlier: 0.08
+      power_pattern: "+--+-+"
+      element_powers: [0.0102, -0.0055, 0.0022, -0.0027, 0.0035, 0.0008]
+      efl:
+        - {config: wide, value: 34.320000, target: 34.320000, residual: 2.0e-10}
+      epd:
+        - {config: wide, value: 12.282091, target: 12.282091, residual: 0}
+      track:
+        - {config: wide, value: 313.249}
+      throughput_min: 0.9375
+      max_spot_rms: 0.0298
+      variables:
+        - {name: s1_curvature, param: curvature, surf: 1, value: 0.00412}
+      file: seed0.yaml          # only with --save
+```
+
+`funnel` counts samples that passed each stage, and `rejected` counts them by
+the gate that stopped them, so a run that finds no seed says why. `best_index`
+is the position in `candidates[]` (0 = the best seed); the sampler position is
+`candidates[0].sample_index`. `candidates` lists the kept seeds; each is a start
+for `optimize` / `escape`, not a converged design.
+
+`clusters[].candidates` lists the **kept** seeds of that family (sample
+indices), not every member; the full membership lives in the clustering run and
+would bloat the document. `clusters[].best_index` / `best_score` are the
+sampler index and score of that family's best member, which selection step 1
+always keeps.
+
+If **no** candidate passes every gate, `kept` is 0, `candidates` is empty,
+`first_feasible_index` is `-1`, and the output document's
+`configs[].surfaces` is the input unchanged.
+
+## Determinism
+
+The sampler is a stream, the evaluator writes results by sample index, the
+feasible pool ties break by index, and the MST/condensed tree ties break by
+point index. The same document and flags therefore produce the same
+`seed_result` for any worker count; `params.workers` is the only field that
+changes. `--save` files are written atomically.
+
+## Performance
+
+The cost is `samples × configs × fields × coarse_rays` ray intersections plus
+one cam solve per config. On a 10-core M4 a 3-position, 6-field, 16-ray sample
+is roughly 1 ms, so 100 000 samples ≈ 2 minutes. The clustering is O(feasible²)
+but only runs on `max_points` candidates (a few hundred to a few thousand in
+practice), so it is not the bottleneck.
+
+The evaluation is CPU-only today. The intended GPU path is a **screening**
+stage: the per-sample coarse pupil trace is data-parallel and can run in float32
+on a WebGPU compute shader, while the cam solve and the clustering stay on the
+CPU. The final ranking must be re-evaluated in float64 so determinism (and the
+score's precision) is not traded for throughput.
+
+## Notes and limits
+
+- **Sobol improves coverage, not the feasible rate.** A wide variable box still
+  fails the EFL/track gates most of the time; the `funnel` and `rejected`
+  counts are the measurement that says which gate binds. Narrow the box (or use
+  `space: jitter`) rather than raising `samples` blindly.
+- **A family needs enough members.** With fewer than ~5 feasible candidates per
+  family, HDBSCAN returns noise and the selection falls back to score order;
+  the `noise` count and `clusters` list are the signal.
+- **The fingerprint is first-order only.** Two designs with the same element
+  powers but different glass or spacing can land in one family; the score and
+  the saved prescriptions distinguish them.
+- **Element powers are defined per element** (`paraxial.ElementPowers`): a
+  cemented doublet is one element, and a dummy image-plane surface contributes
+  no power.
+- The Sobol direction numbers are the Joe & Kuo (2008) table
+  (`new-joe-kuo-6.21201`); the BSD-style notice is reproduced in
+  `internal/seed/sobol_directions.go`.
+
+## Examples
+
+```sh
+# 10 diverse starts from the declared bounds, then inspect the best
+rayweave seed --samples 10000 --top-n 10 --verbose < zoom.yaml > seed.yaml
+rayweave zoom < seed.yaml
+
+# Compare samplers on the same document
+rayweave seed --samples 10000 --mode sobol   < zoom.yaml > sobol.yaml
+rayweave seed --samples 10000 --mode uniform < zoom.yaml > uniform.yaml
+
+# Save the seeds and optimize them
+rayweave seed --samples 10000 --top-n 10 --save seed < zoom.yaml > seed.yaml
+for f in seed*.yaml; do rayweave optimize < "$f" > "opt-$(basename "$f")"; done
+
+# Only the best-scoring seeds, no clustering
+rayweave seed --samples 10000 --top-n 10 --cluster false < zoom.yaml > best.yaml
+```

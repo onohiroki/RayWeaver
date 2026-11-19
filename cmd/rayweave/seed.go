@@ -1,0 +1,1261 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"path"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/hiroki/rayweaver/internal/chief"
+	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/cluster"
+	"github.com/hiroki/rayweaver/internal/constraint"
+	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/optimize"
+	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/seed"
+	"github.com/hiroki/rayweaver/internal/types"
+	"gopkg.in/yaml.v3"
+)
+
+// seedSpotScale is the spot RMS (mm) that scores 1. The ranking is
+// Σ configWeight · fieldWeight · (spot/scale)², so a candidate's score is
+// directly comparable across runs and its square root reads as a weighted spot
+// in units of 10 µm.
+const seedSpotScale = 0.01
+
+// seedBatch bounds the vectors and results held at once. The sampler itself is
+// a stream, so a million-sample run never holds more than one batch (plus the
+// feasible pool).
+const seedBatch = 20000
+
+type seedStopVar struct {
+	idx      int
+	min, max float64
+}
+
+// seedContext is the immutable per-run state the sample evaluator reads. It
+// carries no optimizer: each worker owns its own, because the evaluator mutates
+// glass roles and apertures.
+type seedContext struct {
+	configs      []optimize.ConfigInput
+	eflTargets   map[string]float64
+	epdTargets   map[string]float64
+	stopVars     map[string]seedStopVar
+	edgeSurfaces []int
+	wideConfig   string
+
+	wavelength    float64
+	gc            *glass.Catalog
+	pol           types.JonesVector
+	gridType      types.GridType
+	numRings      int
+	numSpokes     int
+	rayDefinition string
+	refSurface    int
+	objectHeight  float64
+	pupilModel    *types.PupilModelConfig
+
+	maxTrack        float64
+	minGap          float64
+	minEdge         float64
+	minThroughput   float64
+	eflTol          float64
+	epdTol          float64
+	stopMargin      float64
+	coarseRays      int
+	hasAutoAperture bool
+	fieldWeights    [][]float64
+}
+
+type seedSampleResult struct {
+	cand   seed.Candidate
+	stage  int
+	reason string
+}
+
+func runSeed(data []byte) {
+	fs := flag.NewFlagSet("seed", flag.ExitOnError)
+	opts := clispec.Bind(clispec.Seed, fs)
+	if err := opts.Parse(os.Args[2:]); err != nil {
+		errExitf("Error: %v", err)
+	}
+
+	input := parseYAML[types.Input](data)
+	if input.Optimization == nil {
+		errExitf("Error: 'optimization' is required (declare shared_variables or variables)")
+	}
+	if input.Chief == nil {
+		input.Chief = &types.ChiefInput{}
+	}
+	sc := resolveSeedConfig(&input, opts)
+	if err := validateSeedConfig(sc); err != nil {
+		errExitf("Error: %v", err)
+	}
+	opts.WriteBack(&input)
+
+	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	configs := seedConfigInputs(input, gc)
+	if len(configs) == 0 {
+		errExitf("Error: no active config found")
+	}
+	sharedVars, localVars := seedVariables(input, configs)
+
+	tuning := resolveDLSTuning(input.Optimization, false)
+	jacobianWorkers := input.Optimization.JacobianWorkers
+	if jacobianWorkers <= 0 {
+		jacobianWorkers = 2
+	}
+	var hull *glass.ConvexHull
+	hullMargin, hullWeight := resolveGlassHull(input.Optimization.GlassHull, &hull, gc)
+
+	factory := func() *optimize.Optimizer {
+		configsCopy := make([]optimize.ConfigInput, len(configs))
+		copy(configsCopy, configs)
+		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc,
+			tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.apertureMargin, sc.CoarseRays,
+			input.Optimization.MuConMax, jacobianWorkers, nil, hull, hullMargin, hullWeight,
+			input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping,
+			input.Optimization.RegionActive)
+		opt.SetApertureMarginMM(tuning.apertureMarginMM)
+		applyDegenerate(opt, input.Optimization.Degenerate)
+		if input.Optimization.BackFocusSolve != nil && input.Optimization.BackFocusSolve.Enabled {
+			opt.SetBackFocusSolve(input.Optimization.BackFocusSolve)
+		}
+		opt.SetDiffractionMTF(input.Optimization.DiffractionMTF)
+		if input.Optimization.MeritSchedule != nil {
+			opt.SetMeritSchedule(input.Optimization.MeritSchedule)
+		}
+		if input.Optimization.GlassAttraction != nil {
+			opt.SetGlassAttraction(input.Optimization.GlassAttraction, gc)
+		}
+		setUpCamCoupling(opt, input, gc)
+		return opt
+	}
+
+	// One optimizer validates the setup; each worker builds its own because the
+	// evaluator updates glass roles and sizes apertures.
+	probe := factory()
+	vars := probe.Variables()
+	if len(vars) == 0 {
+		errExitf("Error: no active optimization variables (declare shared_variables/local_variables)")
+	}
+	initial := probe.InitialState()
+
+	var active []int
+	var bounds []seed.Bounds
+	for i := range vars {
+		if vars[i].Max > vars[i].Min {
+			active = append(active, i)
+			bounds = append(bounds, seed.Bounds{Min: vars[i].Min, Max: vars[i].Max})
+		}
+	}
+	if len(active) == 0 {
+		errExitf("Error: every optimization variable is pinned (Min == Max)")
+	}
+	if sc.Mode == "sobol" && len(bounds) > seed.SobolMaxDim {
+		errExitf("Error: Sobol supports %d dimensions; the document has %d active variables (use --mode uniform)", seed.SobolMaxDim, len(bounds))
+	}
+
+	// Gate targets: EFL from the cam targets (or an efl constraint), EPD from
+	// each config's entrance_pupil_diameter constraint, track from max_track.
+	eflTargets := make(map[string]float64)
+	if input.Cam != nil {
+		for _, t := range input.Cam.Targets {
+			if t.EFL > 0 {
+				eflTargets[t.Config] = t.EFL
+			}
+		}
+	}
+	epdTargets := make(map[string]float64)
+	for i := range input.Configs {
+		id := input.Configs[i].ID
+		constraints := input.Optimization.Constraints
+		if len(input.Configs[i].Constraints) > 0 {
+			constraints = input.Configs[i].Constraints
+		}
+		for _, c := range constraints {
+			switch string(c.Measure) {
+			case "efl":
+				if _, ok := eflTargets[id]; !ok && c.Target > 0 {
+					eflTargets[id] = c.Target
+				}
+			case "entrance_pupil_diameter":
+				if c.Target > 0 {
+					epdTargets[id] = c.Target
+				}
+			}
+		}
+	}
+
+	stopSurface := 0
+	if input.Chief != nil {
+		stopSurface = input.Chief.StopSurface
+	}
+	stopVars := seedStopVariableIndices(input.Optimization, vars, stopSurface)
+
+	var edgeSurfaces []int
+	seenEdge := make(map[int]bool)
+	for i := range input.Configs {
+		constraints := input.Optimization.Constraints
+		if len(input.Configs[i].Constraints) > 0 {
+			constraints = input.Configs[i].Constraints
+		}
+		for _, c := range constraints {
+			if c.Measure == types.MeasureEdgeThickness && !seenEdge[c.Surface] {
+				seenEdge[c.Surface] = true
+				edgeSurfaces = append(edgeSurfaces, c.Surface)
+			}
+		}
+	}
+
+	wideConfig, err := chooseWideConfig(configs, eflTargets, sc.Cluster.Config)
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+
+	objectHeight := 0.0
+	if input.Paraxial != nil {
+		objectHeight = input.Paraxial.ObjectHeight
+	}
+	fieldWeights := make([][]float64, len(configs))
+	for ci := range configs {
+		for fi := range configs[ci].Fields {
+			fieldWeights[ci] = append(fieldWeights[ci], configs[ci].Fields[fi].Weight)
+		}
+	}
+	ctx := &seedContext{
+		configs:       configs,
+		eflTargets:    eflTargets,
+		epdTargets:    epdTargets,
+		stopVars:      stopVars,
+		edgeSurfaces:  edgeSurfaces,
+		wideConfig:    wideConfig,
+		wavelength:    effectiveReferenceWavelength(input.Chief),
+		gc:            gc,
+		pol:           polarization(input),
+		gridType:      input.Chief.GridType,
+		numRings:      input.Chief.NumRings,
+		numSpokes:     input.Chief.NumSpokes,
+		rayDefinition: chiefRayDefinition(input),
+		refSurface:    chiefRefSurface(input),
+		objectHeight:  objectHeight,
+		pupilModel:    pupilModelForConfig(input),
+		maxTrack:      sc.MaxTrack,
+		minGap:        sc.MinGap,
+		minEdge:       sc.MinEdge,
+		minThroughput: sc.MinThroughput,
+		eflTol:        sc.EFLTolerance,
+		epdTol:        sc.EPDTolerance,
+		stopMargin:    sc.StopMargin,
+		coarseRays:    sc.CoarseRays,
+		fieldWeights:  fieldWeights,
+	}
+	for ci := range configs {
+		for si := range configs[ci].Surfaces {
+			if configs[ci].Surfaces[si].AutoAperture {
+				ctx.hasAutoAperture = true
+			}
+		}
+	}
+
+	workers := sc.Workers
+	if workers <= 0 {
+		workers = runtime.GOMAXPROCS(0)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+
+	var sobolSampler *seed.SobolSampler
+	if sc.Mode == "sobol" {
+		sobolSampler, err = seed.NewSobolSampler(bounds, seedSubset(initial, active), sc.Space, sc.Jitter, uint64(*sc.Scramble))
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+	}
+	rng := rand.New(rand.NewSource(*sc.Scramble))
+
+	pool := seed.NewPool(sc.MaxPoints)
+	rejected := make(map[string]int)
+	funnel := types.SeedFunnel{}
+	evaluated, feasible := 0, 0
+	firstFeasible := -1
+
+	for start := 0; start < sc.Samples; start += seedBatch {
+		n := sc.Samples - start
+		if n > seedBatch {
+			n = seedBatch
+		}
+		var samples [][]float64
+		if sc.Mode == "sobol" {
+			samples = make([][]float64, n)
+			for i := range samples {
+				samples[i] = sobolSampler.Next()
+			}
+		} else {
+			samples = seed.Sample(rng, bounds, seedSubset(initial, active), n, sc.Mode, sc.Space, sc.Jitter)
+		}
+
+		results := make([]seedSampleResult, n)
+		batchWorkers := workers
+		if batchWorkers > n {
+			batchWorkers = n
+		}
+		var wg sync.WaitGroup
+		next := make(chan int)
+		for w := 0; w < batchWorkers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				opt := factory()
+				for idx := range next {
+					r := evaluateSeedSample(opt, seedScatter(initial, active, samples[idx]), ctx)
+					r.cand.Index = start + idx
+					results[idx] = r
+				}
+			}()
+		}
+		for i := 0; i < n; i++ {
+			next <- i
+		}
+		close(next)
+		wg.Wait()
+
+		for i := range results {
+			r := results[i]
+			evaluated++
+			if r.stage >= 1 {
+				funnel.Geometry++
+			}
+			if r.stage >= 2 {
+				funnel.Paraxial++
+			}
+			if r.stage >= 3 {
+				funnel.Throughput++
+			}
+			if r.stage >= 4 {
+				funnel.Feasible++
+				feasible++
+				if firstFeasible < 0 {
+					firstFeasible = r.cand.Index
+				}
+				pool.Add(r.cand)
+				continue
+			}
+			rejected[r.reason]++
+		}
+	}
+
+	// Cluster the feasible set. The pool is best-first; cluster ids therefore
+	// refer to that deterministic order.
+	items := pool.Sorted()
+	descriptors := make([][]float64, len(items))
+	for i := range items {
+		descriptors[i] = items[i].Descriptor
+	}
+	scales := []float64(nil)
+	if sc.Cluster.Whitening != nil && *sc.Cluster.Whitening {
+		scales = seed.Scales(descriptors)
+	}
+	clusterCfg := cluster.Config{
+		MinClusterSize:     sc.Cluster.MinClusterSize,
+		MinSamples:         sc.Cluster.MinSamples,
+		Epsilon:            sc.Cluster.Epsilon,
+		AllowSingleCluster: sc.Cluster.AllowSingleCluster != nil && *sc.Cluster.AllowSingleCluster,
+	}
+	if clusterCfg.MinClusterSize <= 0 {
+		clusterCfg.MinClusterSize = int(math.Ceil(0.02 * float64(len(items))))
+		if clusterCfg.MinClusterSize < 5 {
+			clusterCfg.MinClusterSize = 5
+		}
+	}
+	if clusterCfg.MinClusterSize > len(items) {
+		clusterCfg.MinClusterSize = len(items)
+	}
+	if clusterCfg.MinSamples <= 0 {
+		clusterCfg.MinSamples = clusterCfg.MinClusterSize
+	}
+	// Report the resolved sizes, not the "0 = auto" request.
+	sc.Cluster.MinClusterSize = clusterCfg.MinClusterSize
+	sc.Cluster.MinSamples = clusterCfg.MinSamples
+
+	labels := make([]int, len(items))
+	for i := range labels {
+		labels[i] = -1
+	}
+	var clusterResult cluster.Result
+	clusterEnabled := sc.Cluster.Enabled == nil || *sc.Cluster.Enabled
+	if clusterEnabled && len(items) > 0 {
+		patternWeight := sc.Cluster.PatternWeight
+		// Pre-divide by the whitening scale once: the MST evaluates O(n^2)
+		// distances, so a per-call division and Descriptor allocation would
+		// dominate a large feasible set.
+		scaled := make([][]float64, len(items))
+		for i := range items {
+			row := make([]float64, len(items[i].Descriptor))
+			for j, v := range items[i].Descriptor {
+				s := 1.0
+				if j < len(scales) && scales[j] > 0 {
+					s = scales[j]
+				}
+				row[j] = v / s
+			}
+			scaled[i] = row
+		}
+		dist := func(i, j int) float64 {
+			a, b := scaled[i], scaled[j]
+			n := len(a)
+			if len(b) < n {
+				n = len(b)
+			}
+			sum := 0.0
+			for k := 0; k < n; k++ {
+				d := a[k] - b[k]
+				sum += d * d
+			}
+			if patternWeight > 0 && items[i].Pattern != items[j].Pattern {
+				sum += patternWeight * patternWeight
+			}
+			return math.Sqrt(sum)
+		}
+		clusterResult = cluster.Run(len(items), dist, clusterCfg)
+		copy(labels, clusterResult.Labels)
+	}
+
+	var kept []seed.Candidate
+	if clusterEnabled && len(clusterResult.Sizes) > 0 {
+		kept = seed.SelectByCluster(items, labels, sc.TopN)
+	} else {
+		kept = seed.SelectByScore(items, sc.TopN)
+	}
+
+	position := make(map[int]int, len(items))
+	for i := range items {
+		position[items[i].Index] = i
+	}
+	labelOf := func(cand seed.Candidate) int {
+		if i, ok := position[cand.Index]; ok {
+			return labels[i]
+		}
+		return -1
+	}
+
+	// Report the families before the candidates so a reader can see which
+	// family each kept seed belongs to.
+	var outClusters []types.SeedCluster
+	if clusterEnabled && len(clusterResult.Sizes) > 0 {
+		members := make([][]int, len(clusterResult.Sizes))
+		for i, l := range labels {
+			if l >= 0 {
+				members[l] = append(members[l], i)
+			}
+		}
+		for id := range members {
+			rows := make([][]float64, 0, len(members[id]))
+			for _, i := range members[id] {
+				rows = append(rows, items[i].Descriptor)
+			}
+			centre := seed.Centre(rows)
+			spread := 0.0
+			for _, row := range rows {
+				spread += seed.Distance(seed.Descriptor{Powers: row}, seed.Descriptor{Powers: centre}, scales, 0)
+			}
+			if len(rows) > 0 {
+				spread /= float64(len(rows))
+			}
+			best := items[members[id][0]]
+			sc := types.SeedCluster{
+				ID:        id,
+				Size:      len(members[id]),
+				BestIndex: best.Index,
+				BestScore: best.Score,
+				Pattern:   best.Pattern,
+				Centre:    centre,
+				Spread:    spread,
+				Stability: clusterResult.Stability[id],
+			}
+			for _, cand := range kept {
+				if labelOf(cand) == id {
+					sc.Candidates = append(sc.Candidates, cand.Index)
+				}
+			}
+			outClusters = append(outClusters, sc)
+		}
+	}
+
+	// Save every kept seed (the best is also written into the document below).
+	saveStem, saveExt := "", ""
+	if stem := opts.String("save"); stem != "" {
+		saveExt = path.Ext(stem)
+		if saveExt == "" {
+			saveExt = ".yaml"
+		}
+		saveStem = strings.TrimSuffix(stem, saveExt)
+	}
+
+	saveOpt := factory()
+	outCandidates := make([]types.SeedCandidate, 0, len(kept))
+	for i, cand := range kept {
+		label := labelOf(cand)
+		membership, outlier := 0.0, 0.0
+		if p, ok := position[cand.Index]; ok && label >= 0 {
+			if p < len(clusterResult.Probability) {
+				membership = clusterResult.Probability[p]
+			}
+			if p < len(clusterResult.Outlier) {
+				outlier = clusterResult.Outlier[p]
+			}
+		}
+		outCandidates = append(outCandidates, buildSeedCandidate(saveOpt, input, vars, ctx, cand, i, label, membership, outlier, saveStem, saveExt, gc))
+	}
+
+	bestIndex := -1
+	if len(kept) > 0 {
+		// best_index is the position in candidates[] (0 = the best seed); the
+		// sampler position is candidates[0].sample_index.
+		bestIndex = 0
+		applySeedCandidate(&input, saveOpt, kept[0].X)
+	}
+
+	noise := 0
+	if clusterEnabled {
+		for _, l := range labels {
+			if l < 0 {
+				noise++
+			}
+		}
+	}
+
+	res := types.SeedResult{
+		Sampled:            sc.Samples,
+		Evaluated:          evaluated,
+		Feasible:           feasible,
+		Kept:               len(kept),
+		BestIndex:          bestIndex,
+		FirstFeasibleIndex: firstFeasible,
+		CandidateCount:     len(items),
+		Funnel:             funnel,
+		Rejected:           rejected,
+		Params:             seedParams(sc, wideConfig, workers),
+		Clusters:           outClusters,
+		Noise:              noise,
+		Candidates:         outCandidates,
+	}
+
+	if opts.Bool("verbose") {
+		reportSeed(res)
+	}
+
+	output := types.Output{Input: input, SeedResult: &res}
+	withOutputMetadata(&output.Input, "seed", subcmdArgs())
+	writeYAML(&output)
+}
+
+// evaluateSeedSample repairs and gates one sample, then scores the survivors on
+// the same chief-grid measurement `zoom` reports. Stage 0 fails geometry,
+// stage 1 the first-order gates, stage 2 throughput, stage 3 numerical, and
+// stage 4 is feasible.
+func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) seedSampleResult {
+	geo, _ := opt.FinalConfigs(x)
+
+	// Stop repair: EPD is linear in the stop diameter for a fixed layout, so
+	// one paraxial trace per config gives the exact scale factor.
+	changed := false
+	for cfg, sv := range ctx.stopVars {
+		target := ctx.epdTargets[cfg]
+		if target <= 0 {
+			continue
+		}
+		surfaces := geo[cfg]
+		if len(surfaces) == 0 {
+			continue
+		}
+		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: ctx.stopSurfaceOf(cfg)}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		d := stopDiameter(surfaces, ctx.stopSurfaceOf(cfg))
+		if d <= 0 || pr.EntrancePupilDiameter <= 0 || math.IsNaN(pr.EntrancePupilDiameter) {
+			continue
+		}
+		newD := d * target / pr.EntrancePupilDiameter * ctx.stopMargin
+		if newD < sv.min {
+			newD = sv.min
+		}
+		if newD > sv.max {
+			newD = sv.max
+		}
+		if math.Abs(newD-d) > 1e-12 {
+			x[sv.idx] = newD
+			changed = true
+		}
+	}
+	if changed {
+		geo, _ = opt.FinalConfigs(x)
+	}
+
+	type cfgEval struct {
+		cfg       *optimize.ConfigInput
+		surfaces  []types.Surface
+		sys       types.System
+		fields    []types.FieldDef
+		epdTarget float64
+		deferEPD  bool
+	}
+	evals := make([]cfgEval, 0, len(ctx.configs))
+	for ci := range ctx.configs {
+		cfg := &ctx.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			return seedSampleResult{stage: 0, reason: "no_geometry:" + cfg.ID}
+		}
+		for i := range surfaces {
+			if surfaces[i].Thickness < -1e-9 {
+				return seedSampleResult{stage: 0, reason: "geometry:" + cfg.ID}
+			}
+			if i < len(surfaces)-1 && surfaces[i].Thickness < ctx.minGap {
+				return seedSampleResult{stage: 0, reason: fmt.Sprintf("gap:%s/%d", cfg.ID, surfaces[i].ID)}
+			}
+		}
+		for _, sid := range ctx.edgeSurfaces {
+			op := types.ConstraintOperand{
+				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
+				Surface: sid, Lower: 0.1, Active: true,
+			}
+			if constraint.Evaluate(op, surfaces, 0, ctx.gc, 0, 1, cfg.StopSurface, 0, 0) < ctx.minEdge {
+				return seedSampleResult{stage: 0, reason: fmt.Sprintf("edge:%s/%d", cfg.ID, sid)}
+			}
+		}
+		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
+		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
+			return seedSampleResult{stage: 1, reason: "numerical:" + cfg.ID}
+		}
+		efl := math.Abs(pr.FocalLength)
+		if t := ctx.eflTargets[cfg.ID]; t > 0 && math.Abs(efl-t) > ctx.eflTol*t {
+			return seedSampleResult{stage: 1, reason: "efl:" + cfg.ID}
+		}
+		if ctx.maxTrack > 0 && pr.TotalTrack > ctx.maxTrack {
+			return seedSampleResult{stage: 1, reason: "track:" + cfg.ID}
+		}
+		e := cfgEval{
+			cfg:      cfg,
+			surfaces: surfaces,
+			sys:      sys,
+			fields:   fieldDefsFromItems(cfg.Fields),
+		}
+		if t := ctx.epdTargets[cfg.ID]; t > 0 {
+			if pr.EntrancePupilDiameter > 0 {
+				if math.Abs(pr.EntrancePupilDiameter-t) > ctx.epdTol*t {
+					return seedSampleResult{stage: 1, reason: "epd:" + cfg.ID}
+				}
+			} else {
+				// A stop-free system reports its EPD only once the chief grid
+				// has found the pupil; check it after the grid.
+				e.deferEPD = true
+				e.epdTarget = t
+			}
+		}
+		evals = append(evals, e)
+	}
+
+	// Auto apertures are sized only for the paraxial survivors: the geometric
+	// extent sizing is expensive and only a fraction of a percent gets here.
+	if ctx.hasAutoAperture {
+		aps := opt.FinalApertures(x)
+		for ei := range evals {
+			applyApertures(evals[ei].surfaces, aps[evals[ei].cfg.ID])
+		}
+	}
+
+	var powers []float64
+	score := 0.0
+	maxSpot := 0.0
+	throughputMin := 1.0
+	for ei := range evals {
+		e := &evals[ei]
+		results := chief.DetermineChiefRaysGridMode(
+			e.sys, e.fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
+			false, ctx.gridType, nil, nil, wavelengthValues(e.cfg.Wavelengths),
+			ctx.pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+		)
+		if len(results) == 0 {
+			return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID}
+		}
+		for fi, r := range results {
+			if r.PrescribedTotal == 0 {
+				return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID}
+			}
+			ratio := float64(r.PrescribedTraced) / float64(r.PrescribedTotal)
+			if ratio < throughputMin {
+				throughputMin = ratio
+			}
+			if ratio < ctx.minThroughput {
+				reason := fmt.Sprintf("throughput:%s/%d", e.cfg.ID, fi)
+				if sid := seedClipSurface(r); sid > 0 {
+					reason += fmt.Sprintf("@%d", sid)
+				}
+				return seedSampleResult{stage: 2, reason: reason}
+			}
+			if r.SpotStats == nil {
+				continue
+			}
+			spot := r.SpotStats.RMS_R
+			if math.IsNaN(spot) || math.IsInf(spot, 0) {
+				return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID}
+			}
+			w := 1.0
+			if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
+				w = ctx.fieldWeights[ei][fi]
+			}
+			score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
+			if spot > maxSpot {
+				maxSpot = spot
+			}
+		}
+		if e.deferEPD {
+			chiefRays := make([]types.ChiefRayResult, 0, len(results))
+			for _, r := range results {
+				chiefRays = append(chiefRays, types.ChiefRayResult{
+					FieldAngle:    r.FieldAngle,
+					EntrancePupil: r.EntrancePupil,
+					ImageHeight:   r.ImageHeight,
+				})
+			}
+			pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
+			if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
+				return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID}
+			}
+		}
+		if e.cfg.ID == ctx.wideConfig {
+			powers = paraxial.ElementPowers(e.surfaces, ctx.wavelength, ctx.gc)
+		}
+	}
+	if math.IsNaN(score) || math.IsInf(score, 0) {
+		return seedSampleResult{stage: 3, reason: "numerical"}
+	}
+	desc := seed.NewDescriptor(powers)
+	return seedSampleResult{
+		cand: seed.Candidate{
+			X:             x,
+			Score:         score,
+			Descriptor:    desc.Powers,
+			Pattern:       desc.Pattern,
+			ThroughputMin: throughputMin,
+			MaxSpot:       maxSpot,
+		},
+		stage: 4,
+	}
+}
+
+func (c *seedContext) stopSurfaceOf(configID string) int {
+	for i := range c.configs {
+		if c.configs[i].ID == configID {
+			return c.configs[i].StopSurface
+		}
+	}
+	return 0
+}
+
+// seedClipSurface returns the surface on which most of a field's failed grid
+// rays stopped, so a throughput rejection separates "the stop is too small"
+// from "a lens clear aperture clips".
+func seedClipSurface(r chief.Result) int {
+	counts := make(map[int]int)
+	for _, gp := range r.GridPoints {
+		if gp.ImageX == nil && gp.ErrorSurface > 0 {
+			counts[gp.ErrorSurface]++
+		}
+	}
+	best, n := math.MaxInt, 0
+	for sid, c := range counts {
+		if c > n || (c == n && sid < best) {
+			best, n = sid, c
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return best
+}
+
+// stopDiameter returns the diameter of the surface with the given ID.
+func stopDiameter(surfaces []types.Surface, id int) float64 {
+	for i := range surfaces {
+		if surfaces[i].ID == id {
+			return surfaces[i].Diameter
+		}
+	}
+	return 0
+}
+
+func seedSubset(x []float64, idx []int) []float64 {
+	out := make([]float64, len(idx))
+	for i, j := range idx {
+		out[i] = x[j]
+	}
+	return out
+}
+
+func seedScatter(x0 []float64, idx []int, values []float64) []float64 {
+	out := make([]float64, len(x0))
+	copy(out, x0)
+	for i, j := range idx {
+		out[j] = values[i]
+	}
+	return out
+}
+
+// seedConfigInputs is buildConfigInputs with optimize's single-config fallback:
+// a document without active configs is one synthetic config.
+func seedConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigInput {
+	configs := buildConfigInputs(input, gc)
+	if len(configs) > 0 {
+		return configs
+	}
+	surfaces := firstConfigSurfaces(input)
+	if len(surfaces) == 0 {
+		return nil
+	}
+	stop := 0
+	if input.Chief != nil {
+		stop = input.Chief.StopSurface
+	}
+	return []optimize.ConfigInput{{
+		ID:                  "config1",
+		Weight:              1.0,
+		StopSurface:         stop,
+		RefSurface:          chiefRefSurface(input),
+		PupilZ:              computePupilZ(input, surfaces, gc),
+		ReferenceWavelength: effectiveReferenceWavelength(input.Chief),
+		Surfaces:            surfaces,
+		Fields:              loadFields(input),
+		Spectrum:            input.Spectrum,
+		Constraints:         input.Optimization.Constraints,
+		PupilModel:          pupilModelForConfig(input),
+		RayDefinition:       chiefRayDefinition(input),
+		WavefrontReference:  input.Optimization.WavefrontReference,
+	}}
+}
+
+// seedVariables converts single-config optimization.variables into local
+// variables of the first config, exactly as optimize does.
+func seedVariables(input types.Input, configs []optimize.ConfigInput) ([]types.SharedVariable, []types.LocalVariableDef) {
+	if len(configs) == 1 && len(input.Optimization.SharedVariables) == 0 && len(input.Optimization.LocalVariables) == 0 {
+		var local []types.LocalVariableDef
+		for _, v := range input.Optimization.Variables {
+			if !v.Active {
+				continue
+			}
+			switch v.Target.Type {
+			case "surface", "pupil_model":
+				local = append(local, types.LocalVariableDef{
+					Name: v.Name, Config: configs[0].ID, Target: v.Target,
+					Min: v.Min, Max: v.Max, Active: true,
+				})
+			}
+		}
+		return nil, local
+	}
+	return input.Optimization.SharedVariables, input.Optimization.LocalVariables
+}
+
+// seedStopVariableIndices finds the per-config diameter variable that controls
+// the stop, matched by name so the order of Variables() is not assumed.
+func seedStopVariableIndices(oc *types.OptimizationConfig, vars []dls.VariableInfo, stopSurface int) map[string]seedStopVar {
+	out := make(map[string]seedStopVar)
+	if oc == nil || stopSurface <= 0 {
+		return out
+	}
+	for i := range oc.LocalVariables {
+		lv := &oc.LocalVariables[i]
+		if !lv.Active || lv.Target.Type != "surface" || lv.Target.Param != "diameter" || lv.Target.ID != stopSurface {
+			continue
+		}
+		for vi := range vars {
+			if vars[vi].Name == lv.Name {
+				out[lv.Config] = seedStopVar{idx: vi, min: lv.Min, max: lv.Max}
+			}
+		}
+	}
+	return out
+}
+
+// chooseWideConfig picks the config whose element powers form the family
+// fingerprint: an explicit choice, else the shortest focal length (the wide
+// end), else the widest field, else the first config.
+func chooseWideConfig(configs []optimize.ConfigInput, eflTargets map[string]float64, explicit string) (string, error) {
+	if explicit != "" {
+		for i := range configs {
+			if configs[i].ID == explicit {
+				return explicit, nil
+			}
+		}
+		return "", fmt.Errorf("optimization.seed.cluster.config %q is not an active config", explicit)
+	}
+	best, bestEFL := "", math.Inf(1)
+	for i := range configs {
+		if t := eflTargets[configs[i].ID]; t > 0 && math.Abs(t) < bestEFL {
+			best, bestEFL = configs[i].ID, math.Abs(t)
+		}
+	}
+	if best != "" {
+		return best, nil
+	}
+	best, bestAngle := "", -1.0
+	for i := range configs {
+		for _, f := range configs[i].Fields {
+			if a := math.Abs(f.AngleDeg); a > bestAngle {
+				bestAngle, best = a, configs[i].ID
+			}
+		}
+	}
+	if best != "" {
+		return best, nil
+	}
+	return configs[0].ID, nil
+}
+
+// buildSeedCandidate materialises one kept seed: its metrics, variable values,
+// element powers and (with --save) its YAML file.
+func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, saveStem, saveExt string, gc *glass.Catalog) types.SeedCandidate {
+	m := types.SeedCandidate{
+		Index:         position,
+		SampleIndex:   cand.Index,
+		Score:         cand.Score,
+		Cluster:       label,
+		Membership:    membership,
+		Outlier:       outlier,
+		PowerPattern:  cand.Pattern,
+		ThroughputMin: cand.ThroughputMin,
+		MaxSpotRMS:    cand.MaxSpot,
+	}
+	for j := range vars {
+		if j >= len(cand.X) {
+			break
+		}
+		m.Variables = append(m.Variables, types.SeedVariable{
+			Name: vars[j].Name, Param: vars[j].Param, Surface: vars[j].SurfaceID, Value: cand.X[j],
+		})
+	}
+	geo, _ := opt.FinalConfigs(cand.X)
+	for ci := range input.Configs {
+		cfg := input.Configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			continue
+		}
+		stop := ctx.stopSurfaceOf(cfg.ID)
+		if len(cfg.RayPaths) > 0 && cfg.RayPaths[0].StopSurface > 0 {
+			stop = cfg.RayPaths[0].StopSurface
+		}
+		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: stop}, ctx.wavelength, ctx.gc, 0, nil)
+		efl := math.Abs(pr.FocalLength)
+		eflTarget := ctx.eflTargets[cfg.ID]
+		epdTarget := ctx.epdTargets[cfg.ID]
+		eflResidual, epdResidual := 0.0, 0.0
+		if eflTarget > 0 {
+			eflResidual = efl - eflTarget
+		}
+		if epdTarget > 0 {
+			epdResidual = pr.EntrancePupilDiameter - epdTarget
+		}
+		m.EFL = append(m.EFL, types.SeedMetric{Config: cfg.ID, Value: efl, Target: eflTarget, Residual: eflResidual})
+		m.EPD = append(m.EPD, types.SeedMetric{Config: cfg.ID, Value: pr.EntrancePupilDiameter, Target: epdTarget, Residual: epdResidual})
+		m.Track = append(m.Track, types.SeedMetric{Config: cfg.ID, Value: pr.TotalTrack})
+		if cfg.ID == ctx.wideConfig {
+			m.ElementPowers = paraxial.ElementPowers(surfaces, ctx.wavelength, ctx.gc)
+		}
+	}
+	if saveStem != "" {
+		m.File = fmt.Sprintf("%s%d%s", saveStem, position, saveExt)
+		saveSeedCandidate(input, opt, cand.X, m.File)
+	}
+	return m
+}
+
+// applySeedCandidate writes one candidate's prescription (with the cam solve
+// and the sized apertures) into the output document.
+func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64) {
+	geo, glasses := opt.FinalConfigs(x)
+	apertures := opt.FinalApertures(x)
+	for i := range input.Configs {
+		if s, ok := geo[input.Configs[i].ID]; ok {
+			applyApertures(s, apertures[input.Configs[i].ID])
+			input.Configs[i].Surfaces = s
+		}
+	}
+	if len(glasses) > 0 && input.GlassCatalog != nil {
+		input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, glasses...)
+	}
+}
+
+// saveSeedCandidate writes one candidate as a pipeline-compatible input file.
+func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, path string) {
+	clone := input
+	clone.Configs = make([]types.Config, len(input.Configs))
+	copy(clone.Configs, input.Configs)
+	geo, glasses := opt.FinalConfigs(x)
+	apertures := opt.FinalApertures(x)
+	for i := range clone.Configs {
+		if s, ok := geo[clone.Configs[i].ID]; ok {
+			applyApertures(s, apertures[clone.Configs[i].ID])
+			clone.Configs[i].Surfaces = s
+		}
+	}
+	if len(glasses) > 0 && clone.GlassCatalog != nil {
+		clone.GlassCatalog.Entries = append(clone.GlassCatalog.Entries, glasses...)
+	}
+	withOutputMetadata(&clone, "seed", subcmdArgs())
+	data, err := yaml.Marshal(clone)
+	if err != nil {
+		errExitf("Error marshaling seed candidate %s: %v", path, err)
+	}
+	if err := writeFileAtomic(path, data); err != nil {
+		errExitf("Error writing seed candidate %s: %v", path, err)
+	}
+}
+
+// resolveSeedConfig applies the CLI overrides (CLI wins) and returns the
+// effective settings. Built-in defaults stay out of the document: only the
+// flags actually given are written back by opts.WriteBack.
+func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig {
+	sc := types.SeedConfig{}
+	if input.Optimization != nil && input.Optimization.Seed != nil {
+		sc = *input.Optimization.Seed
+	}
+	cc := types.SeedClusterConfig{}
+	if sc.Cluster != nil {
+		cc = *sc.Cluster
+	}
+	if cc.Enabled == nil {
+		v := true
+		cc.Enabled = &v
+	}
+	if o.Set("cluster") {
+		v, _, err := o.BoolString("cluster")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		cc.Enabled = &v
+	}
+	if cc.AllowSingleCluster == nil {
+		v := true
+		cc.AllowSingleCluster = &v
+	}
+	if o.Set("allow-single-cluster") {
+		v, _, err := o.BoolString("allow-single-cluster")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		cc.AllowSingleCluster = &v
+	}
+	if cc.Whitening == nil {
+		v := true
+		cc.Whitening = &v
+	}
+	if o.Set("whitening") {
+		v, _, err := o.BoolString("whitening")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		cc.Whitening = &v
+	}
+	sc.Cluster = &cc
+
+	sc.Samples = seedInt(o, "samples", sc.Samples, 1000)
+	sc.TopN = seedInt(o, "top-n", sc.TopN, 10)
+	sc.Mode = seedString(o, "mode", sc.Mode, "sobol")
+	sc.Space = seedString(o, "space", sc.Space, "bounds")
+	sc.Jitter = seedFloat(o, "jitter", sc.Jitter, 0.3)
+	if o.Set("scramble") {
+		v := int64(o.Int("scramble"))
+		sc.Scramble = &v
+	}
+	if sc.Scramble == nil {
+		v := int64(1)
+		sc.Scramble = &v
+	}
+	sc.CoarseRays = seedInt(o, "coarse-rays", sc.CoarseRays, 16)
+	sc.MinThroughput = seedFloat(o, "min-throughput", sc.MinThroughput, 0.9)
+	sc.EFLTolerance = seedFloat(o, "efl-tolerance", sc.EFLTolerance, 0.01)
+	sc.EPDTolerance = seedFloat(o, "epd-tolerance", sc.EPDTolerance, 0.05)
+	sc.StopMargin = seedFloat(o, "stop-margin", sc.StopMargin, 1.0)
+	sc.MaxTrack = seedFloat(o, "max-track", sc.MaxTrack, 0)
+	sc.MinGap = seedFloat(o, "min-gap", sc.MinGap, 0.05)
+	sc.MinEdge = seedFloat(o, "min-edge", sc.MinEdge, 0.1)
+	sc.MaxPoints = seedInt(o, "max-points", sc.MaxPoints, 20000)
+	sc.Workers = seedInt(o, "workers", sc.Workers, 0)
+
+	cc.MinClusterSize = seedInt(o, "min-cluster-size", cc.MinClusterSize, 0)
+	cc.MinSamples = seedInt(o, "min-samples", cc.MinSamples, 0)
+	cc.Epsilon = seedFloat(o, "cluster-epsilon", cc.Epsilon, 0)
+	cc.PatternWeight = seedFloat(o, "pattern-weight", cc.PatternWeight, 0.5)
+	cc.Config = seedString(o, "cluster-config", cc.Config, "")
+	return sc
+}
+
+func seedInt(o *clispec.Options, name string, value, def int) int {
+	if o.Set(name) {
+		return o.Int(name)
+	}
+	if value == 0 {
+		return def
+	}
+	return value
+}
+
+func seedFloat(o *clispec.Options, name string, value, def float64) float64 {
+	if o.Set(name) {
+		return o.Float(name)
+	}
+	if value == 0 {
+		return def
+	}
+	return value
+}
+
+func seedString(o *clispec.Options, name, value, def string) string {
+	if o.Set(name) {
+		return o.String(name)
+	}
+	if value == "" {
+		return def
+	}
+	return value
+}
+
+func validateSeedConfig(sc types.SeedConfig) error {
+	if sc.Samples <= 0 {
+		return fmt.Errorf("--samples must be positive (got %d)", sc.Samples)
+	}
+	if sc.TopN <= 0 {
+		return fmt.Errorf("--top-n must be positive (got %d)", sc.TopN)
+	}
+	switch sc.Mode {
+	case "sobol", "uniform", "lhs":
+	default:
+		return fmt.Errorf("--mode must be sobol, uniform or lhs (got %q)", sc.Mode)
+	}
+	switch sc.Space {
+	case "bounds", "jitter":
+	default:
+		return fmt.Errorf("--space must be bounds or jitter (got %q)", sc.Space)
+	}
+	if sc.Jitter < 0 {
+		return fmt.Errorf("--jitter must not be negative (got %v)", sc.Jitter)
+	}
+	if sc.CoarseRays <= 0 {
+		return fmt.Errorf("--coarse-rays must be positive (got %d)", sc.CoarseRays)
+	}
+	if sc.MinThroughput < 0 || sc.MinThroughput > 1 {
+		return fmt.Errorf("--min-throughput must be in [0,1] (got %v)", sc.MinThroughput)
+	}
+	if sc.EFLTolerance < 0 || sc.EPDTolerance < 0 {
+		return fmt.Errorf("tolerances must not be negative")
+	}
+	if sc.StopMargin <= 0 {
+		return fmt.Errorf("--stop-margin must be positive (got %v)", sc.StopMargin)
+	}
+	if sc.MaxTrack < 0 {
+		return fmt.Errorf("--max-track must not be negative (got %v)", sc.MaxTrack)
+	}
+	if sc.MinGap < 0 || sc.MinEdge < 0 {
+		return fmt.Errorf("gaps and edges must not be negative")
+	}
+	if sc.MaxPoints <= 0 {
+		return fmt.Errorf("--max-points must be positive (got %d)", sc.MaxPoints)
+	}
+	if sc.Cluster == nil {
+		return fmt.Errorf("optimization.seed.cluster is missing")
+	}
+	if sc.Cluster.MinClusterSize < 0 || sc.Cluster.MinSamples < 0 {
+		return fmt.Errorf("cluster sizes must not be negative")
+	}
+	if sc.Cluster.PatternWeight < 0 {
+		return fmt.Errorf("--pattern-weight must not be negative (got %v)", sc.Cluster.PatternWeight)
+	}
+	if sc.Cluster.Epsilon < 0 {
+		return fmt.Errorf("--cluster-epsilon must not be negative (got %v)", sc.Cluster.Epsilon)
+	}
+	return nil
+}
+
+func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedParams {
+	p := types.SeedParams{
+		Space:         sc.Space,
+		Mode:          sc.Mode,
+		Samples:       sc.Samples,
+		TopN:          sc.TopN,
+		CoarseRays:    sc.CoarseRays,
+		MinThroughput: sc.MinThroughput,
+		EFLTolerance:  sc.EFLTolerance,
+		EPDTolerance:  sc.EPDTolerance,
+		StopMargin:    sc.StopMargin,
+		MaxTrack:      sc.MaxTrack,
+		MinGap:        sc.MinGap,
+		MinEdge:       sc.MinEdge,
+		MaxPoints:     sc.MaxPoints,
+		ClusterConfig: wideConfig,
+		Workers:       workers,
+	}
+	if sc.Scramble != nil {
+		p.Scramble = *sc.Scramble
+	}
+	if sc.Cluster != nil {
+		p.Cluster = sc.Cluster.Enabled == nil || *sc.Cluster.Enabled
+		p.MinClusterSize = sc.Cluster.MinClusterSize
+		p.MinSamples = sc.Cluster.MinSamples
+		p.ClusterEpsilon = sc.Cluster.Epsilon
+		p.AllowSingleCluster = sc.Cluster.AllowSingleCluster != nil && *sc.Cluster.AllowSingleCluster
+		p.Whitening = sc.Cluster.Whitening != nil && *sc.Cluster.Whitening
+		p.PatternWeight = sc.Cluster.PatternWeight
+	}
+	return p
+}
+
+func reportSeed(res types.SeedResult) {
+	rate := 0.0
+	if res.Evaluated > 0 {
+		rate = 100 * float64(res.Feasible) / float64(res.Evaluated)
+	}
+	errOut("seed: sampled %d evaluated %d feasible %d (%.1f%%) kept %d",
+		res.Sampled, res.Evaluated, res.Feasible, rate, res.Kept)
+	errOut("seed: funnel geometry %d paraxial %d throughput %d",
+		res.Funnel.Geometry, res.Funnel.Paraxial, res.Funnel.Throughput)
+	errOut("seed: %d clusters, %d noise (of %d clustered candidates)",
+		len(res.Clusters), res.Noise, res.CandidateCount)
+	if len(res.Candidates) > 0 {
+		best := res.Candidates[0]
+		errOut("seed: best score %.6g cluster %d pattern %s", best.Score, best.Cluster, best.PowerPattern)
+	}
+	if len(res.Rejected) > 0 {
+		type pair struct {
+			key string
+			n   int
+		}
+		var pairs []pair
+		for k, v := range res.Rejected {
+			pairs = append(pairs, pair{k, v})
+		}
+		sort.Slice(pairs, func(i, j int) bool {
+			if pairs[i].n != pairs[j].n {
+				return pairs[i].n > pairs[j].n
+			}
+			return pairs[i].key < pairs[j].key
+		})
+		var parts []string
+		for i, p := range pairs {
+			if i == 6 {
+				break
+			}
+			parts = append(parts, fmt.Sprintf("%s=%d", p.key, p.n))
+		}
+		errOut("seed: top rejections %s", strings.Join(parts, " "))
+	}
+}

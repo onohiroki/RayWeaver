@@ -924,6 +924,7 @@ type OptimizationConfig struct {
 	GlassAttraction    *GlassAttractionConfig    `yaml:"glass_attraction,omitempty"`
 	Escape             *EscapeConfig             `yaml:"escape,omitempty"`
 	PSO                *PSOConfig                `yaml:"pso,omitempty"`
+	Seed               *SeedConfig               `yaml:"seed,omitempty"`
 	MeritSchedule      *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
 	MeritNormalization *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
 	// WavelengthNormalization selects how a wavelength_set expansion weights
@@ -3059,6 +3060,7 @@ type Output struct {
 	GlobalResult     *GlobalResult           `yaml:"global_result,omitempty"`
 	Vignetting       *VignettingResult       `yaml:"vignetting_result,omitempty"`
 	ZoomSummary      *ZoomSummary            `yaml:"zoom_summary,omitempty"`
+	SeedResult       *SeedResult             `yaml:"seed_result,omitempty"`
 	CamResult        *CamResult              `yaml:"cam_result,omitempty"`
 	AsphereResult    *AsphereCandidateResult `yaml:"asphere_candidate_result,omitempty"`
 	PsfResults       []PSFResult             `yaml:"psf_results,omitempty"`
