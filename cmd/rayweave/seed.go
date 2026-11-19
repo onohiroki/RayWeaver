@@ -34,9 +34,9 @@ import (
 const seedSpotScale = 0.01
 
 // seedFanInset keeps the fan's marginal rays just inside the prescribed pupil:
-// a ray exactly on the stop edge is lost to numerical pupil distortion, which
-// would reject every sample.
-const seedFanInset = 0.98
+// a ray exactly on the stop edge is lost to numerical pupil distortion and to
+// the auto-aperture envelope, which would reject most samples (5 % inset).
+const seedFanInset = 0.95
 
 // seedBatch bounds the vectors and results held at once. The sampler itself is
 // a stream, so a million-sample run never holds more than one batch (plus the
@@ -81,6 +81,7 @@ type seedContext struct {
 	rays            string
 	backFocus       float64
 	backFocusTol    float64
+	backFocusMin    bool
 	hasAutoAperture bool
 	fieldWeights    [][]float64
 
@@ -93,6 +94,7 @@ type seedContext struct {
 	repairEFL      float64
 	repairBFL      float64
 	configID       string
+	repairBFDMin   bool
 }
 
 type seedSampleResult struct {
@@ -224,7 +226,11 @@ func runSeed(data []byte) {
 	if input.Chief != nil {
 		stopSurface = input.Chief.StopSurface
 	}
-	stopVars := seedStopVariableIndices(input.Optimization, vars, stopSurface)
+	soleConfig := ""
+	if len(configs) == 1 {
+		soleConfig = configs[0].ID
+	}
+	stopVars := seedStopVariableIndices(input.Optimization, vars, stopSurface, soleConfig)
 
 	// Prime-lens paraxial repair: a global curvature scale for EFL and one
 	// airspace for the back focal distance. It is the single-config counterpart
@@ -295,10 +301,11 @@ func runSeed(data []byte) {
 	if input.Paraxial != nil {
 		objectHeight = input.Paraxial.ObjectHeight
 	}
-	backFocus, backFocusTol := 0.0, 0.0
+	backFocus, backFocusTol, backFocusMin := 0.0, 0.0, false
 	if sc.BackFocus != nil {
 		backFocus = sc.BackFocus.Target
 		backFocusTol = sc.BackFocus.Tolerance
+		backFocusMin = sc.BackFocus.Kind == "min"
 	}
 	fieldWeights := make([][]float64, len(configs))
 	for ci := range configs {
@@ -334,6 +341,7 @@ func runSeed(data []byte) {
 		rays:           sc.Rays,
 		backFocus:      backFocus,
 		backFocusTol:   backFocusTol,
+		backFocusMin:   backFocusMin,
 		fieldWeights:   fieldWeights,
 		paraxialRepair: repairGap >= 0,
 		repairCurv:     repairCurv,
@@ -344,6 +352,7 @@ func runSeed(data []byte) {
 		repairEFL:      repairEFL,
 		repairBFL:      repairBFL,
 		configID:       configs[0].ID,
+		repairBFDMin:   backFocusMin,
 	}
 	for ci := range configs {
 		for si := range configs[ci].Surfaces {
@@ -735,7 +744,15 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		}
 		if ctx.backFocus > 0 {
 			bfd := pr.SecondPrincipalFocus
-			if math.IsNaN(bfd) || math.IsInf(bfd, 0) || math.Abs(bfd-ctx.backFocus) > ctx.backFocusTol*ctx.backFocus {
+			bad := math.IsNaN(bfd) || math.IsInf(bfd, 0)
+			if !bad {
+				if ctx.backFocusMin {
+					bad = bfd < ctx.backFocus
+				} else {
+					bad = math.Abs(bfd-ctx.backFocus) > ctx.backFocusTol*ctx.backFocus
+				}
+			}
+			if bad {
 				return seedSampleResult{stage: 1, reason: "bfd:" + cfg.ID}
 			}
 		}
@@ -987,14 +1004,16 @@ func (c *seedContext) repairParaxial(opt *optimize.Optimizer, x []float64) {
 				s = 10
 			}
 		}
-		// BFD: move the airspace.
+		// BFD: move the airspace (for a minimum BFD, only when it is below
+		// the floor; a longer back focus is left to the sample).
 		setCurv(s)
 		x[c.repairGap] = g
 		_, bfl0, ok := evaluate()
 		if !ok {
 			break
 		}
-		if math.Abs(bfl0-c.repairBFL) > 1e-3 {
+		needBFD := !(c.repairBFDMin && bfl0 >= c.repairBFL)
+		if needBFD && math.Abs(bfl0-c.repairBFL) > 1e-3 {
 			step := 1e-3 * (c.repairGapMax - c.repairGapMin)
 			if step <= 0 {
 				step = 1e-3
@@ -1074,8 +1093,14 @@ func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, ct
 	// An image-height field the system cannot form is returned as the closest
 	// reachable field. Scoring that would silently measure a different field,
 	// so the sample is rejected instead.
-	if field.ImageHeight > 0 && math.Abs(r.FieldHeight-field.ImageHeight) > 0.005*field.ImageHeight {
-		return 0, cr, false
+	if field.ImageHeight > 0 {
+		h := math.Hypot(r.ImageHeight.X, r.ImageHeight.Y)
+		if math.Abs(h-field.ImageHeight) > 0.005*field.ImageHeight {
+			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+				fmt.Fprintf(os.Stderr, "fan: field h want %.3f got %.3f angle %.3f\n", field.ImageHeight, h, r.FieldAngle)
+			}
+			return 0, cr, false
+		}
 	}
 	if r.EntrancePupil == nil || len(r.ChiefRay.Path) == 0 {
 		return 0, cr, false
@@ -1202,7 +1227,7 @@ func seedVariables(input types.Input, configs []optimize.ConfigInput) ([]types.S
 
 // seedStopVariableIndices finds the per-config diameter variable that controls
 // the stop, matched by name so the order of Variables() is not assumed.
-func seedStopVariableIndices(oc *types.OptimizationConfig, vars []dls.VariableInfo, stopSurface int) map[string]seedStopVar {
+func seedStopVariableIndices(oc *types.OptimizationConfig, vars []dls.VariableInfo, stopSurface int, soleConfig string) map[string]seedStopVar {
 	out := make(map[string]seedStopVar)
 	if oc == nil || stopSurface <= 0 {
 		return out
@@ -1215,6 +1240,22 @@ func seedStopVariableIndices(oc *types.OptimizationConfig, vars []dls.VariableIn
 		for vi := range vars {
 			if vars[vi].Name == lv.Name {
 				out[lv.Config] = seedStopVar{idx: vi, min: lv.Min, max: lv.Max}
+			}
+		}
+	}
+	// A single-config document declares optimization.variables, which the
+	// command converts to local variables internally; scan those too or the
+	// stop-diameter repair silently never runs on a prime lens.
+	if soleConfig != "" {
+		for i := range oc.Variables {
+			v := &oc.Variables[i]
+			if !v.Active || v.Target.Type != "surface" || v.Target.Param != "diameter" || v.Target.ID != stopSurface {
+				continue
+			}
+			for vi := range vars {
+				if vars[vi].Name == v.Name {
+					out[soleConfig] = seedStopVar{idx: vi, min: v.Min, max: v.Max}
+				}
 			}
 		}
 	}
@@ -1424,9 +1465,9 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	}
 	sc.CoarseRays = seedInt(o, "coarse-rays", sc.CoarseRays, 16)
 	sc.Rays = seedString(o, "rays", sc.Rays, "grid")
-	bfTarget, bfTol := 0.0, 0.0
+	bfTarget, bfTol, bfKind := 0.0, 0.0, ""
 	if sc.BackFocus != nil {
-		bfTarget, bfTol = sc.BackFocus.Target, sc.BackFocus.Tolerance
+		bfTarget, bfTol, bfKind = sc.BackFocus.Target, sc.BackFocus.Tolerance, sc.BackFocus.Kind
 	}
 	if o.Set("back-focus") {
 		bfTarget = o.Float("back-focus")
@@ -1434,11 +1475,17 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	if o.Set("back-focus-tolerance") {
 		bfTol = o.Float("back-focus-tolerance")
 	}
+	if o.Set("back-focus-kind") {
+		bfKind = o.String("back-focus-kind")
+	}
+	if bfKind == "" {
+		bfKind = "target"
+	}
 	if bfTarget > 0 {
 		if bfTol <= 0 {
 			bfTol = 0.05
 		}
-		sc.BackFocus = &types.SeedBackFocusConfig{Target: bfTarget, Tolerance: bfTol}
+		sc.BackFocus = &types.SeedBackFocusConfig{Target: bfTarget, Tolerance: bfTol, Kind: bfKind}
 	} else {
 		sc.BackFocus = nil
 	}
@@ -1547,6 +1594,11 @@ func validateSeedConfig(sc types.SeedConfig) error {
 		if sc.BackFocus.Tolerance < 0 {
 			return fmt.Errorf("--back-focus-tolerance must not be negative (got %v)", sc.BackFocus.Tolerance)
 		}
+		switch sc.BackFocus.Kind {
+		case "", "target", "min":
+		default:
+			return fmt.Errorf("--back-focus-kind must be target or min (got %q)", sc.BackFocus.Kind)
+		}
 	}
 	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
 		if sc.ParaxialRepair.GapSurface <= 0 {
@@ -1611,6 +1663,7 @@ func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedP
 	if sc.BackFocus != nil {
 		p.BackFocusTarget = sc.BackFocus.Target
 		p.BackFocusTolerance = sc.BackFocus.Tolerance
+		p.BackFocusKind = sc.BackFocus.Kind
 	}
 	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
 		p.ParaxialRepair = true

@@ -1,0 +1,114 @@
+metadata:
+  tool:
+    name: RayWeaver
+    url: https://github.com/onohiroki/RayWeaver
+    schema_version: 1
+  notes: |
+    Seed experiment, 6-element series: 50 mm f/4 double-Gauss (the air-spaced
+    6-element design from samples/ai-agent-optical-design-50mm-f4-demo.yaml),
+    d line, 35 mm full frame, two fields (0 and 21.633 mm), BFD >= 20 mm
+    (mirrorless flange clearance), and a three-ray fan per field with the max
+    field at half the pupil. Variables: 12 curvatures, 6 airspaces, stop
+    diameter. The last airspace is fixed at the design's d-line focus.
+glass_catalog:
+  entries:
+    - {type: model, name: SK18, nd: 1.63854, vd: 55.42}
+    - {type: model, name: SF12, nd: 1.64831, vd: 33.84}
+chief:
+  reference_surface: 14
+  reference_wavelength: 0.00058756
+  num_rays: 64
+  grid_type: polar
+  stop_surface: 7
+  fields:
+    - {image_height: 0, weight: 1, pupil_fraction: 1}
+    - {image_height: 21.633, weight: 1, pupil_fraction: 0.5,
+       vignetting: {compression_x: 0.5, compression_y: 0.5}}
+configs:
+  - id: config1
+    weight: 1
+    active: true
+    fields:
+      - {id: 0, image_height: 0, weight: 1, pupil_fraction: 1}
+      - {id: 1, image_height: 21.633, weight: 1, pupil_fraction: 0.5,
+         vignetting: {compression_x: 0.5, compression_y: 0.5}}
+    wavelengths:
+      - {id: 0, value: 0.00058756, weight: 1}
+    merit:
+      type: weighted_sum
+      terms:
+        - {kind: spot_rms, field: 0, weight: 1}
+        - {kind: spot_rms, field: 1, weight: 1}
+    surfaces:
+      - {id: 1, type: sphere, radius: 60.606061, thickness: 3.5, material: {nd: 1.63854, vd: 55.42}, diameter: 40}
+      - {id: 2, type: sphere, radius: -454.545455, thickness: 0.5, material: AIR, diameter: 40}
+      - {id: 3, type: sphere, radius: 121.212121, thickness: 1.2, material: {nd: 1.64831, vd: 33.84}, diameter: 40}
+      - {id: 4, type: sphere, radius: 45.454545, thickness: 3, material: AIR, diameter: 40}
+      - {id: 5, type: sphere, radius: 54.545455, thickness: 2.5, material: {nd: 1.63854, vd: 55.42}, diameter: 40}
+      - {id: 6, type: sphere, radius: 181.818182, thickness: 3, material: AIR, diameter: 40}
+      - {id: 7, type: sphere, radius: 0, thickness: 3, material: AIR, diameter: 12.5}
+      - {id: 8, type: sphere, radius: -181.818182, thickness: 2.5, material: {nd: 1.63854, vd: 55.42}, diameter: 40}
+      - {id: 9, type: sphere, radius: -54.545455, thickness: 3, material: AIR, diameter: 40}
+      - {id: 10, type: sphere, radius: -45.454545, thickness: 1.2, material: {nd: 1.64831, vd: 33.84}, diameter: 40}
+      - {id: 11, type: sphere, radius: -121.212121, thickness: 0.5, material: AIR, diameter: 40}
+      - {id: 12, type: sphere, radius: 454.545455, thickness: 3.5, material: {nd: 1.63854, vd: 55.42}, diameter: 40}
+      - {id: 13, type: sphere, radius: -60.606061, thickness: 37.5, material: AIR, diameter: 40}
+      - {id: 14, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 44}
+optimization:
+  method: dls
+  aperture_margin: 1.1
+  max_iter: 100
+  num_rays: 64
+  seed:
+    samples: 20000
+    top_n: 8
+    mode: sobol
+    scramble: 1
+    rays: fan
+    efl_tolerance: 0.05
+    epd_tolerance: 0.03
+    back_focus: {target: 20, tolerance: 0.05, kind: min}
+    paraxial_repair: {enabled: true, gap_surface: 9, iterations: 3}
+    min_throughput: 0.9
+    max_track: 120
+    min_gap: 0.2
+    min_edge: 0.3
+    cluster:
+      enabled: true
+      pattern_weight: 5.0
+  variables:
+    - {name: c1, target: {type: surface, id: 1, param: curvature}, min: 0.008, max: 0.025, active: true}
+    - {name: c2, target: {type: surface, id: 2, param: curvature}, min: -0.006, max: 0.002, active: true}
+    - {name: c3, target: {type: surface, id: 3, param: curvature}, min: 0.003, max: 0.014, active: true}
+    - {name: c4, target: {type: surface, id: 4, param: curvature}, min: 0.012, max: 0.032, active: true}
+    - {name: c5, target: {type: surface, id: 5, param: curvature}, min: 0.010, max: 0.027, active: true}
+    - {name: c6, target: {type: surface, id: 6, param: curvature}, min: 0.001, max: 0.010, active: true}
+    - {name: c8, target: {type: surface, id: 8, param: curvature}, min: -0.010, max: -0.001, active: true}
+    - {name: c9, target: {type: surface, id: 9, param: curvature}, min: -0.027, max: -0.010, active: true}
+    - {name: c10, target: {type: surface, id: 10, param: curvature}, min: -0.032, max: -0.012, active: true}
+    - {name: c11, target: {type: surface, id: 11, param: curvature}, min: -0.014, max: -0.003, active: true}
+    - {name: c12, target: {type: surface, id: 12, param: curvature}, min: -0.002, max: 0.006, active: true}
+    - {name: c13, target: {type: surface, id: 13, param: curvature}, min: -0.025, max: -0.008, active: true}
+    - {name: t1, target: {type: surface, id: 1, param: thickness}, min: 5, max: 12, active: true}
+    - {name: t2, target: {type: surface, id: 3, param: thickness}, min: 2, max: 8, active: true}
+    - {name: t3, target: {type: surface, id: 5, param: thickness}, min: 2, max: 8, active: true}
+    - {name: t4, target: {type: surface, id: 8, param: thickness}, min: 2, max: 8, active: true}
+    - {name: t5, target: {type: surface, id: 10, param: thickness}, min: 2, max: 8, active: true}
+    - {name: t6, target: {type: surface, id: 12, param: thickness}, min: 5, max: 12, active: true}
+    - {name: g2, target: {type: surface, id: 2, param: thickness}, min: 0.2, max: 3, active: true}
+    - {name: g4, target: {type: surface, id: 4, param: thickness}, min: 1, max: 6, active: true}
+    - {name: g6, target: {type: surface, id: 6, param: thickness}, min: 1, max: 6, active: true}
+    - {name: g7, target: {type: surface, id: 7, param: thickness}, min: 1.5, max: 6, active: true}
+    - {name: g9, target: {type: surface, id: 9, param: thickness}, min: 1, max: 6, active: true}
+    - {name: g11, target: {type: surface, id: 11, param: thickness}, min: 0.2, max: 3, active: true}
+    - {name: stop, target: {type: surface, id: 7, param: diameter}, min: 8, max: 18, active: true}
+  constraints:
+    - {kind: equality, measure: efl, target: 50, weight: 1000, active: true}
+    - {kind: equality, measure: entrance_pupil_diameter, target: 12.5, weight: 1000, active: true}
+    - {kind: inequality_lower, measure: back_focal_length, lower: 20, weight: 1000, active: true}
+    - {kind: inequality_lower, measure: edge_thickness, surface: 1, lower: 0.5, weight: 10, active: true}
+    - {kind: inequality_lower, measure: edge_thickness, surface: 3, lower: 0.5, weight: 10, active: true}
+    - {kind: inequality_lower, measure: edge_thickness, surface: 5, lower: 0.5, weight: 10, active: true}
+    - {kind: inequality_lower, measure: edge_thickness, surface: 8, lower: 0.5, weight: 10, active: true}
+    - {kind: inequality_lower, measure: edge_thickness, surface: 10, lower: 0.5, weight: 10, active: true}
+    - {kind: inequality_lower, measure: edge_thickness, surface: 12, lower: 0.5, weight: 10, active: true}

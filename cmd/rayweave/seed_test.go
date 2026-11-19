@@ -247,6 +247,40 @@ func TestSeedValidateRejectsUnknownRays(t *testing.T) {
 	}
 }
 
+func TestSeedStopVariableIndicesSingleConfig(t *testing.T) {
+	opt := &types.OptimizationConfig{
+		Variables: []types.OptimizationVariable{
+			{Name: "stop", Active: true,
+				Target: types.VariableTarget{Type: "surface", ID: 5, Param: "diameter"}},
+			{Name: "c1", Active: true,
+				Target: types.VariableTarget{Type: "surface", ID: 1, Param: "curvature"}},
+		},
+	}
+	vars := []dls.VariableInfo{{Name: "stop"}, {Name: "c1"}}
+	got := seedStopVariableIndices(opt, vars, 5, "config1")
+	if len(got) != 1 {
+		t.Fatalf("got %d stop variables, want 1: %+v", len(got), got)
+	}
+	if sv, ok := got["config1"]; !ok || sv.idx != 0 {
+		t.Fatalf("single-config stop = %+v, want idx 0", sv)
+	}
+}
+
+func TestSeedResolveBackFocusMin(t *testing.T) {
+	input := types.Input{Optimization: &types.OptimizationConfig{}}
+	o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
+	if err := o.Parse([]string{"--back-focus", "20", "--back-focus-kind", "min"}); err != nil {
+		t.Fatal(err)
+	}
+	sc := resolveSeedConfig(&input, o)
+	if sc.BackFocus == nil || sc.BackFocus.Kind != "min" || sc.BackFocus.Target != 20 {
+		t.Fatalf("back focus = %+v, want kind min target 20", sc.BackFocus)
+	}
+	if err := validateSeedConfig(sc); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+}
+
 func TestSeedStopVariableIndices(t *testing.T) {
 	opt := &types.OptimizationConfig{
 		LocalVariables: []types.LocalVariableDef{
@@ -261,7 +295,7 @@ func TestSeedStopVariableIndices(t *testing.T) {
 	vars := []dls.VariableInfo{
 		{Name: "wide_stop"}, {Name: "mid_curvature"}, {Name: "tele_stop"},
 	}
-	got := seedStopVariableIndices(opt, vars, 5)
+	got := seedStopVariableIndices(opt, vars, 5, "")
 	if len(got) != 2 {
 		t.Fatalf("got %d stop variables, want 2: %+v", len(got), got)
 	}

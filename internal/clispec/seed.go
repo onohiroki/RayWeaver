@@ -24,6 +24,8 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "gate the paraxial back focal distance to this many mm (0 = no gate)"},
 	{Name: "back-focus-tolerance", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.back_focus.tolerance",
 		Help: "relative back-focal tolerance (default 0.05)"},
+	{Name: "back-focus-kind", Kind: String, Role: RoleSetting, YAML: "optimization.seed.back_focus.kind",
+		Help: "back-focus gate: target (default) or min (BFL >= target)"},
 	{Name: "paraxial-repair", Kind: BoolString, Role: RoleSetting, Apply: seedParaxialRepairBool,
 		Help: "solve a single-config lens's EFL/BFD after the draw (true|false; default false)"},
 	{Name: "repair-gap", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.paraxial_repair.gap_surface",

@@ -64,7 +64,7 @@ optimization:
     efl_tolerance: 0.01
     epd_tolerance: 0.05
     stop_margin: 1.0
-    back_focus: {target: 0, tolerance: 0.05}   # 0 = no BFD gate
+    back_focus: {target: 0, tolerance: 0.05, kind: target}   # 0 = no BFD gate
     paraxial_repair: {enabled: false, gap_surface: 0, iterations: 3}
     max_track: 350             # 0 disables the track gate
     min_gap: 0.05
@@ -141,8 +141,9 @@ per field and uses the grid spot RMS, the same measurement `zoom` reports.
 
 `rays: fan` traces **three rays per field**: the chief ray and the upper/lower
 marginal ray. The marginal radius is `fields[].pupil_fraction` of the prescribed
-pupil (default 1.0; 0.5 is a half-diameter field), inset by 2 % so a ray exactly
-on the stop edge is not lost to numerical pupil distortion. The score is the
+pupil (default 1.0; 0.5 is a half-diameter field), inset by 5 % so a ray exactly
+on the stop edge is not lost to numerical pupil distortion or to the
+auto-aperture envelope. The score is the
 spot RMS about the three image points, so a fan run costs `3 × fields` rays
 instead of `coarse_rays × fields`. A marginal that does not reach the reference
 surface rejects the sample (`fan:<config>/<field>`): a two-point "spot" is not
@@ -157,10 +158,11 @@ in both modes sets `pupil_fraction: 0.5` and
 
 ## Back focal distance and the prime paraxial repair
 
-`back_focus: {target: 20, tolerance: 0.05}` gates the **paraxial back focal
-distance** (`paraxial.SecondPrincipalFocus`, last surface vertex to the paraxial
-focus) to `target ± tolerance·target` mm. It is the mirrorless flange-distance
-check; the image plane distance itself is the document's last airspace.
+`back_focus: {target: 20, tolerance: 0.05, kind: target}` gates the **paraxial
+back focal distance** (`paraxial.SecondPrincipalFocus`, last surface vertex to
+the paraxial focus): `kind: target` checks `target ± tolerance·target` mm, and
+`kind: min` accepts any distance `>= target` (the mirrorless flange clearance).
+The image plane distance itself is the document's last airspace.
 
 A prime lens has no cam, so a random draw almost never satisfies EFL, BFD and
 EPD at once. `paraxial_repair` (single active config) is the counterpart of the

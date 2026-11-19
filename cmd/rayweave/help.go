@@ -1495,6 +1495,8 @@ Options:
   --back-focus MM        gate the paraxial back focal distance (last surface ->
                          focus) to MM (0 = no gate)
   --back-focus-tolerance R   relative back-focal tolerance (default 0.05)
+  --back-focus-kind K        target (default: |BFL-target| <= tolerance) or min
+                         (BFL >= target, the mirrorless flange clearance)
   --paraxial-repair true|false
                          solve a single-config lens's EFL/BFD after the draw
                          (a global curvature scale + one airspace; default false)

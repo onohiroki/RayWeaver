@@ -79,7 +79,11 @@ type SeedBackFocusConfig struct {
 	// focus, i.e. paraxial.SecondPrincipalFocus).
 	Target float64 `yaml:"target"`
 	// Tolerance is the relative error a sample may have (default 0.05).
+	// It is ignored when Kind is "min".
 	Tolerance float64 `yaml:"tolerance,omitempty"`
+	// Kind is "target" (default: |BFL-Target| <= Tolerance*Target) or "min"
+	// (BFL >= Target, the mirrorless flange clearance).
+	Kind string `yaml:"kind,omitempty"`
 }
 
 // SeedClusterConfig configures HDBSCAN over the wide-config element powers.
@@ -147,6 +151,7 @@ type SeedParams struct {
 	Rays               string  `yaml:"rays"`
 	BackFocusTarget    float64 `yaml:"back_focus_target,omitempty"`
 	BackFocusTolerance float64 `yaml:"back_focus_tolerance,omitempty"`
+	BackFocusKind      string  `yaml:"back_focus_kind,omitempty"`
 	ParaxialRepair     bool    `yaml:"paraxial_repair"`
 	RepairGapSurface   int     `yaml:"repair_gap_surface,omitempty"`
 	RepairIterations   int     `yaml:"repair_iterations,omitempty"`
