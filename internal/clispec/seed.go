@@ -18,6 +18,18 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "Sobol digital-shift seed (not a random seed; 0 = unscrambled; default 1)"},
 	{Name: "coarse-rays", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.coarse_rays",
 		Help: "pupil-grid rays for the throughput gate and the spot score (default 16)"},
+	{Name: "rays", Kind: String, Role: RoleSetting, YAML: "optimization.seed.rays",
+		Help: "spot score: grid (pupil grid) or fan (chief + upper/lower marginal per field; default grid)"},
+	{Name: "back-focus", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.back_focus.target",
+		Help: "gate the paraxial back focal distance to this many mm (0 = no gate)"},
+	{Name: "back-focus-tolerance", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.back_focus.tolerance",
+		Help: "relative back-focal tolerance (default 0.05)"},
+	{Name: "paraxial-repair", Kind: BoolString, Role: RoleSetting, Apply: seedParaxialRepairBool,
+		Help: "solve a single-config lens's EFL/BFD after the draw (true|false; default false)"},
+	{Name: "repair-gap", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.paraxial_repair.gap_surface",
+		Help: "surface whose thickness is adjusted by the paraxial repair"},
+	{Name: "repair-iterations", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.paraxial_repair.iterations",
+		Help: "paraxial-repair rounds (default 3)"},
 	{Name: "min-throughput", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.min_throughput",
 		Help: "smallest surviving pupil fraction any field may have (default 0.9; 0 = no gate)"},
 	{Name: "efl-tolerance", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.efl_tolerance",
@@ -95,4 +107,23 @@ func seedClusterBool(name string, which int) func(*types.Input, *Options) {
 			c.Whitening = &v
 		}
 	}
+}
+
+// seedParaxialRepairBool writes --paraxial-repair into
+// optimization.seed.paraxial_repair.enabled.
+func seedParaxialRepairBool(input *types.Input, o *Options) {
+	v, given, err := o.BoolString("paraxial-repair")
+	if err != nil || !given {
+		return
+	}
+	if input.Optimization == nil {
+		input.Optimization = &types.OptimizationConfig{}
+	}
+	if input.Optimization.Seed == nil {
+		input.Optimization.Seed = &types.SeedConfig{}
+	}
+	if input.Optimization.Seed.ParaxialRepair == nil {
+		input.Optimization.Seed.ParaxialRepair = &types.SeedParaxialRepairConfig{}
+	}
+	input.Optimization.Seed.ParaxialRepair.Enabled = v
 }

@@ -877,6 +877,7 @@ reported with a warning rather than freezing the solve.
 | `efl` | Signed paraxial EFL | – |
 | `focal_length` | `\|EFL\|` (unsigned) | – |
 | `system_length` | Sum of every surface thickness | – |
+| `back_focal_length` | Paraxial back focal distance: last surface vertex to the paraxial focus (independent of the image-plane position) | mm |
 | `surface_range` | Axial vertex-to-vertex distance from `surface` to `back_surface`: the partial thickness sum over the range | `surface`, `back_surface` |
 | `entrance_pupil_diameter` | Paraxial EPD, or `2×` the smallest fixed aperture radius when there is no stop | – |
 | `edge_thickness` | Center thickness + back sagitta − front sagitta at `min(diameter)/2` | `surface`, `back_surface` |

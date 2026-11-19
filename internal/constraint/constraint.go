@@ -31,6 +31,8 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 		return evaluateThickness(surfaces, op.Surface)
 	case types.MeasureEFL:
 		return evaluateEFL(surfaces, op.Wavelength, gc)
+	case types.MeasureBackFocalLength:
+		return evaluateBackFocalLength(surfaces, op.Wavelength, gc)
 	case types.MeasureFocalLength:
 		return math.Abs(evaluateEFL(surfaces, op.Wavelength, gc))
 	case types.MeasureSystemLength:
@@ -231,6 +233,18 @@ func evaluateEFL(surfaces []types.Surface, wavelength float64, gc *glass.Catalog
 	sys := types.System{Surfaces: surfaces}
 	res := paraxial.Compute(sys, wavelength, gc, 0, nil)
 	return res.FocalLength
+}
+
+// evaluateBackFocalLength returns the paraxial back focal distance: the last
+// surface vertex to the paraxial focus. It is the quantity a mirrorless camera
+// flange distance constrains, and it is independent of where the image plane
+// happens to be.
+func evaluateBackFocalLength(surfaces []types.Surface, wavelength float64, gc *glass.Catalog) float64 {
+	if wavelength <= 0 {
+		wavelength = types.DefaultWavelength
+	}
+	res := paraxial.Compute(types.System{Surfaces: surfaces}, wavelength, gc, 0, nil)
+	return res.SecondPrincipalFocus
 }
 
 func evaluateDiameter(surfaces []types.Surface, id int) float64 {

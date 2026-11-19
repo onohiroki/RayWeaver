@@ -12,9 +12,11 @@ the best candidate is also written into `configs[].surfaces`.
 ```
 rayweave seed [--samples N] [--top-n N] [--mode sobol|uniform|lhs]
               [--space bounds|jitter] [--jitter F] [--scramble N]
-              [--coarse-rays N] [--min-throughput R] [--efl-tolerance R]
-              [--epd-tolerance R] [--stop-margin F] [--max-track MM]
-              [--min-gap MM] [--min-edge MM] [--max-points N]
+              [--coarse-rays N] [--rays grid|fan] [--min-throughput R]
+              [--efl-tolerance R] [--epd-tolerance R] [--stop-margin F]
+              [--back-focus MM] [--back-focus-tolerance R]
+              [--paraxial-repair true|false] [--repair-gap N] [--repair-iterations N]
+              [--max-track MM] [--min-gap MM] [--min-edge MM] [--max-points N]
               [--cluster true|false] [--min-cluster-size N] [--min-samples N]
               [--cluster-epsilon F] [--allow-single-cluster true|false]
               [--whitening true|false] [--cluster-config ID]
@@ -57,10 +59,13 @@ optimization:
     jitter: 0.3                # jitter half-width as a fraction of the range
     scramble: 1                # digital shift (0 = unscrambled)
     coarse_rays: 16
+    rays: grid                  # grid | fan (chief + upper/lower marginal)
     min_throughput: 0.9
     efl_tolerance: 0.01
     epd_tolerance: 0.05
     stop_margin: 1.0
+    back_focus: {target: 0, tolerance: 0.05}   # 0 = no BFD gate
+    paraxial_repair: {enabled: false, gap_surface: 0, iterations: 3}
     max_track: 350             # 0 disables the track gate
     min_gap: 0.05
     min_edge: 0.1
@@ -128,6 +133,43 @@ its declared bounds), for exploring around a known layout.
    Σ|p| = 1, plus their sign pattern.
 7. **Cluster** — HDBSCAN over the feasible fingerprints (see below).
 8. **Select** — cluster coverage first, score second (see below).
+
+## Score modes: pupil grid or fan
+
+`rays: grid` (default) traces `coarse_rays` points of the entrance-pupil grid
+per field and uses the grid spot RMS, the same measurement `zoom` reports.
+
+`rays: fan` traces **three rays per field**: the chief ray and the upper/lower
+marginal ray. The marginal radius is `fields[].pupil_fraction` of the prescribed
+pupil (default 1.0; 0.5 is a half-diameter field), inset by 2 % so a ray exactly
+on the stop edge is not lost to numerical pupil distortion. The score is the
+spot RMS about the three image points, so a fan run costs `3 × fields` rays
+instead of `coarse_rays × fields`. A marginal that does not reach the reference
+surface rejects the sample (`fan:<config>/<field>`): a two-point "spot" is not
+a fan.
+
+`fields[].pupil_fraction` is ignored by the grid mode; the grid uses the
+field's `vignetting` ellipse instead. A document that wants the same half-pupil
+in both modes sets `pupil_fraction: 0.5` and
+`vignetting: {compression_x: 0.5, compression_y: 0.5}`.
+
+## Back focal distance and the prime paraxial repair
+
+`back_focus: {target: 20, tolerance: 0.05}` gates the **paraxial back focal
+distance** (`paraxial.SecondPrincipalFocus`, last surface vertex to the paraxial
+focus) to `target ± tolerance·target` mm. It is the mirrorless flange-distance
+check; the image plane distance itself is the document's last airspace.
+
+A prime lens has no cam, so a random draw almost never satisfies EFL, BFD and
+EPD at once. `paraxial_repair` (single active config) is the counterpart of the
+cam repair: after the draw it scales **all active curvature variables** to put
+EFL on its target and moves **one airspace** (`gap_surface`) to put BFD on its
+target, with alternating 1D secants. A global curvature scale leaves the
+normalised element-power descriptor unchanged, so the repair puts the sample on
+the first-order targets without deciding its family. It needs an EFL target (a
+cam target or an `efl` constraint) and `back_focus.target`.
+
+The EPD repair (stop diameter) runs after the paraxial repair, as usual.
 
 ## Solution families
 
@@ -260,6 +302,8 @@ seed_result:
         - {config: wide, value: 34.320000, target: 34.320000, residual: 2.0e-10}
       epd:
         - {config: wide, value: 12.282091, target: 12.282091, residual: 0}
+      bfd:
+        - {config: wide, value: 20.01, target: 20, residual: 0.01}
       track:
         - {config: wide, value: 313.249}
       throughput_min: 0.9375
@@ -303,12 +347,15 @@ Measured on a 10-core Apple M4 with the JP 2008-122556A three-position zoom
 | 20 000 samples, first-order gates only (every sample fails before the grid) | 0.21 s |
 | 20 000 samples, every sample reaches the grid | 5.8 s |
 | 20 000 samples, 7 900 feasible + clustering | 6.8 s |
+| 20 000 samples, fan mode (2 fields, 6 rays) + paraxial repair | 1.5 s |
 
 That is ≈10 µs per sample for the variable application, cam/stop repair,
 paraxial trace and gates, and ≈0.28 ms per sample once the pupil grid is
 traced. The grid is the dominant cost: a sample pays it only after the
 first-order gates, so a wide box that rejects most samples is cheap (and the
-`funnel` shows how many reach it).
+`funnel` shows how many reach it). The fan mode is the cheap alternative: the
+80 mm f/4 experiment (two fields, six rays, paraxial repair) runs 20 000 samples
+in ≈1.5 s and clusters its feasible set.
 
 The clustering is O(feasible²) and single-threaded; measured 12 ms at 1 000
 points, 47 ms at 2 000, 272 ms at 5 000 and ≈1.1 s at 7 900. `max_points`

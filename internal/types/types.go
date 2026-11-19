@@ -425,6 +425,9 @@ type FieldDef struct {
 	ObjectZ     float64   `yaml:"object_z,omitempty"`
 	Direction   []float64 `yaml:"direction,omitempty"`
 	Path        []int     `yaml:"path,omitempty"`
+	// PupilFraction scales the fan's marginal-ray radius (1 = full pupil);
+	// `seed --rays fan` uses it, the grid modes ignore it.
+	PupilFraction float64 `yaml:"pupil_fraction,omitempty"`
 	// Vignetting clips the field's entrance-pupil grid to the ZEMAX-style
 	// vignetted pupil ellipse (see VignettingDef). Nil = no clipping.
 	Vignetting *VignettingDef `yaml:"vignetting,omitempty"`
@@ -493,6 +496,10 @@ type FieldItem struct {
 	ObjectZ     float64   `yaml:"object_z,omitempty"`
 	Direction   []float64 `yaml:"direction,omitempty"`
 	Weight      float64   `yaml:"weight"`
+	// PupilFraction scales the fan's marginal-ray radius (1 = the full
+	// prescribed pupil). `seed --rays fan` reads it per field; the grid modes
+	// ignore it.
+	PupilFraction float64 `yaml:"pupil_fraction,omitempty"`
 	// Vignetting clips the field's entrance-pupil grid to the ZEMAX-style
 	// vignetted pupil ellipse (see VignettingDef). Nil = no clipping.
 	Vignetting *VignettingDef `yaml:"vignetting,omitempty"`
@@ -764,11 +771,14 @@ const (
 type ConstraintMeasure string
 
 const (
-	MeasureImageHeight           ConstraintMeasure = "image_height"
-	MeasureIncidentAngle         ConstraintMeasure = "incident_angle"
-	MeasureThickness             ConstraintMeasure = "thickness"
-	MeasureEFL                   ConstraintMeasure = "efl"
-	MeasureFocalLength           ConstraintMeasure = "focal_length"
+	MeasureImageHeight   ConstraintMeasure = "image_height"
+	MeasureIncidentAngle ConstraintMeasure = "incident_angle"
+	MeasureThickness     ConstraintMeasure = "thickness"
+	MeasureEFL           ConstraintMeasure = "efl"
+	MeasureFocalLength   ConstraintMeasure = "focal_length"
+	// MeasureBackFocalLength is the paraxial back focal distance: the last
+	// surface vertex to the paraxial focus (paraxial.SecondPrincipalFocus).
+	MeasureBackFocalLength       ConstraintMeasure = "back_focal_length"
 	MeasureSystemLength          ConstraintMeasure = "system_length"
 	MeasureSurfaceRange          ConstraintMeasure = "surface_range"
 	MeasureEntrancePupilDiameter ConstraintMeasure = "entrance_pupil_diameter"

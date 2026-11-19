@@ -174,6 +174,79 @@ func TestSeedUniformMode(t *testing.T) {
 	}
 }
 
+func TestSeedFanMode(t *testing.T) {
+	out := runSeedForTest(t, seedSmokeYAML, "--samples", "24", "--top-n", "3",
+		"--rays", "fan", "--min-throughput", "0.5", "--coarse-rays", "8")
+	res := out.SeedResult
+	if res == nil {
+		t.Fatal("no seed_result section")
+	}
+	if res.Params.Rays != "fan" {
+		t.Fatalf("rays = %q, want fan", res.Params.Rays)
+	}
+	if res.Feasible != 24 {
+		t.Fatalf("feasible = %d, want 24 (the smoke document has no first-order target)", res.Feasible)
+	}
+	if len(res.Candidates) != 3 {
+		t.Fatalf("kept %d candidates, want 3", len(res.Candidates))
+	}
+}
+
+func TestSeedFanDeterministicAcrossWorkers(t *testing.T) {
+	a := runSeedForTest(t, seedSmokeYAML, "--samples", "16", "--top-n", "3",
+		"--rays", "fan", "--min-throughput", "0.5", "--coarse-rays", "8", "--workers", "1")
+	b := runSeedForTest(t, seedSmokeYAML, "--samples", "16", "--top-n", "3",
+		"--rays", "fan", "--min-throughput", "0.5", "--coarse-rays", "8", "--workers", "4")
+	if a.SeedResult == nil || b.SeedResult == nil {
+		t.Fatal("missing seed_result")
+	}
+	a.SeedResult.Params.Workers = 0
+	b.SeedResult.Params.Workers = 0
+	if !reflect.DeepEqual(a.SeedResult, b.SeedResult) {
+		t.Fatal("fan mode depends on the worker count")
+	}
+}
+
+func TestSeedResolveFanBackFocusRepair(t *testing.T) {
+	input := types.Input{Optimization: &types.OptimizationConfig{}}
+	o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
+	if err := o.Parse([]string{
+		"--rays", "fan",
+		"--back-focus", "20",
+		"--back-focus-tolerance", "0.1",
+		"--paraxial-repair", "true",
+		"--repair-gap", "5",
+		"--repair-iterations", "4",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sc := resolveSeedConfig(&input, o)
+	if sc.Rays != "fan" {
+		t.Fatalf("rays = %q, want fan", sc.Rays)
+	}
+	if sc.BackFocus == nil || sc.BackFocus.Target != 20 || sc.BackFocus.Tolerance != 0.1 {
+		t.Fatalf("back focus = %+v, want target 20 tolerance 0.1", sc.BackFocus)
+	}
+	if sc.ParaxialRepair == nil || !sc.ParaxialRepair.Enabled ||
+		sc.ParaxialRepair.GapSurface != 5 || sc.ParaxialRepair.Iterations != 4 {
+		t.Fatalf("paraxial repair = %+v, want enabled gap 5 iterations 4", sc.ParaxialRepair)
+	}
+	if err := validateSeedConfig(sc); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+}
+
+func TestSeedValidateRejectsUnknownRays(t *testing.T) {
+	sc := types.SeedConfig{
+		Samples: 1, TopN: 1, Mode: "sobol", Space: "bounds", CoarseRays: 1,
+		Rays: "bad", MinThroughput: 0.9, MaxPoints: 1,
+		Cluster: &types.SeedClusterConfig{},
+	}
+	if err := validateSeedConfig(sc); err == nil {
+		t.Fatal("unknown --rays was accepted")
+	}
+}
+
 func TestSeedStopVariableIndices(t *testing.T) {
 	opt := &types.OptimizationConfig{
 		LocalVariables: []types.LocalVariableDef{

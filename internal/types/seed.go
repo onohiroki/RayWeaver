@@ -21,8 +21,19 @@ type SeedConfig struct {
 	// sequence unscrambled (the first point is the box corner).
 	Scramble *int64 `yaml:"scramble,omitempty"`
 	// CoarseRays is the pupil-grid ray count used for the throughput gate and
-	// the spot score.
+	// the spot score (grid mode).
 	CoarseRays int `yaml:"coarse_rays,omitempty"`
+	// Rays selects the score: "grid" (default) traces the pupil grid;
+	// "fan" traces the chief ray plus the upper/lower marginal ray per field
+	// (3 rays per field, scaled by fields[].pupil_fraction).
+	Rays string `yaml:"rays,omitempty"`
+	// BackFocus gates the paraxial back focal distance (last surface to the
+	// paraxial focus). Target is in mm; Tolerance is relative (default 0.05).
+	BackFocus *SeedBackFocusConfig `yaml:"back_focus,omitempty"`
+	// ParaxialRepair solves the first-order targets of a single-config lens
+	// after the draw: a global curvature scale for EFL and one airspace for the
+	// back focal distance. It is the prime-lens counterpart of the cam repair.
+	ParaxialRepair *SeedParaxialRepairConfig `yaml:"paraxial_repair,omitempty"`
 	// MinThroughput rejects a candidate when any field keeps less than this
 	// fraction of its prescribed pupil (0 disables the gate).
 	MinThroughput float64 `yaml:"min_throughput,omitempty"`
@@ -48,6 +59,27 @@ type SeedConfig struct {
 	Cluster *SeedClusterConfig `yaml:"cluster,omitempty"`
 	// Workers is the evaluation worker count (0 = GOMAXPROCS).
 	Workers int `yaml:"workers,omitempty"`
+}
+
+// SeedParaxialRepairConfig solves a single-config lens's first-order targets
+// after the draw, so a prime lens is not rejected by random EFL/BFD misses.
+type SeedParaxialRepairConfig struct {
+	// Enabled turns the repair on.
+	Enabled bool `yaml:"enabled,omitempty"`
+	// GapSurface is the surface whose thickness variable is adjusted for the
+	// back focal distance (required).
+	GapSurface int `yaml:"gap_surface,omitempty"`
+	// Iterations is the Newton budget (default 6).
+	Iterations int `yaml:"iterations,omitempty"`
+}
+
+// SeedBackFocusConfig gates the paraxial back focal distance.
+type SeedBackFocusConfig struct {
+	// Target is the back focal distance in mm (last surface to the paraxial
+	// focus, i.e. paraxial.SecondPrincipalFocus).
+	Target float64 `yaml:"target"`
+	// Tolerance is the relative error a sample may have (default 0.05).
+	Tolerance float64 `yaml:"tolerance,omitempty"`
 }
 
 // SeedClusterConfig configures HDBSCAN over the wide-config element powers.
@@ -112,6 +144,12 @@ type SeedParams struct {
 	TopN               int     `yaml:"top_n"`
 	Scramble           int64   `yaml:"scramble"`
 	CoarseRays         int     `yaml:"coarse_rays"`
+	Rays               string  `yaml:"rays"`
+	BackFocusTarget    float64 `yaml:"back_focus_target,omitempty"`
+	BackFocusTolerance float64 `yaml:"back_focus_tolerance,omitempty"`
+	ParaxialRepair     bool    `yaml:"paraxial_repair"`
+	RepairGapSurface   int     `yaml:"repair_gap_surface,omitempty"`
+	RepairIterations   int     `yaml:"repair_iterations,omitempty"`
 	MinThroughput      float64 `yaml:"min_throughput"`
 	EFLTolerance       float64 `yaml:"efl_tolerance"`
 	EPDTolerance       float64 `yaml:"epd_tolerance"`
@@ -156,6 +194,7 @@ type SeedCandidate struct {
 	ElementPowers []float64      `yaml:"element_powers,omitempty"`
 	EFL           []SeedMetric   `yaml:"efl,omitempty"`
 	EPD           []SeedMetric   `yaml:"epd,omitempty"`
+	BFD           []SeedMetric   `yaml:"bfd,omitempty"`
 	Track         []SeedMetric   `yaml:"track,omitempty"`
 	ThroughputMin float64        `yaml:"throughput_min"`
 	MaxSpotRMS    float64        `yaml:"max_spot_rms,omitempty"`

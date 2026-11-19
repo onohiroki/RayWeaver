@@ -1490,6 +1490,16 @@ Options:
   --scramble N           Sobol digital-shift seed, not a random seed
                          (0 = unscrambled; default 1)
   --coarse-rays N        pupil-grid rays for the gates and the score (default 16)
+  --rays grid|fan        score mode: grid (pupil grid) or fan (chief + upper/
+                         lower marginal per field, scaled by fields[].pupil_fraction)
+  --back-focus MM        gate the paraxial back focal distance (last surface ->
+                         focus) to MM (0 = no gate)
+  --back-focus-tolerance R   relative back-focal tolerance (default 0.05)
+  --paraxial-repair true|false
+                         solve a single-config lens's EFL/BFD after the draw
+                         (a global curvature scale + one airspace; default false)
+  --repair-gap N         surface whose thickness the paraxial repair adjusts
+  --repair-iterations N  paraxial-repair rounds (default 3)
   --min-throughput R     smallest surviving pupil fraction (default 0.9; 0 = no gate)
   --efl-tolerance R      relative EFL error a sample may have (default 0.01)
   --epd-tolerance R      relative EPD error a sample may have (default 0.05)

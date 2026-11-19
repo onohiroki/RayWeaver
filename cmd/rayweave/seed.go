@@ -20,6 +20,8 @@ import (
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/pupil"
+	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/seed"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
@@ -30,6 +32,11 @@ import (
 // directly comparable across runs and its square root reads as a weighted spot
 // in units of 10 µm.
 const seedSpotScale = 0.01
+
+// seedFanInset keeps the fan's marginal rays just inside the prescribed pupil:
+// a ray exactly on the stop edge is lost to numerical pupil distortion, which
+// would reject every sample.
+const seedFanInset = 0.98
 
 // seedBatch bounds the vectors and results held at once. The sampler itself is
 // a stream, so a million-sample run never holds more than one batch (plus the
@@ -71,8 +78,21 @@ type seedContext struct {
 	epdTol          float64
 	stopMargin      float64
 	coarseRays      int
+	rays            string
+	backFocus       float64
+	backFocusTol    float64
 	hasAutoAperture bool
 	fieldWeights    [][]float64
+
+	paraxialRepair bool
+	repairCurv     []int
+	repairGap      int
+	repairGapMin   float64
+	repairGapMax   float64
+	repairIters    int
+	repairEFL      float64
+	repairBFL      float64
+	configID       string
 }
 
 type seedSampleResult struct {
@@ -206,6 +226,51 @@ func runSeed(data []byte) {
 	}
 	stopVars := seedStopVariableIndices(input.Optimization, vars, stopSurface)
 
+	// Prime-lens paraxial repair: a global curvature scale for EFL and one
+	// airspace for the back focal distance. It is the single-config counterpart
+	// of the cam repair (a zoom's cam solves its first order).
+	var repairCurv []int
+	repairGap, repairIters := -1, 0
+	repairGapMin, repairGapMax := 0.0, 0.0
+	repairEFL, repairBFL := 0.0, 0.0
+	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
+		if len(configs) != 1 {
+			errExitf("Error: optimization.seed.paraxial_repair needs a single active config (got %d)", len(configs))
+		}
+		for _, i := range active {
+			if vars[i].Param == "curvature" {
+				repairCurv = append(repairCurv, i)
+			}
+		}
+		for _, i := range active {
+			if vars[i].Param == "thickness" && vars[i].SurfaceID == sc.ParaxialRepair.GapSurface {
+				repairGap = i
+				repairGapMin, repairGapMax = vars[i].Min, vars[i].Max
+				break
+			}
+		}
+		if len(repairCurv) == 0 {
+			errExitf("Error: optimization.seed.paraxial_repair needs active curvature variables")
+		}
+		if repairGap < 0 {
+			errExitf("Error: optimization.seed.paraxial_repair.gap_surface %d has no active thickness variable", sc.ParaxialRepair.GapSurface)
+		}
+		repairEFL = eflTargets[configs[0].ID]
+		if repairEFL <= 0 {
+			errExitf("Error: optimization.seed.paraxial_repair needs an EFL target")
+		}
+		if sc.BackFocus != nil {
+			repairBFL = sc.BackFocus.Target
+		}
+		if repairBFL <= 0 {
+			errExitf("Error: optimization.seed.paraxial_repair needs optimization.seed.back_focus.target")
+		}
+		repairIters = sc.ParaxialRepair.Iterations
+		if repairIters <= 0 {
+			repairIters = 3
+		}
+	}
+
 	var edgeSurfaces []int
 	seenEdge := make(map[int]bool)
 	for i := range input.Configs {
@@ -230,6 +295,11 @@ func runSeed(data []byte) {
 	if input.Paraxial != nil {
 		objectHeight = input.Paraxial.ObjectHeight
 	}
+	backFocus, backFocusTol := 0.0, 0.0
+	if sc.BackFocus != nil {
+		backFocus = sc.BackFocus.Target
+		backFocusTol = sc.BackFocus.Tolerance
+	}
 	fieldWeights := make([][]float64, len(configs))
 	for ci := range configs {
 		for fi := range configs[ci].Fields {
@@ -237,31 +307,43 @@ func runSeed(data []byte) {
 		}
 	}
 	ctx := &seedContext{
-		configs:       configs,
-		eflTargets:    eflTargets,
-		epdTargets:    epdTargets,
-		stopVars:      stopVars,
-		edgeSurfaces:  edgeSurfaces,
-		wideConfig:    wideConfig,
-		wavelength:    effectiveReferenceWavelength(input.Chief),
-		gc:            gc,
-		pol:           polarization(input),
-		gridType:      input.Chief.GridType,
-		numRings:      input.Chief.NumRings,
-		numSpokes:     input.Chief.NumSpokes,
-		rayDefinition: chiefRayDefinition(input),
-		refSurface:    chiefRefSurface(input),
-		objectHeight:  objectHeight,
-		pupilModel:    pupilModelForConfig(input),
-		maxTrack:      sc.MaxTrack,
-		minGap:        sc.MinGap,
-		minEdge:       sc.MinEdge,
-		minThroughput: sc.MinThroughput,
-		eflTol:        sc.EFLTolerance,
-		epdTol:        sc.EPDTolerance,
-		stopMargin:    sc.StopMargin,
-		coarseRays:    sc.CoarseRays,
-		fieldWeights:  fieldWeights,
+		configs:        configs,
+		eflTargets:     eflTargets,
+		epdTargets:     epdTargets,
+		stopVars:       stopVars,
+		edgeSurfaces:   edgeSurfaces,
+		wideConfig:     wideConfig,
+		wavelength:     effectiveReferenceWavelength(input.Chief),
+		gc:             gc,
+		pol:            polarization(input),
+		gridType:       input.Chief.GridType,
+		numRings:       input.Chief.NumRings,
+		numSpokes:      input.Chief.NumSpokes,
+		rayDefinition:  chiefRayDefinition(input),
+		refSurface:     chiefRefSurface(input),
+		objectHeight:   objectHeight,
+		pupilModel:     pupilModelForConfig(input),
+		maxTrack:       sc.MaxTrack,
+		minGap:         sc.MinGap,
+		minEdge:        sc.MinEdge,
+		minThroughput:  sc.MinThroughput,
+		eflTol:         sc.EFLTolerance,
+		epdTol:         sc.EPDTolerance,
+		stopMargin:     sc.StopMargin,
+		coarseRays:     sc.CoarseRays,
+		rays:           sc.Rays,
+		backFocus:      backFocus,
+		backFocusTol:   backFocusTol,
+		fieldWeights:   fieldWeights,
+		paraxialRepair: repairGap >= 0,
+		repairCurv:     repairCurv,
+		repairGap:      repairGap,
+		repairGapMin:   repairGapMin,
+		repairGapMax:   repairGapMax,
+		repairIters:    repairIters,
+		repairEFL:      repairEFL,
+		repairBFL:      repairBFL,
+		configID:       configs[0].ID,
 	}
 	for ci := range configs {
 		for si := range configs[ci].Surfaces {
@@ -569,6 +651,9 @@ func runSeed(data []byte) {
 // stage 1 the first-order gates, stage 2 throughput, stage 3 numerical, and
 // stage 4 is feasible.
 func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) seedSampleResult {
+	if ctx.paraxialRepair {
+		ctx.repairParaxial(opt, x)
+	}
 	geo, _ := opt.FinalConfigs(x)
 
 	// Stop repair: EPD is linear in the stop diameter for a fixed layout, so
@@ -648,6 +733,12 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		if ctx.maxTrack > 0 && pr.TotalTrack > ctx.maxTrack {
 			return seedSampleResult{stage: 1, reason: "track:" + cfg.ID}
 		}
+		if ctx.backFocus > 0 {
+			bfd := pr.SecondPrincipalFocus
+			if math.IsNaN(bfd) || math.IsInf(bfd, 0) || math.Abs(bfd-ctx.backFocus) > ctx.backFocusTol*ctx.backFocus {
+				return seedSampleResult{stage: 1, reason: "bfd:" + cfg.ID}
+			}
+		}
 		e := cfgEval{
 			cfg:      cfg,
 			surfaces: surfaces,
@@ -682,63 +773,99 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 	score := 0.0
 	maxSpot := 0.0
 	throughputMin := 1.0
-	for ei := range evals {
-		e := &evals[ei]
-		results := chief.DetermineChiefRaysGridMode(
-			e.sys, e.fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
-			false, ctx.gridType, nil, nil, nil,
-			ctx.pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
-		)
-		if len(results) == 0 {
-			return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID}
+	if ctx.rays == "fan" {
+		engine := ray.NewEngine(ctx.gc, nil)
+		for ei := range evals {
+			e := &evals[ei]
+			idx := pupil.IndexByMaterial(engine, e.sys.Surfaces, ctx.wavelength)
+			var chiefRays []types.ChiefRayResult
+			for fi := range e.fields {
+				spot, cr, ok := seedFanField(engine, e.sys, e.fields[fi], ctx, idx)
+				if !ok {
+					return seedSampleResult{stage: 2, reason: fmt.Sprintf("fan:%s/%d", e.cfg.ID, fi)}
+				}
+				chiefRays = append(chiefRays, cr)
+				if math.IsNaN(spot) || math.IsInf(spot, 0) {
+					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID}
+				}
+				w := 1.0
+				if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
+					w = ctx.fieldWeights[ei][fi]
+				}
+				score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
+				if spot > maxSpot {
+					maxSpot = spot
+				}
+			}
+			if e.deferEPD {
+				pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
+				if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
+					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID}
+				}
+			}
+			if e.cfg.ID == ctx.wideConfig {
+				powers = paraxial.ElementPowers(e.surfaces, ctx.wavelength, ctx.gc)
+			}
 		}
-		for fi, r := range results {
-			if r.PrescribedTotal == 0 {
+	} else {
+		for ei := range evals {
+			e := &evals[ei]
+			results := chief.DetermineChiefRaysGridMode(
+				e.sys, e.fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
+				false, ctx.gridType, nil, nil, nil,
+				ctx.pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+			)
+			if len(results) == 0 {
 				return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID}
 			}
-			ratio := float64(r.PrescribedTraced) / float64(r.PrescribedTotal)
-			if ratio < throughputMin {
-				throughputMin = ratio
-			}
-			if ratio < ctx.minThroughput {
-				reason := fmt.Sprintf("throughput:%s/%d", e.cfg.ID, fi)
-				if sid := seedClipSurface(r); sid > 0 {
-					reason += fmt.Sprintf("@%d", sid)
+			for fi, r := range results {
+				if r.PrescribedTotal == 0 {
+					return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID}
 				}
-				return seedSampleResult{stage: 2, reason: reason}
+				ratio := float64(r.PrescribedTraced) / float64(r.PrescribedTotal)
+				if ratio < throughputMin {
+					throughputMin = ratio
+				}
+				if ratio < ctx.minThroughput {
+					reason := fmt.Sprintf("throughput:%s/%d", e.cfg.ID, fi)
+					if sid := seedClipSurface(r); sid > 0 {
+						reason += fmt.Sprintf("@%d", sid)
+					}
+					return seedSampleResult{stage: 2, reason: reason}
+				}
+				if r.SpotStats == nil {
+					continue
+				}
+				spot := r.SpotStats.RMS_R
+				if math.IsNaN(spot) || math.IsInf(spot, 0) {
+					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID}
+				}
+				w := 1.0
+				if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
+					w = ctx.fieldWeights[ei][fi]
+				}
+				score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
+				if spot > maxSpot {
+					maxSpot = spot
+				}
 			}
-			if r.SpotStats == nil {
-				continue
+			if e.deferEPD {
+				chiefRays := make([]types.ChiefRayResult, 0, len(results))
+				for _, r := range results {
+					chiefRays = append(chiefRays, types.ChiefRayResult{
+						FieldAngle:    r.FieldAngle,
+						EntrancePupil: r.EntrancePupil,
+						ImageHeight:   r.ImageHeight,
+					})
+				}
+				pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
+				if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
+					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID}
+				}
 			}
-			spot := r.SpotStats.RMS_R
-			if math.IsNaN(spot) || math.IsInf(spot, 0) {
-				return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID}
+			if e.cfg.ID == ctx.wideConfig {
+				powers = paraxial.ElementPowers(e.surfaces, ctx.wavelength, ctx.gc)
 			}
-			w := 1.0
-			if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
-				w = ctx.fieldWeights[ei][fi]
-			}
-			score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
-			if spot > maxSpot {
-				maxSpot = spot
-			}
-		}
-		if e.deferEPD {
-			chiefRays := make([]types.ChiefRayResult, 0, len(results))
-			for _, r := range results {
-				chiefRays = append(chiefRays, types.ChiefRayResult{
-					FieldAngle:    r.FieldAngle,
-					EntrancePupil: r.EntrancePupil,
-					ImageHeight:   r.ImageHeight,
-				})
-			}
-			pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
-			if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
-				return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID}
-			}
-		}
-		if e.cfg.ID == ctx.wideConfig {
-			powers = paraxial.ElementPowers(e.surfaces, ctx.wavelength, ctx.gc)
 		}
 	}
 	if math.IsNaN(score) || math.IsInf(score, 0) {
@@ -765,6 +892,135 @@ func (c *seedContext) stopSurfaceOf(configID string) int {
 		}
 	}
 	return 0
+}
+
+// repairParaxial solves the single config's EFL and back focal distance by
+// scaling all active curvatures and moving one airspace. The sampled sign
+// pattern and relative element powers are preserved (a global curvature scale
+// leaves the normalised descriptor unchanged), so this is a first-order
+// construction, not an optimisation: it only puts the sample on the EFL/BFD
+// targets so the gates can judge the layout.
+//
+// The two solves are decoupled (alternating 1D secants) rather than a 2x2
+// Newton: the finite-difference Jacobian of a nearly afocal layout is easily
+// singular, while each 1D problem is monotone in practice.
+func (c *seedContext) repairParaxial(opt *optimize.Optimizer, x []float64) {
+	base := make([]float64, len(c.repairCurv))
+	for k, i := range c.repairCurv {
+		base[k] = x[i]
+	}
+	s := 1.0
+	g := x[c.repairGap]
+
+	setCurv := func(s float64) {
+		for k, i := range c.repairCurv {
+			x[i] = base[k] * s
+		}
+	}
+	evaluate := func() (efl, bfl float64, ok bool) {
+		geo, _ := opt.FinalConfigs(x)
+		surfaces := geo[c.configID]
+		if len(surfaces) == 0 {
+			return 0, 0, false
+		}
+		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: c.stopSurfaceOf(c.configID)},
+			c.wavelength, c.gc, c.objectHeight, nil)
+		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) ||
+			math.IsNaN(pr.SecondPrincipalFocus) || math.IsInf(pr.SecondPrincipalFocus, 0) {
+			return 0, 0, false
+		}
+		return pr.FocalLength, pr.SecondPrincipalFocus, true
+	}
+
+	// secant runs one 1D solve on f, moving the variable from v0 towards the
+	// root and returning the last value.
+	secant := func(f func(float64) (float64, bool), v0, step, target, tol float64) float64 {
+		v1 := v0 + step
+		f0, ok0 := f(v0)
+		f1, ok1 := f(v1)
+		if !ok0 || !ok1 {
+			return v0
+		}
+		r0, r1 := f0-target, f1-target
+		for k := 0; k < 4; k++ {
+			if math.Abs(r1) < tol {
+				break
+			}
+			den := r1 - r0
+			if math.Abs(den) < 1e-12 {
+				break
+			}
+			v2 := v1 - r1*(v1-v0)/den
+			if math.Abs(v2-v1) < 1e-9*math.Max(1, math.Abs(v1)) {
+				v1 = v2
+				break
+			}
+			v0, v1 = v1, v2
+			r0, r1 = r1, 0
+			fv, ok := f(v1)
+			if !ok {
+				return v1
+			}
+			r1 = fv - target
+		}
+		return v1
+	}
+
+	for outer := 0; outer < c.repairIters; outer++ {
+		// EFL: scale all curvatures.
+		setCurv(s)
+		x[c.repairGap] = g
+		efl0, _, ok := evaluate()
+		if !ok {
+			break
+		}
+		if math.Abs((efl0-c.repairEFL)/c.repairEFL) > 1e-4 {
+			s = secant(func(v float64) (float64, bool) {
+				setCurv(v)
+				efl, _, ok := evaluate()
+				return efl, ok
+			}, s, s*1e-3, c.repairEFL, 1e-4*c.repairEFL)
+			if s < 0.1 {
+				s = 0.1
+			}
+			if s > 10 {
+				s = 10
+			}
+		}
+		// BFD: move the airspace.
+		setCurv(s)
+		x[c.repairGap] = g
+		_, bfl0, ok := evaluate()
+		if !ok {
+			break
+		}
+		if math.Abs(bfl0-c.repairBFL) > 1e-3 {
+			step := 1e-3 * (c.repairGapMax - c.repairGapMin)
+			if step <= 0 {
+				step = 1e-3
+			}
+			g = secant(func(v float64) (float64, bool) {
+				x[c.repairGap] = v
+				_, bfl, ok := evaluate()
+				return bfl, ok
+			}, g, step, c.repairBFL, 1e-3)
+			if g < c.repairGapMin {
+				g = c.repairGapMin
+			}
+			if g > c.repairGapMax {
+				g = c.repairGapMax
+			}
+		}
+		// Converged on both?
+		setCurv(s)
+		x[c.repairGap] = g
+		efl0, bfl0, ok = evaluate()
+		if ok && math.Abs((efl0-c.repairEFL)/c.repairEFL) < 1e-4 && math.Abs(bfl0-c.repairBFL) < 1e-3 {
+			break
+		}
+	}
+	setCurv(s)
+	x[c.repairGap] = g
 }
 
 // seedClipSurface returns the surface on which most of a field's failed grid
@@ -797,6 +1053,74 @@ func stopDiameter(surfaces []types.Surface, id int) float64 {
 		}
 	}
 	return 0
+}
+
+// seedFanField traces one field's chief ray and its upper/lower marginal ray
+// and returns the spot RMS about the centroid of the three image points. The
+// marginal radius is field.PupilFraction of the prescribed pupil (1 = the full
+// pupil, 0.5 = the half-diameter field). ok is false when any of the three rays
+// fails to reach the reference surface: a fan needs all three points, and a
+// clipped marginal is a rejected sample rather than a two-point "spot".
+func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, ctx *seedContext, idx map[types.Material]float64) (float64, types.ChiefRayResult, bool) {
+	results := chief.DetermineChiefRaysGridMode(
+		sys, []types.FieldDef{field}, ctx.refSurface, 1, ctx.gc, ctx.pol, ctx.wavelength,
+		false, ctx.gridType, nil, nil, nil, ctx.pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+	)
+	if len(results) == 0 {
+		return 0, types.ChiefRayResult{}, false
+	}
+	r := results[0]
+	cr := types.ChiefRayResult{FieldAngle: r.FieldAngle, EntrancePupil: r.EntrancePupil, ImageHeight: r.ImageHeight}
+	if r.EntrancePupil == nil || len(r.ChiefRay.Path) == 0 {
+		return 0, cr, false
+	}
+	fraction := field.PupilFraction
+	if fraction <= 0 {
+		fraction = 1
+	}
+	radius := r.EntrancePupil.Radius * fraction * seedFanInset
+	base := r.ChiefRay.Initial.Origin
+	dir := r.ChiefRay.Initial.Direction
+
+	var pts [3][2]float64
+	for k, off := range [3]float64{0, radius, -radius} {
+		rayIn := types.Ray{
+			Wavelength: ctx.wavelength,
+			Initial: types.RayState{
+				Origin:    types.Vec3{X: base.X, Y: base.Y + off, Z: base.Z},
+				Direction: dir,
+			},
+			Path:            r.ChiefRay.Path,
+			Jones:           ctx.pol,
+			IndexByMaterial: idx,
+		}
+		tr := engine.TraceRay(rayIn, sys.Surfaces, false)
+		if tr.Error != "" {
+			return 0, cr, false
+		}
+		x, y, found := 0.0, 0.0, false
+		for _, sr := range tr.Surfaces {
+			if sr.SurfaceID == ctx.refSurface {
+				x, y, found = sr.Position.X, sr.Position.Y, true
+			}
+		}
+		if !found && len(tr.Surfaces) > 0 {
+			last := tr.Surfaces[len(tr.Surfaces)-1]
+			x, y, found = last.Position.X, last.Position.Y, true
+		}
+		if !found {
+			return 0, cr, false
+		}
+		pts[k] = [2]float64{x, y}
+	}
+	cx := (pts[0][0] + pts[1][0] + pts[2][0]) / 3
+	cy := (pts[0][1] + pts[1][1] + pts[2][1]) / 3
+	sum := 0.0
+	for _, p := range pts {
+		dx, dy := p[0]-cx, p[1]-cy
+		sum += dx*dx + dy*dy
+	}
+	return math.Sqrt(sum / 3), cr, true
 }
 
 func seedSubset(x []float64, idx []int) []float64 {
@@ -972,6 +1296,12 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 		}
 		m.EFL = append(m.EFL, types.SeedMetric{Config: cfg.ID, Value: efl, Target: eflTarget, Residual: eflResidual})
 		m.EPD = append(m.EPD, types.SeedMetric{Config: cfg.ID, Value: pr.EntrancePupilDiameter, Target: epdTarget, Residual: epdResidual})
+		if ctx.backFocus > 0 {
+			m.BFD = append(m.BFD, types.SeedMetric{
+				Config: cfg.ID, Value: pr.SecondPrincipalFocus,
+				Target: ctx.backFocus, Residual: pr.SecondPrincipalFocus - ctx.backFocus,
+			})
+		}
 		m.Track = append(m.Track, types.SeedMetric{Config: cfg.ID, Value: pr.TotalTrack})
 		if cfg.ID == ctx.wideConfig {
 			m.ElementPowers = paraxial.ElementPowers(surfaces, ctx.wavelength, ctx.gc)
@@ -1087,6 +1417,47 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 		sc.Scramble = &v
 	}
 	sc.CoarseRays = seedInt(o, "coarse-rays", sc.CoarseRays, 16)
+	sc.Rays = seedString(o, "rays", sc.Rays, "grid")
+	bfTarget, bfTol := 0.0, 0.0
+	if sc.BackFocus != nil {
+		bfTarget, bfTol = sc.BackFocus.Target, sc.BackFocus.Tolerance
+	}
+	if o.Set("back-focus") {
+		bfTarget = o.Float("back-focus")
+	}
+	if o.Set("back-focus-tolerance") {
+		bfTol = o.Float("back-focus-tolerance")
+	}
+	if bfTarget > 0 {
+		if bfTol <= 0 {
+			bfTol = 0.05
+		}
+		sc.BackFocus = &types.SeedBackFocusConfig{Target: bfTarget, Tolerance: bfTol}
+	} else {
+		sc.BackFocus = nil
+	}
+	pr := types.SeedParaxialRepairConfig{}
+	if sc.ParaxialRepair != nil {
+		pr = *sc.ParaxialRepair
+	}
+	if o.Set("paraxial-repair") {
+		v, _, err := o.BoolString("paraxial-repair")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		pr.Enabled = v
+	}
+	if o.Set("repair-gap") {
+		pr.GapSurface = o.Int("repair-gap")
+	}
+	if o.Set("repair-iterations") {
+		pr.Iterations = o.Int("repair-iterations")
+	}
+	if pr.Enabled || pr.GapSurface > 0 || pr.Iterations > 0 {
+		sc.ParaxialRepair = &pr
+	} else {
+		sc.ParaxialRepair = nil
+	}
 	sc.MinThroughput = seedFloat(o, "min-throughput", sc.MinThroughput, 0.9)
 	sc.EFLTolerance = seedFloat(o, "efl-tolerance", sc.EFLTolerance, 0.01)
 	sc.EPDTolerance = seedFloat(o, "epd-tolerance", sc.EPDTolerance, 0.05)
@@ -1158,6 +1529,27 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if sc.CoarseRays <= 0 {
 		return fmt.Errorf("--coarse-rays must be positive (got %d)", sc.CoarseRays)
 	}
+	switch sc.Rays {
+	case "grid", "fan":
+	default:
+		return fmt.Errorf("--rays must be grid or fan (got %q)", sc.Rays)
+	}
+	if sc.BackFocus != nil {
+		if sc.BackFocus.Target <= 0 {
+			return fmt.Errorf("--back-focus must be positive (got %v)", sc.BackFocus.Target)
+		}
+		if sc.BackFocus.Tolerance < 0 {
+			return fmt.Errorf("--back-focus-tolerance must not be negative (got %v)", sc.BackFocus.Tolerance)
+		}
+	}
+	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
+		if sc.ParaxialRepair.GapSurface <= 0 {
+			return fmt.Errorf("--repair-gap must name a surface (got %d)", sc.ParaxialRepair.GapSurface)
+		}
+		if sc.ParaxialRepair.Iterations < 0 {
+			return fmt.Errorf("--repair-iterations must not be negative (got %d)", sc.ParaxialRepair.Iterations)
+		}
+	}
 	if sc.MinThroughput < 0 || sc.MinThroughput > 1 {
 		return fmt.Errorf("--min-throughput must be in [0,1] (got %v)", sc.MinThroughput)
 	}
@@ -1208,6 +1600,16 @@ func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedP
 		MaxPoints:     sc.MaxPoints,
 		ClusterConfig: wideConfig,
 		Workers:       workers,
+	}
+	p.Rays = sc.Rays
+	if sc.BackFocus != nil {
+		p.BackFocusTarget = sc.BackFocus.Target
+		p.BackFocusTolerance = sc.BackFocus.Tolerance
+	}
+	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
+		p.ParaxialRepair = true
+		p.RepairGapSurface = sc.ParaxialRepair.GapSurface
+		p.RepairIterations = sc.ParaxialRepair.Iterations
 	}
 	if sc.Scramble != nil {
 		p.Scramble = *sc.Scramble

@@ -553,12 +553,13 @@ func fieldDefsFromItems(items []types.FieldItem) []types.FieldDef {
 	out := make([]types.FieldDef, len(items))
 	for i, f := range items {
 		out[i] = types.FieldDef{
-			Angle:       f.AngleDeg,
-			ImageHeight: f.ImageHeight,
-			Height:      f.Height,
-			ObjectZ:     f.ObjectZ,
-			Direction:   f.Direction,
-			Vignetting:  f.Vignetting,
+			Angle:         f.AngleDeg,
+			ImageHeight:   f.ImageHeight,
+			Height:        f.Height,
+			ObjectZ:       f.ObjectZ,
+			Direction:     f.Direction,
+			PupilFraction: f.PupilFraction,
+			Vignetting:    f.Vignetting,
 		}
 		if len(f.Direction) == 0 {
 			out[i].Direction = []float64{0, 1}
