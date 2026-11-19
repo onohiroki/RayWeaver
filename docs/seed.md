@@ -146,7 +146,9 @@ on the stop edge is not lost to numerical pupil distortion. The score is the
 spot RMS about the three image points, so a fan run costs `3 × fields` rays
 instead of `coarse_rays × fields`. A marginal that does not reach the reference
 surface rejects the sample (`fan:<config>/<field>`): a two-point "spot" is not
-a fan.
+a fan. A field the system cannot form is returned by the chief search as the
+closest reachable field; the fan rejects that sample too instead of silently
+scoring a different field.
 
 `fields[].pupil_fraction` is ignored by the grid mode; the grid uses the
 field's `vignetting` ellipse instead. A document that wants the same half-pupil

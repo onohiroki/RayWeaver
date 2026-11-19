@@ -1071,6 +1071,12 @@ func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, ct
 	}
 	r := results[0]
 	cr := types.ChiefRayResult{FieldAngle: r.FieldAngle, EntrancePupil: r.EntrancePupil, ImageHeight: r.ImageHeight}
+	// An image-height field the system cannot form is returned as the closest
+	// reachable field. Scoring that would silently measure a different field,
+	// so the sample is rejected instead.
+	if field.ImageHeight > 0 && math.Abs(r.FieldHeight-field.ImageHeight) > 0.005*field.ImageHeight {
+		return 0, cr, false
+	}
 	if r.EntrancePupil == nil || len(r.ChiefRay.Path) == 0 {
 		return 0, cr, false
 	}
