@@ -201,11 +201,11 @@ func Launch(spec LaunchSpec) []Sample {
 	return out
 }
 
-// indexByMaterial precomputes the refractive index of every distinct surface
+// IndexByMaterial precomputes the refractive index of every distinct surface
 // material at wavelength. The returned map is read-only during the parallel
 // trace, so concurrent readers need no lock. Returns nil when the engine has no
 // glass catalog, in which case TraceRay falls back to a per-call lookup.
-func indexByMaterial(engine *ray.Engine, surfaces []types.Surface, wavelength float64) map[types.Material]float64 {
+func IndexByMaterial(engine *ray.Engine, surfaces []types.Surface, wavelength float64) map[types.Material]float64 {
 	if engine == nil || engine.Glass == nil || len(surfaces) == 0 {
 		return nil
 	}
@@ -244,7 +244,7 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 	// Resolve each distinct surface material's refractive index once, then share
 	// the read-only map with every ray so TraceRay skips the catalog's locked
 	// index cache on the per-surface, per-ray hot path.
-	idxByMat := indexByMaterial(engine, surfaces, wavelength)
+	idxByMat := IndexByMaterial(engine, surfaces, wavelength)
 
 	// Pre-allocate a single slab for all per-surface results and hand out
 	// sub-slices, one per ray.  This eliminates the per-ray allocation that

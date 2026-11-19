@@ -1515,6 +1515,9 @@ Options:
   --save FILE            save every kept seed to FILE0.yaml, FILE1.yaml, ...
   --verbose              print a search summary to stderr
   --glass-dir DIR        AGF glass catalog directory
+  --cpuprofile FILE      write a CPU profile (pprof) for the sampling loop
+                         and the clustering
+  --memprofile FILE      write a heap profile (pprof)
 
 YAML settings live under optimization.seed (and optimization.seed.cluster).
 The sampler draws the declared optimization variables; a sample that fails a

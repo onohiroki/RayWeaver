@@ -95,6 +95,11 @@ func runSeed(data []byte) {
 	if input.Chief == nil {
 		input.Chief = &types.ChiefInput{}
 	}
+	// Profiles are opt-in measurement tools: they cover the sampling loop and
+	// the clustering, which is what a GPU decision needs.
+	stopCPU := startCPUProfile(opts.String("cpuprofile"))
+	defer writeMemGorProfiles(opts.String("memprofile"), "")
+	defer stopCPU()
 	sc := resolveSeedConfig(&input, opts)
 	if err := validateSeedConfig(sc); err != nil {
 		errExitf("Error: %v", err)
@@ -681,7 +686,7 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		e := &evals[ei]
 		results := chief.DetermineChiefRaysGridMode(
 			e.sys, e.fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
-			false, ctx.gridType, nil, nil, wavelengthValues(e.cfg.Wavelengths),
+			false, ctx.gridType, nil, nil, nil,
 			ctx.pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
 		)
 		if len(results) == 0 {

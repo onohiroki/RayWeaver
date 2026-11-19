@@ -19,7 +19,8 @@ rayweave seed [--samples N] [--top-n N] [--mode sobol|uniform|lhs]
               [--cluster-epsilon F] [--allow-single-cluster true|false]
               [--whitening true|false] [--cluster-config ID]
               [--pattern-weight F] [--workers N] [--save FILE] [--verbose]
-              [--glass-dir DIR] < zoom.yaml
+              [--glass-dir DIR] [--cpuprofile FILE] [--memprofile FILE]
+              < zoom.yaml
 ```
 
 ## Why Sobol, and what it is not
@@ -294,17 +295,50 @@ changes. `--save` files are written atomically.
 
 ## Performance
 
-The cost is `samples × configs × fields × coarse_rays` ray intersections plus
-one cam solve per config. On a 10-core M4 a 3-position, 6-field, 16-ray sample
-is roughly 1 ms, so 100 000 samples ≈ 2 minutes. The clustering is O(feasible²)
-but only runs on `max_points` candidates (a few hundred to a few thousand in
-practice), so it is not the bottleneck.
+Measured on a 10-core Apple M4 with the JP 2008-122556A three-position zoom
+(13 shared curvatures, 3 configs × 6 fields, 16 coarse rays, 10 workers):
+
+| Workload | Wall time |
+|---|---|
+| 20 000 samples, first-order gates only (every sample fails before the grid) | 0.21 s |
+| 20 000 samples, every sample reaches the grid | 5.8 s |
+| 20 000 samples, 7 900 feasible + clustering | 6.8 s |
+
+That is ≈10 µs per sample for the variable application, cam/stop repair,
+paraxial trace and gates, and ≈0.28 ms per sample once the pupil grid is
+traced. The grid is the dominant cost: a sample pays it only after the
+first-order gates, so a wide box that rejects most samples is cheap (and the
+`funnel` shows how many reach it).
+
+The clustering is O(feasible²) and single-threaded; measured 12 ms at 1 000
+points, 47 ms at 2 000, 272 ms at 5 000 and ≈1.1 s at 7 900. `max_points`
+(default 20 000) caps it.
+
+Two overheads dominated the first profile and are gone:
+
+- The grid was re-traced once per config wavelength to fill the per-field
+  `wavelengths` statistics. `seed` scores the reference-wavelength grid, so it
+  no longer asks for those statistics (the `zoom` / `chief` output keeps them);
+  on a three-wavelength document that alone was two thirds of the grid work.
+- The chief per-wavelength grid allocated a surface slice per ray. It now
+  reuses one slab per wavelength and precomputes the material index map.
+
+`--cpuprofile` and `--memprofile` write pprof files for the sampling loop and
+the clustering, so the numbers above can be reproduced on another machine:
+
+```sh
+rayweave seed --samples 20000 --cpuprofile seed.cpu --memprofile seed.mem \
+    < zoom.yaml > /dev/null
+go tool pprof -top seed.cpu
+```
 
 The evaluation is CPU-only today. The intended GPU path is a **screening**
 stage: the per-sample coarse pupil trace is data-parallel and can run in float32
 on a WebGPU compute shader, while the cam solve and the clustering stay on the
-CPU. The final ranking must be re-evaluated in float64 so determinism (and the
-score's precision) is not traded for throughput.
+CPU. The measurements above say the GPU should target the grid, not the
+first-order path or the clustering. The final ranking must be re-evaluated in
+float64 so determinism (and the score's precision) is not traded for
+throughput.
 
 ## Notes and limits
 

@@ -61,6 +61,10 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "print a search summary to stderr"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
 		Help: "AGF glass catalog directory"},
+	{Name: "cpuprofile", Kind: String, Role: RoleOutput,
+		Help: "write a CPU profile to FILE (pprof), for the GPU-investment measurement"},
+	{Name: "memprofile", Kind: String, Role: RoleOutput,
+		Help: "write a heap profile to FILE (pprof)"},
 }}
 
 // seedClusterBool writes a two-valued cluster flag into
