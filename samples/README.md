@@ -27,6 +27,7 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `seed-50f4.yaml` / `seed-35f4.yaml` / `seed-28f4.yaml` | 3-element series variants of `seed-80f4.yaml`, scaled with `rayweave scale --efl 50/35/28` and with the fields reset to the 21.633 mm FF half-diagonal, the F4 EPD target (EFL/4) and the BFD 20 mm gate. Same 10 variables and fan score. |
 | `seed-50f4-6e.yaml` | 6-element series base: 50 mm f/4 double-Gauss (from `ai-agent-optical-design-50mm-f4-demo.yaml`), d line, 0/21.633 mm fields, BFD ≥ 20 mm (`kind: min`), fan score, 25 sampled variables (12 curvatures, 6 airspaces, 6 element thicknesses, stop diameter). |
 | `seed-80f4-6e.yaml` / `seed-35f4-6e.yaml` / `seed-28f4-6e.yaml` | 6-element series variants scaled from `seed-50f4-6e.yaml` (EFL 80/35/28, EPD EFL/4, fields reset to 21.633 mm, BFD ≥ 20). The 80 mm variant raises `max_track` to 200 mm. |
+| `seed-zoom-3p-nocam.yaml` | Negative-result input: the JP 2008-122556A 3-position zoom stopped to F4, two fields (0 and 21.633 mm), three-ray fan, **no cam**. Variables: 13 shared curvatures, 6 zoom airspaces (surfaces 4/12 per config) and 3 stop diameters. 100k, 1M and 10M samples find **zero feasible**; the cam repair is required. |
 | `simple-zoom.yaml` | 3-config zoom with fuzzy image-height / incident-angle constraints and `ray_paths` (render-only metadata). |
 | `simple-zoom-demo.bash` | Multi-config (shared-variable) zoom optimisation: one set of shared variables plus per-config local air gaps over wide/mid/tele. Runs `optimize --verbose --log`, then reports before/after EFL and on-axis RMS per config (gate: RMS < 0.3 mm each), draws the per-config ray-overlaid layouts, draws the before/after **multi-config layouts** (`chief --all-configs | trace | plot --multi-config`: all three positions in one PNG at a shared scale, image planes aligned, each with its own rays) and checks the lens air gap never falls below 5 mm. |
 | `asphere-optimize.yaml` | Singlet whose first surface is `asphere_polynomial`; optimizes `conic` and `a4`/`a6` coefficients (asphere variables). |
@@ -125,6 +126,13 @@ The 3-element feasible rate falls as the relative field (21.633/EFL) grows:
 covers the wider fields, but its six-dimensional power fingerprint is sparser:
 density clustering finds one dense core plus noise at 80/28 mm, and two sign
 pattern families at 50/35 mm with `pattern_weight: 5`.
+
+**Zoom, cam-less (negative result).** The JP 2008-122556A 3-position zoom
+(F4, 0/21.633 mm fields, three-ray fan) with 13 shared curvatures and the six
+zoom airspaces (surfaces 4/12 per config) sampled, but **no cam**, gives zero
+feasible samples at 100k, 1M and 10M draws. The three EFL targets plus the BFD
+gate are a narrow first-order manifold; box sampling cannot hit it. A cam
+repair (or a multi-config paraxial repair) is required for a zoom seed search.
 
 ## Generated files
 
