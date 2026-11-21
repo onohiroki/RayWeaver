@@ -7,7 +7,8 @@ cam:
         - 4
         - 6
         - 7
-        - 12
+        - 9
+        - 11
         - 13
     targets:
         - config: wide
@@ -387,7 +388,7 @@ glass_catalog:
           type: model
           vd: 33.84
 metadata:
-    notes: 'Seed experiment (partial): 35-70 mm f/4 six-element zoom for 35 mm full frame, d line, two positions, two fields (0/21.633 mm), three-ray fan, max field half pupil. The elements/curvatures are shared; the cam solves five airspaces (4/6/7/12/13, min_airspace 0.25) to EFL 35/70 with a free image plane and converges exactly. The seed box (12 shared curvatures, 6 element thicknesses, 2 stop diameters) yields zero feasible at 20k: the wide position is edge/gap-critical (negative or thin E1/E6 edges, and the five-airspace cam cannot keep every internal airspace above the gap floor). Increasing the sample count does not help; the prime-derived elements do not span 35-70 under the seed gates. A dedicated zoom prescription is needed.'
+    notes: 'Seed experiment (negative result): 35-70 mm f/4 six-element zoom from the 35 mm prime, 35 mm full frame, d line, two fields (0/21.633 mm), fan. The cam over all airspaces (4/6/7/9/11/13, min_airspace 0.25) reaches wide 35 exactly and tele 69.98 with the focus 29 mm off (an airspace at the floor). The earlier five-airspace solution that reached 70 used surface 12, which is the E6 glass thickness, not an airspace, and is invalid. The 35 mm prime elements cannot span 35-70 with positive airspaces and valid edges; the thickness repair and cam floor remove the gap/edge noise but the design itself is the blocker. A dedicated 35-70 prescription is needed.'
     tool:
         name: RayWeaver
         schema_version: 1

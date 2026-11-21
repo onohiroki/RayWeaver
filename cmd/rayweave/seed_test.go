@@ -354,3 +354,21 @@ func TestSeedResolveCLIWins(t *testing.T) {
 		t.Fatalf("scramble = %v, want the explicit 0", sc.Scramble)
 	}
 }
+
+func TestSeedEdgeVarsSharedBinding(t *testing.T) {
+	oc := &types.OptimizationConfig{SharedVariables: []types.SharedVariable{{
+		Name: "t1",
+		Bindings: []types.SharedVariableBinding{
+			{Config: "wide", ID: 1, Param: "thickness"},
+			{Config: "tele", ID: 1, Param: "thickness"},
+		},
+	}}}
+	vars := []dls.VariableInfo{{Name: "t1", Param: "thickness", Min: 2, Max: 8}}
+	got := seedEdgeVars(oc, vars, []int{1}, true)
+	if len(got) != 1 || got[0].surface != 1 || got[0].idx != 0 {
+		t.Fatalf("edge vars = %+v, want surface 1 idx 0", got)
+	}
+	if seedEdgeVars(oc, vars, []int{1}, false) != nil {
+		t.Fatal("disabled thickness repair still returns edge vars")
+	}
+}

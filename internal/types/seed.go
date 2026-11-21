@@ -52,6 +52,10 @@ type SeedConfig struct {
 	MinGap float64 `yaml:"min_gap,omitempty"`
 	// MinEdge is the geometric glass-edge floor of the gate (0 = 0.1 mm).
 	MinEdge float64 `yaml:"min_edge,omitempty"`
+	// ThicknessRepair grows active element thickness variables until every
+	// edge meets MinEdge. It needs the thickness variables of the element
+	// front surfaces.
+	ThicknessRepair bool `yaml:"thickness_repair,omitempty"`
 	// MaxPoints caps the feasible set that is clustered and stored (the best
 	// candidates by score are kept).
 	MaxPoints int `yaml:"max_points,omitempty"`
@@ -162,6 +166,7 @@ type SeedParams struct {
 	MaxTrack           float64 `yaml:"max_track"`
 	MinGap             float64 `yaml:"min_gap"`
 	MinEdge            float64 `yaml:"min_edge"`
+	ThicknessRepair    bool    `yaml:"thickness_repair"`
 	MaxPoints          int     `yaml:"max_points"`
 	Cluster            bool    `yaml:"cluster"`
 	MinClusterSize     int     `yaml:"min_cluster_size"`

@@ -48,6 +48,14 @@ type seedStopVar struct {
 	min, max float64
 }
 
+// seedEdgeVar ties an edge surface to the active thickness variable that
+// controls its element.
+type seedEdgeVar struct {
+	surface  int
+	idx      int
+	min, max float64
+}
+
 // seedContext is the immutable per-run state the sample evaluator reads. It
 // carries no optimizer: each worker owns its own, because the evaluator mutates
 // glass roles and apertures.
@@ -85,16 +93,18 @@ type seedContext struct {
 	hasAutoAperture bool
 	fieldWeights    [][]float64
 
-	paraxialRepair bool
-	repairCurv     []int
-	repairGap      int
-	repairGapMin   float64
-	repairGapMax   float64
-	repairIters    int
-	repairEFL      float64
-	repairBFL      float64
-	configID       string
-	repairBFDMin   bool
+	thicknessRepair bool
+	edgeVars        []seedEdgeVar
+	paraxialRepair  bool
+	repairCurv      []int
+	repairGap       int
+	repairGapMin    float64
+	repairGapMax    float64
+	repairIters     int
+	repairEFL       float64
+	repairBFL       float64
+	configID        string
+	repairBFDMin    bool
 }
 
 type seedSampleResult struct {
@@ -314,45 +324,47 @@ func runSeed(data []byte) {
 		}
 	}
 	ctx := &seedContext{
-		configs:        configs,
-		eflTargets:     eflTargets,
-		epdTargets:     epdTargets,
-		stopVars:       stopVars,
-		edgeSurfaces:   edgeSurfaces,
-		wideConfig:     wideConfig,
-		wavelength:     effectiveReferenceWavelength(input.Chief),
-		gc:             gc,
-		pol:            polarization(input),
-		gridType:       input.Chief.GridType,
-		numRings:       input.Chief.NumRings,
-		numSpokes:      input.Chief.NumSpokes,
-		rayDefinition:  chiefRayDefinition(input),
-		refSurface:     chiefRefSurface(input),
-		objectHeight:   objectHeight,
-		pupilModel:     pupilModelForConfig(input),
-		maxTrack:       sc.MaxTrack,
-		minGap:         sc.MinGap,
-		minEdge:        sc.MinEdge,
-		minThroughput:  sc.MinThroughput,
-		eflTol:         sc.EFLTolerance,
-		epdTol:         sc.EPDTolerance,
-		stopMargin:     sc.StopMargin,
-		coarseRays:     sc.CoarseRays,
-		rays:           sc.Rays,
-		backFocus:      backFocus,
-		backFocusTol:   backFocusTol,
-		backFocusMin:   backFocusMin,
-		fieldWeights:   fieldWeights,
-		paraxialRepair: repairGap >= 0,
-		repairCurv:     repairCurv,
-		repairGap:      repairGap,
-		repairGapMin:   repairGapMin,
-		repairGapMax:   repairGapMax,
-		repairIters:    repairIters,
-		repairEFL:      repairEFL,
-		repairBFL:      repairBFL,
-		configID:       configs[0].ID,
-		repairBFDMin:   backFocusMin,
+		configs:         configs,
+		eflTargets:      eflTargets,
+		epdTargets:      epdTargets,
+		stopVars:        stopVars,
+		edgeSurfaces:    edgeSurfaces,
+		wideConfig:      wideConfig,
+		wavelength:      effectiveReferenceWavelength(input.Chief),
+		gc:              gc,
+		pol:             polarization(input),
+		gridType:        input.Chief.GridType,
+		numRings:        input.Chief.NumRings,
+		numSpokes:       input.Chief.NumSpokes,
+		rayDefinition:   chiefRayDefinition(input),
+		refSurface:      chiefRefSurface(input),
+		objectHeight:    objectHeight,
+		pupilModel:      pupilModelForConfig(input),
+		maxTrack:        sc.MaxTrack,
+		minGap:          sc.MinGap,
+		minEdge:         sc.MinEdge,
+		thicknessRepair: sc.ThicknessRepair,
+		edgeVars:        seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.ThicknessRepair),
+		minThroughput:   sc.MinThroughput,
+		eflTol:          sc.EFLTolerance,
+		epdTol:          sc.EPDTolerance,
+		stopMargin:      sc.StopMargin,
+		coarseRays:      sc.CoarseRays,
+		rays:            sc.Rays,
+		backFocus:       backFocus,
+		backFocusTol:    backFocusTol,
+		backFocusMin:    backFocusMin,
+		fieldWeights:    fieldWeights,
+		paraxialRepair:  repairGap >= 0,
+		repairCurv:      repairCurv,
+		repairGap:       repairGap,
+		repairGapMin:    repairGapMin,
+		repairGapMax:    repairGapMax,
+		repairIters:     repairIters,
+		repairEFL:       repairEFL,
+		repairBFL:       repairBFL,
+		configID:        configs[0].ID,
+		repairBFDMin:    backFocusMin,
 	}
 	for ci := range configs {
 		for si := range configs[ci].Surfaces {
@@ -663,6 +675,9 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 	if ctx.paraxialRepair {
 		ctx.repairParaxial(opt, x)
 	}
+	if ctx.thicknessRepair {
+		ctx.repairThickness(opt, x)
+	}
 	geo, _ := opt.FinalConfigs(x)
 
 	// Stop repair: EPD is linear in the stop diameter for a fixed layout, so
@@ -899,6 +914,84 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 			MaxSpot:       maxSpot,
 		},
 		stage: 4,
+	}
+}
+
+// seedEdgeVars finds the active thickness variable that controls each edge
+// surface. The edge surface is the element's front surface; its thickness
+// variable is the element centre thickness.
+func seedEdgeVars(oc *types.OptimizationConfig, vars []dls.VariableInfo, edgeSurfaces []int, enabled bool) []seedEdgeVar {
+	if !enabled || oc == nil {
+		return nil
+	}
+	// A shared thickness variable carries its surfaces in bindings, not in
+	// VariableInfo.SurfaceID, so map every thickness binding to its name.
+	nameOf := make(map[int]string)
+	for i := range oc.SharedVariables {
+		sv := &oc.SharedVariables[i]
+		for _, b := range sv.Bindings {
+			if b.Param == "thickness" {
+				nameOf[b.ID] = sv.Name
+			}
+		}
+	}
+	for i := range oc.LocalVariables {
+		lv := &oc.LocalVariables[i]
+		if lv.Target.Param == "thickness" {
+			nameOf[lv.Target.ID] = lv.Name
+		}
+	}
+	var out []seedEdgeVar
+	for _, sid := range edgeSurfaces {
+		name := nameOf[sid]
+		if name == "" {
+			continue
+		}
+		for vi := range vars {
+			if vars[vi].Name == name && vars[vi].Param == "thickness" && vars[vi].Max > vars[vi].Min {
+				out = append(out, seedEdgeVar{surface: sid, idx: vi, min: vars[vi].Min, max: vars[vi].Max})
+				break
+			}
+		}
+	}
+	return out
+}
+
+// repairThickness grows each edge-controlled element until its worst config
+// edge meets the floor. The edge scales 1:1 with the centre thickness at a
+// fixed clear aperture, so one pass is exact up to the variable bound; the cam
+// and the other gates then see the grown geometry.
+func (c *seedContext) repairThickness(opt *optimize.Optimizer, x []float64) {
+	if len(c.edgeVars) == 0 {
+		return
+	}
+	geo, _ := opt.FinalConfigs(x)
+	for _, ev := range c.edgeVars {
+		deficit := 0.0
+		for ci := range c.configs {
+			surfaces := geo[c.configs[ci].ID]
+			if len(surfaces) == 0 {
+				continue
+			}
+			op := types.ConstraintOperand{
+				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
+				Surface: ev.surface, Lower: 0.1, Active: true,
+			}
+			edge := constraint.Evaluate(op, surfaces, 0, c.gc, 0, 1, c.configs[ci].StopSurface, 0, 0)
+			if d := c.minEdge - edge; d > deficit {
+				deficit = d
+			}
+		}
+		if deficit <= 0 {
+			continue
+		}
+		v := x[ev.idx] + deficit + 0.02
+		if v > ev.max {
+			v = ev.max
+		}
+		if v > x[ev.idx] {
+			x[ev.idx] = v
+		}
 	}
 }
 
@@ -1518,6 +1611,9 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	sc.MaxTrack = seedFloat(o, "max-track", sc.MaxTrack, 0)
 	sc.MinGap = seedFloat(o, "min-gap", sc.MinGap, 0.05)
 	sc.MinEdge = seedFloat(o, "min-edge", sc.MinEdge, 0.1)
+	if o.Set("thickness-repair") {
+		sc.ThicknessRepair = o.Bool("thickness-repair")
+	}
 	sc.MaxPoints = seedInt(o, "max-points", sc.MaxPoints, 20000)
 	sc.Workers = seedInt(o, "workers", sc.Workers, 0)
 
@@ -1643,21 +1739,22 @@ func validateSeedConfig(sc types.SeedConfig) error {
 
 func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedParams {
 	p := types.SeedParams{
-		Space:         sc.Space,
-		Mode:          sc.Mode,
-		Samples:       sc.Samples,
-		TopN:          sc.TopN,
-		CoarseRays:    sc.CoarseRays,
-		MinThroughput: sc.MinThroughput,
-		EFLTolerance:  sc.EFLTolerance,
-		EPDTolerance:  sc.EPDTolerance,
-		StopMargin:    sc.StopMargin,
-		MaxTrack:      sc.MaxTrack,
-		MinGap:        sc.MinGap,
-		MinEdge:       sc.MinEdge,
-		MaxPoints:     sc.MaxPoints,
-		ClusterConfig: wideConfig,
-		Workers:       workers,
+		Space:           sc.Space,
+		Mode:            sc.Mode,
+		Samples:         sc.Samples,
+		TopN:            sc.TopN,
+		CoarseRays:      sc.CoarseRays,
+		MinThroughput:   sc.MinThroughput,
+		EFLTolerance:    sc.EFLTolerance,
+		EPDTolerance:    sc.EPDTolerance,
+		StopMargin:      sc.StopMargin,
+		MaxTrack:        sc.MaxTrack,
+		MinGap:          sc.MinGap,
+		MinEdge:         sc.MinEdge,
+		ThicknessRepair: sc.ThicknessRepair,
+		MaxPoints:       sc.MaxPoints,
+		ClusterConfig:   wideConfig,
+		Workers:         workers,
 	}
 	p.Rays = sc.Rays
 	if sc.BackFocus != nil {

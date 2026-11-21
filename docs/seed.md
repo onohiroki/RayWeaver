@@ -69,6 +69,7 @@ optimization:
     max_track: 350             # 0 disables the track gate
     min_gap: 0.05
     min_edge: 0.1
+    thickness_repair: false    # grow element thickness variables to the edge floor
     max_points: 20000
     workers: 10
     cluster:
@@ -175,6 +176,15 @@ cam target or an `efl` constraint) and `back_focus.target`.
 
 The EPD repair (stop diameter) runs after the paraxial repair, as usual.
 
+`thickness_repair: true` grows the active element thickness variables until
+every edge meets `min_edge`: the edge scales 1:1 with the centre thickness at a
+fixed clear aperture, so one pass is exact up to the variable bound. It is the
+geometry counterpart of the cam/EPD repairs and lets a broad sampling box reach
+the gates without rejecting every thin edge. It needs a thickness variable on
+each edge surface (a shared variable's bindings count).
+
+The EPD repair (stop diameter) runs after the paraxial repair, as usual.
+
 ## Solution families
 
 Two seeds are in the same family when their **wide-config element powers** are
@@ -273,6 +283,7 @@ seed_result:
     max_track: 350
     min_gap: 0.05
     min_edge: 0.1
+    thickness_repair: false    # grow element thickness variables to the edge floor
     max_points: 20000
     cluster: true
     min_cluster_size: 9

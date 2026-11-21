@@ -46,6 +46,8 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "smallest airspace a cam solve may leave (default 0.05 mm)"},
 	{Name: "min-edge", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.min_edge",
 		Help: "geometric glass-edge floor of the gate (default 0.1 mm)"},
+	{Name: "thickness-repair", Kind: Bool, Role: RoleSetting, YAML: "optimization.seed.thickness_repair",
+		Help: "grow active element thickness variables to meet the edge floor"},
 	{Name: "max-points", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.max_points",
 		Help: "cap on the feasible set that is clustered and stored (default 20000)"},
 	{Name: "cluster", Kind: BoolString, Role: RoleSetting,

@@ -1509,6 +1509,8 @@ Options:
   --max-track MM         reject a candidate above this total track (0 = off)
   --min-gap MM           smallest airspace a cam solve may leave (default 0.05)
   --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
+  --thickness-repair     grow active element thickness variables to meet the
+                         edge floor
   --max-points N         feasible candidates that are clustered/stored
                          (default 20000; the best by score are kept)
   --cluster true|false   group the seeds into families (default true)
