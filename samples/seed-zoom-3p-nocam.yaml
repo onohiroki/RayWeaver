@@ -766,7 +766,7 @@ glass_catalog:
           vd: 40.8
 metadata:
     created_at: "2026-11-14T09:31:17Z"
-    notes: 'Seed experiment (negative result): JP 2008-122556A 3-position zoom, stopped to F4, two fields (0 and 21.633 mm), three-ray fan, no cam. Variables: 13 shared curvatures, 6 zoom airspaces (surfaces 4/12 per config) and 3 stop diameters. 100k, 1M and 10M samples find zero feasible: the three EFL targets plus the BFD gate form a narrow first-order manifold that box sampling cannot hit. Use the cam repair (or a multi-config paraxial repair) for a zoom seed search.'
+    notes: 'Seed experiment (negative result): JP 2008-122556A 3-position zoom, stopped to F4, two fields (0 and 21.633 mm), three-ray fan, no cam. Variables: 13 shared curvatures, 6 zoom airspaces (surfaces 4/12 per config) and 3 stop diameters. 100k, 1M, 10M, 100M and 1000M Sobol draws find zero feasible (1000M took 5 h 15 min): the three EFL targets plus the BFD gate form a narrow first-order manifold that box sampling cannot hit. Use the cam repair (or a multi-config paraxial repair) for a zoom seed search.'
     tool:
         command:
             - --config
