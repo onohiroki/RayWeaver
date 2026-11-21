@@ -1,0 +1,568 @@
+cam:
+    hold_image_plane: false
+    image_plane: 14
+    max_iterations: 50
+    surfaces:
+        - 4
+        - 6
+        - 7
+        - 12
+        - 13
+    targets:
+        - config: wide
+          efl: 35
+        - config: tele
+          efl: 70
+    tolerance: 0.0001
+chief:
+    fields:
+        - image_height: 0
+          pupil_fraction: 1
+          weight: 1
+        - image_height: 21.633
+          pupil_fraction: 0.5
+          vignetting:
+            compression_x: 0.5
+            compression_y: 0.5
+          weight: 1
+    grid_type: polar
+    num_rays: 64
+    reference_surface: 14
+    reference_wavelength: 0.00058756
+    stop_surface: 7
+configs:
+    - active: true
+      constraints:
+        - active: true
+          kind: equality
+          measure: efl
+          target: 35
+          weight: 1000
+        - active: true
+          kind: equality
+          measure: entrance_pupil_diameter
+          target: 8.75
+          weight: 1000
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 1
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 3
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 5
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 8
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 10
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 12
+          weight: 10
+      fields:
+        - angle_deg: 0
+          id: 0
+          pupil_fraction: 1
+          weight: 1
+        - angle_deg: 31.7107
+          id: 1
+          pupil_fraction: 0.5
+          vignetting:
+            compression_x: 0.5
+            compression_y: 0.5
+          weight: 1
+      id: wide
+      merit:
+        terms:
+            - field: 0
+              kind: spot_rms
+              weight: 1
+            - field: 1
+              kind: spot_rms
+              weight: 1
+        type: weighted_sum
+      surfaces:
+        - diameter: 28.2
+          id: 1
+          material:
+            nd: 1.63854
+            vd: 55.42
+          radius: 42.721
+          thickness: 2.4671
+          type: sphere
+        - diameter: 28.2
+          id: 2
+          material: AIR
+          radius: -320.4079
+          thickness: 0.3524
+          type: sphere
+        - diameter: 28.2
+          id: 3
+          material:
+            nd: 1.64831
+            vd: 33.84
+          radius: 85.4421
+          thickness: 0.8459
+          type: sphere
+        - diameter: 28.2
+          id: 4
+          material: AIR
+          radius: 32.0408
+          thickness: 2.1147
+          type: sphere
+        - diameter: 28.2
+          id: 5
+          material:
+            nd: 1.63854
+            vd: 55.42
+          radius: 38.4489
+          thickness: 1.7622
+          type: sphere
+        - diameter: 28.2
+          id: 6
+          material: AIR
+          radius: 128.1631
+          thickness: 2.1147
+          type: sphere
+        - diameter: 8.81
+          id: 7
+          material: AIR
+          radius: 0
+          thickness: 2.1147
+          type: sphere
+        - diameter: 28.2
+          id: 8
+          material:
+            nd: 1.63854
+            vd: 55.42
+          radius: -128.1631
+          thickness: 1.7622
+          type: sphere
+        - diameter: 28.2
+          id: 9
+          material: AIR
+          radius: -38.4489
+          thickness: 2.1147
+          type: sphere
+        - diameter: 28.2
+          id: 10
+          material:
+            nd: 1.64831
+            vd: 33.84
+          radius: -32.0408
+          thickness: 0.8459
+          type: sphere
+        - diameter: 28.2
+          id: 11
+          material: AIR
+          radius: -85.4421
+          thickness: 0.3524
+          type: sphere
+        - diameter: 28.2
+          id: 12
+          material:
+            nd: 1.63854
+            vd: 55.42
+          radius: 320.4079
+          thickness: 2.4671
+          type: sphere
+        - diameter: 28.2
+          id: 13
+          material: AIR
+          radius: -42.721
+          thickness: 26.4336
+          type: sphere
+        - diameter: 60
+          id: 14
+          material: AIR
+          radius: 0
+          thickness: 0
+          type: sphere
+      wavelengths:
+        - id: 0
+          value: 0.00058756
+          weight: 1
+      weight: 1
+    - active: true
+      constraints:
+        - active: true
+          kind: equality
+          measure: efl
+          target: 70
+          weight: 1000
+        - active: true
+          kind: equality
+          measure: entrance_pupil_diameter
+          target: 17.5
+          weight: 1000
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 1
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 3
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 5
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 8
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 10
+          weight: 10
+        - active: true
+          kind: inequality_lower
+          lower: 0.5
+          measure: edge_thickness
+          surface: 12
+          weight: 10
+      fields:
+        - angle_deg: 0
+          id: 0
+          pupil_fraction: 1
+          weight: 1
+        - angle_deg: 17.162
+          id: 1
+          pupil_fraction: 0.5
+          vignetting:
+            compression_x: 0.5
+            compression_y: 0.5
+          weight: 1
+      id: tele
+      merit:
+        terms:
+            - field: 0
+              kind: spot_rms
+              weight: 1
+            - field: 1
+              kind: spot_rms
+              weight: 1
+        type: weighted_sum
+      surfaces:
+        - diameter: 28.2
+          id: 1
+          material:
+            nd: 1.63854
+            vd: 55.42
+          radius: 42.721
+          thickness: 2.4671
+          type: sphere
+        - diameter: 28.2
+          id: 2
+          material: AIR
+          radius: -320.4079
+          thickness: 0.3524
+          type: sphere
+        - diameter: 28.2
+          id: 3
+          material:
+            nd: 1.64831
+            vd: 33.84
+          radius: 85.4421
+          thickness: 0.8459
+          type: sphere
+        - diameter: 28.2
+          id: 4
+          material: AIR
+          radius: 32.0408
+          thickness: 2.1147
+          type: sphere
+        - diameter: 28.2
+          id: 5
+          material:
+            nd: 1.63854
+            vd: 55.42
+          radius: 38.4489
+          thickness: 1.7622
+          type: sphere
+        - diameter: 28.2
+          id: 6
+          material: AIR
+          radius: 128.1631
+          thickness: 30
+          type: sphere
+        - diameter: 17.6
+          id: 7
+          material: AIR
+          radius: 0
+          thickness: 30
+          type: sphere
+        - diameter: 28.2
+          id: 8
+          material:
+            nd: 1.63854
+            vd: 55.42
+          radius: -128.1631
+          thickness: 1.7622
+          type: sphere
+        - diameter: 28.2
+          id: 9
+          material: AIR
+          radius: -38.4489
+          thickness: 2.1147
+          type: sphere
+        - diameter: 28.2
+          id: 10
+          material:
+            nd: 1.64831
+            vd: 33.84
+          radius: -32.0408
+          thickness: 0.8459
+          type: sphere
+        - diameter: 28.2
+          id: 11
+          material: AIR
+          radius: -85.4421
+          thickness: 0.3524
+          type: sphere
+        - diameter: 28.2
+          id: 12
+          material:
+            nd: 1.63854
+            vd: 55.42
+          radius: 320.4079
+          thickness: 2.4671
+          type: sphere
+        - diameter: 28.2
+          id: 13
+          material: AIR
+          radius: -42.721
+          thickness: 26.4336
+          type: sphere
+        - diameter: 60
+          id: 14
+          material: AIR
+          radius: 0
+          thickness: 0
+          type: sphere
+      wavelengths:
+        - id: 0
+          value: 0.00058756
+          weight: 1
+      weight: 1
+glass_catalog:
+    entries:
+        - name: SK18
+          nd: 1.63854
+          type: model
+          vd: 55.42
+        - name: SF12
+          nd: 1.64831
+          type: model
+          vd: 33.84
+metadata:
+    notes: 'Seed experiment (partial): 35-70 mm f/4 six-element zoom for 35 mm full frame, d line, two positions, two fields (0/21.633 mm), three-ray fan, max field half pupil. The elements/curvatures are shared; the cam solves five airspaces (4/6/7/12/13) to EFL 35/70 with a free image plane (the lens extends, the sensor is fixed) and converges exactly. The seed box (12 shared curvatures + 2 stop diameters) yields zero feasible at 20k: the wide position is edge/gap-critical (E1 edge near the 0.3 mm floor, and the five-airspace cam drives internal airspaces below the 0.2 mm gap floor). A dedicated zoom prescription (thicker elements / larger clear apertures / a proper cam linkage) is needed; the prime-derived elements do not span 35-70 under the seed gates.'
+    tool:
+        name: RayWeaver
+        schema_version: 1
+        url: https://github.com/onohiroki/RayWeaver
+optimization:
+    cam_solve: true
+    local_variables:
+        - active: true
+          config: wide
+          max: 30
+          min: 6
+          name: wide_stop
+          target:
+            id: 7
+            param: diameter
+            type: surface
+        - active: true
+          config: tele
+          max: 40
+          min: 10
+          name: tele_stop
+          target:
+            id: 7
+            param: diameter
+            type: surface
+    max_iter: 100
+    method: dls
+    num_rays: 64
+    seed:
+        back_focus:
+            kind: min
+            target: 20
+        cluster:
+            enabled: true
+            pattern_weight: 2
+        efl_tolerance: 0.05
+        epd_tolerance: 0.03
+        max_track: 250
+        min_edge: 0.3
+        min_gap: 0.2
+        min_throughput: 0.9
+        mode: sobol
+        rays: fan
+        samples: 20000
+        scramble: 1
+        top_n: 8
+    shared_variables:
+        - active: true
+          bindings:
+            - config: wide
+              id: 1
+              param: curvature
+            - config: tele
+              id: 1
+              param: curvature
+          max: 0.032
+          min: 0.015
+          name: c1
+        - active: true
+          bindings:
+            - config: wide
+              id: 2
+              param: curvature
+            - config: tele
+              id: 2
+              param: curvature
+          max: -0.001
+          min: -0.005
+          name: c2
+        - active: true
+          bindings:
+            - config: wide
+              id: 3
+              param: curvature
+            - config: tele
+              id: 3
+              param: curvature
+          max: 0.016
+          min: 0.008
+          name: c3
+        - active: true
+          bindings:
+            - config: wide
+              id: 4
+              param: curvature
+            - config: tele
+              id: 4
+              param: curvature
+          max: 0.04
+          min: 0.022
+          name: c4
+        - active: true
+          bindings:
+            - config: wide
+              id: 5
+              param: curvature
+            - config: tele
+              id: 5
+              param: curvature
+          max: 0.034
+          min: 0.018
+          name: c5
+        - active: true
+          bindings:
+            - config: wide
+              id: 6
+              param: curvature
+            - config: tele
+              id: 6
+              param: curvature
+          max: 0.011
+          min: 0.005
+          name: c6
+        - active: true
+          bindings:
+            - config: wide
+              id: 8
+              param: curvature
+            - config: tele
+              id: 8
+              param: curvature
+          max: -0.005
+          min: -0.011
+          name: c8
+        - active: true
+          bindings:
+            - config: wide
+              id: 9
+              param: curvature
+            - config: tele
+              id: 9
+              param: curvature
+          max: -0.018
+          min: -0.034
+          name: c9
+        - active: true
+          bindings:
+            - config: wide
+              id: 10
+              param: curvature
+            - config: tele
+              id: 10
+              param: curvature
+          max: -0.022
+          min: -0.04
+          name: c10
+        - active: true
+          bindings:
+            - config: wide
+              id: 11
+              param: curvature
+            - config: tele
+              id: 11
+              param: curvature
+          max: -0.008
+          min: -0.016
+          name: c11
+        - active: true
+          bindings:
+            - config: wide
+              id: 12
+              param: curvature
+            - config: tele
+              id: 12
+              param: curvature
+          max: 0.005
+          min: 0.001
+          name: c12
+        - active: true
+          bindings:
+            - config: wide
+              id: 13
+              param: curvature
+            - config: tele
+              id: 13
+              param: curvature
+          max: -0.015
+          min: -0.032
+          name: c13
