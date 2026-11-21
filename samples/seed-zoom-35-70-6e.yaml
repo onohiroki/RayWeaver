@@ -2,6 +2,7 @@ cam:
     hold_image_plane: false
     image_plane: 14
     max_iterations: 50
+    min_airspace: 0.25
     surfaces:
         - 4
         - 6
@@ -386,7 +387,7 @@ glass_catalog:
           type: model
           vd: 33.84
 metadata:
-    notes: 'Seed experiment (partial): 35-70 mm f/4 six-element zoom for 35 mm full frame, d line, two positions, two fields (0/21.633 mm), three-ray fan, max field half pupil. The elements/curvatures are shared; the cam solves five airspaces (4/6/7/12/13) to EFL 35/70 with a free image plane (the lens extends, the sensor is fixed) and converges exactly. The seed box (12 shared curvatures + 2 stop diameters) yields zero feasible at 20k: the wide position is edge/gap-critical (E1 edge near the 0.3 mm floor, and the five-airspace cam drives internal airspaces below the 0.2 mm gap floor). A dedicated zoom prescription (thicker elements / larger clear apertures / a proper cam linkage) is needed; the prime-derived elements do not span 35-70 under the seed gates.'
+    notes: 'Seed experiment (partial): 35-70 mm f/4 six-element zoom for 35 mm full frame, d line, two positions, two fields (0/21.633 mm), three-ray fan, max field half pupil. The elements/curvatures are shared; the cam solves five airspaces (4/6/7/12/13, min_airspace 0.25) to EFL 35/70 with a free image plane and converges exactly. The seed box (12 shared curvatures, 6 element thicknesses, 2 stop diameters) yields zero feasible at 20k: the wide position is edge/gap-critical (negative or thin E1/E6 edges, and the five-airspace cam cannot keep every internal airspace above the gap floor). Increasing the sample count does not help; the prime-derived elements do not span 35-70 under the seed gates. A dedicated zoom prescription is needed.'
     tool:
         name: RayWeaver
         schema_version: 1
@@ -566,3 +567,69 @@ optimization:
           max: -0.015
           min: -0.032
           name: c13
+        - active: true
+          bindings:
+            - config: wide
+              id: 1
+              param: thickness
+            - config: tele
+              id: 1
+              param: thickness
+          max: 8
+          min: 2
+          name: t1
+        - active: true
+          bindings:
+            - config: wide
+              id: 3
+              param: thickness
+            - config: tele
+              id: 3
+              param: thickness
+          max: 4
+          min: 0.8
+          name: t2
+        - active: true
+          bindings:
+            - config: wide
+              id: 5
+              param: thickness
+            - config: tele
+              id: 5
+              param: thickness
+          max: 6
+          min: 1.5
+          name: t3
+        - active: true
+          bindings:
+            - config: wide
+              id: 8
+              param: thickness
+            - config: tele
+              id: 8
+              param: thickness
+          max: 6
+          min: 1.5
+          name: t4
+        - active: true
+          bindings:
+            - config: wide
+              id: 10
+              param: thickness
+            - config: tele
+              id: 10
+              param: thickness
+          max: 4
+          min: 0.8
+          name: t5
+        - active: true
+          bindings:
+            - config: wide
+              id: 12
+              param: thickness
+            - config: tele
+              id: 12
+              param: thickness
+          max: 8
+          min: 2
+          name: t6

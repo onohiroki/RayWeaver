@@ -1267,6 +1267,7 @@ func setUpCamCoupling(opt *optimize.Optimizer, input types.Input, gc *glass.Cata
 		MaxIterations:  input.Cam.MaxIterations,
 		Tolerance:      input.Cam.Tolerance,
 		MotionWeight:   input.Cam.MotionWeight,
+		MinAirspace:    input.Cam.MinAirspace,
 	}, targets)
 }
 

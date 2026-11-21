@@ -49,6 +49,7 @@ cam:
   max_iterations: 50           # optional
   tolerance: 0.000000001       # optional
   motion_weight: 0             # optional, default 0
+  min_airspace: 0              # optional floor for every cam airspace (mm)
 ```
 
 | Field | Meaning |
@@ -60,6 +61,7 @@ cam:
 | `hold_image_plane` | `true` (default) also drives the image-plane position to that Z. `false` leaves the plane free, so each position settles wherever its EFL and focus put it — useful to learn where the planes *want* to be. |
 | `max_iterations`, `tolerance` | solver controls, mirrored by `--max-iter` and `--tolerance`. |
 | `motion_weight` | YAML-only solver control (no flag), see below. |
+| `min_airspace` | YAML-only floor every cam airspace stays above (mm, default 0); a seed search sets it to its own `min_gap` so the cam cannot collapse an airspace to buy a first-order solution. |
 
 Only **active** configs are solved, and `--config` narrows that further. Every
 solved position must have a target; a `cam.targets` entry naming a config that is

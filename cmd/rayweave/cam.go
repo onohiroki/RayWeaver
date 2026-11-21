@@ -174,6 +174,7 @@ func runCam(data []byte) {
 		MaxIterations:  maxIterations,
 		Tolerance:      tol,
 		MotionWeight:   input.Cam.MotionWeight,
+		MinAirspace:    input.Cam.MinAirspace,
 	}
 	if flags.Bool("verbose") {
 		opts.Logf = func(format string, args ...any) { errOut(format, args...) }

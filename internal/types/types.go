@@ -2238,6 +2238,10 @@ type CamConfig struct {
 	MaxIterations  int         `yaml:"max_iterations,omitempty"`
 	Tolerance      float64     `yaml:"tolerance,omitempty"`
 	MotionWeight   float64     `yaml:"motion_weight,omitempty"`
+	// MinAirspace keeps every cam airspace above this floor (mm); the seed
+	// search sets it to its own min_gap so the cam cannot buy a first-order
+	// solution by collapsing an airspace.
+	MinAirspace float64 `yaml:"min_airspace,omitempty"`
 }
 
 // CamAirspace is one solved cam variable: the airspace following Surface, from
