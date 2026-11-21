@@ -28,6 +28,7 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `seed-50f4-6e.yaml` | 6-element series base: 50 mm f/4 double-Gauss (from `ai-agent-optical-design-50mm-f4-demo.yaml`), d line, 0/21.633 mm fields, BFD ≥ 20 mm (`kind: min`), fan score, 25 sampled variables (12 curvatures, 6 airspaces, 6 element thicknesses, stop diameter). |
 | `seed-80f4-6e.yaml` / `seed-35f4-6e.yaml` / `seed-28f4-6e.yaml` | 6-element series variants scaled from `seed-50f4-6e.yaml` (EFL 80/35/28, EPD EFL/4, fields reset to 21.633 mm, BFD ≥ 20). The 80 mm variant raises `max_track` to 200 mm. |
 | `seed-zoom-3p-nocam.yaml` | Negative-result input: the JP 2008-122556A 3-position zoom stopped to F4, two fields (0 and 21.633 mm), three-ray fan, **no cam**. Variables: 13 shared curvatures, 6 zoom airspaces (surfaces 4/12 per config) and 3 stop diameters. 100k, 1M, 10M, 100M and 1000M samples find **zero feasible**; the cam repair is required. |
+| `seed-zoom-3p-cam.yaml` | Cam-repaired version: `cam.surfaces: [4, 12]`, three EFL targets, `hold_image_plane: false` (the JP document is varifocal: its positions focus on planes ~48 mm apart), sampled 13 shared curvatures + 3 stop diameters, BFD gate off. 20k samples: 3 929 feasible (19.6 %), best score 11.6. |
 | `simple-zoom.yaml` | 3-config zoom with fuzzy image-height / incident-angle constraints and `ray_paths` (render-only metadata). |
 | `simple-zoom-demo.bash` | Multi-config (shared-variable) zoom optimisation: one set of shared variables plus per-config local air gaps over wide/mid/tele. Runs `optimize --verbose --log`, then reports before/after EFL and on-axis RMS per config (gate: RMS < 0.3 mm each), draws the per-config ray-overlaid layouts, draws the before/after **multi-config layouts** (`chief --all-configs | trace | plot --multi-config`: all three positions in one PNG at a shared scale, image planes aligned, each with its own rays) and checks the lens air gap never falls below 5 mm. |
 | `asphere-optimize.yaml` | Singlet whose first surface is `asphere_polynomial`; optimizes `conic` and `a4`/`a6` coefficients (asphere variables). |
@@ -133,6 +134,15 @@ zoom airspaces (surfaces 4/12 per config) sampled, but **no cam**, gives zero
 feasible samples at 100k, 1M, 10M, 100M and 1000M draws (1000M took 5 h 15 min at ~19 µs per sample). The three EFL targets plus the BFD
 gate are a narrow first-order manifold; box sampling cannot hit it. A cam
 repair (or a multi-config paraxial repair) is required for a zoom seed search.
+
+**Zoom, cam on.** With the cam solving surfaces 4/12 to the three EFL targets,
+the same 20 000 draws yield 3 929 feasible (19.6 %) and a best score of 11.6
+(13.9 s), against zero at 1000M without the cam. The family detection is still
+sparse (one dense core plus noise): the zoom element-power descriptor is
+high-dimensional. The JP document's positions are varifocal (their image planes
+differ by ~48 mm), so the cam runs with `hold_image_plane: false`; a
+one-detector zoom needs a focus group (the held-plane cam does not converge on
+this document).
 
 ## Generated files
 
