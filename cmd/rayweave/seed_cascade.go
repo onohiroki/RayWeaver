@@ -1,0 +1,252 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"sort"
+
+	"github.com/hiroki/rayweaver/internal/constraint"
+	"github.com/hiroki/rayweaver/internal/optimize"
+	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/seed"
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// seedCascade keeps the samples that came closest to passing the gates, so a
+// search that finds nothing feasible in a wide box can move to the pocket
+// around the best near-misses and search there instead. It is the practical
+// form of the sequential sampling a zoom needs: the first stage is a global
+// draw, every later stage a narrowed draw around the survivors.
+type seedCascade struct {
+	// stages is the total number of draws (1 disables the cascade).
+	stages int
+	// keep is how many near-misses the next stage draws around.
+	keep int
+	// shrink multiplies the box half-width at every stage.
+	shrink float64
+	// polishTop is how many of the kept points get the local descent, and
+	// polishIters how many rounds it runs.
+	polishTop   int
+	polishIters int
+	polishStep  float64
+}
+
+// seedNearMiss is one retained sample: its variable vector (in the active
+// subset the sampler works in) and its gate violation (0 = feasible).
+type seedNearMiss struct {
+	x         []float64
+	violation float64
+}
+
+// seedKeepList holds the best keep near-misses in violation order.
+type seedKeepList struct {
+	keep int
+	list []seedNearMiss
+}
+
+func (k *seedKeepList) add(x []float64, violation float64) {
+	if k.keep <= 0 {
+		return
+	}
+	if len(k.list) == k.keep && violation >= k.list[len(k.list)-1].violation {
+		return
+	}
+	k.list = append(k.list, seedNearMiss{x: append([]float64(nil), x...), violation: violation})
+	sort.SliceStable(k.list, func(i, j int) bool { return k.list[i].violation < k.list[j].violation })
+	if len(k.list) > k.keep {
+		k.list = k.list[:k.keep]
+	}
+}
+
+// seedViolation scores how far a sample sits outside the gates: 0 is feasible
+// and 1 is exactly on the boundary, so a value of 0.2 is "5x closer than the
+// tolerance". Only the numerically scored gates are measured (geometry, edge,
+// EFL, EPD, track, BFD); a ray-level miss is not scored here because it has no
+// distance, and the caller ranks those below any sample that reached the rays.
+// The repairs run first so the score describes the geometry the sample would
+// actually deliver.
+func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
+	if c.paraxialRepair {
+		c.repairParaxial(opt, x)
+	}
+	if c.thicknessRepair {
+		c.repairThickness(opt, x)
+	}
+	geo, _ := opt.FinalConfigs(x)
+	pm := c.pupilModelAt(x)
+	virtualPupil := pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0
+
+	worst := 0.0
+	bump := func(v float64) {
+		if v > worst {
+			worst = v
+		}
+	}
+	ratio := func(miss, limit float64) float64 {
+		if limit <= 0 {
+			return 0
+		}
+		return miss/limit - 1
+	}
+	for ci := range c.configs {
+		cfg := &c.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			return 10
+		}
+		for i := range surfaces {
+			t := surfaces[i].Thickness
+			if t < 0 {
+				bump(1 + (-t)/math.Max(c.minGap, 1e-3))
+				continue
+			}
+			if i < len(surfaces)-1 && t < c.minGap {
+				bump(1 + (c.minGap-t)/math.Max(c.minGap, 1e-3))
+			}
+			if c.maxGap > 0 && i < len(surfaces)-2 && t > c.maxGap {
+				bump(1 + (t-c.maxGap)/c.maxGap)
+			}
+		}
+		for _, sid := range c.edgeSurfaces {
+			op := types.ConstraintOperand{
+				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
+				Surface: sid, Lower: 0.1, Active: true,
+			}
+			if e := constraint.Evaluate(op, surfaces, 0, c.gc, 0, 1, cfg.StopSurface, 0, 0); e < c.minEdge {
+				bump(1 + (c.minEdge-e)/math.Max(c.minEdge, 1e-3))
+			}
+		}
+		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
+		pr := paraxial.Compute(sys, c.wavelength, c.gc, c.objectHeight, nil)
+		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
+			return 10
+		}
+		if t := c.eflTargets[cfg.ID]; t > 0 {
+			bump(ratio(math.Abs(math.Abs(pr.FocalLength)-t), c.eflToleranceFor(cfg.ID)*t))
+		}
+		if c.maxTrack > 0 && pr.TotalTrack > c.maxTrack {
+			bump(1 + (pr.TotalTrack-c.maxTrack)/c.maxTrack)
+		}
+		if c.backFocus > 0 && !math.IsNaN(pr.SecondPrincipalFocus) {
+			bfd := pr.SecondPrincipalFocus
+			switch {
+			case c.backFocusMin && bfd < c.backFocus:
+				bump(1 + (c.backFocus-bfd)/c.backFocus)
+			case !c.backFocusMin && math.Abs(bfd-c.backFocus) > c.backFocusTol*c.backFocus:
+				bump(ratio(math.Abs(bfd-c.backFocus), c.backFocusTol*c.backFocus))
+			}
+		}
+		if t := c.epdTargets[cfg.ID]; t > 0 && !virtualPupil && pr.EntrancePupilDiameter > 0 {
+			bump(ratio(math.Abs(pr.EntrancePupilDiameter-t), c.epdTol*t))
+		}
+	}
+	if math.IsNaN(worst) || math.IsInf(worst, 0) {
+		return 10
+	}
+	return worst
+}
+
+// seedPolish runs a coordinate descent on the gate violation, the cheap stand-in
+// for a DLS polish: it only has to make the sample pass the gates, and the
+// spot merit is the caller's later job (escape / pso). Each round walks the
+// active variables, tries both directions at a fixed step and keeps a move only
+// when it lowers the violation.
+func seedPolish(
+	opt *optimize.Optimizer,
+	c *seedContext,
+	xSub []float64,
+	bounds []seed.Bounds,
+	step float64,
+	iters int,
+) ([]float64, float64) {
+	if iters <= 0 || len(xSub) == 0 {
+		return xSub, c.violation(opt, seedScatterVars(c, xSub))
+	}
+	best := append([]float64(nil), xSub...)
+	bestV := c.violation(opt, seedScatterVars(c, best))
+	if bestV <= 0 {
+		return best, 0
+	}
+	for round := 0; round < iters && bestV > 0; round++ {
+		improved := false
+		for i := range bounds {
+			w := bounds[i].Max - bounds[i].Min
+			if w <= 0 {
+				continue
+			}
+			s := step * w
+			for _, dir := range []float64{+s, -s} {
+				try := append([]float64(nil), best...)
+				try[i] += dir
+				if try[i] < bounds[i].Min {
+					try[i] = bounds[i].Min
+				}
+				if try[i] > bounds[i].Max {
+					try[i] = bounds[i].Max
+				}
+				if try[i] == best[i] {
+					continue
+				}
+				if v := c.violation(opt, seedScatterVars(c, try)); v < bestV-1e-12 {
+					best, bestV, improved = try, v, true
+				}
+			}
+		}
+		if !improved {
+			break
+		}
+	}
+	return best, bestV
+}
+
+// seedScatterVars expands an active-subset vector to the full variable vector,
+// which is the form the repairs and FinalConfigs take.
+func seedScatterVars(c *seedContext, sub []float64) []float64 {
+	return seedScatter(c.initial, c.active, sub)
+}
+
+// seedCascadeFrom resolves the cascade settings, applying the defaults that
+// make a bare `cascade: {}` a usable two-stage search.
+func seedCascadeFrom(sc types.SeedConfig) seedCascade {
+	c := seedCascade{stages: 1}
+	if sc.Cascade == nil {
+		return c
+	}
+	c.stages = sc.Cascade.Stages
+	if c.stages <= 0 {
+		c.stages = 2
+	}
+	c.keep = sc.Cascade.Keep
+	if c.keep <= 0 {
+		c.keep = 200
+	}
+	c.shrink = sc.Cascade.Shrink
+	if c.shrink <= 0 {
+		c.shrink = 0.5
+	}
+	c.polishTop = sc.Cascade.PolishTop
+	c.polishIters = sc.Cascade.PolishIters
+	if c.polishTop > 0 && c.polishIters <= 0 {
+		c.polishIters = 8
+	}
+	c.polishStep = sc.Cascade.PolishStep
+	if c.polishStep <= 0 {
+		c.polishStep = 0.03
+	}
+	return c
+}
+
+// fanClipReason names the surface a fan ray failed to reach, so a rejected
+// sample reports where the beam stopped instead of a bare "fan" key.
+func fanClipReason(tr types.RayResult) string {
+	sid := 0
+	for _, sr := range tr.Surfaces {
+		if sr.ErrorCode != "" {
+			sid = sr.SurfaceID
+		}
+	}
+	if sid > 0 {
+		return fmt.Sprintf("clip@%d", sid)
+	}
+	return "clip"
+}

@@ -62,14 +62,24 @@ optimization:
     rays: grid                  # grid | fan (chief + upper/lower marginal)
     min_throughput: 0.9
     efl_tolerance: 0.01
+    efl_tolerance_by_config: {tele: 0.07}   # per-config override (relative)
     epd_tolerance: 0.05
     stop_margin: 1.0
     back_focus: {target: 0, tolerance: 0.05, kind: target}   # 0 = no BFD gate
     paraxial_repair: {enabled: false, gap_surface: 0, iterations: 3}
     max_track: 350             # 0 disables the track gate
     min_gap: 0.05
+    max_gap: 0                 # 0 = no ceiling; the back focus is exempt
     min_edge: 0.1
     thickness_repair: false    # grow element thickness variables to the edge floor
+    ray_gate_configs: []       # [] = every config gets the real-ray gate
+    cascade:                   # staged search; omit for a single global draw
+      stages: 2
+      keep: 200
+      shrink: 0.5
+      polish_top: 0            # local gate descent on the closest near-misses
+      polish_iters: 8
+      polish_step: 0.03
     max_points: 20000
     workers: 10
     cluster:
@@ -117,16 +127,24 @@ its declared bounds), for exploring around a known layout.
    |---|---|
    | no negative thickness, geometry present | `geometry:<config>` |
    | every separation ≥ `min_gap` | `gap:<config>/<surface>` |
+   | every internal separation ≤ `max_gap` (0 = off) | `gapmax:<config>/<surface>` |
    | a glass edge is geometrically possible (≥ `min_edge`) | `edge:<config>/<surface>` |
-   | paraxial \|EFL\| within `efl_tolerance` of the target | `efl:<config>` |
+   | paraxial \|EFL\| within `efl_tolerance` (or its per-config override) | `efl:<config>` |
    | paraxial EPD within `epd_tolerance` of the target | `epd:<config>` |
    | total track ≤ `max_track` | `track:<config>` |
    | every field keeps ≥ `min_throughput` of its prescribed pupil | `throughput:<config>/<field>[@surface]` |
    | a field whose pupil grid is empty | `field_unreachable:<config>` |
+   | the fan's three rays reach the reference surface | `fan:<config>/<field>:<why>` |
    | no NaN/Inf | `numerical:<config>` |
 
-   Auto apertures are sized only after the paraxial gates pass, because the
-   geometric extent sizing is the most expensive repair.
+   Auto apertures are sized after the paraxial gates and before the edge gate:
+   the rim sagitta that sets the glass edge depends on the clear diameter, so a
+   stale diameter would judge an edge the sample will not actually have.
+
+   The fan's `<why>` is `unresolved` (the field solve returned nothing),
+   `height` (the field's image height cannot be formed), `pupil` (no entrance
+   pupil or an empty chief path), `clip@<surface>` (a marginal ray stopped at a
+   clear aperture) or `noref` (the ray never reached the reference surface).
 5. **Score** — `Σ configWeight · fieldWeight · (spotRMS / 0.01 mm)²` over every
    config and field, measured by the same chief grid `zoom` uses. A score of
    100 is a weighted 0.1 mm spot; lower is better.
@@ -183,7 +201,70 @@ geometry counterpart of the cam/EPD repairs and lets a broad sampling box reach
 the gates without rejecting every thin edge. It needs a thickness variable on
 each edge surface (a shared variable's bindings count).
 
-The EPD repair (stop diameter) runs after the paraxial repair, as usual.
+## Per-config tolerances and the real-ray gate
+
+`efl_tolerance_by_config: {tele: 0.07}` overrides `efl_tolerance` for the named
+configs. A zoom can hold the end that sets its field angle strict and let the
+other end miss; the fan's image-height allowance follows the same value, so a
+loose EFL tolerance is not silently re-tightened by the field check.
+
+`ray_gate_configs: [wide]` restricts the real-ray gate (field imaging and
+throughput) to the listed configs. The others are gated on their first order
+only — geometry, cam EFL, EPD — so a zoom position the cam can solve but whose
+field is still rough does not veto a sample that is a valid starting point. An
+empty list gates every config. The relaxation is a seed-time device: the later
+`escape`/`pso` run must prove the field.
+
+`max_gap` rejects a sample whose internal airspace exceeds the ceiling (mm,
+0 = none). The back focal distance is exempt. It is the gate counterpart of
+`cam.max_airspace`: a cam solve with no ceiling can buy the EFL with one huge
+group gap and a collapsed back focus, and such a layout cannot form the field.
+
+## Staged search (cascade)
+
+A wide box is usually empty under the full gates: a zoom's feasible region is a
+pocket, and a uniform draw hits it at a rate around 1e-4. `cascade` turns the
+draw into a sequence:
+
+```yaml
+cascade: {stages: 3, keep: 200, shrink: 0.5, polish_top: 50, polish_iters: 8}
+```
+
+- **Stage 1** draws the whole box (the `samples` budget is split across the
+  stages).
+- Every near-miss carries a **violation score** — 0 on the boundary, 1 when the
+  miss equals the tolerance — and the closest `keep` are retained.
+- **Later stages** redraw a box around each retained sample, half-width
+  `jitter · shrink^(stage−1)` of a variable's range, so the search follows the
+  samples toward the pocket instead of sampling the box again.
+- **`polish_top`** runs a coordinate descent on the violation of the closest
+  points (a cheap stand-in for a DLS polish): every active variable is tried in
+  both directions at `polish_step` of its range and a move is kept only when it
+  lowers the violation. A point that reaches 0 is re-evaluated in full and joins
+  the feasible pool.
+
+The cascade is deterministic for a fixed `scramble`: the retained set, the draw
+order and the polish order are all index order, so worker count never changes
+the result.
+
+## Virtual entrance pupil
+
+When `chief.pupil_model` declares a virtual entrance pupil, the seed samples
+`pupil_model.axial_position` through a variable
+
+```yaml
+- {name: ep, config: wide, target: {type: pupil_model, param: axial_position},
+   min: -60, max: 40, active: true}
+```
+
+and traces every config with its own diameter (`diameter_by_config`). The
+entrance pupil then fixes the beam by construction: the EPD gate and the stop
+repair are skipped, and the physical stop may be left as a plain aperture.
+Define the fields by `image_height` rather than `angle_deg` in this mode: with a
+pinned pupil the traced image height of a fixed angle moves with the pupil
+position (tens of millimetres), while an image-height field solves the angle and
+keeps the image circle. `auto_aperture: true` is sized from the beam before the
+edge gate runs, so the edge the sample is judged on is the edge it will carry.
 
 ## Solution families
 

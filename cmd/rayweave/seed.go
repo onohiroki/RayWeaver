@@ -38,6 +38,12 @@ const seedSpotScale = 0.01
 // the auto-aperture envelope, which would reject most samples (5 % inset).
 const seedFanInset = 0.95
 
+// seedFanRays is the pupil-grid size used to place a fan's chief ray. One ray
+// cannot resolve an image-height field (the centroid of a single point never
+// moves off the target), so the solve reported every such field as
+// unreachable; a small grid gives the centroid enough points to converge.
+const seedFanRays = 8
+
 // seedBatch bounds the vectors and results held at once. The sampler itself is
 // a stream, so a million-sample run never holds more than one batch (plus the
 // feasible pool).
@@ -80,9 +86,11 @@ type seedContext struct {
 
 	maxTrack        float64
 	minGap          float64
+	maxGap          float64
 	minEdge         float64
 	minThroughput   float64
 	eflTol          float64
+	eflTolByConfig  map[string]float64
 	epdTol          float64
 	stopMargin      float64
 	coarseRays      int
@@ -92,6 +100,18 @@ type seedContext struct {
 	backFocusMin    bool
 	hasAutoAperture bool
 	fieldWeights    [][]float64
+	// initial and active are the full starting vector and the active-subset
+	// indices, so a cascade stage can scatter a subset vector the same way the
+	// sampler does.
+	initial []float64
+	active  []int
+
+	// vars resolves the virtual-entrance-pupil variable of a sample, and
+	// rayGate lists the configs whose fields are traced (the others are gated
+	// on their first order only, so a zoom's difficult end does not veto a
+	// sample the cam can still solve).
+	pupilVar int
+	rayGate  map[string]bool
 
 	thicknessRepair bool
 	edgeVars        []seedEdgeVar
@@ -111,6 +131,10 @@ type seedSampleResult struct {
 	cand   seed.Candidate
 	stage  int
 	reason string
+	// violation is how far outside the gates the sample sits: 0 is feasible,
+	// 1 is on the boundary. It ranks near-misses for the cascade, so the
+	// search can move to the pocket around the closest failures.
+	violation float64
 }
 
 func runSeed(data []byte) {
@@ -306,6 +330,18 @@ func runSeed(data []byte) {
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
+	for _, id := range sc.RayGateConfigs {
+		found := false
+		for ci := range configs {
+			if configs[ci].ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			errExitf("Error: optimization.seed.ray_gate_configs names %q, which is not an active config", id)
+		}
+	}
 
 	objectHeight := 0.0
 	if input.Paraxial != nil {
@@ -342,11 +378,13 @@ func runSeed(data []byte) {
 		pupilModel:      pupilModelForConfig(input),
 		maxTrack:        sc.MaxTrack,
 		minGap:          sc.MinGap,
+		maxGap:          sc.MaxGap,
 		minEdge:         sc.MinEdge,
 		thicknessRepair: sc.ThicknessRepair,
 		edgeVars:        seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.ThicknessRepair),
 		minThroughput:   sc.MinThroughput,
 		eflTol:          sc.EFLTolerance,
+		eflTolByConfig:  sc.EFLToleranceByConfig,
 		epdTol:          sc.EPDTolerance,
 		stopMargin:      sc.StopMargin,
 		coarseRays:      sc.CoarseRays,
@@ -355,6 +393,10 @@ func runSeed(data []byte) {
 		backFocusTol:    backFocusTol,
 		backFocusMin:    backFocusMin,
 		fieldWeights:    fieldWeights,
+		initial:         initial,
+		active:          active,
+		pupilVar:        seedPupilVarIndex(input.Optimization, vars),
+		rayGate:         seedRayGate(sc.RayGateConfigs, configs),
 		paraxialRepair:  repairGap >= 0,
 		repairCurv:      repairCurv,
 		repairGap:       repairGap,
@@ -397,21 +439,14 @@ func runSeed(data []byte) {
 	evaluated, feasible := 0, 0
 	firstFeasible := -1
 
-	for start := 0; start < sc.Samples; start += seedBatch {
-		n := sc.Samples - start
-		if n > seedBatch {
-			n = seedBatch
-		}
-		var samples [][]float64
-		if sc.Mode == "sobol" {
-			samples = make([][]float64, n)
-			for i := range samples {
-				samples[i] = sobolSampler.Next()
-			}
-		} else {
-			samples = seed.Sample(rng, bounds, seedSubset(initial, active), n, sc.Mode, sc.Space, sc.Jitter)
-		}
+	cs := seedCascadeFrom(sc)
+	keep := seedKeepList{keep: cs.keep}
+	sampleIndex := 0
 
+	// evaluate mirrors one draw into the result: it refreshes the funnel, the
+	// pool and the near-miss list, and returns the results for the caller.
+	evaluate := func(samples [][]float64) []seedSampleResult {
+		n := len(samples)
 		results := make([]seedSampleResult, n)
 		batchWorkers := workers
 		if batchWorkers > n {
@@ -426,7 +461,7 @@ func runSeed(data []byte) {
 				opt := factory()
 				for idx := range next {
 					r := evaluateSeedSample(opt, seedScatter(initial, active, samples[idx]), ctx)
-					r.cand.Index = start + idx
+					r.cand.Index = sampleIndex + idx
 					results[idx] = r
 				}
 			}()
@@ -436,6 +471,7 @@ func runSeed(data []byte) {
 		}
 		close(next)
 		wg.Wait()
+		sampleIndex += n
 
 		for i := range results {
 			r := results[i]
@@ -449,6 +485,100 @@ func runSeed(data []byte) {
 			if r.stage >= 3 {
 				funnel.Throughput++
 			}
+			if r.stage >= 4 {
+				funnel.Feasible++
+				feasible++
+				if firstFeasible < 0 {
+					firstFeasible = r.cand.Index
+				}
+				pool.Add(r.cand)
+				continue
+			}
+			rejected[r.reason]++
+			// A feasible sample is better than any near-miss, and a sample
+			// that reached the rays is better than one the paraxial gates
+			// stopped: the cascade ranks on the numeric violation, so the
+			// ray-level penalty keeps the order meaningful.
+			v := r.violation
+			if r.stage < 2 {
+				v += 5
+			}
+			keep.add(samples[i], v)
+		}
+		return results
+	}
+
+	// Stage 1 is the global draw; each later stage redraws the box around the
+	// kept near-misses, so the search follows the samples toward the pocket
+	// where the gates are met instead of sampling the whole box again.
+	stageSamples := sc.Samples
+	if cs.stages > 1 {
+		stageSamples = sc.Samples / cs.stages
+		if stageSamples < 1 {
+			stageSamples = 1
+		}
+	}
+	drawGlobal := func(count int) [][]float64 {
+		var out [][]float64
+		for len(out) < count {
+			n := count - len(out)
+			if n > seedBatch {
+				n = seedBatch
+			}
+			batch := make([][]float64, n)
+			if sc.Mode == "sobol" {
+				for i := range batch {
+					batch[i] = sobolSampler.Next()
+				}
+			} else {
+				batch = seed.Sample(rng, bounds, seedSubset(initial, active), n, sc.Mode, sc.Space, sc.Jitter)
+			}
+			out = append(out, batch...)
+		}
+		return out
+	}
+	evaluate(drawGlobal(stageSamples))
+	for stage := 2; stage <= cs.stages; stage++ {
+		centres := append([]seedNearMiss(nil), keep.list...)
+		if len(centres) == 0 {
+			break
+		}
+		per := stageSamples / len(centres)
+		if per < 1 {
+			per = 1
+		}
+		// The resample half-width is a fraction of the *stage-1* box, not of the
+		// whole range: the first draw already narrowed the box (jitter), so a
+		// factor of the full range would be wider than the draw it refines.
+		base := sc.Jitter
+		if sc.Space != "jitter" {
+			base = 0.5
+		}
+		half := base * math.Pow(cs.shrink, float64(stage-1))
+		var samples [][]float64
+		for _, c := range centres {
+			samples = append(samples, seed.Sample(rng, bounds, c.x, per, "sobol", "jitter", half)...)
+		}
+		evaluate(samples)
+	}
+
+	// Polish the closest near-misses: a short descent on the gate violation
+	// turns "almost feasible" into a starting point without paying for a full
+	// merit optimisation on every sample.
+	if cs.polishTop > 0 && len(keep.list) > 0 {
+		m := cs.polishTop
+		if m > len(keep.list) {
+			m = len(keep.list)
+		}
+		for i := 0; i < m; i++ {
+			x, v := seedPolish(factory(), ctx, keep.list[i].x, bounds, cs.polishStep, cs.polishIters)
+			if v > 0 {
+				continue
+			}
+			r := evaluateSeedSample(factory(), seedScatter(initial, active, x), ctx)
+			r.cand.Index = sampleIndex
+			sampleIndex++
+			evaluated++
 			if r.stage >= 4 {
 				funnel.Feasible++
 				feasible++
@@ -680,10 +810,18 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 	}
 	geo, _ := opt.FinalConfigs(x)
 
+	// The virtual entrance pupil fixes the beam by construction, so the stop
+	// repair (and the EPD gate) have nothing to solve there.
+	pm := ctx.pupilModelAt(x)
+	virtualPupil := pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0
+
 	// Stop repair: EPD is linear in the stop diameter for a fixed layout, so
 	// one paraxial trace per config gives the exact scale factor.
 	changed := false
 	for cfg, sv := range ctx.stopVars {
+		if virtualPupil {
+			break
+		}
 		target := ctx.epdTargets[cfg]
 		if target <= 0 {
 			continue
@@ -718,6 +856,8 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		surfaces  []types.Surface
 		sys       types.System
 		fields    []types.FieldDef
+		pupil     *types.PupilModelConfig
+		rayGate   bool
 		epdTarget float64
 		deferEPD  bool
 	}
@@ -726,36 +866,37 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		cfg := &ctx.configs[ci]
 		surfaces := geo[cfg.ID]
 		if len(surfaces) == 0 {
-			return seedSampleResult{stage: 0, reason: "no_geometry:" + cfg.ID}
+			return seedSampleResult{stage: 0, reason: "no_geometry:" + cfg.ID, violation: 10}
 		}
 		for i := range surfaces {
 			if surfaces[i].Thickness < -1e-9 {
-				return seedSampleResult{stage: 0, reason: "geometry:" + cfg.ID}
+				return seedSampleResult{stage: 0, reason: "geometry:" + cfg.ID,
+					violation: 1 + (-surfaces[i].Thickness)/math.Max(ctx.minGap, 1e-3)}
 			}
 			if i < len(surfaces)-1 && surfaces[i].Thickness < ctx.minGap {
-				return seedSampleResult{stage: 0, reason: fmt.Sprintf("gap:%s/%d", cfg.ID, surfaces[i].ID)}
+				return seedSampleResult{stage: 0, reason: fmt.Sprintf("gap:%s/%d", cfg.ID, surfaces[i].ID),
+					violation: 1 + (ctx.minGap-surfaces[i].Thickness)/math.Max(ctx.minGap, 1e-3)}
 			}
-		}
-		for _, sid := range ctx.edgeSurfaces {
-			op := types.ConstraintOperand{
-				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
-				Surface: sid, Lower: 0.1, Active: true,
-			}
-			if constraint.Evaluate(op, surfaces, 0, ctx.gc, 0, 1, cfg.StopSurface, 0, 0) < ctx.minEdge {
-				return seedSampleResult{stage: 0, reason: fmt.Sprintf("edge:%s/%d", cfg.ID, sid)}
+			// The airspace before the image plane is the back focal distance:
+			// a position focuses by moving it, so it has no ceiling.
+			if ctx.maxGap > 0 && i < len(surfaces)-2 && surfaces[i].Thickness > ctx.maxGap {
+				return seedSampleResult{stage: 0, reason: fmt.Sprintf("gapmax:%s/%d", cfg.ID, surfaces[i].ID),
+					violation: 1 + (surfaces[i].Thickness-ctx.maxGap)/ctx.maxGap}
 			}
 		}
 		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
 		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
 		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
-			return seedSampleResult{stage: 1, reason: "numerical:" + cfg.ID}
+			return seedSampleResult{stage: 1, reason: "numerical:" + cfg.ID, violation: 10}
 		}
 		efl := math.Abs(pr.FocalLength)
-		if t := ctx.eflTargets[cfg.ID]; t > 0 && math.Abs(efl-t) > ctx.eflTol*t {
-			return seedSampleResult{stage: 1, reason: "efl:" + cfg.ID}
+		if t := ctx.eflTargets[cfg.ID]; t > 0 && math.Abs(efl-t) > ctx.eflToleranceFor(cfg.ID)*t {
+			return seedSampleResult{stage: 1, reason: "efl:" + cfg.ID,
+				violation: math.Abs(efl-t)/math.Max(ctx.eflToleranceFor(cfg.ID)*t, 1e-9) - 1}
 		}
 		if ctx.maxTrack > 0 && pr.TotalTrack > ctx.maxTrack {
-			return seedSampleResult{stage: 1, reason: "track:" + cfg.ID}
+			return seedSampleResult{stage: 1, reason: "track:" + cfg.ID,
+				violation: 1 + (pr.TotalTrack-ctx.maxTrack)/ctx.maxTrack}
 		}
 		if ctx.backFocus > 0 {
 			bfd := pr.SecondPrincipalFocus
@@ -768,7 +909,11 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 				}
 			}
 			if bad {
-				return seedSampleResult{stage: 1, reason: "bfd:" + cfg.ID}
+				viol := math.Abs(bfd-ctx.backFocus)/math.Max(ctx.backFocusTol*ctx.backFocus, 1e-9) - 1
+				if ctx.backFocusMin {
+					viol = 1 + (ctx.backFocus-bfd)/ctx.backFocus
+				}
+				return seedSampleResult{stage: 1, reason: "bfd:" + cfg.ID, violation: viol}
 			}
 		}
 		e := cfgEval{
@@ -776,11 +921,14 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 			surfaces: surfaces,
 			sys:      sys,
 			fields:   fieldDefsFromItems(cfg.Fields),
+			pupil:    pm.For(cfg.ID),
+			rayGate:  ctx.rayGate[cfg.ID],
 		}
-		if t := ctx.epdTargets[cfg.ID]; t > 0 {
+		if t := ctx.epdTargets[cfg.ID]; t > 0 && !virtualPupil {
 			if pr.EntrancePupilDiameter > 0 {
 				if math.Abs(pr.EntrancePupilDiameter-t) > ctx.epdTol*t {
-					return seedSampleResult{stage: 1, reason: "epd:" + cfg.ID}
+					return seedSampleResult{stage: 1, reason: "epd:" + cfg.ID,
+						violation: math.Abs(pr.EntrancePupilDiameter-t)/math.Max(ctx.epdTol*t, 1e-9) - 1}
 				}
 			} else {
 				// A stop-free system reports its EPD only once the chief grid
@@ -792,16 +940,33 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		evals = append(evals, e)
 	}
 
-	// Auto apertures are sized only for the paraxial survivors: the geometric
-	// extent sizing is expensive and only a fraction of a percent gets here.
+	// Auto apertures are sized before the edge gate: the rim sagitta that sets
+	// the glass edge depends on the clear diameter, so a stale diameter would
+	// judge an edge the sample will not actually have.
 	if ctx.hasAutoAperture {
 		aps := opt.FinalApertures(x)
 		for ei := range evals {
 			applyApertures(evals[ei].surfaces, aps[evals[ei].cfg.ID])
 		}
 	}
+	for ei := range evals {
+		e := &evals[ei]
+		for _, sid := range ctx.edgeSurfaces {
+			op := types.ConstraintOperand{
+				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
+				Surface: sid, Lower: 0.1, Active: true,
+			}
+			if ev := constraint.Evaluate(op, e.surfaces, 0, ctx.gc, 0, 1, e.cfg.StopSurface, 0, 0); ev < ctx.minEdge {
+				return seedSampleResult{stage: 0, reason: fmt.Sprintf("edge:%s/%d", e.cfg.ID, sid),
+					violation: 1 + (ctx.minEdge-ev)/math.Max(ctx.minEdge, 1e-3)}
+			}
+		}
+	}
 
 	var powers []float64
+	if wide := geo[ctx.wideConfig]; len(wide) > 0 {
+		powers = paraxial.ElementPowers(wide, ctx.wavelength, ctx.gc)
+	}
 	score := 0.0
 	maxSpot := 0.0
 	throughputMin := 1.0
@@ -809,16 +974,19 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		engine := ray.NewEngine(ctx.gc, nil)
 		for ei := range evals {
 			e := &evals[ei]
+			if !e.rayGate {
+				continue
+			}
 			idx := pupil.IndexByMaterial(engine, e.sys.Surfaces, ctx.wavelength)
 			var chiefRays []types.ChiefRayResult
 			for fi := range e.fields {
-				spot, cr, ok := seedFanField(engine, e.sys, e.fields[fi], ctx, idx)
+				spot, cr, why, ok := seedFanField(engine, e.sys, e.fields[fi], e.cfg.ID, e.pupil, ctx, idx)
 				if !ok {
-					return seedSampleResult{stage: 2, reason: fmt.Sprintf("fan:%s/%d", e.cfg.ID, fi)}
+					return seedSampleResult{stage: 2, reason: fmt.Sprintf("fan:%s/%d:%s", e.cfg.ID, fi, why), violation: 5}
 				}
 				chiefRays = append(chiefRays, cr)
 				if math.IsNaN(spot) || math.IsInf(spot, 0) {
-					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID}
+					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID, violation: 10}
 				}
 				w := 1.0
 				if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
@@ -832,27 +1000,27 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 			if e.deferEPD {
 				pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
 				if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
-					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID}
+					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID, violation: 5}
 				}
-			}
-			if e.cfg.ID == ctx.wideConfig {
-				powers = paraxial.ElementPowers(e.surfaces, ctx.wavelength, ctx.gc)
 			}
 		}
 	} else {
 		for ei := range evals {
 			e := &evals[ei]
+			if !e.rayGate {
+				continue
+			}
 			results := chief.DetermineChiefRaysGridMode(
 				e.sys, e.fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
 				false, ctx.gridType, nil, nil, nil,
-				ctx.pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+				e.pupil, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
 			)
 			if len(results) == 0 {
-				return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID}
+				return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
 			}
 			for fi, r := range results {
 				if r.PrescribedTotal == 0 {
-					return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID}
+					return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
 				}
 				ratio := float64(r.PrescribedTraced) / float64(r.PrescribedTotal)
 				if ratio < throughputMin {
@@ -863,14 +1031,15 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 					if sid := seedClipSurface(r); sid > 0 {
 						reason += fmt.Sprintf("@%d", sid)
 					}
-					return seedSampleResult{stage: 2, reason: reason}
+					return seedSampleResult{stage: 2, reason: reason,
+						violation: 1 + (ctx.minThroughput-ratio)/math.Max(ctx.minThroughput, 1e-3)}
 				}
 				if r.SpotStats == nil {
 					continue
 				}
 				spot := r.SpotStats.RMS_R
 				if math.IsNaN(spot) || math.IsInf(spot, 0) {
-					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID}
+					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID, violation: 10}
 				}
 				w := 1.0
 				if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
@@ -892,16 +1061,13 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 				}
 				pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
 				if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
-					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID}
+					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID, violation: 5}
 				}
-			}
-			if e.cfg.ID == ctx.wideConfig {
-				powers = paraxial.ElementPowers(e.surfaces, ctx.wavelength, ctx.gc)
 			}
 		}
 	}
 	if math.IsNaN(score) || math.IsInf(score, 0) {
-		return seedSampleResult{stage: 3, reason: "numerical"}
+		return seedSampleResult{stage: 3, reason: "numerical", violation: 10}
 	}
 	desc := seed.NewDescriptor(powers)
 	return seedSampleResult{
@@ -993,6 +1159,79 @@ func (c *seedContext) repairThickness(opt *optimize.Optimizer, x []float64) {
 			x[ev.idx] = v
 		}
 	}
+}
+
+// pupilModelAt returns the virtual entrance pupil a sample declares: the
+// document's model with the sampled axial position on top. A nil model and no
+// pupil variable stay nil (the dynamic pupil).
+func (c *seedContext) pupilModelAt(x []float64) *types.PupilModelConfig {
+	pm := c.pupilModel
+	if c.pupilVar < 0 || c.pupilVar >= len(x) {
+		return pm
+	}
+	if pm == nil {
+		pm = &types.PupilModelConfig{Mode: "virtual_entrance_pupil"}
+	} else {
+		cp := *pm
+		pm = &cp
+	}
+	pm.AxialPosition = x[c.pupilVar]
+	return pm
+}
+
+// seedPupilVarIndex finds the sampled variable that drives the virtual
+// entrance pupil position. A shared variable carries it in its bindings (there
+// is no surface to target); a local one in its target.
+func seedPupilVarIndex(oc *types.OptimizationConfig, vars []dls.VariableInfo) int {
+	if oc == nil {
+		return -1
+	}
+	isPupil := func(param string) bool { return param == "pupil_model_axial_position" }
+	names := make(map[string]bool)
+	for i := range oc.SharedVariables {
+		sv := &oc.SharedVariables[i]
+		for _, b := range sv.Bindings {
+			if isPupil(b.Param) {
+				names[sv.Name] = true
+			}
+		}
+	}
+	for i := range oc.LocalVariables {
+		lv := &oc.LocalVariables[i]
+		if isPupil(lv.Target.Param) {
+			names[lv.Name] = true
+		}
+	}
+	for i := range vars {
+		if names[vars[i].Name] && isPupil(vars[i].Param) {
+			return i
+		}
+	}
+	return -1
+}
+
+// seedRayGate resolves which configs get the real-ray (field/throughput) gate.
+// An empty list gates every config; a listed id restricts the gate to those
+// configs, so a zoom can hold one end strict and leave the other to the cam.
+func seedRayGate(ids []string, configs []optimize.ConfigInput) map[string]bool {
+	out := make(map[string]bool, len(configs))
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	for ci := range configs {
+		out[configs[ci].ID] = len(ids) == 0 || want[configs[ci].ID]
+	}
+	return out
+}
+
+// eflToleranceFor returns the relative EFL tolerance a config's gate applies.// A per-config override lets a zoom hold the end that sets its field strict
+// and accept a wider miss at the other end; the base value covers the rest.
+func (c *seedContext) eflToleranceFor(configID string) float64 {
+	if v, ok := c.eflTolByConfig[configID]; ok {
+		return v
+	}
+	return c.eflTol
 }
 
 func (c *seedContext) stopSurfaceOf(configID string) int {
@@ -1173,30 +1412,37 @@ func stopDiameter(surfaces []types.Surface, id int) float64 {
 // pupil, 0.5 = the half-diameter field). ok is false when any of the three rays
 // fails to reach the reference surface: a fan needs all three points, and a
 // clipped marginal is a rejected sample rather than a two-point "spot".
-func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, ctx *seedContext, idx map[types.Material]float64) (float64, types.ChiefRayResult, bool) {
+func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, configID string, pupilModel *types.PupilModelConfig, ctx *seedContext, idx map[types.Material]float64) (float64, types.ChiefRayResult, string, bool) {
 	results := chief.DetermineChiefRaysGridMode(
-		sys, []types.FieldDef{field}, ctx.refSurface, 1, ctx.gc, ctx.pol, ctx.wavelength,
-		false, ctx.gridType, nil, nil, nil, ctx.pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+		sys, []types.FieldDef{field}, ctx.refSurface, seedFanRays, ctx.gc, ctx.pol, ctx.wavelength,
+		false, ctx.gridType, nil, nil, nil, pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
 	)
 	if len(results) == 0 {
-		return 0, types.ChiefRayResult{}, false
+		return 0, types.ChiefRayResult{}, "unresolved", false
 	}
 	r := results[0]
 	cr := types.ChiefRayResult{FieldAngle: r.FieldAngle, EntrancePupil: r.EntrancePupil, ImageHeight: r.ImageHeight}
 	// An image-height field the system cannot form is returned as the closest
 	// reachable field. Scoring that would silently measure a different field,
-	// so the sample is rejected instead.
+	// so the sample is rejected instead. At a fixed field angle the image
+	// height scales with the EFL, so the allowance follows the config's EFL
+	// tolerance: checking a fixed 0.5% here would silently re-impose a 0.5%
+	// EFL gate on a config whose EFL tolerance is wider.
 	if field.ImageHeight > 0 {
 		h := math.Hypot(r.ImageHeight.X, r.ImageHeight.Y)
-		if math.Abs(h-field.ImageHeight) > 0.005*field.ImageHeight {
+		tol := ctx.eflToleranceFor(configID)
+		if tol <= 0 {
+			tol = 0.005
+		}
+		if math.Abs(h-field.ImageHeight) > tol*field.ImageHeight {
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 				fmt.Fprintf(os.Stderr, "fan: field h want %.3f got %.3f angle %.3f\n", field.ImageHeight, h, r.FieldAngle)
 			}
-			return 0, cr, false
+			return 0, cr, "height", false
 		}
 	}
 	if r.EntrancePupil == nil || len(r.ChiefRay.Path) == 0 {
-		return 0, cr, false
+		return 0, cr, "pupil", false
 	}
 	fraction := field.PupilFraction
 	if fraction <= 0 {
@@ -1217,10 +1463,13 @@ func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, ct
 			Path:            r.ChiefRay.Path,
 			Jones:           ctx.pol,
 			IndexByMaterial: idx,
+			// Record the surface that stopped a clipped ray, so the rejection
+			// names it instead of reporting a bare "fan" failure.
+			IncludeErrorSurfaces: true,
 		}
 		tr := engine.TraceRay(rayIn, sys.Surfaces, false)
 		if tr.Error != "" {
-			return 0, cr, false
+			return 0, cr, fanClipReason(tr), false
 		}
 		x, y, found := 0.0, 0.0, false
 		for _, sr := range tr.Surfaces {
@@ -1233,7 +1482,7 @@ func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, ct
 			x, y, found = last.Position.X, last.Position.Y, true
 		}
 		if !found {
-			return 0, cr, false
+			return 0, cr, "noref", false
 		}
 		pts[k] = [2]float64{x, y}
 	}
@@ -1244,7 +1493,7 @@ func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, ct
 		dx, dy := p[0]-cx, p[1]-cy
 		sum += dx*dx + dy*dy
 	}
-	return math.Sqrt(sum / 3), cr, true
+	return math.Sqrt(sum / 3), cr, "", true
 }
 
 func seedSubset(x []float64, idx []int) []float64 {
@@ -1610,6 +1859,7 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	sc.StopMargin = seedFloat(o, "stop-margin", sc.StopMargin, 1.0)
 	sc.MaxTrack = seedFloat(o, "max-track", sc.MaxTrack, 0)
 	sc.MinGap = seedFloat(o, "min-gap", sc.MinGap, 0.05)
+	sc.MaxGap = seedFloat(o, "max-gap", sc.MaxGap, 0)
 	sc.MinEdge = seedFloat(o, "min-edge", sc.MinEdge, 0.1)
 	if o.Set("thickness-repair") {
 		sc.ThicknessRepair = o.Bool("thickness-repair")
@@ -1710,6 +1960,11 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if sc.EFLTolerance < 0 || sc.EPDTolerance < 0 {
 		return fmt.Errorf("tolerances must not be negative")
 	}
+	for id, tol := range sc.EFLToleranceByConfig {
+		if tol < 0 {
+			return fmt.Errorf("efl_tolerance_by_config[%s] must not be negative (got %v)", id, tol)
+		}
+	}
 	if sc.StopMargin <= 0 {
 		return fmt.Errorf("--stop-margin must be positive (got %v)", sc.StopMargin)
 	}
@@ -1739,22 +1994,25 @@ func validateSeedConfig(sc types.SeedConfig) error {
 
 func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedParams {
 	p := types.SeedParams{
-		Space:           sc.Space,
-		Mode:            sc.Mode,
-		Samples:         sc.Samples,
-		TopN:            sc.TopN,
-		CoarseRays:      sc.CoarseRays,
-		MinThroughput:   sc.MinThroughput,
-		EFLTolerance:    sc.EFLTolerance,
-		EPDTolerance:    sc.EPDTolerance,
-		StopMargin:      sc.StopMargin,
-		MaxTrack:        sc.MaxTrack,
-		MinGap:          sc.MinGap,
-		MinEdge:         sc.MinEdge,
-		ThicknessRepair: sc.ThicknessRepair,
-		MaxPoints:       sc.MaxPoints,
-		ClusterConfig:   wideConfig,
-		Workers:         workers,
+		Space:                sc.Space,
+		Mode:                 sc.Mode,
+		Samples:              sc.Samples,
+		TopN:                 sc.TopN,
+		CoarseRays:           sc.CoarseRays,
+		MinThroughput:        sc.MinThroughput,
+		EFLTolerance:         sc.EFLTolerance,
+		EFLToleranceByConfig: sc.EFLToleranceByConfig,
+		EPDTolerance:         sc.EPDTolerance,
+		StopMargin:           sc.StopMargin,
+		MaxTrack:             sc.MaxTrack,
+		MinGap:               sc.MinGap,
+		MaxGap:               sc.MaxGap,
+		MinEdge:              sc.MinEdge,
+		RayGateConfigs:       sc.RayGateConfigs,
+		ThicknessRepair:      sc.ThicknessRepair,
+		MaxPoints:            sc.MaxPoints,
+		ClusterConfig:        wideConfig,
+		Workers:              workers,
 	}
 	p.Rays = sc.Rays
 	if sc.BackFocus != nil {

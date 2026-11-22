@@ -39,6 +39,10 @@ type SeedConfig struct {
 	MinThroughput float64 `yaml:"min_throughput,omitempty"`
 	// EFLTolerance is the relative EFL error a candidate may have.
 	EFLTolerance float64 `yaml:"efl_tolerance,omitempty"`
+	// EFLToleranceByConfig overrides EFLTolerance for the named configs, so a
+	// zoom can hold the end that sets its field angle strict and let the other
+	// end miss. Values are relative, like EFLTolerance.
+	EFLToleranceByConfig map[string]float64 `yaml:"efl_tolerance_by_config,omitempty"`
 	// EPDTolerance is the relative entrance-pupil-diameter error a candidate
 	// may have.
 	EPDTolerance float64 `yaml:"epd_tolerance,omitempty"`
@@ -50,12 +54,26 @@ type SeedConfig struct {
 	MaxTrack float64 `yaml:"max_track,omitempty"`
 	// MinGap rejects a sample whose cam closed an airspace below this value.
 	MinGap float64 `yaml:"min_gap,omitempty"`
+	// MaxGap rejects a sample with an internal airspace above this value
+	// (0 = no ceiling). The back focal distance is exempt: it is where a
+	// position focuses. A huge internal gap is a degenerate layout the cam
+	// reaches when it has no ceiling, and such a layout cannot form the field.
+	MaxGap float64 `yaml:"max_gap,omitempty"`
 	// MinEdge is the geometric glass-edge floor of the gate (0 = 0.1 mm).
 	MinEdge float64 `yaml:"min_edge,omitempty"`
+	// RayGateConfigs restricts the real-ray gate (field imaging and
+	// throughput) to the named configs; the others are gated on their first
+	// order only. Empty gates every config.
+	RayGateConfigs []string `yaml:"ray_gate_configs,omitempty"`
 	// ThicknessRepair grows active element thickness variables until every
 	// edge meets MinEdge. It needs the thickness variables of the element
 	// front surfaces.
 	ThicknessRepair bool `yaml:"thickness_repair,omitempty"`
+	// Cascade turns the search into a sequence of draws: each stage keeps the
+	// closest samples by gate violation and resamples around them, so a wide
+	// box that is empty under the full gates can still find the pocket where
+	// they are met. Nil is a single global draw.
+	Cascade *SeedCascadeConfig `yaml:"cascade,omitempty"`
 	// MaxPoints caps the feasible set that is clustered and stored (the best
 	// candidates by score are kept).
 	MaxPoints int `yaml:"max_points,omitempty"`
@@ -63,6 +81,24 @@ type SeedConfig struct {
 	Cluster *SeedClusterConfig `yaml:"cluster,omitempty"`
 	// Workers is the evaluation worker count (0 = GOMAXPROCS).
 	Workers int `yaml:"workers,omitempty"`
+}
+
+// SeedCascadeConfig configures the staged search of `rayweave seed`.
+type SeedCascadeConfig struct {
+	// Stages is the number of draws (default 2). The first is the global box.
+	Stages int `yaml:"stages,omitempty"`
+	// Keep is how many near-misses each stage resamples around (default 200).
+	Keep int `yaml:"keep,omitempty"`
+	// Shrink multiplies the box half-width per stage (default 0.5).
+	Shrink float64 `yaml:"shrink,omitempty"`
+	// PolishTop turns on the local gate descent for that many kept points
+	// (0 disables it).
+	PolishTop int `yaml:"polish_top,omitempty"`
+	// PolishIters is the number of descent rounds (default 8).
+	PolishIters int `yaml:"polish_iters,omitempty"`
+	// PolishStep is the trial step as a fraction of each variable's range
+	// (default 0.03).
+	PolishStep float64 `yaml:"polish_step,omitempty"`
 }
 
 // SeedParaxialRepairConfig solves a single-config lens's first-order targets
@@ -161,22 +197,26 @@ type SeedParams struct {
 	RepairIterations   int     `yaml:"repair_iterations,omitempty"`
 	MinThroughput      float64 `yaml:"min_throughput"`
 	EFLTolerance       float64 `yaml:"efl_tolerance"`
-	EPDTolerance       float64 `yaml:"epd_tolerance"`
-	StopMargin         float64 `yaml:"stop_margin"`
-	MaxTrack           float64 `yaml:"max_track"`
-	MinGap             float64 `yaml:"min_gap"`
-	MinEdge            float64 `yaml:"min_edge"`
-	ThicknessRepair    bool    `yaml:"thickness_repair"`
-	MaxPoints          int     `yaml:"max_points"`
-	Cluster            bool    `yaml:"cluster"`
-	MinClusterSize     int     `yaml:"min_cluster_size"`
-	MinSamples         int     `yaml:"min_samples"`
-	ClusterEpsilon     float64 `yaml:"cluster_epsilon,omitempty"`
-	AllowSingleCluster bool    `yaml:"allow_single_cluster"`
-	Whitening          bool    `yaml:"whitening"`
-	ClusterConfig      string  `yaml:"cluster_config"`
-	PatternWeight      float64 `yaml:"pattern_weight"`
-	Workers            int     `yaml:"workers"`
+	// EFLToleranceByConfig holds the per-config overrides actually used.
+	EFLToleranceByConfig map[string]float64 `yaml:"efl_tolerance_by_config,omitempty"`
+	EPDTolerance         float64            `yaml:"epd_tolerance"`
+	StopMargin           float64            `yaml:"stop_margin"`
+	MaxTrack             float64            `yaml:"max_track"`
+	MinGap               float64            `yaml:"min_gap"`
+	MaxGap               float64            `yaml:"max_gap,omitempty"`
+	MinEdge              float64            `yaml:"min_edge"`
+	RayGateConfigs       []string           `yaml:"ray_gate_configs,omitempty"`
+	ThicknessRepair      bool               `yaml:"thickness_repair"`
+	MaxPoints            int                `yaml:"max_points"`
+	Cluster              bool               `yaml:"cluster"`
+	MinClusterSize       int                `yaml:"min_cluster_size"`
+	MinSamples           int                `yaml:"min_samples"`
+	ClusterEpsilon       float64            `yaml:"cluster_epsilon,omitempty"`
+	AllowSingleCluster   bool               `yaml:"allow_single_cluster"`
+	Whitening            bool               `yaml:"whitening"`
+	ClusterConfig        string             `yaml:"cluster_config"`
+	PatternWeight        float64            `yaml:"pattern_weight"`
+	Workers              int                `yaml:"workers"`
 }
 
 // SeedCluster is one detected family of solutions.

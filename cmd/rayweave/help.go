@@ -1508,6 +1508,8 @@ Options:
   --stop-margin F        multiply the EPD-repaired stop diameter (default 1.0)
   --max-track MM         reject a candidate above this total track (0 = off)
   --min-gap MM           smallest airspace a cam solve may leave (default 0.05)
+  --max-gap MM           largest internal airspace a sample may carry (0 = no
+                         ceiling; the back focus is exempt)
   --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
   --thickness-repair     grow active element thickness variables to meet the
                          edge floor

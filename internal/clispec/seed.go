@@ -44,6 +44,8 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "reject a candidate whose total track exceeds this many mm (0 = off)"},
 	{Name: "min-gap", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.min_gap",
 		Help: "smallest airspace a cam solve may leave (default 0.05 mm)"},
+	{Name: "max-gap", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.max_gap",
+		Help: "largest internal airspace a sample may carry (0 = no ceiling; the back focus is exempt)"},
 	{Name: "min-edge", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.min_edge",
 		Help: "geometric glass-edge floor of the gate (default 0.1 mm)"},
 	{Name: "thickness-repair", Kind: Bool, Role: RoleSetting, YAML: "optimization.seed.thickness_repair",
