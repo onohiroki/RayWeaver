@@ -570,12 +570,39 @@ func runSeed(data []byte) {
 		if m > len(keep.list) {
 			m = len(keep.list)
 		}
+		// The descents are independent, and each one is hundreds of gate
+		// evaluations (the cam solve runs again every time), so they are the
+		// expensive tail of the run: fan them out and fold the results in
+		// index order, which keeps the outcome independent of the worker count.
+		polished := make([]seedNearMiss, m)
+		polishWorkers := workers
+		if polishWorkers > m {
+			polishWorkers = m
+		}
+		var pw sync.WaitGroup
+		work := make(chan int)
+		for w := 0; w < polishWorkers; w++ {
+			pw.Add(1)
+			go func() {
+				defer pw.Done()
+				opt := factory()
+				for i := range work {
+					x, v := seedPolish(opt, ctx, keep.list[i].x, bounds, cs.polishStep, cs.polishIters)
+					polished[i] = seedNearMiss{x: x, violation: v}
+				}
+			}()
+		}
 		for i := 0; i < m; i++ {
-			x, v := seedPolish(factory(), ctx, keep.list[i].x, bounds, cs.polishStep, cs.polishIters)
-			if v > 0 {
+			work <- i
+		}
+		close(work)
+		pw.Wait()
+
+		for i := range polished {
+			if polished[i].violation > 0 {
 				continue
 			}
-			r := evaluateSeedSample(factory(), seedScatter(initial, active, x), ctx)
+			r := evaluateSeedSample(factory(), seedScatter(initial, active, polished[i].x), ctx)
 			r.cand.Index = sampleIndex
 			sampleIndex++
 			evaluated++
