@@ -1074,7 +1074,27 @@ type PupilModelConfig struct {
 	ReferenceSurface int     `yaml:"reference_surface"` // chief ray reference surface
 	AxialPosition    float64 `yaml:"axial_position"`    // Z from surface 0 vertex (mm, negative allowed)
 	Diameter         float64 `yaml:"diameter"`          // entrance pupil diameter (mm)
-	PlaneOrientation string  `yaml:"plane_orientation"` // "chief_ray_normal" (default) | "optical_axis_normal"
+	// DiameterByConfig overrides Diameter for the named configs. One zoom
+	// shares one pupil plane but each position has its own entrance pupil
+	// (its own f-number), so the diameter has to be per position.
+	DiameterByConfig map[string]float64 `yaml:"diameter_by_config,omitempty"`
+	PlaneOrientation string             `yaml:"plane_orientation"` // "chief_ray_normal" (default) | "optical_axis_normal"
+}
+
+// For returns the model as it applies to one config: the shared diameter
+// replaced by the config's own when DiameterByConfig declares it. A nil model
+// stays nil (the dynamic pupil).
+func (p *PupilModelConfig) For(configID string) *PupilModelConfig {
+	if p == nil {
+		return nil
+	}
+	d, ok := p.DiameterByConfig[configID]
+	if !ok || d <= 0 || d == p.Diameter {
+		return p
+	}
+	cp := *p
+	cp.Diameter = d
+	return &cp
 }
 
 // PowerSolveConfig configures the power-preserving hard solve: the curvatures
@@ -2242,6 +2262,11 @@ type CamConfig struct {
 	// search sets it to its own min_gap so the cam cannot buy a first-order
 	// solution by collapsing an airspace.
 	MinAirspace float64 `yaml:"min_airspace,omitempty"`
+	// MaxAirspace keeps the internal cam airspaces below this ceiling (mm, 0
+	// disables it). The back focal distance is exempt. Without it the solve
+	// drifts to degenerate layouts (one huge group gap, a collapsed back
+	// focus) that meet the paraxial EFL but cannot form the field.
+	MaxAirspace float64 `yaml:"max_airspace,omitempty"`
 }
 
 // CamAirspace is one solved cam variable: the airspace following Surface, from

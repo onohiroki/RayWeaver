@@ -50,6 +50,7 @@ cam:
   tolerance: 0.000000001       # optional
   motion_weight: 0             # optional, default 0
   min_airspace: 0              # optional floor for every cam airspace (mm)
+  max_airspace: 0              # optional ceiling for the internal airspaces (mm)
 ```
 
 | Field | Meaning |
@@ -62,6 +63,7 @@ cam:
 | `max_iterations`, `tolerance` | solver controls, mirrored by `--max-iter` and `--tolerance`. |
 | `motion_weight` | YAML-only solver control (no flag), see below. |
 | `min_airspace` | YAML-only floor every cam airspace stays above (mm, default 0); a seed search sets it to its own `min_gap` so the cam cannot collapse an airspace to buy a first-order solution. |
+| `max_airspace` | YAML-only ceiling for the internal cam airspaces (mm, default 0 = none); the back focal distance is exempt, because a position focuses by extending it. Without the ceiling the solve can drift to a degenerate layout (one huge group gap and a collapsed back focus) that meets the paraxial EFL but cannot form the field. |
 
 Only **active** configs are solved, and `--config` narrows that further. Every
 solved position must have a target; a `cam.targets` entry naming a config that is

@@ -68,6 +68,13 @@ type Options struct {
 	// Thicknesses are positive by definition, so the step is limited to keep
 	// the airspaces above it instead of proposing a negative geometry.
 	MinAirspace float64
+	// MaxAirspace is the upper bound the internal cam airspaces must stay at
+	// (mm, 0 disables it). The back focal distance — the cam airspace just
+	// before the image plane — is exempt: a position focuses by extending it,
+	// and capping it would forbid focus. Without the bound the solve drifts to
+	// degenerate layouts (one huge group gap and a collapsed back focus) that
+	// still satisfy the paraxial EFL but cannot form the field.
+	MaxAirspace float64
 	// Logf, when set, receives one line per accepted iteration (plus the
 	// initial residual). It only observes the solve; it cannot change it.
 	Logf func(format string, args ...any)
@@ -95,6 +102,8 @@ type ConfigResult struct {
 	ResidualImagePlane float64
 	Iterations         int
 	Converged          bool
+	// HitCeiling reports that an internal airspace ended at MaxAirspace.
+	HitCeiling bool
 	// HitFloor reports that an airspace ended at MinAirspace, so the geometry
 	// blocked the solve rather than the residuals being unsatisfiable.
 	HitFloor  bool
@@ -165,6 +174,8 @@ type solver struct {
 	idx    []int
 	refIdx int
 	t0     []float64
+	// bfd marks the cam airspace that immediately precedes the image plane.
+	bfd []bool
 }
 
 // prepare resolves the cam and image-plane surfaces and records the input
@@ -195,6 +206,10 @@ func (s *solver) prepare() error {
 		return fmt.Errorf("image plane %d must be the last surface (the paraxial trace reads the last surface as the image plane)", s.opts.ImagePlane)
 	}
 	s.refIdx = ref
+	s.bfd = make([]bool, len(s.idx))
+	for k, i := range s.idx {
+		s.bfd[k] = i == ref-1
+	}
 	return nil
 }
 
@@ -295,6 +310,9 @@ func (s *solver) solve() (ConfigResult, error) {
 				nt := make([]float64, len(t))
 				for k := range t {
 					nt[k] = math.Max(t[k]+alpha*d[k], s.opts.MinAirspace)
+					if c := s.cap(k); c > 0 && nt[k] > c {
+						nt[k] = c
+					}
 				}
 				nr, nsmp := s.evaluate(nt)
 				nobj := s.objective(nr, nt)
@@ -341,6 +359,9 @@ func (s *solver) solve() (ConfigResult, error) {
 		})
 		if t[k] <= s.opts.MinAirspace+1e-9 {
 			cr.HitFloor = true
+		}
+		if c := s.cap(k); c > 0 && t[k] >= c-1e-9 {
+			cr.HitCeiling = true
 		}
 	}
 	return cr, nil
@@ -410,8 +431,20 @@ func (s *solver) floorBlocked(t, d []float64) []bool {
 	blocked := make([]bool, len(t))
 	for k := range t {
 		blocked[k] = d[k] < 0 && t[k] <= s.opts.MinAirspace+1e-12
+		if c := s.cap(k); c > 0 && d[k] > 0 && t[k] >= c-1e-12 {
+			blocked[k] = true
+		}
 	}
 	return blocked
+}
+
+// cap returns the upper bound of cam airspace k (0 = none). The back focal
+// distance is exempt so a position can always reach focus.
+func (s *solver) cap(k int) float64 {
+	if s.opts.MaxAirspace <= 0 || k >= len(s.bfd) || s.bfd[k] {
+		return 0
+	}
+	return s.opts.MaxAirspace
 }
 
 // anyFixed reports whether an active set holds anything.
@@ -441,6 +474,13 @@ func (s *solver) stepAlpha(t, d []float64) float64 {
 		if d[k] < 0 {
 			if room := (t[k] - s.opts.MinAirspace) / -d[k]; room < alpha {
 				alpha = room
+			}
+		}
+		if d[k] > 0 {
+			if c := s.cap(k); c > 0 {
+				if room := (c - t[k]) / d[k]; room < alpha {
+					alpha = room
+				}
 			}
 		}
 	}

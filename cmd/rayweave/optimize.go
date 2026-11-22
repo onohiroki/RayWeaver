@@ -140,7 +140,7 @@ func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigIn
 			MeritTerms:              meritTerms,
 			MeritModes:              meritModes,
 			Constraints:             constraints,
-			PupilModel:              pupilModelForConfig(input),
+			PupilModel:              pupilModelForConfig(input).For(cfg.ID),
 			Normalization:           input.Optimization.MeritNormalization,
 			RayDefinition:           chiefRayDefinition(input),
 			WavefrontReference:      input.Optimization.WavefrontReference,
@@ -1268,6 +1268,7 @@ func setUpCamCoupling(opt *optimize.Optimizer, input types.Input, gc *glass.Cata
 		Tolerance:      input.Cam.Tolerance,
 		MotionWeight:   input.Cam.MotionWeight,
 		MinAirspace:    input.Cam.MinAirspace,
+		MaxAirspace:    input.Cam.MaxAirspace,
 	}, targets)
 }
 

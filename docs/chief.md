@@ -69,6 +69,8 @@ chief:
     axial_position: 12.5       # pupil Z (mm); chief ray of every field passes
                                #   through (0,0,axial_position)
     diameter: 12.5             # entrance pupil diameter (mm)
+    diameter_by_config: {tele: 17.5}   # per-position diameter (a zoom has one
+                               #   pupil plane but one EPD per position)
 ```
 
 `fields` may also be given as `field_angles: [0, 16, 24]`. Field direction is

@@ -388,12 +388,11 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 		r.pt,
 		r.fanCfg,
 		configWavelengths,
-		input.Chief.PupilModel,
+		input.Chief.PupilModel.For(cfg.ID),
 		input.Chief.NumRings, input.Chief.NumSpokes,
 		input.Chief.ChiefRayDefinition,
 	)
 	requireFieldResolution(label, results)
-
 	// --- default clear-aperture: size unset-diameter surfaces ---
 	{
 		margin := opts.Float("clear-aperture-margin-mm")
@@ -439,7 +438,7 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 					types.System{Surfaces: surfaces, StopSurface: stopID},
 					fields, refID, clearRays, r.gc, r.pol, r.wavelength, r.dumpMap,
 					input.Chief.GridType, r.pt, r.fanCfg, configWavelengths,
-					input.Chief.PupilModel, input.Chief.NumRings, input.Chief.NumSpokes,
+					input.Chief.PupilModel.For(cfg.ID), input.Chief.NumRings, input.Chief.NumSpokes,
 					input.Chief.ChiefRayDefinition,
 				)
 			}
