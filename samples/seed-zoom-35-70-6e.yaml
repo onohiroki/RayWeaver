@@ -474,9 +474,9 @@ optimization:
       kind: min
     cascade:
       stages: 3
-      keep: 200
+      keep: 1000
       shrink: 0.5
-      polish_top: 100
+      polish_top: 500
       polish_iters: 10
   shared_variables:
   - active: true
