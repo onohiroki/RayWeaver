@@ -462,7 +462,7 @@ optimization:
     min_gap: 0.2
     min_throughput: 0.9
     mode: sobol
-    rays: fan
+    rays: grid
     samples: 20000
     scramble: 1
     top_n: 8
@@ -472,6 +472,12 @@ optimization:
     back_focus:
       target: 10.0
       kind: min
+    cascade:
+      stages: 3
+      keep: 200
+      shrink: 0.5
+      polish_top: 100
+      polish_iters: 10
   shared_variables:
   - active: true
     bindings:
