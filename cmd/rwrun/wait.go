@@ -40,7 +40,11 @@ func waitForRun(o waitOptions) (int, error) {
 	pid, err := runctl.ReadPid(o.pidfile)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return waitNoPidfile, fmt.Errorf("no pidfile %s (never launched, or already purged)", runctl.AbsPath(o.pidfile))
+			// Report the missing pidfile and still return the documented code:
+			// a plain error would exit 1, and a caller that distinguishes
+			// "never launched" from "failed" reads the status, not the text.
+			fmt.Fprintf(os.Stderr, "rwrun: no pidfile %s (never launched, or already purged)\n", runctl.AbsPath(o.pidfile))
+			return waitNoPidfile, exitCode(waitNoPidfile)
 		}
 		return 1, err
 	}
