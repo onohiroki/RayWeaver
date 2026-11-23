@@ -207,8 +207,8 @@ func SelectByCluster(items []Candidate, labels []int, n int) []Candidate {
 			if taken[i] {
 				continue
 			}
-			d := Distance(Descriptor{Powers: items[i].Descriptor, Pattern: items[i].Pattern},
-				Descriptor{Powers: centres[label], Pattern: ""}, scales, 0)
+			d := Distance(Descriptor{Powers: items[i].Descriptor},
+				Descriptor{Powers: centres[label]}, scales)
 			if best < 0 || d < bestDist {
 				best, bestDist = i, d
 			}

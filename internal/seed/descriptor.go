@@ -94,11 +94,11 @@ func Scales(rows [][]float64) []float64 {
 	return out
 }
 
-// Distance is the whitened Euclidean distance between two descriptors, plus a
-// fixed penalty when their sign patterns differ. The penalty is a floor, not a
-// replacement: two layouts with opposite signs are different first-order
-// solutions even when their magnitudes are small.
-func Distance(a, b Descriptor, scales []float64, patternWeight float64) float64 {
+// Distance is the whitened Euclidean distance between two descriptors' powers.
+// The sign pattern is not part of the distance: the seed splits the families by
+// pattern first and only compares powers inside a pattern group, so a pattern
+// penalty would be dead weight here.
+func Distance(a, b Descriptor, scales []float64) float64 {
 	n := len(a.Powers)
 	if len(b.Powers) < n {
 		n = len(b.Powers)
@@ -111,9 +111,6 @@ func Distance(a, b Descriptor, scales []float64, patternWeight float64) float64 
 		}
 		d := (a.Powers[j] - b.Powers[j]) / scale
 		sum += d * d
-	}
-	if a.Pattern != b.Pattern && patternWeight > 0 {
-		sum += patternWeight * patternWeight
 	}
 	return math.Sqrt(sum)
 }

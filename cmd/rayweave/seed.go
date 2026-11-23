@@ -714,7 +714,7 @@ func runSeed(data []byte) {
 			centre := seed.Centre(rows)
 			spread := 0.0
 			for _, row := range rows {
-				spread += seed.Distance(seed.Descriptor{Powers: row}, seed.Descriptor{Powers: centre}, scales, 0)
+				spread += seed.Distance(seed.Descriptor{Powers: row}, seed.Descriptor{Powers: centre}, scales)
 			}
 			if len(rows) > 0 {
 				spread /= float64(len(rows))

@@ -119,16 +119,14 @@ func TestSelectByClusterFillsWithNoise(t *testing.T) {
 	}
 }
 
-func TestDistancePatternPenalty(t *testing.T) {
+func TestDistanceIgnoresPattern(t *testing.T) {
+	// The sign pattern is the family key, not part of the metric: the seed
+	// splits by pattern first and only compares powers inside a group, so two
+	// vectors that differ only in sign are as far apart as their magnitudes
+	// say and nothing more.
 	a := NewDescriptor([]float64{1, -1})
 	b := NewDescriptor([]float64{1, 1})
-	scales := []float64{1, 1}
-	plain := Distance(a, b, scales, 0)
-	penalised := Distance(a, b, scales, 0.5)
-	if math.Abs(plain-1) > 1e-12 {
-		t.Fatalf("plain distance = %v, want 1 (normalised powers differ by 1)", plain)
-	}
-	if penalised <= plain {
-		t.Fatalf("pattern penalty did not increase the distance: %v <= %v", penalised, plain)
+	if d := Distance(a, b, []float64{1, 1}); math.Abs(d-1) > 1e-12 {
+		t.Fatalf("distance = %v, want 1 (normalised powers differ by 1)", d)
 	}
 }
