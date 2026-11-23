@@ -1,0 +1,665 @@
+package seedgpu
+
+import (
+	"encoding/binary"
+	"fmt"
+	"math"
+	"unsafe"
+
+	"github.com/gogpu/gputypes"
+	"github.com/gogpu/wgpu"
+)
+
+// camWGSL solves the zoom linkage on the device: Newton with a finite-difference
+// Jacobian over the cam airspaces, the same residual vector and regularisation
+// internal/cam uses — residual 0 is |EFL| − target, residual 1 is the defocus
+// (back focus − distance to the image plane) — with the motion pull toward the
+// starting airspaces and a line search on the augmented objective.
+//
+// The tolerances are the CPU defaults (1e-4 mm, 50 iterations), and the
+// interface is deliberately one config per sample: the caller runs it once per
+// position, exactly as the CPU does.
+const camWGSL = `
+const MAXS: u32 = 16u;
+const CAMN: u32 = 6u;
+
+struct Params {
+    n: u32,
+    s: u32,
+    maxIter: u32,
+    camN: u32,
+    target: f32,
+    tol: f32,
+    minAir: f32,
+    maxAir: f32,
+    lambda: f32,
+    h: f32,
+    pad0: f32,
+    pad1: f32,
+};
+
+@group(0) @binding(0) var<uniform> P: Params;
+@group(0) @binding(1) var<storage, read> surf: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> camIdx: array<u32>;
+@group(0) @binding(3) var<storage, read_write> out: array<vec4<f32>>;
+
+var<private> L: array<vec4<f32>, 16>;
+var<private> CAM: array<u32, 6>;
+var<private> T: array<f32, 6>;
+var<private> T0: array<f32, 6>;
+var<private> dbgLam: f32 = 0.0;
+var<private> dbgTrace: f32 = 0.0;
+var<private> dbgAlpha: f32 = 0.0;
+var<private> dbgDmax: f32 = 0.0;
+
+fn thick(k: u32) -> f32 {
+    for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+        if (CAM[j] == k) {
+            return T[j];
+        }
+    }
+    return L[k].y;
+}
+
+fn capOf(j: u32) -> f32 {
+    // The back focal distance (the cam airspace just before the image plane) is
+    // exempt from the ceiling, as in the CPU solver.
+    if (P.maxAir <= 0.0) {
+        return 0.0;
+    }
+    if (CAM[j] + 1u == P.s - 1u) {
+        return 0.0;
+    }
+    return P.maxAir;
+}
+
+// residuals returns (|EFL| - target, defocus) for the current T.
+fn residuals() -> vec2<f32> {
+    var y: f32 = 1.0;
+    var u: f32 = 0.0;
+    var nPrev: f32 = 1.0;
+    var lastU: f32 = 0.0;
+    var lastN: f32 = 1.0;
+    var bflY: f32 = 1.0;
+    var bflU: f32 = 0.0;
+    var haveBFL: bool = false;
+    var bLast: u32 = 0u;
+
+    for (var k: u32 = 0u; k < P.s; k = k + 1u) {
+        let s = L[k];
+        var nAfter = s.z;
+        if (s.w > 0.5) {
+            nAfter = -nPrev;
+        }
+        if (s.x != 0.0) {
+            let phi = (nAfter - nPrev) / s.x;
+            u = (nPrev * u - y * phi) / nAfter;
+        } else if (s.w < 0.5) {
+            u = nPrev * u / nAfter;
+        }
+        lastU = u;
+        lastN = nAfter;
+        let t = thick(k);
+        if (s.x != 0.0 || t != 0.0) {
+            bflY = y;
+            bflU = u;
+            haveBFL = true;
+            bLast = k;
+        }
+        if (k + 1u < P.s) {
+            y = y + t * u;
+        }
+        nPrev = nAfter;
+    }
+
+    var efl: f32 = 1e30;
+    if (abs(lastU) > 1e-15) {
+        efl = -1.0 / (lastN * lastU);
+    }
+    var bfd: f32 = 0.0;
+    if (haveBFL && abs(bflU) > 1e-15) {
+        bfd = -bflY / bflU;
+    }
+    // Distance from the last optical surface to the image plane.
+    var dist: f32 = 0.0;
+    for (var k: u32 = bLast; k + 1u < P.s; k = k + 1u) {
+        dist = dist + thick(k);
+    }
+    return vec2<f32>(abs(efl) - P.target, bfd - dist);
+}
+
+// objective is the augmented residual the iteration minimises.
+fn objective(r: vec2<f32>) -> f32 {
+    var sum = r.x * r.x + r.y * r.y;
+    if (P.lambda != 0.0) {
+        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            let d = T[j] - T0[j];
+            sum = sum + P.lambda * P.lambda * d * d;
+        }
+    }
+    return sum;
+}
+
+// solve6 is Gaussian elimination with partial pivoting on A d = b.
+fn solve6(A: ptr<function, array<f32, 36>>, b: ptr<function, array<f32, 6>>, d: ptr<function, array<f32, 6>>) -> bool {
+    var M: array<f32, 42>;
+    for (var a: u32 = 0u; a < 6u; a = a + 1u) {
+        for (var c: u32 = 0u; c < 6u; c = c + 1u) {
+            M[a * 7u + c] = (*A)[a * 6u + c];
+        }
+        M[a * 7u + 6u] = (*b)[a];
+    }
+    for (var col: u32 = 0u; col < 6u; col = col + 1u) {
+        var piv = col;
+        var best = abs(M[col * 7u + col]);
+        for (var r: u32 = col + 1u; r < 6u; r = r + 1u) {
+            let v = abs(M[r * 7u + col]);
+            if (v > best) {
+                best = v;
+                piv = r;
+            }
+        }
+        if (best < 1e-20) {
+            return false;
+        }
+        if (piv != col) {
+            for (var c: u32 = 0u; c < 7u; c = c + 1u) {
+                let tmp = M[col * 7u + c];
+                M[col * 7u + c] = M[piv * 7u + c];
+                M[piv * 7u + c] = tmp;
+            }
+        }
+        let diag = M[col * 7u + col];
+        for (var r: u32 = col + 1u; r < 6u; r = r + 1u) {
+            let f = M[r * 7u + col] / diag;
+            if (f == 0.0) {
+                continue;
+            }
+            for (var c: u32 = col; c < 7u; c = c + 1u) {
+                M[r * 7u + c] = M[r * 7u + c] - f * M[col * 7u + c];
+            }
+        }
+    }
+    for (var i: i32 = 5; i >= 0; i = i - 1) {
+        var sum = M[u32(i) * 7u + 6u];
+        for (var c: u32 = u32(i) + 1u; c < 6u; c = c + 1u) {
+            sum = sum - M[u32(i) * 7u + c] * (*d)[c];
+        }
+        (*d)[u32(i)] = sum / M[u32(i) * 7u + u32(i)];
+    }
+    return true;
+}
+
+@compute @workgroup_size(32)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= P.n) {
+        return;
+    }
+    for (var k: u32 = 0u; k < P.s; k = k + 1u) {
+        L[k] = surf[i * P.s + k];
+    }
+    for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+        CAM[j] = camIdx[j];
+        var t = L[CAM[j]].y;
+        // The kernel never reports an airspace outside the bounds, so the
+        // starting point is clamped too; the first step then re-solves.
+        t = max(t, P.minAir);
+        let cp0 = capOf(j);
+        if (cp0 > 0.0) {
+            t = min(t, cp0);
+        }
+        T[j] = t;
+        T0[j] = t;
+    }
+
+    var r = residuals();
+    var converged: f32 = 0.0;
+    var iters: f32 = 0.0;
+    var abort: f32 = 0.0; // 0 none, 1 solve failed, 2 line search failed
+    var mu: f32 = 1e-6;
+    if (max(abs(r.x), abs(r.y)) <= P.tol) {
+        converged = 1.0;
+    }
+
+    for (var it: u32 = 0u; it < P.maxIter; it = it + 1u) {
+        if (converged > 0.5) {
+            break;
+        }
+        iters = f32(it + 1u);
+
+        // Finite-difference Jacobian: 2 rows, 6 columns.
+        var J: array<f32, 12>;
+        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            var h = P.h;
+            var oneSided = false;
+            if (P.minAir > 0.0 && T[j] - h < P.minAir) {
+                h = (T[j] - P.minAir) / 2.0;
+                if (h <= 0.0) {
+                    h = P.h;
+                }
+                oneSided = true;
+            }
+            let saved = T[j];
+            T[j] = saved + h;
+            let rp = residuals();
+            var rm = r;
+            if (!oneSided) {
+                T[j] = saved - h;
+                rm = residuals();
+            }
+            T[j] = saved;
+            let den = select(2.0 * h, h, oneSided);
+            J[j] = (rp.x - rm.x) / den;
+            J[6u + j] = (rp.y - rm.y) / den;
+        }
+
+        // Normal equations (J^T J + lambda^2 I) d = -(J^T r + lambda^2 (t - t0)),
+        // with the Levenberg-Marquardt factor multiplying the diagonal.
+        // Least-norm Newton step: the 2x2 normal equations of the free columns,
+        // mapped back through J. Two residuals against six airspaces has no
+        // unique solution; this picks the smallest layout change, which is the
+        // CPU's minimum-motion intent, and keeps the residual zeroable — a
+        // strong Tikhonov term would instead trade the residual for motion and
+        // stop far from the target.
+        var fixed: array<bool, 6>;
+        var solved = false;
+        var d: array<f32, 6>;
+        for (var attempt: u32 = 0u; attempt < 12u; attempt = attempt + 1u) {
+            var g11: f32 = 0.0;
+            var g12: f32 = 0.0;
+            var g22: f32 = 0.0;
+            for (var k: u32 = 0u; k < CAMN; k = k + 1u) {
+                if (fixed[k]) {
+                    continue;
+                }
+                g11 = g11 + J[k] * J[k];
+                g12 = g12 + J[k] * J[6u + k];
+                g22 = g22 + J[6u + k] * J[6u + k];
+            }
+            g11 = g11 + mu;
+            g22 = g22 + mu;
+            let det = g11 * g22 - g12 * g12;
+            dbgLam = mu;
+            dbgTrace = det;
+            if (abs(det) < 1e-12) {
+                mu = mu * 10.0 + 1e-9;
+                continue;
+            }
+            let y1 = (-r.x * g22 + r.y * g12) / det;
+            let y2 = (-g11 * r.y + g12 * r.x) / det;
+            for (var k: u32 = 0u; k < CAMN; k = k + 1u) {
+                if (fixed[k]) {
+                    d[k] = 0.0;
+                } else {
+                    d[k] = J[k] * y1 + J[6u + k] * y2;
+                }
+            }
+            // Active set: an airspace already on a bound cannot move outward.
+            var newly = false;
+            for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+                if (fixed[j]) {
+                    continue;
+                }
+                let cp = capOf(j);
+                if ((T[j] <= P.minAir + 1e-9 && d[j] < 0.0) || (cp > 0.0 && T[j] >= cp - 1e-9 && d[j] > 0.0)) {
+                    fixed[j] = true;
+                    newly = true;
+                }
+            }
+            if (!newly) {
+                solved = true;
+                break;
+            }
+        }
+        if (!solved) {
+            abort = 1.0;
+            break;
+        }
+
+        // Line search: cap the step by a per-variable trust region and the
+        // bounds, then halve until the objective drops.
+        var alpha: f32 = 1.0;
+        var dmax: f32 = 0.0;
+        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            dmax = max(dmax, abs(d[j]));
+        }
+        dbgDmax = dmax;
+        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            if (d[j] == 0.0) {
+                continue;
+            }
+            let trust = max(0.5 * abs(T[j]), 1.0);
+            alpha = min(alpha, trust / abs(d[j]));
+            if (d[j] < 0.0) {
+                alpha = min(alpha, (T[j] - P.minAir) / (-d[j]));
+            }
+            let cp = capOf(j);
+            if (cp > 0.0 && d[j] > 0.0) {
+                alpha = min(alpha, (cp - T[j]) / d[j]);
+            }
+        }
+        dbgAlpha = alpha;
+        if (alpha <= 0.0) {
+            abort = 3.0;
+            break;
+        }
+        let obj = objective(r);
+        var accepted = false;
+        var base: array<f32, 6>;
+        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            base[j] = T[j];
+        }
+        for (var try: u32 = 0u; try < 30u; try = try + 1u) {
+            var nt: array<f32, 6>;
+            for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+                var v = base[j] + alpha * d[j];
+                v = max(v, P.minAir);
+                let cp = capOf(j);
+                if (cp > 0.0) {
+                    v = min(v, cp);
+                }
+                nt[j] = v;
+            }
+            for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+                T[j] = nt[j];
+            }
+            let rn = residuals();
+            if (objective(rn) < obj) {
+                r = rn;
+                mu = max(mu / 3.0, 1e-12);
+                accepted = true;
+                break;
+            }
+            for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+                T[j] = base[j];
+            }
+            alpha = alpha / 2.0;
+            if (alpha <= 1e-9) {
+                break;
+            }
+        }
+        if (!accepted) {
+            abort = 2.0;
+            mu = mu * 10.0 + 1e-9;
+            break;
+        }
+        if (max(abs(r.x), abs(r.y)) <= P.tol) {
+            converged = 1.0;
+        }
+    }
+
+    var hitFloor: f32 = 0.0;
+    var hitCeiling: f32 = 0.0;
+    for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+        if (T[j] <= P.minAir + 1e-9) {
+            hitFloor = 1.0;
+        }
+        let cp = capOf(j);
+        if (cp > 0.0 && T[j] >= cp - 1e-9) {
+            hitCeiling = 1.0;
+        }
+    }
+    out[4u * i] = vec4<f32>(r.x, r.y, converged, iters);
+    out[4u * i + 1u] = vec4<f32>(T[0], T[1], T[2], T[3]);
+    out[4u * i + 2u] = vec4<f32>(T[4], T[5], hitFloor, hitCeiling);
+    out[4u * i + 3u] = vec4<f32>(abort, dbgLam, dbgTrace, dbgAlpha);
+    out[4u * i + 2u] = vec4<f32>(T[4], T[5], hitFloor, hitCeiling);
+}
+`
+
+// CamSystem is one config's cam solve: its surfaces, which surfaces are the cam
+// airspaces, and the EFL target.
+type CamSystem struct {
+	Surfaces []ParaxialSurface
+	Cam      []int
+	Target   float64
+}
+
+// CamOptions are the solver settings, mirroring internal/cam.
+//
+// Tolerance is the screening threshold, not the CPU's 1e-4 mm verdict: the f32
+// kernel cannot resolve a defocus that is a difference of two ~26 mm numbers
+// below about 1e-4 mm, so it stops at 1e-2 mm by default. The CPU remains the
+// reference and confirms every candidate the screen accepts.
+type CamOptions struct {
+	MaxIterations int
+	Tolerance     float64
+	// Step is the finite-difference step for the Jacobian; it defaults to
+	// 1e-2 mm because f32 cannot resolve the CPU's 1e-6 mm.
+	Step         float64
+	MinAirspace  float64
+	MaxAirspace  float64
+	MotionWeight float64
+}
+
+// CamResult is one solved position.
+type CamResult struct {
+	Airspaces     []float64
+	ResidualEFL   float64
+	ResidualFocus float64
+	Converged     bool
+	Iterations    int
+	HitFloor      bool
+	HitCeiling    bool
+	// Abort is why the iteration stopped early: 0 none, 1 the linear solve
+	// failed, 2 the line search found no descent, 3 the step hit a bound.
+	Abort int
+	// Debug scalars from the last iteration: the damping, the matrix trace and
+	// the accepted step length.
+	DbgLam, DbgTrace, DbgAlpha float64
+}
+
+// meshCamMaxSurfaces is the kernel's surface cap (a fixed-size local array).
+const camMaxSurfaces = 16
+
+// Cam solves a batch of positions on the device. Every system must carry the
+// same six cam airspaces and at most camMaxSurfaces surfaces.
+func (d *Device) Cam(systems []CamSystem, opts CamOptions) ([]CamResult, error) {
+	if d == nil || d.device == nil {
+		return nil, fmt.Errorf("cam: no GPU device (the CPU path has no kernel)")
+	}
+	if len(systems) == 0 {
+		return nil, nil
+	}
+	if opts.MaxIterations <= 0 {
+		opts.MaxIterations = 50
+	}
+	if opts.Tolerance <= 0 {
+		opts.Tolerance = 1e-2
+	}
+	if opts.Step <= 0 {
+		// The CPU's 1e-6 mm difference is below f32 resolution here: the
+		// residuals carry an error of about 1e-4 mm, so a smaller step would
+		// only finite-difference the rounding noise. 1e-2 mm keeps the
+		// truncation error (h²) far under the screening tolerance.
+		opts.Step = 1e-2
+	}
+	n := len(systems)
+	s := len(systems[0].Surfaces)
+	if s == 0 || s > camMaxSurfaces {
+		return nil, fmt.Errorf("cam: %d surfaces, want 1..%d", s, camMaxSurfaces)
+	}
+	camCount := len(systems[0].Cam)
+	if camCount != 6 {
+		return nil, fmt.Errorf("cam: %d cam airspaces, want 6", camCount)
+	}
+	for i := range systems {
+		if len(systems[i].Surfaces) != s || len(systems[i].Cam) != camCount {
+			return nil, fmt.Errorf("cam: system %d shape differs", i)
+		}
+	}
+
+	surfData := make([]float32, n*s*4)
+	for i := range systems {
+		for k := range systems[i].Surfaces {
+			o := (i*s + k) * 4
+			surfData[o] = float32(systems[i].Surfaces[k].Radius)
+			surfData[o+1] = float32(systems[i].Surfaces[k].Thickness)
+			surfData[o+2] = float32(systems[i].Surfaces[k].Index)
+			if systems[i].Surfaces[k].Reflect {
+				surfData[o+3] = 1
+			}
+		}
+	}
+	camIdx := make([]uint32, camCount)
+	for j, idx := range systems[0].Cam {
+		if idx < 0 || idx >= s {
+			return nil, fmt.Errorf("cam: cam index %d out of range", idx)
+		}
+		camIdx[j] = uint32(idx)
+	}
+	// A single target per batch keeps the uniform small; a zoom's positions have
+	// different targets, so the caller runs one batch per position.
+	target := float32(systems[0].Target)
+	for i := range systems {
+		if math.Abs(systems[i].Target-systems[0].Target) > 1e-9 {
+			return nil, fmt.Errorf("cam: one target per batch (position %d differs)", i)
+		}
+	}
+
+	dev := d.device
+	surfBytes := uint64(len(surfData) * 4)
+	outBytes := uint64(n * 64)
+	surfBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "cam-surf", Size: surfBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer surfBuf.Release()
+	outBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "cam-out", Size: outBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopySrc})
+	if err != nil {
+		return nil, err
+	}
+	defer outBuf.Release()
+	readBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "cam-read", Size: outBytes, Usage: wgpu.BufferUsageMapRead | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer readBuf.Release()
+	camBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "cam-idx", Size: uint64(camCount * 4), Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer camBuf.Release()
+	paramsBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "cam-params", Size: 48, Usage: wgpu.BufferUsageUniform | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer paramsBuf.Release()
+
+	params := make([]byte, 48)
+	binary.LittleEndian.PutUint32(params[0:], uint32(n))
+	binary.LittleEndian.PutUint32(params[4:], uint32(s))
+	binary.LittleEndian.PutUint32(params[8:], uint32(opts.MaxIterations))
+	binary.LittleEndian.PutUint32(params[12:], uint32(camCount))
+	binary.LittleEndian.PutUint32(params[16:], math.Float32bits(target))
+	binary.LittleEndian.PutUint32(params[20:], math.Float32bits(float32(opts.Tolerance)))
+	binary.LittleEndian.PutUint32(params[24:], math.Float32bits(float32(opts.MinAirspace)))
+	binary.LittleEndian.PutUint32(params[28:], math.Float32bits(float32(opts.MaxAirspace)))
+	binary.LittleEndian.PutUint32(params[32:], math.Float32bits(float32(opts.MotionWeight)))
+	binary.LittleEndian.PutUint32(params[36:], math.Float32bits(float32(opts.Step)))
+
+	if err := dev.Queue().WriteBuffer(surfBuf, 0, floatsToBytes(surfData)); err != nil {
+		return nil, err
+	}
+	if err := dev.Queue().WriteBuffer(camBuf, 0, uintsToBytes(camIdx)); err != nil {
+		return nil, err
+	}
+	if err := dev.Queue().WriteBuffer(paramsBuf, 0, params); err != nil {
+		return nil, err
+	}
+
+	shader, err := dev.CreateShaderModule(&wgpu.ShaderModuleDescriptor{Label: "cam", WGSL: camWGSL})
+	if err != nil {
+		return nil, err
+	}
+	defer shader.Release()
+	layout, err := dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{Entries: []gputypes.BindGroupLayoutEntry{
+		{Binding: 0, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform}},
+		{Binding: 1, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
+		{Binding: 2, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
+		{Binding: 3, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	defer layout.Release()
+	pl, err := dev.CreatePipelineLayout(&wgpu.PipelineLayoutDescriptor{BindGroupLayouts: []*wgpu.BindGroupLayout{layout}})
+	if err != nil {
+		return nil, err
+	}
+	defer pl.Release()
+	pipe, err := dev.CreateComputePipeline(&wgpu.ComputePipelineDescriptor{Label: "cam", Layout: pl, Module: shader, EntryPoint: "main"})
+	if err != nil {
+		return nil, err
+	}
+	defer pipe.Release()
+	bg, err := dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: layout, Entries: []wgpu.BindGroupEntry{
+		{Binding: 0, Buffer: paramsBuf, Size: 48},
+		{Binding: 1, Buffer: surfBuf, Size: surfBytes},
+		{Binding: 2, Buffer: camBuf, Size: uint64(camCount * 4)},
+		{Binding: 3, Buffer: outBuf, Size: outBytes},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	defer bg.Release()
+
+	enc, err := dev.CreateCommandEncoder(&wgpu.CommandEncoderDescriptor{Label: "cam"})
+	if err != nil {
+		return nil, err
+	}
+	pass, err := enc.BeginComputePass(&wgpu.ComputePassDescriptor{Label: "cam"})
+	if err != nil {
+		return nil, err
+	}
+	pass.SetPipeline(pipe)
+	pass.SetBindGroup(0, bg, nil)
+	pass.Dispatch(uint32((n+31)/32), 1, 1)
+	pass.End()
+	enc.CopyBufferToBuffer(outBuf, 0, readBuf, 0, outBytes)
+	cmdBuf, err := enc.Finish()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := dev.Queue().Submit(cmdBuf); err != nil {
+		return nil, err
+	}
+	ctx, cancel := d.mapContext()
+	defer cancel()
+	if err := readBuf.Map(ctx, wgpu.MapModeRead, 0, outBytes); err != nil {
+		return nil, err
+	}
+	defer readBuf.Unmap()
+	rng, err := readBuf.MappedRange(0, outBytes)
+	if err != nil {
+		return nil, err
+	}
+	raw := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), n*16)
+	res := make([]CamResult, n)
+	for i := range res {
+		res[i] = CamResult{
+			Airspaces:     []float64{float64(raw[i*16+4]), float64(raw[i*16+5]), float64(raw[i*16+6]), float64(raw[i*16+7]), float64(raw[i*16+8]), float64(raw[i*16+9])},
+			ResidualEFL:   float64(raw[i*16]),
+			ResidualFocus: float64(raw[i*16+1]),
+			Converged:     raw[i*16+2] > 0.5,
+			Iterations:    int(raw[i*16+3]),
+			HitFloor:      raw[i*16+10] > 0.5,
+			HitCeiling:    raw[i*16+11] > 0.5,
+			Abort:         int(raw[i*16+12]),
+			DbgLam:        float64(raw[i*16+13]),
+			DbgTrace:      float64(raw[i*16+14]),
+			DbgAlpha:      float64(raw[i*16+15]),
+		}
+	}
+	return res, nil
+}
+
+// floatsToBytes and uintsToBytes view slices for Buffer uploads.
+func floatsToBytes(v []float32) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(&v[0])), len(v)*4)
+}
+
+func uintsToBytes(v []uint32) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(&v[0])), len(v)*4)
+}

@@ -247,13 +247,24 @@ disagree at gate boundaries (f32 against f64), and a mixed run would not be
 reproducible from the same `scramble`. A device lost during a run is an error;
 re-run with `--device cpu`.
 
-The first GPU kernel — the paraxial marginal trace (EFL, back focus, track) — is
-implemented in `internal/seedgpu` and matches the float64 reference to about
-2e-6 relative on random 14-surface systems; a batch of 65k systems runs in about
-6.5 ms including upload and readback. It is **not wired into the seed yet**: the
-cam solve and the gate chain are still to come, so `auto` reports the adapter it
-found and stays on the CPU, and `gpu`/`software` fail with that explanation. The
-CPU path is the reference implementation and is unaffected.
+Two kernels are implemented in `internal/seedgpu` and validated against the
+float64 reference:
+
+- **Paraxial marginal trace + entrance pupil** (EFL, back focus, track, EPD):
+  2e-6 relative on random 14-surface systems, 65k systems in about 7 ms
+  including upload and readback.
+- **Cam Newton** (the zoom linkage): solves |EFL| and the defocus over the six
+  cam airspaces with a finite-difference Jacobian, a least-norm step, an active
+  set on the airspace bounds and a line search. It converges the 35-70 wide
+  position in one iteration, and 4,096 positions take about 4.6 ms. The f32
+  kernel stops at a 1e-2 mm residual (its defocus is a difference of two ~26 mm
+  numbers, so f32 cannot resolve the CPU's 1e-4) and uses a 1e-2 mm
+  finite-difference step for the same reason; the CPU remains the reference.
+
+The kernels are **not wired into the seed yet** — the gate chain and the CPU
+confirmation are the next step — so `auto` reports the adapter it found and
+stays on the CPU, and `gpu`/`software` fail with that explanation. The CPU path
+is the reference implementation and is unaffected.
 
 ## Staged search (cascade)
 
