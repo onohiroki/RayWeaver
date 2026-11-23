@@ -260,6 +260,13 @@ float64 reference:
   kernel stops at a 1e-2 mm residual (its defocus is a difference of two ~26 mm
   numbers, so f32 cannot resolve the CPU's 1e-4) and uses a 1e-2 mm
   finite-difference step for the same reason; the CPU remains the reference.
+- **Real-ray grid** (throughput and spot RMS): a polar grid of 33 rays
+  (2 rings x 16 spokes + centre) through on-axis spheres, with the clear
+  apertures applied per surface, traced at a fixed pupil — no dynamic-pupil
+  iteration, which a virtual entrance pupil does not need. It matches a float64
+  twin to 2e-7 relative, and 4,096 systems x 33 rays x 14 surfaces take about
+  2.5 ms. Surfaces with decentres, conics or aspheres stay on the CPU, and the
+  grid size is fixed, so the score is a screening score.
 
 **The screen is wired into the seed.** With a device selected, every batch is
 first run on the GPU: the variables are applied on the CPU, the cam is solved on
