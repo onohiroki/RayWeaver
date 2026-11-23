@@ -258,13 +258,13 @@ Four kernels are implemented in `internal/seedgpu` and validated against the CPU
 reference:
 
 - **Paraxial marginal trace + entrance pupil** (EFL, back focus, track, EPD):
-  2e-6 relative on random 14-surface systems, 65k systems in about 6.2 ms
+  2e-6 relative on random 14-surface systems, 65k systems in about 6.1 ms
   including upload and readback.
 - **Cam Newton** (the zoom linkage): solves the signed EFL (negative after an
   odd number of mirrors, which the caller passes) and the defocus over the six
   cam airspaces with a finite-difference Jacobian, a least-norm step, an active
   set on the airspace bounds and a line search. It converges the 35-70 wide
-  position in one iteration, and 4,096 positions take about 6.5 ms. The f32
+  position in one iteration, and 4,096 positions take about 6.7 ms. The f32
   kernel stops at a 1e-2 mm residual (its defocus is a difference of two ~26 mm
   numbers, so f32 cannot resolve the CPU's 1e-4) and uses a 1e-2 mm
   finite-difference step for the same reason; the CPU remains the reference.
@@ -278,7 +278,7 @@ reference:
   decentre, rotation), aims the chief ray at the declared image height with one
   linear step on the angle, and reports the largest beam height every surface
   sees. It **never clips on a diameter**: the seed does not gate on apertures.
-  4,096 systems x 33 rays x 14 surfaces take about 2.5 ms (about 2.7 ms with the
+  4,096 systems x 33 rays x 14 surfaces take about 2.2 ms (about 2.3 ms with the
   field aim). Surfaces with decentres, conics, aspheres or a mirror stay on the
   CPU, and the grid size is fixed, so the score is a screening score. It is
   cross-checked against `internal/ray`: the same rays land in the same place
@@ -367,15 +367,14 @@ GPU clock first, so the first call's compilation is not charged to the sample):
 
 | Kernel | Workload | Time |
 |---|---|---|
-| paraxial | 65,536 systems x 14 surfaces | 6.2 ms |
-| cam | 4,096 positions | 6.5 ms |
-| geometry | 65,536 systems | 5.6 ms |
-| real-ray grid | 4,096 systems x 33 rays x 14 surfaces | 2.5 ms |
+| paraxial | 65,536 systems x 14 surfaces | 6.1 ms (5.8-6.4) |
+| cam | 4,096 positions | 6.7 ms (4.2-8.8) |
+| geometry | 65,536 systems | 5.6 ms (5.2-6.2) |
+| real-ray grid | 4,096 systems x 33 rays x 14 surfaces | 2.2 ms (1.7-3.1) |
 
-The GPU is shared with the desktop compositor, so repeated runs of this command
-spread by roughly ±30% (the grid has been measured between 1.7 and 3.1 ms on the
-same build). Treat the table as the cost scale, not as three significant
-digits.
+The GPU is shared with the desktop compositor, so the spread in parentheses is
+what repeated runs of the same command produced on this machine; treat the table
+as the cost scale, not as three significant digits.
 
 ### Superseded numbers
 
@@ -391,7 +390,7 @@ takes, so earlier counts and some timings do not carry over:
 | the kernel times in this section | current; measured after both fixes |
 | paraxial 2e-6, geometry 1e-5 mm, cam convergence 48/57 | valid; those code paths did not change |
 | GPU-screen feasible counts and scores from before this fix | superseded: the grid over-refracted, and the cam could return a diverging layout |
-| the grid's earlier 1.8-2.5 ms | superseded: the benchmark copied its systems before setting the field direction, so it dispatched a zero direction and timed the NaN/failure path; re-measured with a real direction it is 2.5 ms (the similar value is a coincidence) |
+| the grid's earlier 1.8-2.5 ms | superseded: the benchmark copied its systems before setting the field direction, so it dispatched a zero direction and timed the NaN/failure path; re-measured with a real direction it is about 2.2 ms |
 | "float64 twin agrees to 2e-7" as a validation | superseded: the twin repeated the kernel's bug; `internal/ray` is the authority |
 | the earlier 49.2 s / 547-feasible 100k screen | the time is a valid cost measurement of that build, but the count and the "14x" ratio are not comparable to the table above (different gates and document) |
 
