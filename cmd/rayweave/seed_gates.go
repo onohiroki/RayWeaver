@@ -1,0 +1,154 @@
+package main
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/hiroki/rayweaver/internal/constraint"
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// The gate definitions live here, once. The evaluator asks three questions in
+// cost order — geometry, first order, glass edge — and the cascade's violation
+// score asks the same three questions without short-circuiting, so the ranking
+// and the verdict can never drift apart (and the GPU kernel is written against
+// this file, not against a copy of it).
+//
+// A gate reports two things: Reason, the rejection key of the first limit the
+// sample misses (empty when it passes), and Violation, the worst distance
+// outside any limit it checked (0 inside, 1 exactly on the boundary). A caller
+// that only ranks near-misses ignores Reason and takes the worst Violation.
+
+// seedGate is one group of numeric gates (one stage) and its outcome.
+type seedGate struct {
+	Stage     int
+	Reason    string
+	Violation float64
+}
+
+// failed reports whether a limit was missed.
+func (g seedGate) failed() bool { return g.Reason != "" }
+
+// worse keeps the largest violation seen in the group.
+func (g *seedGate) worse(v float64) {
+	if v > g.Violation {
+		g.Violation = v
+	}
+}
+
+// ratioMiss is how far a measurement sits outside a symmetric tolerance:
+// 0 inside, 1 on the boundary, >1 by that many tolerances.
+func ratioMiss(delta, limit float64) float64 {
+	if limit <= 0 {
+		return 0
+	}
+	return delta/limit - 1
+}
+
+// floorMiss is how far a measurement sits below a floor: 0 above it, 1 on it.
+func floorMiss(deficit, limit float64) float64 {
+	if limit <= 0 {
+		return 0
+	}
+	return 1 + deficit/limit
+}
+
+// gateGeometry checks the thickness and airspace gates of one config: no
+// negative thickness, every separation at least min_gap, every internal
+// separation at most max_gap (the back focal distance is exempt, because a
+// position focuses by extending it).
+func (c *seedContext) gateGeometry(cfgID string, surfaces []types.Surface) seedGate {
+	var g seedGate
+	if len(surfaces) == 0 {
+		g.Reason, g.Violation = "no_geometry:"+cfgID, 10
+		return g
+	}
+	set := func(reason string, v float64) {
+		g.worse(v)
+		if g.Reason == "" {
+			g.Reason = reason
+		}
+	}
+	for i := range surfaces {
+		t := surfaces[i].Thickness
+		if t < -1e-9 {
+			set("geometry:"+cfgID, 1+(-t)/math.Max(c.minGap, 1e-3))
+		}
+		if i < len(surfaces)-1 && t < c.minGap {
+			set(fmt.Sprintf("gap:%s/%d", cfgID, surfaces[i].ID),
+				floorMiss(c.minGap-t, math.Max(c.minGap, 1e-3)))
+		}
+		if c.maxGap > 0 && i < len(surfaces)-2 && t > c.maxGap {
+			set(fmt.Sprintf("gapmax:%s/%d", cfgID, surfaces[i].ID),
+				floorMiss(t-c.maxGap, c.maxGap))
+		}
+	}
+	return g
+}
+
+// gateParaxial checks the first-order gates of one config. A virtual entrance
+// pupil fixes the EPD by construction, so the EPD limit is skipped there; a
+// stop-free system reports its EPD only after the chief grid and is checked by
+// the caller.
+func (c *seedContext) gateParaxial(cfgID string, pr types.ParaxialResult, virtualPupil bool) seedGate {
+	g := seedGate{Stage: 1}
+	if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
+		g.Reason, g.Violation = "numerical:"+cfgID, 10
+		return g
+	}
+	set := func(reason string, v float64) {
+		g.worse(v)
+		if g.Reason == "" {
+			g.Reason = reason
+		}
+	}
+	if t := c.eflTargets[cfgID]; t > 0 {
+		if v := ratioMiss(math.Abs(math.Abs(pr.FocalLength)-t), c.eflToleranceFor(cfgID)*t); v > 0 {
+			set("efl:"+cfgID, v)
+		}
+	}
+	if c.maxTrack > 0 && pr.TotalTrack > c.maxTrack {
+		set("track:"+cfgID, floorMiss(pr.TotalTrack-c.maxTrack, c.maxTrack))
+	}
+	if c.backFocus > 0 {
+		bfd := pr.SecondPrincipalFocus
+		switch {
+		case math.IsNaN(bfd) || math.IsInf(bfd, 0):
+			set("bfd:"+cfgID, 10)
+		case c.backFocusMin && bfd < c.backFocus:
+			set("bfd:"+cfgID, floorMiss(c.backFocus-bfd, c.backFocus))
+		case !c.backFocusMin:
+			if v := ratioMiss(math.Abs(bfd-c.backFocus), c.backFocusTol*c.backFocus); v > 0 {
+				set("bfd:"+cfgID, v)
+			}
+		}
+	}
+	if t := c.epdTargets[cfgID]; t > 0 && !virtualPupil && pr.EntrancePupilDiameter > 0 {
+		if v := ratioMiss(math.Abs(pr.EntrancePupilDiameter-t), c.epdTol*t); v > 0 {
+			set("epd:"+cfgID, v)
+		}
+	}
+	return g
+}
+
+// gateEdge checks the glass-edge floor of one config on the surfaces it is
+// given. The caller sizes auto apertures first, because the rim sagitta — and
+// with it the edge — depends on the clear diameter.
+func (c *seedContext) gateEdge(cfgID string, surfaces []types.Surface, stop int) seedGate {
+	var g seedGate
+	for _, sid := range c.edgeSurfaces {
+		op := types.ConstraintOperand{
+			Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
+			Surface: sid, Lower: 0.1, Active: true,
+		}
+		ev := constraint.Evaluate(op, surfaces, 0, c.gc, 0, 1, stop, 0, 0)
+		if ev < c.minEdge {
+			v := floorMiss(c.minEdge-ev, math.Max(c.minEdge, 1e-3))
+			g.worse(v)
+			if g.Reason == "" {
+				g.Reason = fmt.Sprintf("edge:%s/%d", cfgID, sid)
+			}
+		}
+	}
+	return g
+}

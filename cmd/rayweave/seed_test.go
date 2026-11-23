@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"io"
+	"math"
 	"os"
 	"reflect"
 	"testing"
@@ -367,5 +368,51 @@ func TestSeedEdgeVarsSharedBinding(t *testing.T) {
 	}
 	if seedEdgeVars(oc, vars, []int{1}, false) != nil {
 		t.Fatal("disabled thickness repair still returns edge vars")
+	}
+}
+
+// TestGateGeometry pins the shared geometry gate: the first surface that misses
+// a limit owns the rejection key, and the violation grows with the miss.
+func TestGateGeometry(t *testing.T) {
+	c := &seedContext{minGap: 0.2, maxGap: 25}
+	ok := []types.Surface{{ID: 1, Thickness: 2}, {ID: 2, Thickness: 2}, {ID: 3, Thickness: 0}}
+	if g := c.gateGeometry("wide", ok); g.failed() || g.Violation != 0 {
+		t.Fatalf("clean surfaces: %+v", g)
+	}
+	thin := []types.Surface{{ID: 1, Thickness: 2}, {ID: 2, Thickness: 0.1}, {ID: 3, Thickness: 0}}
+	g := c.gateGeometry("wide", thin)
+	if g.Reason != "gap:wide/2" {
+		t.Fatalf("reason = %q, want gap:wide/2", g.Reason)
+	}
+	if g.Violation <= 1 {
+		t.Fatalf("violation = %v, want > 1 (below the gap floor)", g.Violation)
+	}
+	// The airspace before the image plane is exempt from the ceiling.
+	last := []types.Surface{{ID: 1, Thickness: 2}, {ID: 2, Thickness: 40}, {ID: 3, Thickness: 0}}
+	if g := c.gateGeometry("wide", last); g.failed() {
+		t.Fatalf("back focus was capped: %+v", g)
+	}
+}
+
+// TestGateParaxial pins the shared first-order gate and the relative-tolerance
+// arithmetic the cascade ranks on.
+func TestGateParaxial(t *testing.T) {
+	c := &seedContext{eflTargets: map[string]float64{"wide": 35}, eflTol: 0.05}
+	inside := types.ParaxialResult{FocalLength: 35.5, TotalTrack: 50}
+	if g := c.gateParaxial("wide", inside, true); g.failed() || g.Violation != 0 {
+		t.Fatalf("inside tolerance: %+v", g)
+	}
+	outside := types.ParaxialResult{FocalLength: 40, TotalTrack: 50}
+	g := c.gateParaxial("wide", outside, true)
+	if g.Reason != "efl:wide" {
+		t.Fatalf("reason = %q, want efl:wide", g.Reason)
+	}
+	want := 5.0/(0.05*35) - 1
+	if math.Abs(g.Violation-want) > 1e-9 {
+		t.Fatalf("violation = %v, want %v", g.Violation, want)
+	}
+	// A virtual pupil makes the EPD part of the model, so the gate is skipped.
+	if g := c.gateParaxial("wide", types.ParaxialResult{FocalLength: 35, EntrancePupilDiameter: 1}, true); g.failed() {
+		t.Fatalf("EPD gate ran with a virtual pupil: %+v", g)
 	}
 }

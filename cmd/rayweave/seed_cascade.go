@@ -7,7 +7,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/cluster"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/constraint"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/seed"
@@ -78,68 +77,26 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 	pm := c.pupilModelAt(x)
 	virtualPupil := pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0
 
+	// The gates themselves live in seed_gates.go so this ranking and the
+	// evaluator's verdict cannot drift. Auto apertures are not sized here: the
+	// score only orders near-misses, and the sizing is the expensive part.
 	worst := 0.0
-	bump := func(v float64) {
-		if v > worst {
-			worst = v
-		}
-	}
-	ratio := func(miss, limit float64) float64 {
-		if limit <= 0 {
-			return 0
-		}
-		return miss/limit - 1
-	}
 	for ci := range c.configs {
 		cfg := &c.configs[ci]
 		surfaces := geo[cfg.ID]
 		if len(surfaces) == 0 {
 			return 10
 		}
-		for i := range surfaces {
-			t := surfaces[i].Thickness
-			if t < 0 {
-				bump(1 + (-t)/math.Max(c.minGap, 1e-3))
-				continue
-			}
-			if i < len(surfaces)-1 && t < c.minGap {
-				bump(1 + (c.minGap-t)/math.Max(c.minGap, 1e-3))
-			}
-			if c.maxGap > 0 && i < len(surfaces)-2 && t > c.maxGap {
-				bump(1 + (t-c.maxGap)/c.maxGap)
-			}
+		if g := c.gateGeometry(cfg.ID, surfaces); g.Violation > worst {
+			worst = g.Violation
 		}
-		for _, sid := range c.edgeSurfaces {
-			op := types.ConstraintOperand{
-				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
-				Surface: sid, Lower: 0.1, Active: true,
-			}
-			if e := constraint.Evaluate(op, surfaces, 0, c.gc, 0, 1, cfg.StopSurface, 0, 0); e < c.minEdge {
-				bump(1 + (c.minEdge-e)/math.Max(c.minEdge, 1e-3))
-			}
+		if g := c.gateEdge(cfg.ID, surfaces, cfg.StopSurface); g.Violation > worst {
+			worst = g.Violation
 		}
 		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
 		pr := paraxial.Compute(sys, c.wavelength, c.gc, c.objectHeight, nil)
-		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
-			return 10
-		}
-		if t := c.eflTargets[cfg.ID]; t > 0 {
-			bump(ratio(math.Abs(math.Abs(pr.FocalLength)-t), c.eflToleranceFor(cfg.ID)*t))
-		}
-		if c.maxTrack > 0 && pr.TotalTrack > c.maxTrack {
-			bump(1 + (pr.TotalTrack-c.maxTrack)/c.maxTrack)
-		}
-		if c.backFocus > 0 && !math.IsNaN(pr.SecondPrincipalFocus) {
-			bfd := pr.SecondPrincipalFocus
-			switch {
-			case c.backFocusMin && bfd < c.backFocus:
-				bump(1 + (c.backFocus-bfd)/c.backFocus)
-			case !c.backFocusMin && math.Abs(bfd-c.backFocus) > c.backFocusTol*c.backFocus:
-				bump(ratio(math.Abs(bfd-c.backFocus), c.backFocusTol*c.backFocus))
-			}
-		}
-		if t := c.epdTargets[cfg.ID]; t > 0 && !virtualPupil && pr.EntrancePupilDiameter > 0 {
-			bump(ratio(math.Abs(pr.EntrancePupilDiameter-t), c.epdTol*t))
+		if g := c.gateParaxial(cfg.ID, pr, virtualPupil); g.Violation > worst {
+			worst = g.Violation
 		}
 	}
 	if math.IsNaN(worst) || math.IsInf(worst, 0) {

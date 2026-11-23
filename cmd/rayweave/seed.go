@@ -919,53 +919,13 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		if len(surfaces) == 0 {
 			return seedSampleResult{stage: 0, reason: "no_geometry:" + cfg.ID, violation: 10}
 		}
-		for i := range surfaces {
-			if surfaces[i].Thickness < -1e-9 {
-				return seedSampleResult{stage: 0, reason: "geometry:" + cfg.ID,
-					violation: 1 + (-surfaces[i].Thickness)/math.Max(ctx.minGap, 1e-3)}
-			}
-			if i < len(surfaces)-1 && surfaces[i].Thickness < ctx.minGap {
-				return seedSampleResult{stage: 0, reason: fmt.Sprintf("gap:%s/%d", cfg.ID, surfaces[i].ID),
-					violation: 1 + (ctx.minGap-surfaces[i].Thickness)/math.Max(ctx.minGap, 1e-3)}
-			}
-			// The airspace before the image plane is the back focal distance:
-			// a position focuses by moving it, so it has no ceiling.
-			if ctx.maxGap > 0 && i < len(surfaces)-2 && surfaces[i].Thickness > ctx.maxGap {
-				return seedSampleResult{stage: 0, reason: fmt.Sprintf("gapmax:%s/%d", cfg.ID, surfaces[i].ID),
-					violation: 1 + (surfaces[i].Thickness-ctx.maxGap)/ctx.maxGap}
-			}
+		if g := ctx.gateGeometry(cfg.ID, surfaces); g.failed() {
+			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}
 		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
 		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
-		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
-			return seedSampleResult{stage: 1, reason: "numerical:" + cfg.ID, violation: 10}
-		}
-		efl := math.Abs(pr.FocalLength)
-		if t := ctx.eflTargets[cfg.ID]; t > 0 && math.Abs(efl-t) > ctx.eflToleranceFor(cfg.ID)*t {
-			return seedSampleResult{stage: 1, reason: "efl:" + cfg.ID,
-				violation: math.Abs(efl-t)/math.Max(ctx.eflToleranceFor(cfg.ID)*t, 1e-9) - 1}
-		}
-		if ctx.maxTrack > 0 && pr.TotalTrack > ctx.maxTrack {
-			return seedSampleResult{stage: 1, reason: "track:" + cfg.ID,
-				violation: 1 + (pr.TotalTrack-ctx.maxTrack)/ctx.maxTrack}
-		}
-		if ctx.backFocus > 0 {
-			bfd := pr.SecondPrincipalFocus
-			bad := math.IsNaN(bfd) || math.IsInf(bfd, 0)
-			if !bad {
-				if ctx.backFocusMin {
-					bad = bfd < ctx.backFocus
-				} else {
-					bad = math.Abs(bfd-ctx.backFocus) > ctx.backFocusTol*ctx.backFocus
-				}
-			}
-			if bad {
-				viol := math.Abs(bfd-ctx.backFocus)/math.Max(ctx.backFocusTol*ctx.backFocus, 1e-9) - 1
-				if ctx.backFocusMin {
-					viol = 1 + (ctx.backFocus-bfd)/ctx.backFocus
-				}
-				return seedSampleResult{stage: 1, reason: "bfd:" + cfg.ID, violation: viol}
-			}
+		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); g.failed() {
+			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}
 		e := cfgEval{
 			cfg:      cfg,
@@ -975,18 +935,11 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 			pupil:    pm.For(cfg.ID),
 			rayGate:  ctx.rayGate[cfg.ID],
 		}
-		if t := ctx.epdTargets[cfg.ID]; t > 0 && !virtualPupil {
-			if pr.EntrancePupilDiameter > 0 {
-				if math.Abs(pr.EntrancePupilDiameter-t) > ctx.epdTol*t {
-					return seedSampleResult{stage: 1, reason: "epd:" + cfg.ID,
-						violation: math.Abs(pr.EntrancePupilDiameter-t)/math.Max(ctx.epdTol*t, 1e-9) - 1}
-				}
-			} else {
-				// A stop-free system reports its EPD only once the chief grid
-				// has found the pupil; check it after the grid.
-				e.deferEPD = true
-				e.epdTarget = t
-			}
+		// A stop-free system reports its EPD only once the chief grid has found
+		// the pupil; that check stays here because it needs the ray stage.
+		if t := ctx.epdTargets[cfg.ID]; t > 0 && !virtualPupil && pr.EntrancePupilDiameter <= 0 {
+			e.deferEPD = true
+			e.epdTarget = t
 		}
 		evals = append(evals, e)
 	}
@@ -1002,15 +955,8 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 	}
 	for ei := range evals {
 		e := &evals[ei]
-		for _, sid := range ctx.edgeSurfaces {
-			op := types.ConstraintOperand{
-				Kind: types.ConstraintInequalityLower, Measure: types.MeasureEdgeThickness,
-				Surface: sid, Lower: 0.1, Active: true,
-			}
-			if ev := constraint.Evaluate(op, e.surfaces, 0, ctx.gc, 0, 1, e.cfg.StopSurface, 0, 0); ev < ctx.minEdge {
-				return seedSampleResult{stage: 0, reason: fmt.Sprintf("edge:%s/%d", e.cfg.ID, sid),
-					violation: 1 + (ctx.minEdge-ev)/math.Max(ctx.minEdge, 1e-3)}
-			}
+		if g := ctx.gateEdge(e.cfg.ID, e.surfaces, e.cfg.StopSurface); g.failed() {
+			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}
 	}
 
