@@ -10,9 +10,15 @@ import (
 )
 
 // traceWGSL traces a polar grid of real rays through a spherical system and
-// reports the spot RMS at the image plane. It is the ray-gate counterpart of the
-// paraxial kernel: the seed's throughput/score stage traced on the device, with
-// the pupil fixed (a virtual entrance pupil needs no dynamic-pupil iteration).
+// reports the spot RMS at the image plane plus the beam height at every surface.
+// It is the ray-gate counterpart of the paraxial kernel: the seed's score stage
+// traced on the device, with the pupil fixed (a virtual entrance pupil needs no
+// dynamic-pupil iteration).
+//
+// It never clips on a clear aperture. The seed does not gate on diameters — an
+// aperture should open to whatever the beam needs — so the heights it reports are
+// the envelope an auto aperture is sized to, and the edge gate is evaluated at
+// that footprint rather than at the document's nominal diameter.
 //
 // Conventions follow internal/ray: a sphere's centre sits at the vertex advanced
 // by its radius along Z, the normal runs from that centre to the hit, and the
@@ -26,20 +32,23 @@ struct Params {
     rings: u32,
     spokes: u32,
     pupilZ: f32,
-    pupilR: f32,
-    dx: f32,
-    dy: f32,
-    dz: f32,
-    pad0: f32,
-    pad1: f32,
-    pad2: f32,
+    ax: f32,
+    ay: f32,
+    cx: f32,
+    cy: f32,
+    ct: f32,
+    st: f32,
+    targetH: f32,
 };
 
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read> surf: array<vec4<f32>>;
-@group(0) @binding(2) var<storage, read_write> out: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> heights: array<f32>;
+@group(0) @binding(3) var<storage, read_write> out: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read> dirs: array<vec4<f32>>;
 
 var<private> hits: array<vec2<f32>, 65>;
+var<private> hmax: array<f32, 16>;
 
 // intersectSphere returns the ray parameter of the first crossing of the sphere
 // whose vertex is at z with radius R (0 = plane), or -1 on a miss.
@@ -78,17 +87,17 @@ fn intersectSphere(o: vec3<f32>, d: vec3<f32>, z: f32, R: f32) -> f32 {
     return -1.0;
 }
 
-// refract applies Snell's law in vector form; a total internal reflection returns
-// the zero vector, which the caller treats as a blocked ray.
-
-// Hit is one ray's outcome: its height at the image plane, or ok = false when a
-// clear aperture blocked it or the trace broke down.
+// Hit is one ray's outcome: its height at the image plane, or ok = false when the
+// trace broke down (a miss, a did-not-converge sphere or total internal
+// reflection).
 struct Hit {
     p: vec2<f32>,
     ok: bool,
 };
 
-// traceOne follows one ray through the surfaces of the sample at base.
+// traceOne follows one ray through the surfaces of the sample at base. It never
+// clips: the seed does not gate on clear apertures, so the beam height it records
+// is what an auto aperture would have to open to.
 fn traceOne(o0: vec3<f32>, d0: vec3<f32>, base: u32, s: u32) -> Hit {
     var o = o0;
     var d = d0;
@@ -102,7 +111,6 @@ fn traceOne(o0: vec3<f32>, d0: vec3<f32>, base: u32, s: u32) -> Hit {
         let R = sp.x;
         let t = sp.y;
         let n2 = sp.z;
-        let diam = sp.w;
         let tHit = intersectSphere(o, d, z, R);
         if (tHit < 0.0) {
             res.ok = false;
@@ -110,10 +118,11 @@ fn traceOne(o0: vec3<f32>, d0: vec3<f32>, base: u32, s: u32) -> Hit {
             return res;
         }
         o = o + d * tHit;
-        if (diam > 0.0 && length(vec2<f32>(o.x, o.y)) > diam / 2.0) {
-            res.ok = false;
-            res.p = vec2<f32>(-(f32(k) + 1.0), 0.0); // debug: aperture block
-            return res;
+        // The beam envelope: the largest radial height the grid reaches at this
+        // surface. The aperture is derived from it later, never gated here.
+        let h = length(vec2<f32>(o.x, o.y));
+        if (h > hmax[k]) {
+            hmax[k] = h;
         }
         if (k + 1u == s) {
             break;
@@ -122,12 +131,13 @@ fn traceOne(o0: vec3<f32>, d0: vec3<f32>, base: u32, s: u32) -> Hit {
         if (R != 0.0) {
             nrm = normalize(o - vec3<f32>(0.0, 0.0, z + R));
         }
-        // Refraction inline: an axial ray must stay axial, and a helper call
-        // here once returned the mirrored direction, so the arithmetic lives in
-        // the loop and is checked by the tracer test.
+        // Refraction inline, in the vector form of Snell's law. cosi is
+        // −d·n with n oriented against the incident ray, so it is positive;
+        // taking d·n itself inverts the sign of the normal term and roughly
+        // doubles the bending.
         var nn = nrm;
-        var cosi = dot(d, nn);
-        if (cosi > 0.0) {
+        var cosi = -dot(d, nn);
+        if (cosi < 0.0) {
             nn = -nn;
             cosi = -cosi;
         }
@@ -162,6 +172,38 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var sumX: f32 = 0.0;
     var sumY: f32 = 0.0;
     var failAt: f32 = 0.0;
+    var chiefH: f32 = -1.0;
+    // Aim the field at its declared image height. y' = f·tanθ only holds for a
+    // well-behaved prescription, and a broad sample is often not one, so the
+    // chief ray is traced once at the caller's angle and the angle is rescaled
+    // by h/ĥ. On a misbehaving sample this lands the bundle where the document
+    // says it should be, instead of scoring a field the sensor never sees.
+    var dv = dirs[i];
+    var d = normalize(vec3<f32>(dv.x, dv.y, dv.z));
+    if (P.targetH > 0.0) {
+        let c = traceOne(vec3<f32>(0.0, 0.0, P.pupilZ), d, base, P.s);
+        if (c.ok && abs(c.p.y) >= 1e-4) {
+            let scale = P.targetH / c.p.y;
+            if (scale >= 0.02 && scale <= 50.0) {
+                let aimed = normalize(vec3<f32>(d.x, d.y * scale, d.z));
+                // Only move if the chief still reaches the image plane there:
+                // the declared field can sit beyond what the element radii
+                // carry, and a seed scores the closest field it can reach (the
+                // CPU's grid mode does the same) instead of rejecting the sample.
+                let probe = traceOne(vec3<f32>(0.0, 0.0, P.pupilZ), aimed, base, P.s);
+                if (probe.ok) {
+                    d = aimed;
+                }
+            }
+        }
+        // A blocked chief or an absurd angle change leaves the caller's
+        // direction; the achieved height is reported for the caller to judge.
+    }
+    // The aim probe ran at a different angle; its footprint is not the field's,
+    // so the envelope starts here.
+    for (var k: u32 = 0u; k < P.s; k = k + 1u) {
+        hmax[k] = 0.0;
+    }
     let total: u32 = 1u + P.rings * P.spokes;
     for (var g: u32 = 0u; g < total; g = g + 1u) {
         var px: f32 = 0.0;
@@ -169,18 +211,25 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (g > 0u) {
             let ring = (g - 1u) / P.spokes + 1u;
             let spoke = (g - 1u) % P.spokes;
-            let r = P.pupilR * f32(ring) / f32(P.rings);
+            let f = f32(ring) / f32(P.rings);
             let th = 6.28318530718 * f32(spoke) / f32(P.spokes);
-            px = r * cos(th);
-            py = r * sin(th);
+            // The vignetted-pupil ellipse: semi-axes ax/ay, rotated by ct/st,
+            // centred on (cx, cy). The axial field of a document with no
+            // vignetting samples a full circle.
+            let ex = P.ax * f * cos(th);
+            let ey = P.ay * f * sin(th);
+            px = P.cx + ex * P.ct - ey * P.st;
+            py = P.cy + ex * P.st + ey * P.ct;
         }
         let o = vec3<f32>(px, py, P.pupilZ);
-        let d = vec3<f32>(P.dx, P.dy, P.dz);
         let hit = traceOne(o, d, base, P.s);
         if (!hit.ok && count == 0u && failAt == 0.0) {
             failAt = hit.p.x;
         }
         if (hit.ok) {
+            if (g == 0u) {
+                chiefH = hit.p.y;
+            }
             hits[count] = hit.p;
             sumX = sumX + hit.p.x;
             sumY = sumY + hit.p.y;
@@ -199,47 +248,77 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         rms = sqrt(sum / f32(count));
     }
-    out[i] = vec4<f32>(rms, f32(count), failAt, 0.0);
+    for (var k: u32 = 0u; k < P.s; k = k + 1u) {
+        heights[i * P.s + k] = hmax[k];
+    }
+    // w is the chief ray's height at the image plane (-1 when it did not
+    // reach it), which the caller checks against the declared image height.
+    out[i] = vec4<f32>(rms, f32(count), failAt, chiefH);
 }
 `
 
 // TraceSystem is one prescription for the real-ray grid: on-axis spheres or
-// flats, each with its clear diameter.
+// flats in system order, and the field's chief direction.
 type TraceSystem struct {
 	Surfaces []TraceSurface
+	Dir      [3]float64
 }
 
 // TraceSurface is a surface as the ray tracer sees it: radius (0 = flat),
-// thickness after it, refractive index after it, and the clear diameter.
+// thickness after it, and refractive index after it. There is deliberately no
+// diameter: the grid never clips, so an aperture cannot reject a sample.
 type TraceSurface struct {
 	Radius    float64
 	Thickness float64
 	Index     float64
-	Diameter  float64
 }
 
-// TraceOptions describe the fixed pupil grid: where the pupil plane sits, its
-// radius, the field direction, and the grid size.
+// TracePupil is the fixed pupil the grid starts from. It is an ellipse because a
+// field's `vignetting` samples one: ScaleX/ScaleY are 1 − compression, OffsetX/
+// OffsetY put the ellipse centre off the nominal pupil centre, and Tangent
+// rotates it. A zero Scale means the full radius (no compression), which is the
+// axial-field case.
+type TracePupil struct {
+	Z       float64
+	Radius  float64
+	ScaleX  float64
+	ScaleY  float64
+	OffsetX float64
+	OffsetY float64
+	Tangent float64
+}
+
+// TraceOptions describe the fixed pupil grid: the pupil and the grid size. The
+// field direction is per system, because each sample focuses at its own image
+// distance and the chief ray follows it.
 type TraceOptions struct {
-	PupilZ float64
-	PupilR float64
-	DirX   float64
-	DirY   float64
-	DirZ   float64
+	Pupil  TracePupil
 	Rings  int
 	Spokes int
+	// TargetHeight aims the field: the chief ray is traced once at the caller's
+	// direction and the angle is rescaled so the chief lands at this image
+	// height (mm). 0 leaves the direction alone (the axial field).
+	TargetHeight float64
 }
 
 // TraceResult is one sample's ray verdict: the spot RMS at the image plane, how
-// many grid rays survived, and the grid size.
+// many grid rays survived, and the beam height at every surface.
 type TraceResult struct {
 	RMS       float64
 	Surviving int
 	Total     int
-	// FailAt is a diagnostic: the surface (positive) or the clear aperture
-	// (negative) where the first ray failed when no ray survived. Zero when the
-	// grid is alive.
+	// Heights is the largest radial height the grid reaches at each surface: the
+	// beam envelope an auto aperture is sized to. It is taken from every ray that
+	// reached the surface, including rays that fail further on.
+	Heights []float64
+	// FailAt is a diagnostic: the surface where the first ray failed when no ray
+	// survived. Zero when the grid is alive.
 	FailAt float64
+	// ImageHeight is the chief ray's height at the image plane, after aiming the
+	// field at TargetHeight when that was possible. -1 when no grid ray reached
+	// the image plane. It is a diagnostic: the score is measured on the field
+	// the prescription can reach, which is what the CPU's grid mode does too.
+	ImageHeight float64
 }
 
 // Trace runs the grid trace on a batch of prescriptions of equal shape.
@@ -277,28 +356,50 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 			surfData[o] = float32(systems[i].Surfaces[k].Radius)
 			surfData[o+1] = float32(systems[i].Surfaces[k].Thickness)
 			surfData[o+2] = float32(systems[i].Surfaces[k].Index)
-			surfData[o+3] = float32(systems[i].Surfaces[k].Diameter)
+			// surf.w is free now that the kernel does not clip on diameters.
+			surfData[o+3] = 0
 		}
 	}
 
 	dev := d.device
 	surfBytes := uint64(len(surfData) * 4)
+	heightBytes := uint64(n * s * 4)
 	outBytes := uint64(n * 16)
 	surfBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-surf", Size: surfBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
 	if err != nil {
 		return nil, err
 	}
 	defer surfBuf.Release()
+	heightBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-heights", Size: heightBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopySrc})
+	if err != nil {
+		return nil, err
+	}
+	defer heightBuf.Release()
 	outBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-out", Size: outBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopySrc})
 	if err != nil {
 		return nil, err
 	}
 	defer outBuf.Release()
-	readBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-read", Size: outBytes, Usage: wgpu.BufferUsageMapRead | wgpu.BufferUsageCopyDst})
+	// One read-back buffer holds the heights followed by the per-sample verdict,
+	// so a single map covers the whole batch.
+	readBytes := heightBytes + outBytes
+	readBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-read", Size: readBytes, Usage: wgpu.BufferUsageMapRead | wgpu.BufferUsageCopyDst})
 	if err != nil {
 		return nil, err
 	}
 	defer readBuf.Release()
+	dirData := make([]float32, n*4)
+	for i := range systems {
+		dirData[i*4] = float32(systems[i].Dir[0])
+		dirData[i*4+1] = float32(systems[i].Dir[1])
+		dirData[i*4+2] = float32(systems[i].Dir[2])
+	}
+	dirBytes := uint64(len(dirData) * 4)
+	dirBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-dirs", Size: dirBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer dirBuf.Release()
 	paramsBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-params", Size: 48, Usage: wgpu.BufferUsageUniform | wgpu.BufferUsageCopyDst})
 	if err != nil {
 		return nil, err
@@ -308,16 +409,31 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	if err := dev.Queue().WriteBuffer(surfBuf, 0, floatsToBytes(surfData)); err != nil {
 		return nil, err
 	}
+	if err := dev.Queue().WriteBuffer(dirBuf, 0, floatsToBytes(dirData)); err != nil {
+		return nil, err
+	}
+	p := opts.Pupil
+	ax, ay := p.Radius, p.Radius
+	if p.ScaleX > 0 {
+		ax *= p.ScaleX
+	}
+	if p.ScaleY > 0 {
+		ay *= p.ScaleY
+	}
+	theta := math.Atan(p.Tangent)
 	params := make([]byte, 48)
 	binaryPutU32(params[0:], uint32(n))
 	binaryPutU32(params[4:], uint32(s))
 	binaryPutU32(params[8:], uint32(opts.Rings))
 	binaryPutU32(params[12:], uint32(opts.Spokes))
-	binaryPutF32(params[16:], float32(opts.PupilZ))
-	binaryPutF32(params[20:], float32(opts.PupilR))
-	binaryPutF32(params[24:], float32(opts.DirX))
-	binaryPutF32(params[28:], float32(opts.DirY))
-	binaryPutF32(params[32:], float32(opts.DirZ))
+	binaryPutF32(params[16:], float32(p.Z))
+	binaryPutF32(params[20:], float32(ax))
+	binaryPutF32(params[24:], float32(ay))
+	binaryPutF32(params[28:], float32(p.OffsetX))
+	binaryPutF32(params[32:], float32(p.OffsetY))
+	binaryPutF32(params[36:], float32(math.Cos(theta)))
+	binaryPutF32(params[40:], float32(math.Sin(theta)))
+	binaryPutF32(params[44:], float32(opts.TargetHeight))
 	if err := dev.Queue().WriteBuffer(paramsBuf, 0, params); err != nil {
 		return nil, err
 	}
@@ -331,6 +447,8 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 		{Binding: 0, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform}},
 		{Binding: 1, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
 		{Binding: 2, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
+		{Binding: 3, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
+		{Binding: 4, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
 	}})
 	if err != nil {
 		return nil, err
@@ -349,7 +467,9 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	bg, err := dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: layout, Entries: []wgpu.BindGroupEntry{
 		{Binding: 0, Buffer: paramsBuf, Size: 48},
 		{Binding: 1, Buffer: surfBuf, Size: surfBytes},
-		{Binding: 2, Buffer: outBuf, Size: outBytes},
+		{Binding: 2, Buffer: heightBuf, Size: heightBytes},
+		{Binding: 3, Buffer: outBuf, Size: outBytes},
+		{Binding: 4, Buffer: dirBuf, Size: dirBytes},
 	}})
 	if err != nil {
 		return nil, err
@@ -368,7 +488,8 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	pass.SetBindGroup(0, bg, nil)
 	pass.Dispatch(uint32((n+31)/32), 1, 1)
 	pass.End()
-	enc.CopyBufferToBuffer(outBuf, 0, readBuf, 0, outBytes)
+	enc.CopyBufferToBuffer(heightBuf, 0, readBuf, 0, heightBytes)
+	enc.CopyBufferToBuffer(outBuf, 0, readBuf, heightBytes, outBytes)
 	cmdBuf, err := enc.Finish()
 	if err != nil {
 		return nil, err
@@ -378,22 +499,29 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	}
 	ctx, cancel := d.mapContext()
 	defer cancel()
-	if err := readBuf.Map(ctx, wgpu.MapModeRead, 0, outBytes); err != nil {
+	if err := readBuf.Map(ctx, wgpu.MapModeRead, 0, readBytes); err != nil {
 		return nil, err
 	}
 	defer readBuf.Unmap()
-	rng, err := readBuf.MappedRange(0, outBytes)
+	rng, err := readBuf.MappedRange(0, readBytes)
 	if err != nil {
 		return nil, err
 	}
-	raw := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), n*4)
+	flat := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), int(readBytes/4))
+	heights := flat[:n*s]
+	raw := flat[n*s:]
 	res := make([]TraceResult, n)
 	for i := range res {
 		res[i] = TraceResult{
-			RMS:       float64(raw[i*4]),
-			Surviving: int(raw[i*4+1]),
-			Total:     1 + opts.Rings*opts.Spokes,
-			FailAt:    float64(raw[i*4+2]),
+			RMS:         float64(raw[i*4]),
+			Surviving:   int(raw[i*4+1]),
+			Total:       1 + opts.Rings*opts.Spokes,
+			Heights:     make([]float64, s),
+			FailAt:      float64(raw[i*4+2]),
+			ImageHeight: float64(raw[i*4+3]),
+		}
+		for k := 0; k < s; k++ {
+			res[i].Heights[k] = float64(heights[i*s+k])
 		}
 	}
 	return res, nil
@@ -401,13 +529,27 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 
 // gridRayOffsets is the polar grid the kernel traces, in the same order, so a
 // test can reproduce it.
-func gridRayOffsets(rings, spokes int, pupilR float64) [][2]float64 {
+func gridRayOffsets(rings, spokes int, p TracePupil) [][2]float64 {
+	ax, ay := p.Radius, p.Radius
+	if p.ScaleX > 0 {
+		ax *= p.ScaleX
+	}
+	if p.ScaleY > 0 {
+		ay *= p.ScaleY
+	}
+	theta := math.Atan(p.Tangent)
+	ct, st := math.Cos(theta), math.Sin(theta)
 	out := [][2]float64{{0, 0}}
 	for ring := 1; ring <= rings; ring++ {
-		r := pupilR * float64(ring) / float64(rings)
+		f := float64(ring) / float64(rings)
 		for spoke := 0; spoke < spokes; spoke++ {
 			th := 2 * math.Pi * float64(spoke) / float64(spokes)
-			out = append(out, [2]float64{r * math.Cos(th), r * math.Sin(th)})
+			ex := ax * f * math.Cos(th)
+			ey := ay * f * math.Sin(th)
+			out = append(out, [2]float64{
+				p.OffsetX + ex*ct - ey*st,
+				p.OffsetY + ex*st + ey*ct,
+			})
 		}
 	}
 	return out

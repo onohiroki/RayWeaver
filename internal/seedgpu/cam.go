@@ -12,9 +12,16 @@ import (
 
 // camWGSL solves the zoom linkage on the device: Newton with a finite-difference
 // Jacobian over the cam airspaces, the same residual vector and regularisation
-// internal/cam uses — residual 0 is |EFL| − target, residual 1 is the defocus
-// (back focus − distance to the image plane) — with the motion pull toward the
-// starting airspaces and a line search on the augmented objective.
+// internal/cam uses — residual 0 is the signed EFL − target, residual 1 is the
+// defocus (back focus − distance to the image plane) — with the motion pull
+// toward the starting airspaces and a line search on the augmented objective.
+//
+// The EFL residual is signed, unlike internal/cam's magnitude: the cam problem
+// has a solution branch on each side of zero EFL, and a seed sample that lands
+// on the negative one is a diverging layout with the right |EFL| but the wrong
+// lens. The caller passes the target with the sign the system's reflections
+// imply (positive for a dioptric system, negative after an odd number of
+// mirrors).
 //
 // The tolerances are the CPU defaults (1e-4 mm, 50 iterations), and the
 // interface is deliberately one config per sample: the caller runs it once per
@@ -73,7 +80,7 @@ fn capOf(j: u32) -> f32 {
     return P.maxAir;
 }
 
-// residuals returns (|EFL| - target, defocus) for the current T.
+// residuals returns (EFL - target, defocus) for the current T.
 fn residuals() -> vec2<f32> {
     var y: f32 = 1.0;
     var u: f32 = 0.0;
@@ -125,7 +132,7 @@ fn residuals() -> vec2<f32> {
     for (var k: u32 = bLast; k + 1u < P.s; k = k + 1u) {
         dist = dist + thick(k);
     }
-    return vec2<f32>(abs(efl) - P.target, bfd - dist);
+    return vec2<f32>(efl - P.target, bfd - dist);
 }
 
 // objective is the augmented residual the iteration minimises.
@@ -430,7 +437,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 `
 
 // CamSystem is one config's cam solve: its surfaces, which surfaces are the cam
-// airspaces, and the EFL target.
+// airspaces, and the signed EFL target (negative for a system with an odd number
+// of reflections).
 type CamSystem struct {
 	Surfaces []ParaxialSurface
 	Cam      []int

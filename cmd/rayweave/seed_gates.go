@@ -152,3 +152,56 @@ func (c *seedContext) gateEdge(cfgID string, surfaces []types.Surface, stop int)
 	}
 	return g
 }
+
+// seedEdgeSurface is the part of a surface the beam-footprint edge gate reads.
+// It keeps a prepared sample from holding a full types.Surface per surface.
+type seedEdgeSurface struct {
+	ID        int
+	Curvature float64
+	Thickness float64
+}
+
+// gateEdgeAtBeam checks the glass-edge floor of one config at the footprint the
+// traced beam actually reaches, instead of at the clear diameter the document
+// declares. heights is indexed like surfaces (the device's order), and the
+// height of an element is the wider of its two surfaces' beams, because the rim
+// is where the two surfaces meet, outside both beams.
+//
+// The seed must not reject a sample for a small aperture: an aperture is sized to
+// the beam afterwards, so what the element has to survive is the beam's sagitta,
+// not the document's nominal diameter. A caller that has no traced heights (the
+// CPU path, or a config the device cannot trace) keeps gateEdge.
+func (c *seedContext) gateEdgeAtBeam(cfgID string, surfaces []seedEdgeSurface, heights []float64) seedGate {
+	var g seedGate
+	if len(heights) != len(surfaces) {
+		return g
+	}
+	at := make(map[int]int, len(surfaces))
+	for i := range surfaces {
+		at[surfaces[i].ID] = i
+	}
+	for _, sid := range c.edgeSurfaces {
+		front, ok := at[sid]
+		if !ok || front+1 >= len(surfaces) {
+			continue
+		}
+		back := front + 1
+		h := math.Max(heights[front], heights[back])
+		if h <= 0 {
+			continue
+		}
+		// The same expression as constraint.evaluateEdgeThickness, at the beam
+		// height instead of the rim or the entrance pupil.
+		ev := surfaces[front].Thickness +
+			constraint.Sagitta(surfaces[back].Curvature, h) -
+			constraint.Sagitta(surfaces[front].Curvature, h)
+		if ev < c.minEdge {
+			v := floorMiss(c.minEdge-ev, math.Max(c.minEdge, 1e-3))
+			g.worse(v)
+			if g.Reason == "" {
+				g.Reason = fmt.Sprintf("edge:%s/%d", cfgID, sid)
+			}
+		}
+	}
+	return g
+}

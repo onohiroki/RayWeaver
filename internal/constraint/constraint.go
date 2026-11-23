@@ -317,7 +317,11 @@ func evaluateVignettingFactor(surfaces []types.Surface, stopSurface int, pupilZ 
 	return dls.PrescribedSurvival(gc, surfaces, stopSurface, pupilZ, fieldAngle, []float64{0, 1}, wavelength, numRays, 0, 1, epd)
 }
 
-func sagitta(curvature, semiDiam float64) float64 {
+// Sagitta returns the surface sag at a semi-diameter: R − copysign(sqrt(R² − h²), R),
+// and zero for a flat surface or a height outside the sphere. It is exported so a
+// gate that measures an element at the beam height (rather than at the clear
+// diameter) uses the same geometry as the edge-thickness constraint.
+func Sagitta(curvature, semiDiam float64) float64 {
 	if curvature == 0 || semiDiam <= 0 {
 		return 0
 	}
@@ -372,7 +376,7 @@ func evaluateEdgeThickness(surfaces []types.Surface, frontID, backID int, gc *gl
 	if r := prescribedPupilRadius(surfaces, gc, stopSurface, epd); r > h {
 		h = r
 	}
-	return center + sagitta(back.Curvature, h) - sagitta(front.Curvature, h)
+	return center + Sagitta(back.Curvature, h) - Sagitta(front.Curvature, h)
 }
 
 // prescribedPupilRadius is the radius at which the prescribed beam reaches the

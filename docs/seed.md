@@ -3,11 +3,15 @@
 Draws variable vectors for a lens (single config or a zoom) with a **Sobol
 low-discrepancy sequence**, repairs each one into a usable first-order layout
 (cam airspaces, stop diameter, optionally thicknesses), **gates** it on the
-first-order targets, throughput and total track, scores the survivors on the
-same chief-grid spot RMS `zoom` reports, and groups them into **solution
-families** with HDBSCAN over the wide config's element paraxial powers. It never
-runs DLS: the output is a set of diverse starts for `optimize` / `escape`, and
-the best candidate is also written into `configs[].surfaces`.
+first-order targets and total track, scores the survivors on a real-ray grid
+spot RMS, and groups them into **solution families** with HDBSCAN over the wide
+config's element paraxial powers. It never runs DLS: the output is a set of
+diverse starts for `optimize` / `escape`, and the best candidate is also written
+into `configs[].surfaces`.
+
+Clear apertures are **not** a gate. The seed never samples, varies or rejects on
+a diameter: an aperture is sized to the beam afterwards, so the geometry is
+judged where the light actually crosses it (see *Apertures are not a gate*).
 
 ```
 rayweave seed [--samples N] [--top-n N] [--mode sobol|uniform|lhs]
@@ -60,7 +64,7 @@ optimization:
     scramble: 1                # digital shift (0 = unscrambled)
     coarse_rays: 16
     rays: grid                  # grid | fan (chief + upper/lower marginal)
-    min_throughput: 0.9
+    min_throughput: 0.9        # reported on each candidate; no longer a gate
     efl_tolerance: 0.01
     efl_tolerance_by_config: {tele: 0.07}   # per-config override (relative)
     epd_tolerance: 0.05
@@ -129,26 +133,29 @@ its declared bounds), for exploring around a known layout.
    | no negative thickness, geometry present | `geometry:<config>` |
    | every separation ≥ `min_gap` | `gap:<config>/<surface>` |
    | every internal separation ≤ `max_gap` (0 = off) | `gapmax:<config>/<surface>` |
-   | a glass edge is geometrically possible (≥ `min_edge`) | `edge:<config>/<surface>` |
+   | a glass edge meets `min_edge` at the beam footprint | `edge:<config>/<surface>` |
    | paraxial \|EFL\| within `efl_tolerance` (or its per-config override) | `efl:<config>` |
    | paraxial EPD within `epd_tolerance` of the target | `epd:<config>` |
    | total track ≤ `max_track` | `track:<config>` |
-   | every field keeps ≥ `min_throughput` of its prescribed pupil | `throughput:<config>/<field>[@surface]` |
+   | at least half of a field's grid reaches the image plane | `rays:<config>/<field>` (device) / `fan:<config>/<field>:<why>` |
    | a field whose pupil grid is empty | `field_unreachable:<config>` |
-   | the fan's three rays reach the reference surface | `fan:<config>/<field>:<why>` |
    | no NaN/Inf | `numerical:<config>` |
 
-   Auto apertures are sized after the paraxial gates and before the edge gate:
-   the rim sagitta that sets the glass edge depends on the clear diameter, so a
-   stale diameter would judge an edge the sample will not actually have.
+   On the CPU path auto apertures are sized after the paraxial gates and before
+   the edge gate, because the rim sagitta depends on the clear diameter. On the
+   device the edge is measured at the traced beam instead, so no diameter is
+   involved at all — see *Apertures are not a gate*.
 
    The fan's `<why>` is `unresolved` (the field solve returned nothing),
    `height` (the field's image height cannot be formed), `pupil` (no entrance
    pupil or an empty chief path), `clip@<surface>` (a marginal ray stopped at a
    clear aperture) or `noref` (the ray never reached the reference surface).
 5. **Score** — `Σ configWeight · fieldWeight · (spotRMS / 0.01 mm)²` over every
-   config and field, measured by the same chief grid `zoom` uses. A score of
-   100 is a weighted 0.1 mm spot; lower is better.
+   config and field. On the device it is the real-ray grid; on the CPU path it is
+   the chief grid `zoom` uses. A score of 100 is a weighted 0.1 mm spot; lower is
+   better. The device's fields are aimed at their declared image height first
+   (one linear step on the chief-ray angle), so the score is measured on the
+   bundle the document declares rather than on a paraxial approximation of it.
 6. **Fingerprint** — the wide config's element paraxial powers, normalised so
    Σ|p| = 1, plus their sign pattern.
 7. **Cluster** — HDBSCAN over the feasible fingerprints (see below).
@@ -209,8 +216,8 @@ configs. A zoom can hold the end that sets its field angle strict and let the
 other end miss; the fan's image-height allowance follows the same value, so a
 loose EFL tolerance is not silently re-tightened by the field check.
 
-`ray_gate_configs: [wide]` restricts the real-ray gate (field imaging and
-throughput) to the listed configs. The others are gated on their first order
+`ray_gate_configs: [wide]` restricts the real-ray gate (field imaging and the
+grid trace) to the listed configs. The others are gated on their first order
 only — geometry, cam EFL, EPD — so a zoom position the cam can solve but whose
 field is still rough does not veto a sample that is a valid starting point. An
 empty list gates every config. The relaxation is a seed-time device: the later
@@ -247,7 +254,7 @@ disagree at gate boundaries (f32 against f64), and a mixed run would not be
 reproducible from the same `scramble`. A device lost during a run is an error;
 re-run with `--device cpu`.
 
-Two kernels are implemented in `internal/seedgpu` and validated against the
+Four kernels are implemented in `internal/seedgpu` and validated against a
 float64 reference:
 
 - **Paraxial marginal trace + entrance pupil** (EFL, back focus, track, EPD):
@@ -260,37 +267,68 @@ float64 reference:
   kernel stops at a 1e-2 mm residual (its defocus is a difference of two ~26 mm
   numbers, so f32 cannot resolve the CPU's 1e-4) and uses a 1e-2 mm
   finite-difference step for the same reason; the CPU remains the reference.
-- **Real-ray grid** (throughput and spot RMS): a polar grid of 33 rays
-  (2 rings x 16 spokes + centre) through on-axis spheres, with the clear
-  apertures applied per surface, traced at a fixed pupil — no dynamic-pupil
-  iteration, which a virtual entrance pupil does not need. It matches a float64
-  twin to 2e-7 relative, and 4,096 systems x 33 rays x 14 surfaces take about
-  2.5 ms. Surfaces with decentres, conics or aspheres stay on the CPU, and the
-  grid size is fixed, so the score is a screening score.
+- **Geometry** (negative thickness, `min_gap`/`max_gap`, edge at the pupil):
+  same verdicts as `seed_gates.go`, worst edge difference 1e-5 mm.
+- **Real-ray grid** (spot RMS, survival and beam footprint): a polar grid of 33
+  rays (2 rings x 16 spokes + centre) through on-axis spheres at the field's
+  fixed pupil — no dynamic-pupil iteration, which a virtual entrance pupil does
+  not need. The grid samples the field's `vignetting` ellipse (compression,
+  decentre, rotation), aims the chief ray at the declared image height with one
+  linear step on the angle, and reports the largest beam height every surface
+  sees. It **never clips on a diameter**: the seed does not gate on apertures.
+  It matches a float64 twin, and cross-checks against `internal/ray` on the same
+  rays (spot RMS and per-surface heights) to 1e-6; 4,096 systems x 33 rays x 14
+  surfaces take about 1.8 ms (2.0 ms with the field aim). Surfaces with
+  decentres, conics, aspheres or a mirror stay on the CPU, and the grid size is
+  fixed, so the score is a screening score.
 
 **The screen is wired into the seed.** With a device selected, every batch is
 first run on the GPU: the variables are applied on the CPU, the cam is solved on
-the device, and the first-order and geometry gates are checked there. A sample
-is rejected only when it is clearly outside a gate (the GPU must be beyond the
-limit by `screenMargin` = 10%), and only on the gates the GPU can judge
-identically to the CPU — the back-focus gate and the edge gate stay with the CPU,
-because the cam's minimum-motion layout puts the focus elsewhere and the CPU
-sizes auto apertures before checking an edge. Every sample the screen lets
-through is then evaluated by the CPU on the **device's own airspaces**, so the
-feasible set is CPU-confirmed and the CPU never pays for a second cam solve.
+the device, the first-order and geometry gates are checked there, and the
+real-ray grid measures the score, the survival and each surface's beam height. A
+sample is rejected only when it is clearly outside a gate (the GPU must be
+beyond the limit by `screenMargin` = 10%). The back-focus gate stays with the
+CPU, because the cam's minimum-motion layout puts the focus somewhere the CPU's
+Newton would not.
 
-Measured on the sign-free 35-70 document, scramble 1, cascade off:
+The screen also **supplies the score**: a sample the grid traced leaves with its
+spot, survival and beam footprint, so the CPU does not trace the chief grid for
+every sample. The CPU still judges the same geometry on the **device's own
+airspaces** and confirms the glass edge; and the seeds that are actually reported
+are re-measured on the CPU's chief grid once the pool is ranked, so the document
+carries the CPU's number for the lens it saves. That confirmation is the only CPU
+ray work a device run pays for (`top_n` seeds).
 
-| Samples | CPU | Device screen | Speedup |
-|---|---|---|---|
-| 20k | 151.7 s (80 feasible) | 9.9 s (102 feasible) | 15x |
-| 100k | 673 s (422 feasible) | **49.2 s (547 feasible, 54 families)** | 14x |
+Measured on the sign-free 35-70 document with its off-axis field reduced from
+21.633 to 12 mm, scramble 1, cascade off (the declared 21.633 mm is beyond what
+the sampled element radii can carry — see the note below):
+
+| Samples | CPU path | Device path |
+|---|---|---|
+| 20k | 144 s (382 feasible) | **0.62 s (56 feasible)** |
+| 100k | — | **2.07 s (311 feasible, 43 families)** |
+
+At the document's declared 21.633 mm the device path finds **0 feasible in
+20 k**: a ray at that image height cannot even intersect a surface whose |R| is
+below 21.6 mm, and the box samples |R| down to ~17 mm. That is the document, not
+the screen: `zoom` on the same file reports the limit directly (the tele
+position cannot form its declared image height; the closest reachable field
+delivers 9.56 mm at 10.5°), and the wide position is a 31.7° half-field on
+element radii of 32-128 mm.
+
+The two paths are not the same measurement. The CPU's chief grid scores the
+**closest field it can reach**, so it accepts prescriptions that image a
+different image height; the device aims each field at the declared height, falls
+back to the reachable one, and scales the spot by the fraction of the beam that
+reached the image plane, so a field that loses three quarters of its rays ranks
+low without being rejected. The device's feasible set is therefore smaller and
+its scores are for the field the document declares.
 
 The device cam also converges on layouts the CPU solver misses (checked against
 the CPU solver: on 100 perturbed prescriptions it finds every solution the CPU
-does and nine more), which is where the extra feasible samples come from. The
-flattening — variables, repairs, surface copy — is the CPU part of the screen and
-runs on the worker pool; without that a 100k run took 81.7 s instead of 49.2.
+does and nine more). The flattening — variables, repairs, surface copy — is the
+CPU part of the screen and runs on the worker pool; without that a 100k run took
+81.7 s instead of 49.2.
 
 A run's result therefore depends on the device: the same scramble is
 deterministic on the same device, and `optimization.seed.device`/`adapter`
@@ -339,8 +377,36 @@ repair are skipped, and the physical stop may be left as a plain aperture.
 Define the fields by `image_height` rather than `angle_deg` in this mode: with a
 pinned pupil the traced image height of a fixed angle moves with the pupil
 position (tens of millimetres), while an image-height field solves the angle and
-keeps the image circle. `auto_aperture: true` is sized from the beam before the
-edge gate runs, so the edge the sample is judged on is the edge it will carry.
+keeps the image circle.
+
+## Apertures are not a gate
+
+A `seed` run does not sample, vary or reject on a clear diameter. The sample's
+job is to find out whether a *shape* can carry the declared fields; how wide the
+elements have to be is an answer, not a precondition. In the document's own
+words, the beam may take whatever room it needs.
+
+What that changes:
+
+- **The grid never clips.** The device trace applies no diameter at all, so a
+  ray is lost only when the prescription itself cannot carry it (a miss, total
+  internal reflection). The row `rays:<config>/<field>` in the gate table is
+  that path check, not an aperture check: half a grid gone means the element
+  cannot take the beam, not that a rim is small.
+- **The glass edge is judged at the beam footprint.** The trace reports the
+  largest height the grid reaches at every surface; the edge of an element is
+  `centre_thickness + sag(back, h) − sag(front, h)` at the wider of its two
+  surfaces' beams. That is the thickness the element has to have for the light
+  it carries — the smallest rim it can be made with. The CPU path, which sizes
+  `auto_aperture` first, keeps its rim edge; a device run's confirmation does
+  not re-impose it, because the 0.2 mm aperture clearance is a mechanical choice,
+  not something the beam needs.
+- **`min_throughput` is reported, not enforced.** Each candidate still records
+  its worst field survival (`throughput_min`), and the setting is kept for the
+  later stages, but a seed never rejects a sample for it.
+- **The written document is sized.** The kept seeds (and the best candidate
+  written into `configs[]`) carry `auto_aperture` diameters sized to the beam by
+  the CPU, so the file a later stage opens has apertures that fit the light.
 
 ## Solution families
 
@@ -429,11 +495,11 @@ seed_result:
   funnel:
     geometry: 9980
     paraxial: 812
-    throughput: 500
+    rays: 500
     feasible: 431
   rejected:
     efl:config3: 9211
-    throughput:config1/4@5: 551
+    rays:config1/4: 551
     track:config1: 39
   params:
     space: bounds
@@ -442,7 +508,7 @@ seed_result:
     top_n: 10
     scramble: 1
     coarse_rays: 16
-    min_throughput: 0.9
+    min_throughput: 0.9        # reported on each candidate; no longer a gate
     efl_tolerance: 0.01
     epd_tolerance: 0.05
     stop_margin: 1.0
@@ -493,8 +559,9 @@ seed_result:
       file: seed0.yaml          # only with --save
 ```
 
-`funnel` counts samples that passed each stage, and `rejected` counts them by
-the gate that stopped them, so a run that finds no seed says why. `best_index`
+`funnel` counts samples that passed each stage (`rays` is the real-ray grid), and
+`rejected` counts them by the gate that stopped them, so a run that finds no seed
+says why. `best_index`
 is the position in `candidates[]` (0 = the best seed); the sampler position is
 `candidates[0].sample_index`. `candidates` lists the kept seeds; each is a start
 for `optimize` / `escape`, not a converged design.
@@ -559,13 +626,18 @@ rayweave seed --samples 20000 --cpuprofile seed.cpu --memprofile seed.mem \
 go tool pprof -top seed.cpu
 ```
 
-The evaluation is CPU-only today. The intended GPU path is a **screening**
-stage: the per-sample coarse pupil trace is data-parallel and can run in float32
-on a WebGPU compute shader, while the cam solve and the clustering stay on the
-CPU. The measurements above say the GPU should target the grid, not the
-first-order path or the clustering. The final ranking must be re-evaluated in
-float64 so determinism (and the score's precision) is not traded for
-throughput.
+The CPU path above is the reference; `--device gpu` (the default `auto` picks it
+when an adapter exists) moves the whole per-sample evaluation to the device —
+cam, paraxial, geometry and the real-ray grid — so the CPU only applies the
+variables, confirms the gates it can judge identically, and re-measures the kept
+seeds. The grid was the dominant CPU cost, which is why the device's 33-ray grid
+(one field, one pupil, a fixed score) is the piece that pays: 100 000 samples go
+from minutes to 2 s. Clustering stays on the CPU.
+
+Determinism is per device: the same `scramble` and the same device reproduce a
+run bit-for-bit, and `optimization.seed.device` / `adapter` record which device
+produced it. The device's score is a screening score (f32, 33 rays); the CPU
+re-measures every kept seed in float64 before it is reported.
 
 ## Notes and limits
 

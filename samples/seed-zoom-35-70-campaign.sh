@@ -1,5 +1,9 @@
 #!/bin/sh
-# seed-zoom-35-70-campaign.sh — bounded-budget CPU campaign for the 35-70 six-element zoom.
+# seed-zoom-35-70-campaign.sh — bounded-budget campaign for the 35-70 six-element zoom.
+#
+# The seed evaluates on the device by default (`device: auto`), so a phase takes
+# seconds rather than minutes; set optimization.seed.device in the document (or
+# run with --device cpu) to reproduce the CPU-path numbers.
 #
 # The calibration showed that a sign-free curvature box sampled over the whole
 # box (space bounds) finds the ballpark 7x more often than the sign-fixed box,
@@ -60,7 +64,7 @@ if ! command -v "$RAYWEAVE" >/dev/null 2>&1 && [ ! -x "$RAYWEAVE" ]; then
 fi
 
 mkdir -p "$OUT"
-echo "run,samples,scramble,space,feasible,geometry,paraxial,throughput,clusters,best_score,pattern,seconds" >"$CSV"
+echo "run,samples,scramble,space,feasible,geometry,paraxial,rays,clusters,best_score,pattern,seconds" >"$CSV"
 
 # make_input writes the campaign document: every curvature takes both signs,
 # the search is a single global draw (no cascade), and the thickness ceiling is
@@ -97,14 +101,14 @@ run_seed() { # $1 name, $2 input, $3 samples, $4 scramble
 
 	log="$OUT/$name.err"
 	feasible=$(sed -n 's/.*feasible \([0-9]*\) (.*/\1/p' "$log" | tail -1)
-	funnel=$(sed -n 's/.*funnel geometry \([0-9]*\) paraxial \([0-9]*\) throughput \([0-9]*\).*/\1 \2 \3/p' "$log" | tail -1)
+	funnel=$(sed -n 's/.*funnel geometry \([0-9]*\) paraxial \([0-9]*\) rays \([0-9]*\).*/\1 \2 \3/p' "$log" | tail -1)
 	geom=$(echo "$funnel" | cut -d' ' -f1)
 	para=$(echo "$funnel" | cut -d' ' -f2)
-	thru=$(echo "$funnel" | cut -d' ' -f3)
+	rays=$(echo "$funnel" | cut -d' ' -f3)
 	clusters=$(sed -n 's/.*seed: \([0-9]*\) clusters.*/\1/p' "$log" | tail -1)
 	best=$(sed -n 's/.*best score \([0-9.eE+-]*\) cluster.*/\1/p' "$log" | tail -1)
 	pattern=$(sed -n 's/.*best score .* pattern \([-+]*\)$/\1/p' "$log" | tail -1)
-	echo "$name,$samples,$scramble,bounds,${feasible:-0},${geom:-0},${para:-0},${thru:-0},${clusters:-0},${best:-},${pattern:-},$secs" >>"$CSV"
+	echo "$name,$samples,$scramble,bounds,${feasible:-0},${geom:-0},${para:-0},${rays:-0},${clusters:-0},${best:-},${pattern:-},$secs" >>"$CSV"
 
 	echo "$name: feasible=${feasible:-0} paraxial=${para:-0} clusters=${clusters:-0} best=${best:-} ${secs}s" >&2
 }

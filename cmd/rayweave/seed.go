@@ -478,6 +478,11 @@ func runSeed(data []byte) {
 	cs := seedCascadeFrom(sc)
 	keep := seedKeepList{keep: cs.keep}
 	sampleIndex := 0
+	// camOf keeps the device's cam solution for every feasible sample, keyed by
+	// sample index. The cam problem is underdetermined, so re-solving it on the
+	// CPU lands on a different (often far worse) layout; the confirmation and
+	// the saved document must use the lens that was actually scored.
+	camOf := make(map[int]*solvedCam)
 
 	// The device screen needs the context (gate limits, edge surfaces, pupil
 	// model), so it is built here; nil means the CPU evaluates every sample as
@@ -529,13 +534,17 @@ func runSeed(data []byte) {
 			prepWG.Wait()
 
 			var verdicts []screenVerdict
-			verdicts, solvedCams = screen.screenBatch(preps, ctx)
+			verdicts, solvedCams = screen.screenBatch(preps)
 			for i := range verdicts {
 				if verdicts[i].Reason == "" {
 					continue
 				}
 				rejectedByScreen[i] = true
-				results[i] = seedSampleResult{stage: verdicts[i].Stage, reason: verdicts[i].Reason, violation: 2}
+				v := verdicts[i].Violation
+				if v <= 0 {
+					v = 2
+				}
+				results[i] = seedSampleResult{stage: verdicts[i].Stage, reason: verdicts[i].Reason, violation: v}
 			}
 		}
 
@@ -556,7 +565,7 @@ func runSeed(data []byte) {
 					if solvedCams != nil {
 						cam = solvedCams[idx]
 					}
-					r := evaluateSeedSample(opt, xs[idx], ctx, cam)
+					r := evaluateSeedSample(opt, xs[idx], ctx, cam, cam != nil && cam.scored)
 					r.cand.Index = sampleIndex + idx
 					results[idx] = r
 				}
@@ -582,13 +591,16 @@ func runSeed(data []byte) {
 				funnel.Paraxial++
 			}
 			if r.stage >= 3 {
-				funnel.Throughput++
+				funnel.Rays++
 			}
 			if r.stage >= 4 {
 				funnel.Feasible++
 				feasible++
 				if firstFeasible < 0 {
 					firstFeasible = r.cand.Index
+				}
+				if solvedCams != nil && solvedCams[i] != nil && solvedCams[i].scored {
+					camOf[r.cand.Index] = solvedCams[i]
 				}
 				pool.Add(r.cand)
 				continue
@@ -701,7 +713,7 @@ func runSeed(data []byte) {
 			if polished[i].violation > 0 {
 				continue
 			}
-			r := evaluateSeedSample(factory(), seedScatter(initial, active, polished[i].x), ctx, nil)
+			r := evaluateSeedSample(factory(), seedScatter(initial, active, polished[i].x), ctx, nil, false)
 			r.cand.Index = sampleIndex
 			sampleIndex++
 			evaluated++
@@ -795,6 +807,14 @@ func runSeed(data []byte) {
 		return -1
 	}
 
+	// The pool was ranked on the device's 33-ray score. A kept seed is what the
+	// run hands over, so it is re-measured on the CPU's chief grid (with the
+	// CPU's auto apertures) and a seed the CPU rejects is dropped. This is the
+	// only CPU ray work a device run pays for.
+	if screen != nil && screen.score {
+		kept = confirmKeptSeeds(ctx, kept, camOf, factoryNoCam, factory)
+	}
+
 	// Report the families before the candidates so a reader can see which
 	// family each kept seed belongs to.
 	var outClusters []types.SeedCluster
@@ -848,7 +868,10 @@ func runSeed(data []byte) {
 		saveStem = strings.TrimSuffix(stem, saveExt)
 	}
 
-	saveOpt := factory()
+	// A device-scored seed is saved on the device's cam, so the lens written to
+	// disk is the lens the confirmation measured; a polished seed (no device
+	// cam) is saved with the CPU's own solve.
+	saveNoCam, saveWithCam := factoryNoCam(), factory()
 	outCandidates := make([]types.SeedCandidate, 0, len(kept))
 	for i, cand := range kept {
 		label := labelOf(cand)
@@ -861,7 +884,11 @@ func runSeed(data []byte) {
 				outlier = clusterResult.Outlier[p]
 			}
 		}
-		outCandidates = append(outCandidates, buildSeedCandidate(saveOpt, input, vars, ctx, cand, i, label, membership, outlier, saveStem, saveExt, gc))
+		saveOpt, cam := saveWithCam, camOf[cand.Index]
+		if cam != nil {
+			saveOpt = saveNoCam
+		}
+		outCandidates = append(outCandidates, buildSeedCandidate(saveOpt, input, vars, ctx, cand, i, label, membership, outlier, saveStem, saveExt, gc, cam))
 	}
 
 	bestIndex := -1
@@ -869,7 +896,11 @@ func runSeed(data []byte) {
 		// best_index is the position in candidates[] (0 = the best seed); the
 		// sampler position is candidates[0].sample_index.
 		bestIndex = 0
-		applySeedCandidate(&input, saveOpt, kept[0].X)
+		bestOpt, bestCam := saveWithCam, camOf[kept[0].Index]
+		if bestCam != nil {
+			bestOpt = saveNoCam
+		}
+		applySeedCandidate(&input, bestOpt, kept[0].X, bestCam)
 	}
 
 	noise := 0
@@ -907,11 +938,51 @@ func runSeed(data []byte) {
 	writeYAML(&output)
 }
 
+// confirmKeptSeeds re-measures the selected seeds on the CPU's chief grid and
+// drops any the CPU rejects. The device score ranks thousands of samples; this
+// run's handover is a handful of starts, and those must be measured the way the
+// later stages will measure them.
+//
+// A seed the device scored is measured on the device's cam (the cam problem is
+// underdetermined, so re-solving it would measure a different lens); a polished
+// seed has no device cam and is measured with the CPU's own solve.
+func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*solvedCam, newOpt, newOptCam func() *optimize.Optimizer) []seed.Candidate {
+	out := cands[:0]
+	for _, cand := range cands {
+		x := append([]float64(nil), cand.X...)
+		// The device's cam, but not its score: the CPU still traces its own
+		// grid, so the number reported for the handover is the CPU's.
+		var cam *solvedCam
+		factory := newOptCam
+		if src := camOf[cand.Index]; src != nil {
+			cam = &solvedCam{cam: src.cam, thick: src.thick}
+			factory = newOpt
+		}
+		r := evaluateSeedSample(factory(), x, ctx, cam, true)
+		if r.stage < 4 {
+			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+				fmt.Fprintf(os.Stderr, "confirm: dropped stage %d %s\n", r.stage, r.reason)
+			}
+			continue
+		}
+		r.cand.Index = cand.Index
+		out = append(out, r.cand)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Score < out[j].Score })
+	return out
+}
+
 // evaluateSeedSample repairs and gates one sample, then scores the survivors on
 // the same chief-grid measurement `zoom` reports. Stage 0 fails geometry,
-// stage 1 the first-order gates, stage 2 throughput, stage 3 numerical, and
+// stage 1 the first-order gates, stage 2 the ray trace, stage 3 numerical, and
 // stage 4 is feasible.
-func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam) seedSampleResult {
+//
+// beamEdgeJudged says the device already measured the glass edge at the beam
+// footprint, so the CPU must not re-impose its rim edge: an auto aperture is
+// sized 0.2 mm wider than the beam by convention, and making the rim that much
+// larger is a mechanical choice, not something the beam needs. The seed ranks
+// starts, so the beam's requirement is the one that counts.
+func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool) seedSampleResult {
 	if ctx.paraxialRepair {
 		ctx.repairParaxial(opt, x)
 	}
@@ -1011,6 +1082,30 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, 
 		evals = append(evals, e)
 	}
 
+	// The device traced the grid, measured the spot score and judged the glass
+	// edge at the beam footprint, so the CPU's chief grid and the auto-aperture
+	// sizing are both redundant here. The kept seeds are re-measured on the CPU
+	// once the pool is ranked, so this shortcut never reaches the report
+	// unconfirmed.
+	if solved != nil && solved.scored {
+		var powers []float64
+		if wide := geo[ctx.wideConfig]; len(wide) > 0 {
+			powers = paraxial.ElementPowers(wide, ctx.wavelength, ctx.gc)
+		}
+		desc := seed.NewDescriptor(powers)
+		return seedSampleResult{
+			cand: seed.Candidate{
+				X:             x,
+				Score:         solved.score,
+				Descriptor:    desc.Powers,
+				Pattern:       desc.Pattern,
+				ThroughputMin: solved.throughput,
+				MaxSpot:       solved.maxSpot,
+			},
+			stage: 4,
+		}
+	}
+
 	// Auto apertures are sized before the edge gate: the rim sagitta that sets
 	// the glass edge depends on the clear diameter, so a stale diameter would
 	// judge an edge the sample will not actually have.
@@ -1020,10 +1115,12 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, 
 			applyApertures(evals[ei].surfaces, aps[evals[ei].cfg.ID])
 		}
 	}
-	for ei := range evals {
-		e := &evals[ei]
-		if g := ctx.gateEdge(e.cfg.ID, e.surfaces, e.cfg.StopSurface); g.failed() {
-			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+	if !beamEdgeJudged {
+		for ei := range evals {
+			e := &evals[ei]
+			if g := ctx.gateEdge(e.cfg.ID, e.surfaces, e.cfg.StopSurface); g.failed() {
+				return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+			}
 		}
 	}
 
@@ -1090,14 +1187,11 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, 
 				if ratio < throughputMin {
 					throughputMin = ratio
 				}
-				if ratio < ctx.minThroughput {
-					reason := fmt.Sprintf("throughput:%s/%d", e.cfg.ID, fi)
-					if sid := seedClipSurface(r); sid > 0 {
-						reason += fmt.Sprintf("@%d", sid)
-					}
-					return seedSampleResult{stage: 2, reason: reason,
-						violation: 1 + (ctx.minThroughput-ratio)/math.Max(ctx.minThroughput, 1e-3)}
-				}
+				// No throughput rejection: a clear aperture is sized to the beam
+				// afterwards, so a diameter must not make a start infeasible. The
+				// survival is still reported (min_throughput is a check for the
+				// later stages), and the device screen rejects a grid whose path
+				// itself breaks.
 				if r.SpotStats == nil {
 					continue
 				}
@@ -1438,28 +1532,6 @@ func (c *seedContext) repairParaxial(opt *optimize.Optimizer, x []float64) {
 	x[c.repairGap] = g
 }
 
-// seedClipSurface returns the surface on which most of a field's failed grid
-// rays stopped, so a throughput rejection separates "the stop is too small"
-// from "a lens clear aperture clips".
-func seedClipSurface(r chief.Result) int {
-	counts := make(map[int]int)
-	for _, gp := range r.GridPoints {
-		if gp.ImageX == nil && gp.ErrorSurface > 0 {
-			counts[gp.ErrorSurface]++
-		}
-	}
-	best, n := math.MaxInt, 0
-	for sid, c := range counts {
-		if c > n || (c == n && sid < best) {
-			best, n = sid, c
-		}
-	}
-	if n == 0 {
-		return 0
-	}
-	return best
-}
-
 // stopDiameter returns the diameter of the surface with the given ID.
 func stopDiameter(surfaces []types.Surface, id int) float64 {
 	for i := range surfaces {
@@ -1705,7 +1777,7 @@ func chooseWideConfig(configs []optimize.ConfigInput, eflTargets map[string]floa
 
 // buildSeedCandidate materialises one kept seed: its metrics, variable values,
 // element powers and (with --save) its YAML file.
-func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, saveStem, saveExt string, gc *glass.Catalog) types.SeedCandidate {
+func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, saveStem, saveExt string, gc *glass.Catalog, cam *solvedCam) types.SeedCandidate {
 	m := types.SeedCandidate{
 		Index:         position,
 		SampleIndex:   cand.Index,
@@ -1726,6 +1798,11 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 		})
 	}
 	geo, _ := opt.FinalConfigs(cand.X)
+	for id := range geo {
+		if cam != nil {
+			cam.apply(id, geo[id])
+		}
+	}
 	for ci := range input.Configs {
 		cfg := input.Configs[ci]
 		surfaces := geo[cfg.ID]
@@ -1762,15 +1839,20 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 	}
 	if saveStem != "" {
 		m.File = fmt.Sprintf("%s%d%s", saveStem, position, saveExt)
-		saveSeedCandidate(input, opt, cand.X, m.File)
+		saveSeedCandidate(input, opt, cand.X, m.File, cam)
 	}
 	return m
 }
 
 // applySeedCandidate writes one candidate's prescription (with the cam solve
 // and the sized apertures) into the output document.
-func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64) {
+func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam) {
 	geo, glasses := opt.FinalConfigs(x)
+	for id := range geo {
+		if cam != nil {
+			cam.apply(id, geo[id])
+		}
+	}
 	apertures := opt.FinalApertures(x)
 	for i := range input.Configs {
 		if s, ok := geo[input.Configs[i].ID]; ok {
@@ -1784,11 +1866,16 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 }
 
 // saveSeedCandidate writes one candidate as a pipeline-compatible input file.
-func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, path string) {
+func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, path string, cam *solvedCam) {
 	clone := input
 	clone.Configs = make([]types.Config, len(input.Configs))
 	copy(clone.Configs, input.Configs)
 	geo, glasses := opt.FinalConfigs(x)
+	for id := range geo {
+		if cam != nil {
+			cam.apply(id, geo[id])
+		}
+	}
 	apertures := opt.FinalApertures(x)
 	for i := range clone.Configs {
 		if s, ok := geo[clone.Configs[i].ID]; ok {
@@ -2112,8 +2199,8 @@ func reportSeed(res types.SeedResult) {
 	}
 	errOut("seed: sampled %d evaluated %d feasible %d (%.1f%%) kept %d",
 		res.Sampled, res.Evaluated, res.Feasible, rate, res.Kept)
-	errOut("seed: funnel geometry %d paraxial %d throughput %d",
-		res.Funnel.Geometry, res.Funnel.Paraxial, res.Funnel.Throughput)
+	errOut("seed: funnel geometry %d paraxial %d rays %d",
+		res.Funnel.Geometry, res.Funnel.Paraxial, res.Funnel.Rays)
 	errOut("seed: %d clusters, %d noise (of %d clustered candidates)",
 		len(res.Clusters), res.Noise, res.CandidateCount)
 	if len(res.Candidates) > 0 {

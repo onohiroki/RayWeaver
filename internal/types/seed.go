@@ -183,10 +183,14 @@ type SeedResult struct {
 
 // SeedFunnel counts how many samples reached each gate stage.
 type SeedFunnel struct {
-	Geometry   int `yaml:"geometry"`
-	Paraxial   int `yaml:"paraxial"`
-	Throughput int `yaml:"throughput"`
-	Feasible   int `yaml:"feasible"`
+	Geometry int `yaml:"geometry"`
+	Paraxial int `yaml:"paraxial"`
+	// Rays counts the samples that passed the real-ray stage. It used to be
+	// called throughput, when a minimum survival fraction was a gate; the seed
+	// no longer rejects a sample for a small aperture, so the stage is the ray
+	// trace itself.
+	Rays     int `yaml:"rays"`
+	Feasible int `yaml:"feasible"`
 }
 
 // SeedParams records the effective settings of a run.
