@@ -145,6 +145,22 @@ func runSeed(data []byte) {
 		errExitf("Error: %v", err)
 	}
 
+	if opts.Bool("gpu-list") {
+		adapters, err := seedgpu.List()
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		errOut("seed: %d WebGPU adapter(s):", len(adapters))
+		for _, a := range adapters {
+			soft := ""
+			if a.Software {
+				soft = " (software)"
+			}
+			errOut("  [%d] %-40s %-10s %-9s %s%s", a.Index, a.Name, a.Vendor, a.Type, a.Backend, soft)
+		}
+		return
+	}
+
 	input := parseYAML[types.Input](data)
 	if input.Optimization == nil {
 		errExitf("Error: 'optimization' is required (declare shared_variables or variables)")
@@ -165,7 +181,7 @@ func runSeed(data []byte) {
 	// cannot be honoured is an error; `auto` reports what it found. Until the
 	// compute kernel exists, a device that is not the CPU path is reported and
 	// the run stays on the CPU, so the document records what actually ran.
-	dev, err := seedgpu.Open(sc.Device, sc.AllowSoftware)
+	dev, err := seedgpu.OpenWith(seedgpu.Options{Mode: sc.Device, AllowSoftware: sc.AllowSoftware, Adapter: sc.GPUAdapter})
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
@@ -180,6 +196,9 @@ func runSeed(data []byte) {
 		sc.Device = seedgpu.ModeCPU
 	} else {
 		sc.Device = dev.Kind
+	}
+	if opts.Bool("verbose") && dev.CPU() && dev.Reason != "requested" {
+		errOut("seed: device cpu (%s)", dev.Reason)
 	}
 	opts.WriteBack(&input)
 
@@ -819,6 +838,7 @@ func runSeed(data []byte) {
 		Candidates:         outCandidates,
 	}
 
+	res.Params.Adapter = dev.Adapter
 	if opts.Bool("verbose") {
 		reportSeed(res)
 	}
@@ -1892,6 +1912,7 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	sc.MinGap = seedFloat(o, "min-gap", sc.MinGap, 0.05)
 	sc.MaxGap = seedFloat(o, "max-gap", sc.MaxGap, 0)
 	sc.Device = seedString(o, "device", sc.Device, "")
+	sc.GPUAdapter = seedString(o, "gpu-adapter", sc.GPUAdapter, "")
 	if o.Set("allow-software") {
 		sc.AllowSoftware = o.Bool("allow-software")
 	}

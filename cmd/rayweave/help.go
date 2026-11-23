@@ -1514,6 +1514,8 @@ Options:
                          gpu | cpu | software (SPIR-V interpreter, debug)
   --allow-software       let --device auto use the interpreter when no
                          hardware adapter exists (off by default)
+  --gpu-adapter NAME     pin the adapter by index or by a name/vendor substring
+  --gpu-list             list the WebGPU adapters and exit
   --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
   --thickness-repair     grow active element thickness variables to meet the
                          edge floor

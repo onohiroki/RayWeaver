@@ -41,12 +41,37 @@ const (
 	ModeSoftware = "software"
 )
 
+// Options is one device request.
+type Options struct {
+	// Mode is auto, gpu, cpu or software.
+	Mode string
+	// AllowSoftware lets auto land on the SPIR-V interpreter when no hardware
+	// adapter exists (debug only).
+	AllowSoftware bool
+	// Adapter picks an adapter among the enumerated ones: an index or a
+	// case-insensitive substring of the adapter name or vendor. Empty picks the
+	// best hardware adapter (discrete before integrated).
+	Adapter string
+}
+
+// AdapterSummary is one enumerated adapter, for --gpu-list and the run log.
+type AdapterSummary struct {
+	Index    int
+	Name     string
+	Vendor   string
+	Type     string
+	Backend  string
+	Software bool
+}
+
 // Device is the resolved execution device. Kind is "cpu" for the CPU path, or
 // the backend name in lower case ("metal", "vulkan", "dx12", "gl", "software").
 // The handles are nil for the CPU path.
 type Device struct {
 	Kind   string
 	Reason string
+	// Adapter is the adapter name the device runs on ("" for the CPU path).
+	Adapter string
 
 	instance *wgpu.Instance
 	adapter  *wgpu.Adapter
@@ -102,7 +127,17 @@ func (d *Device) Close() {
 // software) fails when that device is unavailable, because the caller asked for
 // it; auto falls back to the CPU, because it did not.
 func Open(mode string, allowSoftware bool) (*Device, error) {
-	mode = strings.ToLower(strings.TrimSpace(mode))
+	return OpenWith(Options{Mode: mode, AllowSoftware: allowSoftware})
+}
+
+// OpenWith resolves a device for an explicit request, selecting the adapter by
+// kind and name so a hybrid Windows machine cannot silently land on the slow
+// integrated GPU.
+func OpenWith(opts Options) (*Device, error) {
+	mode := strings.ToLower(strings.TrimSpace(opts.Mode))
+	if mode == "" {
+		mode = ModeAuto
+	}
 	if mode == "" {
 		mode = ModeAuto
 	}
@@ -118,16 +153,24 @@ func Open(mode string, allowSoftware bool) (*Device, error) {
 	if err != nil {
 		return fallbackOrError(mode, fmt.Sprintf("no WebGPU instance: %v", err))
 	}
-	opts := &wgpu.RequestAdapterOptions{PowerPreference: wgpu.PowerPreferenceHighPerformance}
+	var ad *wgpu.Adapter
 	if mode == ModeSoftware {
 		// The software backend is outside the automatic selection; it is taken
-		// only when the caller asks for the fallback adapter.
-		opts.ForceFallbackAdapter = true
+		// only through the fallback adapter.
+		ad, err = inst.RequestAdapter(&wgpu.RequestAdapterOptions{
+			PowerPreference:      wgpu.PowerPreferenceHighPerformance,
+			ForceFallbackAdapter: true,
+		})
+	} else {
+		ad, err = pickAdapter(inst, opts.Adapter)
 	}
-	ad, err := inst.RequestAdapter(opts)
 	if err != nil || ad == nil {
 		inst.Release()
-		return fallbackOrError(mode, "no WebGPU adapter")
+		why := "no WebGPU adapter"
+		if err != nil {
+			why = err.Error()
+		}
+		return fallbackOrError(mode, why)
 	}
 	backend := ad.Info().Backend
 	isSoftware := backend == gputypes.BackendSoftware
@@ -137,7 +180,7 @@ func Open(mode string, allowSoftware bool) (*Device, error) {
 		inst.Release()
 		return nil, fmt.Errorf("device software: the backend did not offer the software adapter (got %s); "+
 			"the build may have been made with -tags wgpu_nosoftware", backendName(backend))
-	case isSoftware && mode != ModeSoftware && !allowSoftware:
+	case isSoftware && mode != ModeSoftware && !opts.AllowSoftware:
 		// Auto and gpu must not silently land on the interpreter: it is slower
 		// than the CPU path and is not the reference implementation.
 		ad.Release()
@@ -150,14 +193,126 @@ func Open(mode string, allowSoftware bool) (*Device, error) {
 		inst.Release()
 		return fallbackOrError(mode, "the adapter refused a device")
 	}
+	info := ad.Info()
 	d := &Device{
 		Kind:     backendName(backend),
-		Reason:   fmt.Sprintf("%s adapter", ad.Info().Name),
+		Adapter:  info.Name,
+		Reason:   fmt.Sprintf("%s (%s, %s)", info.Name, info.Vendor, deviceTypeName(info.DeviceType)),
 		instance: inst,
 		adapter:  ad,
 		device:   dev,
 	}
 	return d, nil
+}
+
+// List enumerates the adapters the instance knows, without opening a device.
+// It is the diagnostic behind --gpu-list: on a hybrid machine it shows both
+// GPUs and their kinds, which is what the adapter picker works from.
+func List() ([]AdapterSummary, error) {
+	inst, err := wgpu.CreateInstance(nil)
+	if err != nil {
+		return nil, err
+	}
+	defer inst.Release()
+	adapters := inst.EnumerateAdapters()
+	out := make([]AdapterSummary, 0, len(adapters))
+	for i, ad := range adapters {
+		if ad == nil {
+			continue
+		}
+		info := ad.Info()
+		out = append(out, AdapterSummary{
+			Index:    i,
+			Name:     info.Name,
+			Vendor:   info.Vendor,
+			Type:     deviceTypeName(info.DeviceType),
+			Backend:  backendName(info.Backend),
+			Software: info.Backend == gputypes.BackendSoftware,
+		})
+	}
+	return out, nil
+}
+
+// pickAdapter chooses the adapter to run on. The order is discrete, integrated,
+// other; the software backend is skipped here (auto has its own rule). A name
+// or index in choice overrides the ranking, so a user can pin the dGPU on a
+// hybrid laptop.
+func pickAdapter(inst *wgpu.Instance, choice string) (*wgpu.Adapter, error) {
+	adapters := inst.EnumerateAdapters()
+	if len(adapters) == 0 {
+		// Fall back to the driver's own choice when enumeration is empty: some
+		// backends only answer RequestAdapter.
+		return inst.RequestAdapter(&wgpu.RequestAdapterOptions{PowerPreference: wgpu.PowerPreferenceHighPerformance})
+	}
+	choice = strings.TrimSpace(strings.ToLower(choice))
+	var best *wgpu.Adapter
+	bestRank := -1
+	for i, ad := range adapters {
+		if ad == nil {
+			continue
+		}
+		info := ad.Info()
+		if info.Backend == gputypes.BackendSoftware {
+			continue
+		}
+		if choice != "" {
+			if !adapterMatches(choice, i, info) {
+				continue
+			}
+			return ad, nil
+		}
+		rank := adapterRank(info.DeviceType)
+		if rank > bestRank {
+			best, bestRank = ad, rank
+		}
+	}
+	if best == nil {
+		if choice != "" {
+			return nil, fmt.Errorf("no adapter matches %q", choice)
+		}
+		return nil, fmt.Errorf("no hardware adapter")
+	}
+	return best, nil
+}
+
+// adapterMatches accepts "1" (the enumerated index) or a substring of the name
+// or vendor.
+func adapterMatches(choice string, index int, info gputypes.AdapterInfo) bool {
+	if fmt.Sprintf("%d", index) == choice {
+		return true
+	}
+	name := strings.ToLower(info.Name)
+	vendor := strings.ToLower(info.Vendor)
+	return strings.Contains(name, choice) || strings.Contains(vendor, choice)
+}
+
+// adapterRank prefers a discrete GPU over an integrated one; the software
+// backend never reaches this ranking.
+func adapterRank(t gputypes.DeviceType) int {
+	switch t {
+	case gputypes.DeviceTypeDiscreteGPU:
+		return 3
+	case gputypes.DeviceTypeIntegratedGPU:
+		return 2
+	case gputypes.DeviceTypeCPU:
+		return 0
+	default:
+		return 1
+	}
+}
+
+// deviceTypeName is the spelling --gpu-list prints.
+func deviceTypeName(t gputypes.DeviceType) string {
+	switch t {
+	case gputypes.DeviceTypeDiscreteGPU:
+		return "discrete"
+	case gputypes.DeviceTypeIntegratedGPU:
+		return "integrated"
+	case gputypes.DeviceTypeCPU:
+		return "cpu"
+	default:
+		return "other"
+	}
 }
 
 // fallbackOrError turns an unavailable device into the CPU path for auto, and

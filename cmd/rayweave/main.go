@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -92,6 +93,29 @@ func main() {
 	optOptimizeGOGC := 0
 	subcommand := args[0]
 	currentCmd = subcommand
+
+	// --gpu-list is a diagnostic: it needs no document, so it runs before the
+	// stdin read that every pipeline subcommand otherwise requires.
+	if subcommand == "seed" {
+		for _, a := range args[1:] {
+			if a == "--gpu-list" {
+				adapters, err := seedgpu.List()
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "rayweave[seed]: Error: %v\n", err)
+					os.Exit(1)
+				}
+				fmt.Fprintf(os.Stderr, "seed: %d WebGPU adapter(s):\n", len(adapters))
+				for _, ad := range adapters {
+					soft := ""
+					if ad.Software {
+						soft = " (software)"
+					}
+					fmt.Fprintf(os.Stderr, "  [%d] %-40s %-10s %-9s %s%s\n", ad.Index, ad.Name, ad.Vendor, ad.Type, ad.Backend, soft)
+				}
+				return
+			}
+		}
+	}
 	optSnapMode := false
 	if subcommand == "optimize" {
 		if len(args) >= 2 && args[1] == "snap" {

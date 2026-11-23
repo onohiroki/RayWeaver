@@ -77,6 +77,10 @@ type SeedConfig struct {
 	// adapter exists. Off by default: the interpreter is slower than the CPU
 	// path and is not the reference implementation.
 	AllowSoftware bool `yaml:"allow_software,omitempty"`
+	// GPUAdapter pins the adapter by index or by a substring of its name or
+	// vendor, so a hybrid machine can be told to use the discrete GPU instead
+	// of whichever adapter the driver prefers.
+	GPUAdapter string `yaml:"gpu_adapter,omitempty"`
 	// Cascade turns the search into a sequence of draws: each stage keeps the
 	// closest samples by gate violation and resamples around them, so a wide
 	// box that is empty under the full gates can still find the pocket where
@@ -212,6 +216,7 @@ type SeedParams struct {
 	MinEdge              float64            `yaml:"min_edge"`
 	RayGateConfigs       []string           `yaml:"ray_gate_configs,omitempty"`
 	Device               string             `yaml:"device,omitempty"`
+	Adapter              string             `yaml:"adapter,omitempty"`
 	ThicknessRepair      bool               `yaml:"thickness_repair"`
 	MaxPoints            int                `yaml:"max_points"`
 	Cluster              bool               `yaml:"cluster"`
