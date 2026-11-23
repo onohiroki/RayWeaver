@@ -1510,6 +1510,10 @@ Options:
   --min-gap MM           smallest airspace a cam solve may leave (default 0.05)
   --max-gap MM           largest internal airspace a sample may carry (0 = no
                          ceiling; the back focus is exempt)
+  --device MODE          evaluation device: auto (hardware GPU, else CPU) |
+                         gpu | cpu | software (SPIR-V interpreter, debug)
+  --allow-software       let --device auto use the interpreter when no
+                         hardware adapter exists (off by default)
   --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
   --thickness-repair     grow active element thickness variables to meet the
                          edge floor

@@ -77,7 +77,7 @@ GOBIN=$HOME/.local/bin go install honnef.co/go/tools/cmd/staticcheck@latest
 - `internal/<domain>` — `asphere`, `chief`, `coating`, `constraint`, `dls`,
   `escape`, `exporter`, `feasibility`, `fft`, `glass`, `importer`, `mcpsrv`,
   `mesh`, `optimize`, `paraxial`, `polarization`, `psf`, `pso`, `pupil`, `ray`,
-  `raymath`, `render`, `resource`, `runctl`, `seed`, `spectral`, `surface`,
+  `raymath`, `render`, `resource`, `runctl`, `seed`, `seedgpu`, `spectral`, `surface`,
   `types`, `vignette`, `wavefront`, `cluster`.
   `runctl` is the detached-launch/SIGTERM-twice policy shared by `rwrun` and the
   MCP server; `mcpsrv` is only the protocol adapter (it must not reimplement
@@ -85,9 +85,12 @@ GOBIN=$HOME/.local/bin go install honnef.co/go/tools/cmd/staticcheck@latest
 - `docs/`, `samples/`, `GLASS/` — documentation, demo scripts and inputs, glass
   data.
 
-Dependencies are `gopkg.in/yaml.v3`, `golang.org/x/image` (PNG), and the
-official `github.com/modelcontextprotocol/go-sdk` for the MCP companion (its
-transitive modules come with it). No Makefile, no lint/CI configuration.
+Dependencies are `gopkg.in/yaml.v3`, `golang.org/x/image` (PNG), the official
+`github.com/modelcontextprotocol/go-sdk` for the MCP companion (its transitive
+modules come with it), and `github.com/gogpu/wgpu` for WebGPU: pure Go, no cgo
+(`CGO_ENABLED=0`), so the GPU stack is linked into every build. The seed only
+uses its device selection today; the compute kernel is not written yet. No
+Makefile, no lint/CI configuration.
 
 Subcommands (each has a manual in [`docs/`](docs/README.md)): `chief`, `trace`,
 `paraxial`, `tmm`, `plot`, `vignette`, `optimize`, `escape`, `pso`, `import`,

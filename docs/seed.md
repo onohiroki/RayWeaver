@@ -73,6 +73,8 @@ optimization:
     min_edge: 0.1
     thickness_repair: false    # grow element thickness variables to the edge floor
     ray_gate_configs: []       # [] = every config gets the real-ray gate
+    device: auto               # auto | gpu | cpu | software (debug)
+    allow_software: false      # let auto use the SPIR-V interpreter
     cascade:                   # staged search; omit for a single global draw
       stages: 2
       keep: 200
@@ -218,6 +220,36 @@ empty list gates every config. The relaxation is a seed-time device: the later
 0 = none). The back focal distance is exempt. It is the gate counterpart of
 `cam.max_airspace`: a cam solve with no ceiling can buy the EFL with one huge
 group gap and a collapsed back focus, and such a layout cannot form the field.
+
+## Device selection
+
+The samples can be evaluated on a WebGPU device. `device` (or `--device`) picks
+where:
+
+| Mode | Behaviour |
+|---|---|
+| `auto` (default) | a hardware adapter (Metal, Vulkan, DX12, GL) if one exists, else the CPU path |
+| `gpu` | a hardware adapter is required; no adapter is an error |
+| `cpu` | never open a WebGPU device |
+| `software` | force the SPIR-V software backend — a debug aid, not the reference implementation |
+
+`allow_software` (or `--allow-software`) only affects `auto`: with it, a machine
+that offers only the software backend runs the interpreter instead of the CPU.
+Without it the software backend is **skipped**: it is slower than the CPU path
+and its results are not the reference. The rules are asymmetric on purpose — a
+mode that names a device fails when that device is unavailable, `auto` falls
+back to the CPU because it did not ask for one.
+
+The effective device is written back into `optimization.seed.device` (`cpu`,
+`metal`, `vulkan`, `dx12`, `gl` or `software`), so a document records what
+actually ran. A run never switches device mid-flight: the CPU and the GPU
+disagree at gate boundaries (f32 against f64), and a mixed run would not be
+reproducible from the same `scramble`. A device lost during a run is an error;
+re-run with `--device cpu`.
+
+The GPU compute kernel is **not implemented yet**, so `auto` reports the adapter
+it found and stays on the CPU, and `gpu`/`software` fail with that explanation.
+The CPU path is the reference implementation and is unaffected.
 
 ## Staged search (cascade)
 

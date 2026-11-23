@@ -69,6 +69,14 @@ type SeedConfig struct {
 	// edge meets MinEdge. It needs the thickness variables of the element
 	// front surfaces.
 	ThicknessRepair bool `yaml:"thickness_repair,omitempty"`
+	// Device selects where a sample is evaluated: "auto" (hardware GPU when
+	// one exists, else the CPU path), "gpu" (hardware required), "cpu", or
+	// "software" (the SPIR-V interpreter, a debug aid).
+	Device string `yaml:"device,omitempty"`
+	// AllowSoftware lets "auto" land on the software backend when no hardware
+	// adapter exists. Off by default: the interpreter is slower than the CPU
+	// path and is not the reference implementation.
+	AllowSoftware bool `yaml:"allow_software,omitempty"`
 	// Cascade turns the search into a sequence of draws: each stage keeps the
 	// closest samples by gate violation and resamples around them, so a wide
 	// box that is empty under the full gates can still find the pocket where
@@ -203,6 +211,7 @@ type SeedParams struct {
 	MaxGap               float64            `yaml:"max_gap,omitempty"`
 	MinEdge              float64            `yaml:"min_edge"`
 	RayGateConfigs       []string           `yaml:"ray_gate_configs,omitempty"`
+	Device               string             `yaml:"device,omitempty"`
 	ThicknessRepair      bool               `yaml:"thickness_repair"`
 	MaxPoints            int                `yaml:"max_points"`
 	Cluster              bool               `yaml:"cluster"`

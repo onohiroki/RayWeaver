@@ -23,6 +23,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/pupil"
 	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/seed"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -159,6 +160,26 @@ func runSeed(data []byte) {
 	sc := resolveSeedConfig(&input, opts)
 	if err := validateSeedConfig(sc); err != nil {
 		errExitf("Error: %v", err)
+	}
+	// Resolve the execution device once, before the draw. A named device that
+	// cannot be honoured is an error; `auto` reports what it found. Until the
+	// compute kernel exists, a device that is not the CPU path is reported and
+	// the run stays on the CPU, so the document records what actually ran.
+	dev, err := seedgpu.Open(sc.Device, sc.AllowSoftware)
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+	defer dev.Close()
+	if !seedgpu.KernelReady && !dev.CPU() {
+		if sc.Device != "" && sc.Device != seedgpu.ModeAuto {
+			errExitf("Error: device %s: the GPU compute kernel is not implemented in this build; use --device cpu", sc.Device)
+		}
+		if opts.Bool("verbose") {
+			errOut("seed: device %s detected (%s); the GPU compute kernel is not implemented yet, using the CPU path", dev.Kind, dev.Reason)
+		}
+		sc.Device = seedgpu.ModeCPU
+	} else {
+		sc.Device = dev.Kind
 	}
 	opts.WriteBack(&input)
 
@@ -1870,6 +1891,10 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	sc.MaxTrack = seedFloat(o, "max-track", sc.MaxTrack, 0)
 	sc.MinGap = seedFloat(o, "min-gap", sc.MinGap, 0.05)
 	sc.MaxGap = seedFloat(o, "max-gap", sc.MaxGap, 0)
+	sc.Device = seedString(o, "device", sc.Device, "")
+	if o.Set("allow-software") {
+		sc.AllowSoftware = o.Bool("allow-software")
+	}
 	sc.MinEdge = seedFloat(o, "min-edge", sc.MinEdge, 0.1)
 	if o.Set("thickness-repair") {
 		sc.ThicknessRepair = o.Bool("thickness-repair")
@@ -2015,6 +2040,7 @@ func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedP
 		MaxGap:               sc.MaxGap,
 		MinEdge:              sc.MinEdge,
 		RayGateConfigs:       sc.RayGateConfigs,
+		Device:               sc.Device,
 		ThicknessRepair:      sc.ThicknessRepair,
 		MaxPoints:            sc.MaxPoints,
 		ClusterConfig:        wideConfig,
