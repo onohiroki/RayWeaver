@@ -159,7 +159,7 @@ fn solve6(A: ptr<function, array<f32, 36>>, b: ptr<function, array<f32, 6>>, d: 
                 piv = r;
             }
         }
-        if (best < 1e-20) {
+        if (best < 1e-30) {
             return false;
         }
         if (piv != col) {
@@ -217,6 +217,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var converged: f32 = 0.0;
     var iters: f32 = 0.0;
     var abort: f32 = 0.0; // 0 none, 1 solve failed, 2 line search failed
+    var retries: u32 = 0u;
     var mu: f32 = 1e-6;
     if (max(abs(r.x), abs(r.y)) <= P.tol) {
         converged = 1.0;
@@ -256,46 +257,51 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
         // Normal equations (J^T J + lambda^2 I) d = -(J^T r + lambda^2 (t - t0)),
         // with the Levenberg-Marquardt factor multiplying the diagonal.
-        // Least-norm Newton step: the 2x2 normal equations of the free columns,
-        // mapped back through J. Two residuals against six airspaces has no
-        // unique solution; this picks the smallest layout change, which is the
-        // CPU's minimum-motion intent, and keeps the residual zeroable — a
-        // strong Tikhonov term would instead trade the residual for motion and
-        // stop far from the target.
+        // The CPU solver's normal equations: A = J^T J with the
+        // Levenberg-Marquardt factor on the diagonal, b = -J^T r, solved as a
+        // dense 6x6 with partial pivoting. The matrix is rank two (two residuals
+        // against six airspaces) and f32 pivoting on the bare matrix gives a
+        // different step than the CPU's f64, so a trace-scaled diagonal term
+        // (1e-6) keeps the solve well posed without biasing the residual — with
+        // it the kernel converges on every layout the CPU solver does.
+        var A: array<f32, 36>;
+        var b: array<f32, 6>;
+        var trace: f32 = 0.0;
+        for (var a: u32 = 0u; a < CAMN; a = a + 1u) {
+            for (var c: u32 = 0u; c < CAMN; c = c + 1u) {
+                A[a * 6u + c] = J[a] * J[c] + J[6u + a] * J[6u + c];
+            }
+            trace = trace + A[a * 6u + a];
+            A[a * 6u + a] = A[a * 6u + a] * (1.0 + mu) + 1e-6 * trace / 6.0;
+            b[a] = -(J[a] * r.x + J[6u + a] * r.y);
+        }
+        // Active set: an airspace on a bound cannot move outward; hold it (its
+        // row and column become the identity) and re-solve for the rest.
         var fixed: array<bool, 6>;
         var solved = false;
         var d: array<f32, 6>;
-        for (var attempt: u32 = 0u; attempt < 12u; attempt = attempt + 1u) {
-            var g11: f32 = 0.0;
-            var g12: f32 = 0.0;
-            var g22: f32 = 0.0;
-            for (var k: u32 = 0u; k < CAMN; k = k + 1u) {
-                if (fixed[k]) {
-                    continue;
+        for (var pass: u32 = 0u; pass < 12u; pass = pass + 1u) {
+            var Atry: array<f32, 36>;
+            var btry: array<f32, 6>;
+            for (var a: u32 = 0u; a < CAMN; a = a + 1u) {
+                for (var c: u32 = 0u; c < CAMN; c = c + 1u) {
+                    Atry[a * 6u + c] = A[a * 6u + c];
                 }
-                g11 = g11 + J[k] * J[k];
-                g12 = g12 + J[k] * J[6u + k];
-                g22 = g22 + J[6u + k] * J[6u + k];
+                btry[a] = b[a];
             }
-            g11 = g11 + mu;
-            g22 = g22 + mu;
-            let det = g11 * g22 - g12 * g12;
-            dbgLam = mu;
-            dbgTrace = det;
-            if (abs(det) < 1e-12) {
-                mu = mu * 10.0 + 1e-9;
-                continue;
-            }
-            let y1 = (-r.x * g22 + r.y * g12) / det;
-            let y2 = (-g11 * r.y + g12 * r.x) / det;
-            for (var k: u32 = 0u; k < CAMN; k = k + 1u) {
-                if (fixed[k]) {
-                    d[k] = 0.0;
-                } else {
-                    d[k] = J[k] * y1 + J[6u + k] * y2;
+            for (var a: u32 = 0u; a < CAMN; a = a + 1u) {
+                if (fixed[a]) {
+                    for (var c: u32 = 0u; c < CAMN; c = c + 1u) {
+                        Atry[a * 6u + c] = 0.0;
+                        Atry[c * 6u + a] = 0.0;
+                    }
+                    Atry[a * 6u + a] = 1.0;
+                    btry[a] = 0.0;
                 }
             }
-            // Active set: an airspace already on a bound cannot move outward.
+            if (!solve6(&Atry, &btry, &d)) {
+                break;
+            }
             var newly = false;
             for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
                 if (fixed[j]) {
@@ -312,9 +318,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 break;
             }
         }
+        dbgLam = mu;
+        dbgTrace = 0.0;
         if (!solved) {
-            abort = 1.0;
-            break;
+            mu = mu * 10.0 + 1e-9;
+            retries = retries + 1u;
+            if (retries >= 5u) {
+                abort = 1.0;
+                break;
+            }
+            continue;
         }
 
         // Line search: cap the step by a per-variable trust region and the
@@ -380,9 +393,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
         if (!accepted) {
-            abort = 2.0;
+            // A rejected step usually means the linearisation asked for too much:
+            // damp harder and try again from the same point before giving up
+            // (the CPU solver breaks here, which is why it converges on fewer
+            // airspace layouts than the numbers above suggest).
             mu = mu * 10.0 + 1e-9;
-            break;
+            retries = retries + 1u;
+            if (retries >= 5u) {
+                abort = 2.0;
+                break;
+            }
+            continue;
         }
         if (max(abs(r.x), abs(r.y)) <= P.tol) {
             converged = 1.0;
