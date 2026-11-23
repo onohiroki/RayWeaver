@@ -254,21 +254,23 @@ disagree at gate boundaries (f32 against f64), and a mixed run would not be
 reproducible from the same `scramble`. A device lost during a run is an error;
 re-run with `--device cpu`.
 
-Four kernels are implemented in `internal/seedgpu` and validated against a
-float64 reference:
+Four kernels are implemented in `internal/seedgpu` and validated against the CPU
+reference:
 
 - **Paraxial marginal trace + entrance pupil** (EFL, back focus, track, EPD):
-  2e-6 relative on random 14-surface systems, 65k systems in about 7 ms
+  2e-6 relative on random 14-surface systems, 65k systems in about 6.2 ms
   including upload and readback.
-- **Cam Newton** (the zoom linkage): solves |EFL| and the defocus over the six
+- **Cam Newton** (the zoom linkage): solves the signed EFL (negative after an
+  odd number of mirrors, which the caller passes) and the defocus over the six
   cam airspaces with a finite-difference Jacobian, a least-norm step, an active
   set on the airspace bounds and a line search. It converges the 35-70 wide
-  position in one iteration, and 4,096 positions take about 4.6 ms. The f32
+  position in one iteration, and 4,096 positions take about 6.5 ms. The f32
   kernel stops at a 1e-2 mm residual (its defocus is a difference of two ~26 mm
   numbers, so f32 cannot resolve the CPU's 1e-4) and uses a 1e-2 mm
   finite-difference step for the same reason; the CPU remains the reference.
 - **Geometry** (negative thickness, `min_gap`/`max_gap`, edge at the pupil):
-  same verdicts as `seed_gates.go`, worst edge difference 1e-5 mm.
+  same verdicts as `seed_gates.go`, worst edge difference 1e-5 mm; 65k systems
+  in about 5.6 ms.
 - **Real-ray grid** (spot RMS, survival and beam footprint): a polar grid of 33
   rays (2 rings x 16 spokes + centre) through on-axis spheres at the field's
   fixed pupil — no dynamic-pupil iteration, which a virtual entrance pupil does
@@ -276,11 +278,12 @@ float64 reference:
   decentre, rotation), aims the chief ray at the declared image height with one
   linear step on the angle, and reports the largest beam height every surface
   sees. It **never clips on a diameter**: the seed does not gate on apertures.
-  It matches a float64 twin, and cross-checks against `internal/ray` on the same
-  rays (spot RMS and per-surface heights) to 1e-6; 4,096 systems x 33 rays x 14
-  surfaces take about 1.8 ms (2.0 ms with the field aim). Surfaces with
-  decentres, conics, aspheres or a mirror stay on the CPU, and the grid size is
-  fixed, so the score is a screening score.
+  4,096 systems x 33 rays x 14 surfaces take about 2.5 ms (about 2.7 ms with the
+  field aim). Surfaces with decentres, conics, aspheres or a mirror stay on the
+  CPU, and the grid size is fixed, so the score is a screening score. It is
+  cross-checked against `internal/ray`: the same rays land in the same place
+  (spot RMS and per-surface heights to 1e-6), which a float64 twin of the
+  shader cannot prove, because a twin repeats the kernel's own conventions.
 
 **The screen is wired into the seed.** With a device selected, every batch is
 first run on the GPU: the variables are applied on the CPU, the cam is solved on
@@ -299,14 +302,16 @@ are re-measured on the CPU's chief grid once the pool is ranked, so the document
 carries the CPU's number for the lens it saves. That confirmation is the only CPU
 ray work a device run pays for (`top_n` seeds).
 
-Measured on the sign-free 35-70 document with its off-axis field reduced from
-21.633 to 12 mm, scramble 1, cascade off (the declared 21.633 mm is beyond what
-the sampled element radii can carry — see the note below):
+Measured on [`samples/seed-zoom-35-70-6e-bench.yaml`](../samples/seed-zoom-35-70-6e-bench.yaml) — the campaign's sign-free
+curvature box, the off-axis field at 12 mm, no cascade — with
+`--samples N --scramble 1 --space bounds --thickness-repair`, 10 workers, an
+Apple M4. Both paths read the same file and apply the same gates; `--device` is
+the only difference:
 
-| Samples | CPU path | Device path |
-|---|---|---|
-| 20k | 144 s (382 feasible) | **0.62 s (56 feasible)** |
-| 100k | — | **2.07 s (311 feasible, 43 families)** |
+| Samples | CPU path | Device path | Speedup |
+|---|---|---|---|
+| 20k | 152.6 s (382 feasible, 54 families) | **0.64 s (56 feasible, 23 families)** | 238x |
+| 100k | 679.2 s (1,903 feasible, 57 families) | **2.11 s (311 feasible, 43 families)** | 322x |
 
 At the document's declared 21.633 mm the device path finds **0 feasible in
 20 k**: a ray at that image height cannot even intersect a surface whose |R| is
@@ -316,23 +321,79 @@ position cannot form its declared image height; the closest reachable field
 delivers 9.56 mm at 10.5°), and the wide position is a 31.7° half-field on
 element radii of 32-128 mm.
 
-The two paths are not the same measurement. The CPU's chief grid scores the
-**closest field it can reach**, so it accepts prescriptions that image a
-different image height; the device aims each field at the declared height, falls
-back to the reachable one, and scales the spot by the fraction of the beam that
-reached the image plane, so a field that loses three quarters of its rays ranks
-low without being rejected. The device's feasible set is therefore smaller and
-its scores are for the field the document declares.
+The counts are a cost comparison, not a like-for-like yield:
+
+- The screen's first-order gate is deliberately loose (10% margin), so 2,205 of
+  20k samples reach its ray stage where the CPU's strict gate admits 382; the
+  device then rejects 2,149 of those because their declared field cannot be
+  traced at all. The CPU never reaches that verdict: its own cam solves those
+  samples to longer layouts, which carry the field, and its chief grid scores
+  the **closest field it can reach** rather than the declared one. That is also
+  why the CPU's best scores are lower (1.3 against 10.8 at 100k): it measures an
+  easier field.
+- The device aims each field at the declared height, falls back to the reachable
+  one, and scales the spot by the fraction of the beam that reached the image
+  plane, so a field that loses three quarters of its rays ranks low without
+  being rejected.
+- Every device-feasible seed is re-measured on the CPU before it is reported, so
+  the device's candidates carry CPU numbers for the lens the device scored.
 
 The device cam also converges on layouts the CPU solver misses (checked against
 the CPU solver: on 100 perturbed prescriptions it finds every solution the CPU
 does and nine more). The flattening — variables, repairs, surface copy — is the
-CPU part of the screen and runs on the worker pool; without that a 100k run took
-81.7 s instead of 49.2.
+CPU part of the screen and runs on the worker pool, and it is where a device run
+spends most of its wall time: the four kernels together account for tens of
+milliseconds of the 0.64 s a 20k run takes.
 
 A run's result therefore depends on the device: the same scramble is
 deterministic on the same device, and `optimization.seed.device`/`adapter`
 record which one produced it.
+
+## Validation
+
+The kernels are tested against references, not only against each other:
+
+| Kernel | Test | Reference | Result |
+|---|---|---|---|
+| paraxial | `TestParaxialKernelMatchesCPU` | `internal/paraxial` | 6.9e-7 relative EFL, 1.3e-6 BFD |
+| cam | `TestCamKernelConvergesLikeCPU` | `internal/cam` | 48 of 100 perturbed layouts converge on both, 57 on the device; none the CPU finds is missed |
+| geometry | `TestGeometryKernelMatchesConstraint` | `seed_gates.go` | worst edge difference 1e-5 mm |
+| real-ray grid | `TestTraceKernelMatchesTheRayEngine` | `internal/ray` | spot RMS and per-surface heights to 1e-6 |
+
+Kernel cost, from
+`go test ./internal/seedgpu -run '^$' -bench 'Benchmark.*Batch' -benchtime 10x -count 3`
+(median of three runs on an Apple M4; each benchmark warms the shader and the
+GPU clock first, so the first call's compilation is not charged to the sample):
+
+| Kernel | Workload | Time |
+|---|---|---|
+| paraxial | 65,536 systems x 14 surfaces | 6.2 ms |
+| cam | 4,096 positions | 6.5 ms |
+| geometry | 65,536 systems | 5.6 ms |
+| real-ray grid | 4,096 systems x 33 rays x 14 surfaces | 2.5 ms |
+
+The GPU is shared with the desktop compositor, so repeated runs of this command
+spread by roughly ±30% (the grid has been measured between 1.7 and 3.1 ms on the
+same build). Treat the table as the cost scale, not as three significant
+digits.
+
+### Superseded numbers
+
+Two kernel bugs were found and fixed while the screen was being wired: the
+inline Snell step took `cos θ = d·n` without the sign flip the formula needs
+(roughly doubling every refraction), and the cam's EFL residual used `|EFL|`,
+which let the solver land on the diverging branch (right magnitude, wrong lens).
+They change **what a run counts**, and in the cam's case how many iterations it
+takes, so earlier counts and some timings do not carry over:
+
+| Number | Status |
+|---|---|
+| the kernel times in this section | current; measured after both fixes |
+| paraxial 2e-6, geometry 1e-5 mm, cam convergence 48/57 | valid; those code paths did not change |
+| GPU-screen feasible counts and scores from before this fix | superseded: the grid over-refracted, and the cam could return a diverging layout |
+| the grid's earlier 1.8-2.5 ms | superseded: the benchmark copied its systems before setting the field direction, so it dispatched a zero direction and timed the NaN/failure path; re-measured with a real direction it is 2.5 ms (the similar value is a coincidence) |
+| "float64 twin agrees to 2e-7" as a validation | superseded: the twin repeated the kernel's bug; `internal/ray` is the authority |
+| the earlier 49.2 s / 547-feasible 100k screen | the time is a valid cost measurement of that build, but the count and the "14x" ratio are not comparable to the table above (different gates and document) |
 
 ## Staged search (cascade)
 

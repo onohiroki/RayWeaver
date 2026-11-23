@@ -284,13 +284,23 @@ func BenchmarkTraceBatch(b *testing.B) {
 		{Radius: -42.72, Thickness: 26.43, Index: 1},
 		{Radius: 0, Thickness: 0, Index: 1},
 	}}
+	// The direction is per system, so it has to be set before the copies: a
+	// zero direction normalises to NaN and measures the failure path.
+	sys.Dir = [3]float64{0, 0.295, 0.955}
 	const count = 4096
 	systems := make([]TraceSystem, count)
 	for i := range systems {
 		systems[i] = sys
 	}
-	sys.Dir = [3]float64{0, 0.295, 0.955}
 	opts := TraceOptions{Pupil: TracePupil{Z: -10, Radius: 4.375}, Rings: 2, Spokes: 16}
+	// Warm up: the first calls compile the shader and bring the GPU to its
+	// sustained clock, which would otherwise be charged to a random iteration
+	// of a 10x run.
+	for i := 0; i < 3; i++ {
+		if _, err := dev.Trace(systems, opts); err != nil {
+			b.Fatalf("warm-up: %v", err)
+		}
+	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := dev.Trace(systems, opts); err != nil {

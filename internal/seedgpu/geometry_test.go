@@ -161,6 +161,14 @@ func BenchmarkGeometryBatch(b *testing.B) {
 		systems[i] = base
 	}
 	opts := GeometryOptions{MinGap: 0.2, MaxGap: 25, MinEdge: 0.3}
+	// Warm up: the first calls compile the shader and bring the GPU to its
+	// sustained clock, which would otherwise be charged to a random iteration
+	// of a 10x run.
+	for i := 0; i < 3; i++ {
+		if _, err := dev.Geometry(systems, opts); err != nil {
+			b.Fatalf("warm-up: %v", err)
+		}
+	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := dev.Geometry(systems, opts); err != nil {

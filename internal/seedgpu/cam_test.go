@@ -161,6 +161,14 @@ func BenchmarkCamBatch(b *testing.B) {
 		systems[i] = CamSystem{Surfaces: surfaces, Cam: base.Cam, Target: base.Target}
 	}
 	opts := CamOptions{MinAirspace: 1, MaxAirspace: 25, Tolerance: 1e-2, MaxIterations: 50}
+	// Warm up: the first calls compile the shader and bring the GPU to its
+	// sustained clock, which would otherwise be charged to a random iteration
+	// of a 10x run.
+	for i := 0; i < 3; i++ {
+		if _, err := dev.Cam(systems, opts); err != nil {
+			b.Fatalf("warm-up: %v", err)
+		}
+	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := dev.Cam(systems, opts); err != nil {

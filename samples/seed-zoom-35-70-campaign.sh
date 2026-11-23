@@ -20,7 +20,10 @@
 set -eu
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-BASE="$SCRIPT_DIR/seed-zoom-35-70-6e.yaml"
+# The bench fixture carries the campaign's sign-free box, the 12 mm off-axis
+# field and no cascade; the shipped 35-70 document's 21.633 mm field is beyond
+# the sampled element radii and would yield nothing.
+BASE="$SCRIPT_DIR/seed-zoom-35-70-6e-bench.yaml"
 OUT=${OUT:-$SCRIPT_DIR/seed-zoom-35-70-campaign}
 CSV="$OUT/campaign.csv"
 
@@ -98,6 +101,9 @@ run_seed() { # $1 name, $2 input, $3 samples, $4 scramble
 	"$RAYWEAVE" seed --samples "$samples" --scramble "$scramble" --space bounds \
 		--thickness-repair --verbose <"$input" >"$OUT/$name.yaml" 2>"$OUT/$name.err" || true
 	secs=$(($(date +%s) - start))
+	# The device path finishes a 100k run in ~2 s and a small smoke run in well
+	# under one; an integer 0 would read as "unmeasured".
+	[ "$secs" -eq 0 ] && secs="<1"
 
 	log="$OUT/$name.err"
 	feasible=$(sed -n 's/.*feasible \([0-9]*\) (.*/\1/p' "$log" | tail -1)
