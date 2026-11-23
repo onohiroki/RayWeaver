@@ -88,9 +88,10 @@ GOBIN=$HOME/.local/bin go install honnef.co/go/tools/cmd/staticcheck@latest
 Dependencies are `gopkg.in/yaml.v3`, `golang.org/x/image` (PNG), the official
 `github.com/modelcontextprotocol/go-sdk` for the MCP companion (its transitive
 modules come with it), and `github.com/gogpu/wgpu` for WebGPU: pure Go, no cgo
-(`CGO_ENABLED=0`), so the GPU stack is linked into every build. The seed only
-uses its device selection today; the compute kernel is not written yet. No
-Makefile, no lint/CI configuration.
+(`CGO_ENABLED=0`), so the GPU stack is linked into every build. `internal/seedgpu`
+holds the device selection and the first compute kernel (the paraxial marginal
+trace); the seed still evaluates every sample on the CPU. No Makefile, no
+lint/CI configuration.
 
 Subcommands (each has a manual in [`docs/`](docs/README.md)): `chief`, `trace`,
 `paraxial`, `tmm`, `plot`, `vignette`, `optimize`, `escape`, `pso`, `import`,

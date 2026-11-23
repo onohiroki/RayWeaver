@@ -247,9 +247,13 @@ disagree at gate boundaries (f32 against f64), and a mixed run would not be
 reproducible from the same `scramble`. A device lost during a run is an error;
 re-run with `--device cpu`.
 
-The GPU compute kernel is **not implemented yet**, so `auto` reports the adapter
-it found and stays on the CPU, and `gpu`/`software` fail with that explanation.
-The CPU path is the reference implementation and is unaffected.
+The first GPU kernel — the paraxial marginal trace (EFL, back focus, track) — is
+implemented in `internal/seedgpu` and matches the float64 reference to about
+2e-6 relative on random 14-surface systems; a batch of 65k systems runs in about
+6.5 ms including upload and readback. It is **not wired into the seed yet**: the
+cam solve and the gate chain are still to come, so `auto` reports the adapter it
+found and stays on the CPU, and `gpu`/`software` fail with that explanation. The
+CPU path is the reference implementation and is unaffected.
 
 ## Staged search (cascade)
 

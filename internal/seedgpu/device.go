@@ -13,8 +13,10 @@
 package seedgpu
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gogpu/gputypes"
 	"github.com/gogpu/wgpu"
@@ -65,6 +67,12 @@ func (d *Device) Hardware() bool {
 		return false
 	}
 	return true
+}
+
+// mapContext bounds a buffer mapping: a device that stops answering must fail
+// the batch instead of hanging the run.
+func (d *Device) mapContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 30*time.Second)
 }
 
 // Close releases the device, adapter and instance. It is safe on a nil Device
