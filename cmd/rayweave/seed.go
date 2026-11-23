@@ -503,17 +503,33 @@ func runSeed(data []byte) {
 		rejectedByScreen := make([]bool, n)
 		var solvedCams []*solvedCam
 		if screen != nil {
-			prep := factoryNoCam()
-			for i := range xs {
-				if ctx.paraxialRepair {
-					ctx.repairParaxial(prep, xs[i])
-				}
-				if ctx.thicknessRepair {
-					ctx.repairThickness(prep, xs[i])
-				}
+			// The flattening (variables, repairs, surface copy) is the CPU part of
+			// the screen and dominates a batch, so it runs on the same pool.
+			preps := make([]*preparedSample, n)
+			prepWorkers := workers
+			if prepWorkers > n {
+				prepWorkers = n
 			}
+			var prepWG sync.WaitGroup
+			prepWork := make(chan int)
+			for w := 0; w < prepWorkers; w++ {
+				prepWG.Add(1)
+				go func() {
+					defer prepWG.Done()
+					opt := factoryNoCam()
+					for idx := range prepWork {
+						preps[idx] = prepareSample(opt, xs[idx], ctx, screen)
+					}
+				}()
+			}
+			for i := 0; i < n; i++ {
+				prepWork <- i
+			}
+			close(prepWork)
+			prepWG.Wait()
+
 			var verdicts []screenVerdict
-			verdicts, solvedCams = screen.screenBatch(xs, prep, ctx)
+			verdicts, solvedCams = screen.screenBatch(preps, ctx)
 			for i := range verdicts {
 				if verdicts[i].Reason == "" {
 					continue

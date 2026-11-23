@@ -272,11 +272,18 @@ sizes auto apertures before checking an edge. Every sample the screen lets
 through is then evaluated by the CPU on the **device's own airspaces**, so the
 feasible set is CPU-confirmed and the CPU never pays for a second cam solve.
 
-Measured on the sign-free 35-70 document at 20k samples, scramble 1: CPU 80
-feasible in 151.7 s, GPU screen 102 feasible in 16.2 s — 9.4x faster, and the
-device cam converges on some layouts the CPU solver misses (it is checked
-against the CPU solver: on 100 perturbed prescriptions it finds every solution
-the CPU does and nine more).
+Measured on the sign-free 35-70 document, scramble 1, cascade off:
+
+| Samples | CPU | Device screen | Speedup |
+|---|---|---|---|
+| 20k | 151.7 s (80 feasible) | 9.9 s (102 feasible) | 15x |
+| 100k | 673 s (422 feasible) | **49.2 s (547 feasible, 54 families)** | 14x |
+
+The device cam also converges on layouts the CPU solver misses (checked against
+the CPU solver: on 100 perturbed prescriptions it finds every solution the CPU
+does and nine more), which is where the extra feasible samples come from. The
+flattening — variables, repairs, surface copy — is the CPU part of the screen and
+runs on the worker pool; without that a 100k run took 81.7 s instead of 49.2.
 
 A run's result therefore depends on the device: the same scramble is
 deterministic on the same device, and `optimization.seed.device`/`adapter`

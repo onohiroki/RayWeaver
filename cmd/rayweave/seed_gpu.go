@@ -138,109 +138,127 @@ type screenVerdict struct {
 	Stage  int
 }
 
-func (s *gpuScreen) screenBatch(xs [][]float64, opt *optimize.Optimizer, ctx *seedContext) ([]screenVerdict, []*solvedCam) {
-	reasons := make([]screenVerdict, len(xs))
-	solved := make([]*solvedCam, len(xs))
+// preparedSample is one sample flattened for the device: the surfaces of each
+// config as the kernels take them, plus the surface ids the reasons quote. It
+// holds no types.Surface, so a 20k batch stays small.
+type preparedSample struct {
+	cfg map[string]preparedCfg
+}
+
+type preparedCfg struct {
+	para []seedgpu.ParaxialSurface
+	geom []seedgpu.GeometrySurface
+	ids  []int
+}
+
+// prepareSample applies the variables and the seed repairs and flattens the
+// result. It is the expensive CPU part of the screen and is called from the
+// worker pool.
+func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gpuScreen) *preparedSample {
+	if ctx.paraxialRepair {
+		ctx.repairParaxial(opt, x)
+	}
+	if ctx.thicknessRepair {
+		ctx.repairThickness(opt, x)
+	}
+	geo, _ := opt.FinalConfigs(x)
+	out := &preparedSample{cfg: make(map[string]preparedCfg, len(s.cfgs))}
 	for _, c := range s.cfgs {
-		// Gather the samples that have geometry for this config.
-		type item struct {
-			at       int
-			surfaces []types.Surface
-		}
-		items := make([]item, 0, len(xs))
-		for i := range xs {
-			geo, _ := opt.FinalConfigs(xs[i])
-			surfaces := geo[c.id]
-			if len(surfaces) == 0 {
-				continue
-			}
-			items = append(items, item{at: i, surfaces: surfaces})
-		}
-		if len(items) == 0 {
+		surfaces := geo[c.id]
+		if len(surfaces) == 0 {
 			continue
 		}
-		camIn := make([]seedgpu.CamSystem, len(items))
-		for j := range items {
-			camIn[j] = seedgpu.CamSystem{Surfaces: paraxialSurfaces(items[j].surfaces), Cam: c.cam, Target: c.target}
+		ids := make([]int, len(surfaces))
+		for i := range surfaces {
+			ids[i] = surfaces[i].ID
+		}
+		out.cfg[c.id] = preparedCfg{
+			para: paraxialSurfaces(surfaces),
+			geom: geometrySurfaces(surfaces),
+			ids:  ids,
+		}
+	}
+	return out
+}
+
+func (s *gpuScreen) screenBatch(preps []*preparedSample, ctx *seedContext) ([]screenVerdict, []*solvedCam) {
+	verdicts := make([]screenVerdict, len(preps))
+	solved := make([]*solvedCam, len(preps))
+	for _, c := range s.cfgs {
+		at := make([]int, 0, len(preps))
+		for i := range preps {
+			if _, ok := preps[i].cfg[c.id]; ok {
+				at = append(at, i)
+			}
+		}
+		if len(at) == 0 {
+			continue
+		}
+		camIn := make([]seedgpu.CamSystem, len(at))
+		for j, i := range at {
+			camIn[j] = seedgpu.CamSystem{Surfaces: preps[i].cfg[c.id].para, Cam: c.cam, Target: c.target}
 		}
 		camOut, err := s.dev.Cam(camIn, s.cam)
 		if err != nil || len(camOut) != len(camIn) {
 			// A broken screen must not reject anything.
-			return reasons, solved
+			return verdicts, solved
 		}
-		// Every position keeps the device's layout: the CPU evaluates the gates
-		// on the same airspaces the screen judged, so the two agree and the CPU
-		// does not pay for a second cam solve.
-		for j := range items {
-			if solved[items[j].at] == nil {
-				solved[items[j].at] = &solvedCam{cam: map[string][]int{}, thick: map[string][]float64{}}
+		parIn := make([]seedgpu.ParaxialSystem, 0, len(at))
+		geoms := make([]seedgpu.GeometrySystem, 0, len(at))
+		kept := make([]int, 0, len(at))
+		for j, i := range at {
+			pc := preps[i].cfg[c.id]
+			if solved[i] == nil {
+				solved[i] = &solvedCam{cam: map[string][]int{}, thick: map[string][]float64{}}
 			}
-			solved[items[j].at].cam[c.id] = c.cam
-			solved[items[j].at].thick[c.id] = camOut[j].Airspaces
-		}
-		// Apply the solved airspaces and check the first-order gates.
-		parIn := make([]seedgpu.ParaxialSystem, len(items))
-		applied := make([][]types.Surface, len(items))
-		for j := range items {
-			if !camOut[j].Converged {
-				continue
-			}
-			surfaces := append([]types.Surface{}, items[j].surfaces...)
-			for k, at := range c.cam {
-				surfaces[at].Thickness = camOut[j].Airspaces[k]
-			}
-			applied[j] = surfaces
-			parIn[j] = seedgpu.ParaxialSystem{Surfaces: paraxialSurfaces(surfaces), Stop: c.stop, StopRadius: c.stopR}
-		}
-		// Only the converged positions can be screened; the rest go to the CPU.
-		batchIdx := make([]int, 0, len(items))
-		batchIn := make([]seedgpu.ParaxialSystem, 0, len(items))
-		for j := range parIn {
-			if applied[j] != nil {
-				batchIdx = append(batchIdx, j)
-				batchIn = append(batchIn, parIn[j])
-			}
-		}
-		if len(batchIn) == 0 {
-			continue
-		}
-		parOut, err := s.dev.Paraxial(batchIn)
-		if err != nil || len(parOut) != len(batchIn) {
-			return reasons, solved
-		}
-		for bi, j := range batchIdx {
-			if !parOut[bi].Valid {
-				continue
-			}
-			pr := types.ParaxialResult{
-				FocalLength:           parOut[bi].EFL,
-				SecondPrincipalFocus:  parOut[bi].BFD,
-				TotalTrack:            parOut[bi].Track,
-				EntrancePupilDiameter: parOut[bi].EPD,
-			}
-			g := s.gate.gateParaxial(c.id, pr, c.virtual)
-			if g.failed() && g.Violation > s.margin {
-				reasons[items[j].at] = screenVerdict{Reason: "gpu:" + g.Reason, Stage: g.Stage}
-				continue
-			}
-			gopts := s.geo
-			gopts.PupilRadius = c.pupilR
-			gr, err := s.dev.Geometry([]seedgpu.GeometrySystem{{
-				Surfaces: geometrySurfaces(applied[j]),
-			}}, gopts)
-			if err != nil || len(gr) != 1 {
-				continue
-			}
-			if gr[0].Violation > s.margin {
-				sid := 0
-				if gr[0].Surface >= 0 && gr[0].Surface < len(applied[j]) {
-					sid = applied[j][gr[0].Surface].ID
+			solved[i].cam[c.id] = c.cam
+			solved[i].thick[c.id] = camOut[j].Airspaces
+
+			para := append([]seedgpu.ParaxialSurface{}, pc.para...)
+			geom := append([]seedgpu.GeometrySurface{}, pc.geom...)
+			for k, camAt := range c.cam {
+				if k < len(camOut[j].Airspaces) && camAt < len(para) {
+					para[camAt].Thickness = camOut[j].Airspaces[k]
+					geom[camAt].Thickness = camOut[j].Airspaces[k]
 				}
-				reasons[items[j].at] = screenVerdict{Reason: fmt.Sprintf("gpu:%s:%s/%d", gr[0].Kind, c.id, sid), Stage: 0}
+			}
+			parIn = append(parIn, seedgpu.ParaxialSystem{Surfaces: para, Stop: c.stop, StopRadius: c.stopR})
+			geoms = append(geoms, seedgpu.GeometrySystem{Surfaces: geom})
+			kept = append(kept, i)
+		}
+		parOut, err := s.dev.Paraxial(parIn)
+		if err != nil || len(parOut) != len(parIn) {
+			return verdicts, solved
+		}
+		gopts := s.geo
+		gopts.PupilRadius = c.pupilR
+		geoOut, err := s.dev.Geometry(geoms, gopts)
+		if err != nil || len(geoOut) != len(geoms) {
+			return verdicts, solved
+		}
+		for j, i := range kept {
+			if parOut[j].Valid {
+				pr := types.ParaxialResult{
+					FocalLength:           parOut[j].EFL,
+					SecondPrincipalFocus:  parOut[j].BFD,
+					TotalTrack:            parOut[j].Track,
+					EntrancePupilDiameter: parOut[j].EPD,
+				}
+				if g := s.gate.gateParaxial(c.id, pr, c.virtual); g.failed() && g.Violation > s.margin {
+					verdicts[i] = screenVerdict{Reason: "gpu:" + g.Reason, Stage: g.Stage}
+					continue
+				}
+			}
+			if geoOut[j].Violation > s.margin {
+				sid := 0
+				if geoOut[j].Surface >= 0 && geoOut[j].Surface < len(preps[i].cfg[c.id].ids) {
+					sid = preps[i].cfg[c.id].ids[geoOut[j].Surface]
+				}
+				verdicts[i] = screenVerdict{Reason: fmt.Sprintf("gpu:%s:%s/%d", geoOut[j].Kind, c.id, sid), Stage: 0}
 			}
 		}
 	}
-	return reasons, solved
+	return verdicts, solved
 }
 
 // apply writes the device's airspaces into the config's surfaces.
