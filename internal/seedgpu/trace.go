@@ -31,7 +31,7 @@ struct Params {
     s: u32,
     rings: u32,
     spokes: u32,
-    pupilZ: f32,
+    pad0: f32,
     ax: f32,
     ay: f32,
     cx: f32,
@@ -180,8 +180,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // says it should be, instead of scoring a field the sensor never sees.
     var dv = dirs[i];
     var d = normalize(vec3<f32>(dv.x, dv.y, dv.z));
+    // The pupil plane is per sample: the virtual entrance pupil's axial position
+    // is a sampled variable, so two samples do not share a pupil plane.
+    let pupilZ = dv.w;
     if (P.targetH > 0.0) {
-        let c = traceOne(vec3<f32>(0.0, 0.0, P.pupilZ), d, base, P.s);
+        let c = traceOne(vec3<f32>(0.0, 0.0, pupilZ), d, base, P.s);
         if (c.ok && abs(c.p.y) >= 1e-4) {
             let scale = P.targetH / c.p.y;
             if (scale >= 0.02 && scale <= 50.0) {
@@ -190,7 +193,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 // the declared field can sit beyond what the element radii
                 // carry, and a seed scores the closest field it can reach (the
                 // CPU's grid mode does the same) instead of rejecting the sample.
-                let probe = traceOne(vec3<f32>(0.0, 0.0, P.pupilZ), aimed, base, P.s);
+                let probe = traceOne(vec3<f32>(0.0, 0.0, pupilZ), aimed, base, P.s);
                 if (probe.ok) {
                     d = aimed;
                 }
@@ -221,7 +224,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             px = P.cx + ex * P.ct - ey * P.st;
             py = P.cy + ex * P.st + ey * P.ct;
         }
-        let o = vec3<f32>(px, py, P.pupilZ);
+        let o = vec3<f32>(px, py, pupilZ);
         let hit = traceOne(o, d, base, P.s);
         if (!hit.ok && count == 0u && failAt == 0.0) {
             failAt = hit.p.x;
@@ -258,10 +261,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 `
 
 // TraceSystem is one prescription for the real-ray grid: on-axis spheres or
-// flats in system order, and the field's chief direction.
+// flats in system order, the field's chief direction, and the pupil plane.
+// The plane is per system because the virtual entrance pupil's axial position
+// is one of the sampled variables.
 type TraceSystem struct {
 	Surfaces []TraceSurface
 	Dir      [3]float64
+	PupilZ   float64
 }
 
 // TraceSurface is a surface as the ray tracer sees it: radius (0 = flat),
@@ -279,7 +285,6 @@ type TraceSurface struct {
 // rotates it. A zero Scale means the full radius (no compression), which is the
 // axial-field case.
 type TracePupil struct {
-	Z       float64
 	Radius  float64
 	ScaleX  float64
 	ScaleY  float64
@@ -393,6 +398,7 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 		dirData[i*4] = float32(systems[i].Dir[0])
 		dirData[i*4+1] = float32(systems[i].Dir[1])
 		dirData[i*4+2] = float32(systems[i].Dir[2])
+		dirData[i*4+3] = float32(systems[i].PupilZ)
 	}
 	dirBytes := uint64(len(dirData) * 4)
 	dirBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-dirs", Size: dirBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
@@ -426,7 +432,7 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	binaryPutU32(params[4:], uint32(s))
 	binaryPutU32(params[8:], uint32(opts.Rings))
 	binaryPutU32(params[12:], uint32(opts.Spokes))
-	binaryPutF32(params[16:], float32(p.Z))
+	binaryPutF32(params[16:], 0) // pad0: the pupil plane is per system (dirs.w)
 	binaryPutF32(params[20:], float32(ax))
 	binaryPutF32(params[24:], float32(ay))
 	binaryPutF32(params[28:], float32(p.OffsetX))

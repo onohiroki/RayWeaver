@@ -46,7 +46,6 @@ type gpuScreenCfg struct {
 	stop      int
 	stopR     float64
 	pupilR    float64
-	pupilZ    float64
 	virtual   bool
 	weight    float64
 	rayGate   bool
@@ -140,7 +139,6 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 			if per != nil && per.Diameter > 0 {
 				sc.virtual = true
 				sc.pupilR = per.Diameter / 2
-				sc.pupilZ = per.AxialPosition
 			}
 		}
 		if stopper := cfg.StopSurface; stopper > 0 {
@@ -152,7 +150,7 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 		sc.rayGate = rayGated
 		sc.scorable = sc.rayGate && sc.virtual && sc.pupilR > 0 && seedTraceable(cfg.Surfaces)
 		for fi, f := range fields {
-			p := seedgpu.TracePupil{Z: sc.pupilZ, Radius: sc.pupilR}
+			p := seedgpu.TracePupil{Radius: sc.pupilR}
 			if v := f.Vignetting; v != nil {
 				p.ScaleX = 1 - v.CompressionX
 				p.ScaleY = 1 - v.CompressionY
@@ -234,6 +232,9 @@ type screenVerdict struct {
 // holds no types.Surface, so a 20k batch stays small.
 type preparedSample struct {
 	cfg map[string]preparedCfg
+	// pupilZ is the sample's virtual entrance-pupil plane: the axial position is
+	// a sampled variable, so the trace cannot use the document's value.
+	pupilZ float64
 }
 
 type preparedCfg struct {
@@ -254,6 +255,9 @@ func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gp
 	}
 	geo, _ := opt.FinalConfigs(x)
 	out := &preparedSample{cfg: make(map[string]preparedCfg, len(s.cfgs))}
+	if pm := ctx.pupilModelAt(x); pm != nil {
+		out.pupilZ = pm.AxialPosition
+	}
 	for _, c := range s.cfgs {
 		surfaces := geo[c.id]
 		if len(surfaces) == 0 {
@@ -416,7 +420,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample) ([]screenVerdict, []*so
 						Index:     pc.para[q].Index,
 					}
 				}
-				batch[k] = seedgpu.TraceSystem{Surfaces: ts, Dir: dir}
+				batch[k] = seedgpu.TraceSystem{Surfaces: ts, Dir: dir, PupilZ: preps[i].pupilZ}
 			}
 			tr, err := s.dev.Trace(batch, seedgpu.TraceOptions{
 				Pupil: field.pupil, Rings: 2, Spokes: 16,

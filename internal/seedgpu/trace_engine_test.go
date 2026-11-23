@@ -38,8 +38,9 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 
 	const wl = 0.00058756
 	const deg = math.Pi / 180
-	pupil := TracePupil{Z: -30, Radius: 12}
+	pupil := TracePupil{Radius: 12}
 	sys.Dir = [3]float64{0, math.Sin(7 * deg), math.Cos(7 * deg)}
+	sys.PupilZ = -30
 	opts := TraceOptions{Pupil: pupil, Rings: 2, Spokes: 8}
 	got, err := dev.Trace([]TraceSystem{sys}, opts)
 	if err != nil {
@@ -55,7 +56,7 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 		start := types.Ray{
 			Wavelength: wl,
 			Initial: types.RayState{
-				Origin:    types.Vec3{X: off[0], Y: off[1], Z: pupil.Z},
+				Origin:    types.Vec3{X: off[0], Y: off[1], Z: sys.PupilZ},
 				Direction: types.Vec3{X: sys.Dir[0], Y: sys.Dir[1], Z: sys.Dir[2]},
 			},
 			Path:            path,

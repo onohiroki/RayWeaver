@@ -900,7 +900,7 @@ func runSeed(data []byte) {
 		if bestCam != nil {
 			bestOpt = saveNoCam
 		}
-		applySeedCandidate(&input, bestOpt, kept[0].X, bestCam)
+		applySeedCandidate(&input, bestOpt, kept[0].X, bestCam, ctx)
 	}
 
 	noise := 0
@@ -1344,24 +1344,34 @@ func seedPupilVarIndex(oc *types.OptimizationConfig, vars []dls.VariableInfo) in
 	if oc == nil {
 		return -1
 	}
-	isPupil := func(param string) bool { return param == "pupil_model_axial_position" }
+	// The document spells the target as `type: pupil_model, param:
+	// axial_position`; the optimizer's VariableInfo normalises it to
+	// `pupil_model_axial_position`. Both spellings have to match here, or the
+	// variable is sampled but never applied (the pupil stays at the document's
+	// value and the sampled dimension is inert).
+	isPupil := func(typ, param string) bool {
+		return param == "pupil_model_axial_position" ||
+			(typ == "pupil_model" && param == "axial_position")
+	}
 	names := make(map[string]bool)
 	for i := range oc.SharedVariables {
 		sv := &oc.SharedVariables[i]
 		for _, b := range sv.Bindings {
-			if isPupil(b.Param) {
+			// A shared binding has no type; "axial_position" is a pupil-model
+			// parameter (no surface parameter has that name).
+			if isPupil("", b.Param) || b.Param == "axial_position" {
 				names[sv.Name] = true
 			}
 		}
 	}
 	for i := range oc.LocalVariables {
 		lv := &oc.LocalVariables[i]
-		if isPupil(lv.Target.Param) {
+		if isPupil(lv.Target.Type, lv.Target.Param) {
 			names[lv.Name] = true
 		}
 	}
 	for i := range vars {
-		if names[vars[i].Name] && isPupil(vars[i].Param) {
+		if names[vars[i].Name] && isPupil("", vars[i].Param) {
 			return i
 		}
 	}
@@ -1839,14 +1849,29 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 	}
 	if saveStem != "" {
 		m.File = fmt.Sprintf("%s%d%s", saveStem, position, saveExt)
-		saveSeedCandidate(input, opt, cand.X, m.File, cam)
+		saveSeedCandidate(input, opt, cand.X, m.File, cam, ctx)
 	}
 	return m
 }
 
+// applySeedPupil writes the sampled virtual entrance-pupil plane into the
+// document. It is a variable, not part of the surfaces, so it has no other
+// write-back path; without it a saved seed would carry the document's plane and
+// describe a different lens from the one that was scored.
+func applySeedPupil(input *types.Input, ctx *seedContext, x []float64) {
+	if ctx == nil || ctx.pupilVar < 0 || ctx.pupilVar >= len(x) {
+		return
+	}
+	if input.Chief == nil || input.Chief.PupilModel == nil {
+		return
+	}
+	input.Chief.PupilModel.AxialPosition = x[ctx.pupilVar]
+}
+
 // applySeedCandidate writes one candidate's prescription (with the cam solve
 // and the sized apertures) into the output document.
-func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam) {
+func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
+	applySeedPupil(input, ctx, x)
 	geo, glasses := opt.FinalConfigs(x)
 	for id := range geo {
 		if cam != nil {
@@ -1866,10 +1891,21 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 }
 
 // saveSeedCandidate writes one candidate as a pipeline-compatible input file.
-func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, path string, cam *solvedCam) {
+func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, path string, cam *solvedCam, ctx *seedContext) {
 	clone := input
 	clone.Configs = make([]types.Config, len(input.Configs))
 	copy(clone.Configs, input.Configs)
+	// The chief block is shared by the shallow copy; the pupil write-back must
+	// not leak into the caller's document.
+	if clone.Chief != nil {
+		chief := *clone.Chief
+		clone.Chief = &chief
+		if chief.PupilModel != nil {
+			pm := *chief.PupilModel
+			clone.Chief.PupilModel = &pm
+		}
+	}
+	applySeedPupil(&clone, ctx, x)
 	geo, glasses := opt.FinalConfigs(x)
 	for id := range geo {
 		if cam != nil {

@@ -88,7 +88,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	d := normalize3([3]float64{dx, dy, dz})
 	imageH = -1
 	if targetH > 0 {
-		c, _, ok := twinRay([3]float64{0, 0, pupil.Z}, d)
+		c, _, ok := twinRay([3]float64{0, 0, sys.PupilZ}, d)
 		if !ok || math.Abs(c[1]) < 1e-4 {
 			return 0, 0, heights, -1
 		}
@@ -98,7 +98,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 			// The aim is taken only when the chief survives there: a declared
 			// field beyond what the element radii carry falls back to the
 			// caller's angle (the closest field the sample can reach).
-			if _, _, ok := twinRay([3]float64{0, 0, pupil.Z}, aimed); ok {
+			if _, _, ok := twinRay([3]float64{0, 0, sys.PupilZ}, aimed); ok {
 				d = aimed
 			}
 		}
@@ -107,7 +107,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	offsets := gridRayOffsets(rings, spokes, pupil)
 	var pts [][2]float64
 	for gi, off := range offsets {
-		o := [3]float64{off[0], off[1], pupil.Z}
+		o := [3]float64{off[0], off[1], sys.PupilZ}
 		p, hs, ok := twinRay(o, d)
 		if !ok {
 			continue
@@ -164,7 +164,8 @@ func TestTraceKernelMatchesTheTwin(t *testing.T) {
 	}}
 	const deg = math.Pi / 180
 	sys.Dir = [3]float64{0, math.Sin(7 * deg), math.Cos(7 * deg)}
-	opts := TraceOptions{Pupil: TracePupil{Z: -30, Radius: 10}, Rings: 2, Spokes: 16, TargetHeight: 5}
+	sys.PupilZ = -30
+	opts := TraceOptions{Pupil: TracePupil{Radius: 10}, Rings: 2, Spokes: 16, TargetHeight: 5}
 	got, err := dev.Trace([]TraceSystem{sys}, opts)
 	if err != nil {
 		t.Fatalf("Trace: %v", err)
@@ -210,7 +211,8 @@ func TestTraceDoesNotClipOnDiameters(t *testing.T) {
 		{Radius: 0, Thickness: 0, Index: 1},
 	}}
 	sys.Dir = [3]float64{0, 0, 1}
-	got, err := dev.Trace([]TraceSystem{sys}, TraceOptions{Pupil: TracePupil{Z: -20, Radius: 40}, Rings: 1, Spokes: 4})
+	sys.PupilZ = -20
+	got, err := dev.Trace([]TraceSystem{sys}, TraceOptions{Pupil: TracePupil{Radius: 40}, Rings: 1, Spokes: 4})
 	if err != nil {
 		t.Fatalf("Trace: %v", err)
 	}
@@ -235,8 +237,9 @@ func TestTraceVignettedPupil(t *testing.T) {
 		{Radius: 0, Thickness: 10, Index: 1},
 		{Radius: 0, Thickness: 0, Index: 1},
 	}}
-	pupil := TracePupil{Z: -20, Radius: 20, ScaleX: 0.5, ScaleY: 0.25, OffsetX: 5, Tangent: 0}
+	pupil := TracePupil{Radius: 20, ScaleX: 0.5, ScaleY: 0.25, OffsetX: 5, Tangent: 0}
 	sys.Dir = [3]float64{0, 0, 1}
+	sys.PupilZ = -20
 	opts := TraceOptions{Pupil: pupil, Rings: 1, Spokes: 8}
 	got, err := dev.Trace([]TraceSystem{sys}, opts)
 	if err != nil {
@@ -287,12 +290,13 @@ func BenchmarkTraceBatch(b *testing.B) {
 	// The direction is per system, so it has to be set before the copies: a
 	// zero direction normalises to NaN and measures the failure path.
 	sys.Dir = [3]float64{0, 0.295, 0.955}
+	sys.PupilZ = -10
 	const count = 4096
 	systems := make([]TraceSystem, count)
 	for i := range systems {
 		systems[i] = sys
 	}
-	opts := TraceOptions{Pupil: TracePupil{Z: -10, Radius: 4.375}, Rings: 2, Spokes: 16}
+	opts := TraceOptions{Pupil: TracePupil{Radius: 4.375}, Rings: 2, Spokes: 16}
 	// Warm up: the first calls compile the shader and bring the GPU to its
 	// sustained clock, which would otherwise be charged to a random iteration
 	// of a 10x run.
