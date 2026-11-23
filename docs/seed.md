@@ -261,10 +261,26 @@ float64 reference:
   numbers, so f32 cannot resolve the CPU's 1e-4) and uses a 1e-2 mm
   finite-difference step for the same reason; the CPU remains the reference.
 
-The kernels are **not wired into the seed yet** — the gate chain and the CPU
-confirmation are the next step — so `auto` reports the adapter it found and
-stays on the CPU, and `gpu`/`software` fail with that explanation. The CPU path
-is the reference implementation and is unaffected.
+**The screen is wired into the seed.** With a device selected, every batch is
+first run on the GPU: the variables are applied on the CPU, the cam is solved on
+the device, and the first-order and geometry gates are checked there. A sample
+is rejected only when it is clearly outside a gate (the GPU must be beyond the
+limit by `screenMargin` = 10%), and only on the gates the GPU can judge
+identically to the CPU — the back-focus gate and the edge gate stay with the CPU,
+because the cam's minimum-motion layout puts the focus elsewhere and the CPU
+sizes auto apertures before checking an edge. Every sample the screen lets
+through is then evaluated by the CPU on the **device's own airspaces**, so the
+feasible set is CPU-confirmed and the CPU never pays for a second cam solve.
+
+Measured on the sign-free 35-70 document at 20k samples, scramble 1: CPU 80
+feasible in 151.7 s, GPU screen 102 feasible in 16.2 s — 9.4x faster, and the
+device cam converges on some layouts the CPU solver misses (it is checked
+against the CPU solver: on 100 perturbed prescriptions it finds every solution
+the CPU does and nine more).
+
+A run's result therefore depends on the device: the same scramble is
+deterministic on the same device, and `optimization.seed.device`/`adapter`
+record which one produced it.
 
 ## Staged search (cascade)
 

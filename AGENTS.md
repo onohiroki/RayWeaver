@@ -89,9 +89,9 @@ Dependencies are `gopkg.in/yaml.v3`, `golang.org/x/image` (PNG), the official
 `github.com/modelcontextprotocol/go-sdk` for the MCP companion (its transitive
 modules come with it), and `github.com/gogpu/wgpu` for WebGPU: pure Go, no cgo
 (`CGO_ENABLED=0`), so the GPU stack is linked into every build. `internal/seedgpu`
-holds the device selection and the first compute kernel (the paraxial marginal
-trace); the seed still evaluates every sample on the CPU. No Makefile, no
-lint/CI configuration.
+holds the device selection and the seed's compute kernels (paraxial, cam,
+geometry); the seed screens each batch on the device and the CPU confirms every
+sample it lets through. No Makefile, no lint/CI configuration.
 
 Subcommands (each has a manual in [`docs/`](docs/README.md)): `chief`, `trace`,
 `paraxial`, `tmm`, `plot`, `vignette`, `optimize`, `escape`, `pso`, `import`,

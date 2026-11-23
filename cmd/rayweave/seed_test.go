@@ -416,3 +416,27 @@ func TestGateParaxial(t *testing.T) {
 		t.Fatalf("EPD gate ran with a virtual pupil: %+v", g)
 	}
 }
+
+// TestSolvedCamApply pins the wiring contract: the device's airspaces land on
+// the config's own surfaces, and an unknown config is a no-op.
+func TestSolvedCamApply(t *testing.T) {
+	sc := &solvedCam{
+		cam:   map[string][]int{"wide": {3, 5}},
+		thick: map[string][]float64{"wide": {1.5, 2.5}},
+	}
+	surfaces := make([]types.Surface, 7)
+	for i := range surfaces {
+		surfaces[i] = types.Surface{ID: i + 1, Thickness: 9}
+	}
+	sc.apply("wide", surfaces)
+	if surfaces[3].Thickness != 1.5 || surfaces[5].Thickness != 2.5 {
+		t.Fatalf("apply wrote %v / %v, want 1.5 / 2.5", surfaces[3].Thickness, surfaces[5].Thickness)
+	}
+	if surfaces[0].Thickness != 9 {
+		t.Fatalf("apply touched a surface that is not a cam airspace")
+	}
+	sc.apply("tele", surfaces)
+	if surfaces[3].Thickness != 1.5 {
+		t.Fatalf("apply for an unknown config changed the surfaces")
+	}
+}

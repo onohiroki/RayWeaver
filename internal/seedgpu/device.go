@@ -22,10 +22,11 @@ import (
 	"github.com/gogpu/wgpu"
 )
 
-// KernelReady reports whether the seed has a GPU implementation of the sample
-// evaluation. Until it does, a run that asks for a GPU device is refused and
-// `auto` reports what it found but stays on the CPU.
-const KernelReady = false
+// KernelReady reports whether the seed has a GPU screening path. The kernels
+// (paraxial, cam, geometry) run on the device, but only to *reject* samples
+// that are clearly outside the gates: every sample the screen lets through is
+// evaluated by the CPU, which stays the authority for a run's result.
+const KernelReady = true
 
 // Device modes accepted by --device and optimization.seed.device.
 const (

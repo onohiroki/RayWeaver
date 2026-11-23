@@ -186,17 +186,7 @@ func runSeed(data []byte) {
 		errExitf("Error: %v", err)
 	}
 	defer dev.Close()
-	if !seedgpu.KernelReady && !dev.CPU() {
-		if sc.Device != "" && sc.Device != seedgpu.ModeAuto {
-			errExitf("Error: device %s: the GPU compute kernel is not implemented in this build; use --device cpu", sc.Device)
-		}
-		if opts.Bool("verbose") {
-			errOut("seed: device %s detected (%s); the GPU compute kernel is not implemented yet, using the CPU path", dev.Kind, dev.Reason)
-		}
-		sc.Device = seedgpu.ModeCPU
-	} else {
-		sc.Device = dev.Kind
-	}
+	sc.Device = dev.Kind
 	if opts.Bool("verbose") && dev.CPU() && dev.Reason != "requested" {
 		errOut("seed: device cpu (%s)", dev.Reason)
 	}
@@ -217,7 +207,7 @@ func runSeed(data []byte) {
 	var hull *glass.ConvexHull
 	hullMargin, hullWeight := resolveGlassHull(input.Optimization.GlassHull, &hull, gc)
 
-	factory := func() *optimize.Optimizer {
+	newOptimizer := func(withCam bool) *optimize.Optimizer {
 		configsCopy := make([]optimize.ConfigInput, len(configs))
 		copy(configsCopy, configs)
 		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc,
@@ -237,9 +227,15 @@ func runSeed(data []byte) {
 		if input.Optimization.GlassAttraction != nil {
 			opt.SetGlassAttraction(input.Optimization.GlassAttraction, gc)
 		}
-		setUpCamCoupling(opt, input, gc)
+		if withCam {
+			setUpCamCoupling(opt, input, gc)
+		}
 		return opt
 	}
+	factory := func() *optimize.Optimizer { return newOptimizer(true) }
+	// The device screen applies the variables without the cam coupling: the cam
+	// is solved on the device.
+	factoryNoCam := func() *optimize.Optimizer { return newOptimizer(false) }
 
 	// One optimizer validates the setup; each worker builds its own because the
 	// evaluator updates glass roles and sizes apertures.
@@ -483,6 +479,11 @@ func runSeed(data []byte) {
 	keep := seedKeepList{keep: cs.keep}
 	sampleIndex := 0
 
+	// The device screen needs the context (gate limits, edge surfaces, pupil
+	// model), so it is built here; nil means the CPU evaluates every sample as
+	// before.
+	screen := newGPUScreen(dev, input, configs, ctx)
+
 	// evaluate mirrors one draw into the result: it refreshes the funnel, the
 	// pool and the near-miss list, and returns the results for the caller.
 	evaluate := func(samples [][]float64) []seedSampleResult {
@@ -492,6 +493,36 @@ func runSeed(data []byte) {
 		if batchWorkers > n {
 			batchWorkers = n
 		}
+
+		// One repaired full vector per sample: the screen and the CPU judge the
+		// same geometry, and the CPU re-runs the (idempotent) repairs.
+		xs := make([][]float64, n)
+		for i := range samples {
+			xs[i] = seedScatter(initial, active, samples[i])
+		}
+		rejectedByScreen := make([]bool, n)
+		var solvedCams []*solvedCam
+		if screen != nil {
+			prep := factoryNoCam()
+			for i := range xs {
+				if ctx.paraxialRepair {
+					ctx.repairParaxial(prep, xs[i])
+				}
+				if ctx.thicknessRepair {
+					ctx.repairThickness(prep, xs[i])
+				}
+			}
+			var verdicts []screenVerdict
+			verdicts, solvedCams = screen.screenBatch(xs, prep, ctx)
+			for i := range verdicts {
+				if verdicts[i].Reason == "" {
+					continue
+				}
+				rejectedByScreen[i] = true
+				results[i] = seedSampleResult{stage: verdicts[i].Stage, reason: verdicts[i].Reason, violation: 2}
+			}
+		}
+
 		var wg sync.WaitGroup
 		next := make(chan int)
 		for w := 0; w < batchWorkers; w++ {
@@ -499,14 +530,26 @@ func runSeed(data []byte) {
 			go func() {
 				defer wg.Done()
 				opt := factory()
+				if screen != nil {
+					// The cam comes from the device; this optimizer must not solve
+					// it again (that would be the expensive path we just skipped).
+					opt = factoryNoCam()
+				}
 				for idx := range next {
-					r := evaluateSeedSample(opt, seedScatter(initial, active, samples[idx]), ctx)
+					var cam *solvedCam
+					if solvedCams != nil {
+						cam = solvedCams[idx]
+					}
+					r := evaluateSeedSample(opt, xs[idx], ctx, cam)
 					r.cand.Index = sampleIndex + idx
 					results[idx] = r
 				}
 			}()
 		}
 		for i := 0; i < n; i++ {
+			if rejectedByScreen[i] {
+				continue
+			}
 			next <- i
 		}
 		close(next)
@@ -642,7 +685,7 @@ func runSeed(data []byte) {
 			if polished[i].violation > 0 {
 				continue
 			}
-			r := evaluateSeedSample(factory(), seedScatter(initial, active, polished[i].x), ctx)
+			r := evaluateSeedSample(factory(), seedScatter(initial, active, polished[i].x), ctx, nil)
 			r.cand.Index = sampleIndex
 			sampleIndex++
 			evaluated++
@@ -852,7 +895,7 @@ func runSeed(data []byte) {
 // the same chief-grid measurement `zoom` reports. Stage 0 fails geometry,
 // stage 1 the first-order gates, stage 2 throughput, stage 3 numerical, and
 // stage 4 is feasible.
-func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) seedSampleResult {
+func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam) seedSampleResult {
 	if ctx.paraxialRepair {
 		ctx.repairParaxial(opt, x)
 	}
@@ -860,6 +903,14 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext) 
 		ctx.repairThickness(opt, x)
 	}
 	geo, _ := opt.FinalConfigs(x)
+	if solved != nil {
+		// The device solved the zoom linkage; judge the gates on its layout
+		// instead of solving again, so the CPU confirms the same geometry the
+		// screen saw.
+		for id := range geo {
+			solved.apply(id, geo[id])
+		}
+	}
 
 	// The virtual entrance pupil fixes the beam by construction, so the stop
 	// repair (and the EPD gate) have nothing to solve there.
