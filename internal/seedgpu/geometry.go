@@ -2,7 +2,6 @@ package seedgpu
 
 import (
 	"fmt"
-	"math"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -344,16 +343,3 @@ func (d *Device) Geometry(systems []GeometrySystem, opts GeometryOptions) ([]Geo
 // unsafe union.
 func binaryPutU32(b []byte, v uint32)  { *(*uint32)(unsafe.Pointer(&b[0])) = v }
 func binaryPutF32(b []byte, v float32) { *(*float32)(unsafe.Pointer(&b[0])) = v }
-
-// edgeSagitta is the float64 twin of the WGSL helper, used by the tests.
-func edgeSagitta(curvature, semiDiam float64) float64 {
-	if curvature == 0 || semiDiam <= 0 {
-		return 0
-	}
-	R := 1 / curvature
-	absR := math.Abs(R)
-	if semiDiam >= absR {
-		return 0
-	}
-	return R - math.Copysign(math.Sqrt(absR*absR-semiDiam*semiDiam), R)
-}
