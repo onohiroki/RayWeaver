@@ -22,7 +22,30 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> surf: array<vec4<f32>>;
-@group(0) @binding(2) var<storage, read_write> out: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> stop: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read_write> out: array<vec4<f32>>;
+
+// pupilBackward undoes the transfer and refraction of one surface, walking from
+// the stop towards the object space: the same recursion internal/paraxial uses
+// to place the entrance pupil.
+fn pupilBackward(i: u32, kk: u32, S: u32, py: ptr<function, f32>, pu: ptr<function, f32>) {
+    let s = surf[i * S + kk];
+    *py = *py - s.y * (*pu);
+    var nBefore = s.z;
+    var nAfter: f32 = 1.0;
+    if (kk > 0u) {
+        nAfter = surf[i * S + (kk - 1u)].z;
+    }
+    if (s.w > 0.5) {
+        nAfter = -nBefore;
+    }
+    if (s.x != 0.0) {
+        let phi = (nAfter - nBefore) / s.x;
+        *pu = (nBefore * (*pu) - (*py) * phi) / nAfter;
+    } else if (s.w < 0.5) {
+        *pu = nBefore * (*pu) / nAfter;
+    }
+}
 
 fn finite(v: f32) -> bool {
     // WGSL has no isFinite: NaN fails the self-comparison and infinity fails
@@ -82,6 +105,30 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         nPrev = nAfter;
     }
 
+    // Entrance pupil: the stop is the aperture, so its image through the front
+    // group is the entrance pupil. Two backward traces give its position and
+    // the radius of the ray that grazes the stop rim.
+    var epd: f32 = 0.0;
+    var pupilZ: f32 = 0.0;
+    let stopIdx = i32(stop[i].x);
+    let stopR = stop[i].y;
+    if (stopIdx > 0 && stopR > 0.0) {
+        var py: f32 = 0.0;
+        var pu: f32 = 1.0;
+        for (var kk: i32 = stopIdx - 1; kk >= 0; kk = kk - 1) {
+            pupilBackward(i, u32(kk), S, &py, &pu);
+        }
+        if (abs(pu) > 1e-15) {
+            pupilZ = -py / pu;
+            var qy: f32 = stopR;
+            var qu: f32 = 0.0;
+            for (var kk: i32 = stopIdx - 1; kk >= 0; kk = kk - 1) {
+                pupilBackward(i, u32(kk), S, &qy, &qu);
+            }
+            epd = 2.0 * abs(qy + qu * pupilZ);
+        }
+    }
+
     var efl: f32 = 0.0;
     var bfd: f32 = 0.0;
     var status: f32 = 1.0;
@@ -98,7 +145,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         status = 0.0;
     }
-    out[i] = vec4<f32>(efl, bfd, track, status);
+    out[2u * i] = vec4<f32>(efl, bfd, track, status);
+    out[2u * i + 1u] = vec4<f32>(epd, pupilZ, 0.0, 0.0);
 }
 `
 
@@ -112,20 +160,32 @@ type ParaxialSurface struct {
 	Reflect   bool
 }
 
+// ParaxialSystem is one prescription: its surfaces and, when the document has a
+// physical stop, the stop surface's index and semi-diameter. Stop < 0 (or a
+// zero radius) leaves the entrance pupil unmeasured, which is what a virtual
+// pupil document expects.
+type ParaxialSystem struct {
+	Surfaces   []ParaxialSurface
+	Stop       int
+	StopRadius float64
+}
+
 // ParaxialOutput is one system's paraxial state. Valid is false when the trace
 // produced no finite focal length (a non-converging or degenerate system).
 type ParaxialOutput struct {
-	EFL   float64
-	BFD   float64
-	Track float64
-	Valid bool
+	EFL    float64
+	BFD    float64
+	Track  float64
+	EPD    float64
+	PupilZ float64
+	Valid  bool
 }
 
 // Paraxial traces a batch of systems of equal surface count on the device and
 // returns one result per system. It is the first kernel of the GPU path and its
 // only job is to show that the optical arithmetic survives f32: the caller
 // compares it against internal/paraxial before trusting any later stage.
-func (d *Device) Paraxial(systems [][]ParaxialSurface) ([]ParaxialOutput, error) {
+func (d *Device) Paraxial(systems []ParaxialSystem) ([]ParaxialOutput, error) {
 	if d == nil || d.device == nil {
 		return nil, fmt.Errorf("paraxial: no GPU device (the CPU path has no kernel)")
 	}
@@ -133,32 +193,36 @@ func (d *Device) Paraxial(systems [][]ParaxialSurface) ([]ParaxialOutput, error)
 	if n == 0 {
 		return nil, nil
 	}
-	s := len(systems[0])
+	s := len(systems[0].Surfaces)
 	if s == 0 {
 		return nil, fmt.Errorf("paraxial: empty system")
 	}
 	for i := range systems {
-		if len(systems[i]) != s {
-			return nil, fmt.Errorf("paraxial: system %d has %d surfaces, want %d", i, len(systems[i]), s)
+		if len(systems[i].Surfaces) != s {
+			return nil, fmt.Errorf("paraxial: system %d has %d surfaces, want %d", i, len(systems[i].Surfaces), s)
 		}
 	}
 
 	surfData := make([]float32, n*s*4)
+	stopData := make([]float32, n*4)
 	for i := range systems {
-		for k := range systems[i] {
+		for k := range systems[i].Surfaces {
 			o := (i*s + k) * 4
-			surfData[o] = float32(systems[i][k].Radius)
-			surfData[o+1] = float32(systems[i][k].Thickness)
-			surfData[o+2] = float32(systems[i][k].Index)
-			if systems[i][k].Reflect {
+			surfData[o] = float32(systems[i].Surfaces[k].Radius)
+			surfData[o+1] = float32(systems[i].Surfaces[k].Thickness)
+			surfData[o+2] = float32(systems[i].Surfaces[k].Index)
+			if systems[i].Surfaces[k].Reflect {
 				surfData[o+3] = 1
 			}
 		}
+		stopData[i*4] = float32(systems[i].Stop)
+		stopData[i*4+1] = float32(systems[i].StopRadius)
 	}
 
 	dev := d.device
 	surfBytes := uint64(len(surfData) * 4)
-	outBytes := uint64(n * 16)
+	stopBytes := uint64(len(stopData) * 4)
+	outBytes := uint64(n * 32)
 
 	surfBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "paraxial-surfaces", Size: surfBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
 	if err != nil {
@@ -180,11 +244,19 @@ func (d *Device) Paraxial(systems [][]ParaxialSurface) ([]ParaxialOutput, error)
 		return nil, err
 	}
 	defer paramsBuf.Release()
+	stopBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "paraxial-stop", Size: stopBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer stopBuf.Release()
 
 	upload := func(buf *wgpu.Buffer, v any, size uint64) error {
 		return dev.Queue().WriteBuffer(buf, 0, unsafeBytes(v, size))
 	}
 	if err := upload(surfBuf, surfData, surfBytes); err != nil {
+		return nil, err
+	}
+	if err := upload(stopBuf, stopData, stopBytes); err != nil {
 		return nil, err
 	}
 	params := []uint32{uint32(n), uint32(s), 0, 0}
@@ -200,7 +272,8 @@ func (d *Device) Paraxial(systems [][]ParaxialSurface) ([]ParaxialOutput, error)
 	layout, err := dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{Entries: []gputypes.BindGroupLayoutEntry{
 		{Binding: 0, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform}},
 		{Binding: 1, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
-		{Binding: 2, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
+		{Binding: 2, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
+		{Binding: 3, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
 	}})
 	if err != nil {
 		return nil, err
@@ -219,7 +292,8 @@ func (d *Device) Paraxial(systems [][]ParaxialSurface) ([]ParaxialOutput, error)
 	bg, err := dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: layout, Entries: []wgpu.BindGroupEntry{
 		{Binding: 0, Buffer: paramsBuf, Size: 16},
 		{Binding: 1, Buffer: surfBuf, Size: surfBytes},
-		{Binding: 2, Buffer: outBuf, Size: outBytes},
+		{Binding: 2, Buffer: stopBuf, Size: stopBytes},
+		{Binding: 3, Buffer: outBuf, Size: outBytes},
 	}})
 	if err != nil {
 		return nil, err
@@ -256,14 +330,16 @@ func (d *Device) Paraxial(systems [][]ParaxialSurface) ([]ParaxialOutput, error)
 	if err != nil {
 		return nil, err
 	}
-	raw := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), n*4)
+	raw := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), n*8)
 	res := make([]ParaxialOutput, n)
 	for i := range res {
 		res[i] = ParaxialOutput{
-			EFL:   float64(raw[i*4]),
-			BFD:   float64(raw[i*4+1]),
-			Track: float64(raw[i*4+2]),
-			Valid: raw[i*4+3] > 0.5 && !math.IsNaN(float64(raw[i*4])),
+			EFL:    float64(raw[i*8]),
+			BFD:    float64(raw[i*8+1]),
+			Track:  float64(raw[i*8+2]),
+			EPD:    float64(raw[i*8+4]),
+			PupilZ: float64(raw[i*8+5]),
+			Valid:  raw[i*8+3] > 0.5 && !math.IsNaN(float64(raw[i*8])),
 		}
 	}
 	return res, nil

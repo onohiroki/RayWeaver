@@ -6,15 +6,17 @@ import (
 	"testing"
 )
 
-// referenceParaxial mirrors internal/paraxial.traceForward in float64: the
-// kernel is only useful if its f32 arithmetic stays inside the gate tolerance,
-// and this is the yardstick.
-func referenceParaxial(surfaces []ParaxialSurface) (efl, bfd, track float64, ok bool) {
+// referenceParaxial mirrors internal/paraxial in float64: the marginal trace
+// for EFL, back focus and track, and the backward pupil trace for the entrance
+// pupil. It is the yardstick for the kernel.
+func referenceParaxial(sys ParaxialSystem) ParaxialOutput {
+	var out ParaxialOutput
+	surfaces := sys.Surfaces
 	y, u := 1.0, 0.0
 	nPrev := 1.0
 	lastU, lastN := 0.0, 1.0
 	bflY, bflU := 1.0, 0.0
-	have := false
+	haveBFL := false
 	for k := range surfaces {
 		s := surfaces[k]
 		nAfter := s.Index
@@ -30,31 +32,58 @@ func referenceParaxial(surfaces []ParaxialSurface) (efl, bfd, track float64, ok 
 		lastU, lastN = u, nAfter
 		if s.Radius != 0 || s.Thickness != 0 {
 			bflY, bflU = y, u
-			have = true
+			haveBFL = true
 		}
 		if k+1 < len(surfaces) {
 			y += s.Thickness * u
-			track += s.Thickness
+			out.Track += s.Thickness
 		}
 		nPrev = nAfter
 	}
+	backward := func(stop int, y0, u0 float64) (float64, float64) {
+		py, pu := y0, u0
+		for k := stop - 1; k >= 0; k-- {
+			s := surfaces[k]
+			py -= s.Thickness * pu
+			nBefore := s.Index
+			nAfter := 1.0
+			if k > 0 {
+				nAfter = surfaces[k-1].Index
+			}
+			if s.Reflect {
+				nAfter = -nBefore
+			}
+			if s.Radius != 0 {
+				pu = (nBefore*pu - py*((nAfter-nBefore)/s.Radius)) / nAfter
+			} else if !s.Reflect {
+				pu = nBefore * pu / nAfter
+			}
+		}
+		return py, pu
+	}
+	if sys.Stop > 0 && sys.StopRadius > 0 {
+		py, pu := backward(sys.Stop, 0, 1)
+		if math.Abs(pu) > 1e-15 {
+			out.PupilZ = -py / pu
+			qy, qu := backward(sys.Stop, sys.StopRadius, 0)
+			out.EPD = 2 * math.Abs(qy+qu*out.PupilZ)
+		}
+	}
 	if math.Abs(lastU) <= 1e-15 {
-		return 0, 0, track, false
+		return out
 	}
-	efl = -1 / (lastN * lastU)
-	if !have || math.Abs(bflU) <= 1e-15 {
-		return efl, 0, track, false
+	out.EFL = -1 / (lastN * lastU)
+	if !haveBFL || math.Abs(bflU) <= 1e-15 {
+		return out
 	}
-	bfd = -bflY / bflU
-	if math.IsNaN(efl) || math.IsInf(efl, 0) || math.IsNaN(bfd) || math.IsInf(bfd, 0) {
-		return 0, 0, track, false
-	}
-	return efl, bfd, track, true
+	out.BFD = -bflY / bflU
+	out.Valid = !math.IsNaN(out.EFL) && !math.IsInf(out.EFL, 0) && !math.IsNaN(out.BFD) && !math.IsInf(out.BFD, 0)
+	return out
 }
 
-func randomSystem(rng *rand.Rand, n int) []ParaxialSurface {
-	out := make([]ParaxialSurface, n)
-	for k := range out {
+func randomSystem(rng *rand.Rand, n int) ParaxialSystem {
+	surfaces := make([]ParaxialSurface, n)
+	for k := range surfaces {
 		var R float64
 		switch rng.Intn(4) {
 		case 0:
@@ -78,14 +107,14 @@ func randomSystem(rng *rand.Rand, n int) []ParaxialSurface {
 		if k == n-1 {
 			t = 0
 		}
-		out[k] = ParaxialSurface{Radius: R, Thickness: t, Index: idx}
+		surfaces[k] = ParaxialSurface{Radius: R, Thickness: t, Index: idx}
 	}
-	return out
+	stop := 1 + rng.Intn(n-3)
+	return ParaxialSystem{Surfaces: surfaces, Stop: stop, StopRadius: 1 + rng.Float64()*8}
 }
 
 // TestParaxialKernelMatchesCPU pins the kernel's arithmetic against the float64
-// reference. It skips when no hardware adapter exists (the CPU path has no
-// kernel to test).
+// reference. It skips when no hardware adapter exists.
 func TestParaxialKernelMatchesCPU(t *testing.T) {
 	dev, err := Open(ModeGPU, false)
 	if err != nil {
@@ -95,12 +124,11 @@ func TestParaxialKernelMatchesCPU(t *testing.T) {
 
 	rng := rand.New(rand.NewSource(7))
 	const batches, n = 32, 14
-	systems := make([][]ParaxialSurface, batches)
+	systems := make([]ParaxialSystem, batches)
 	refs := make([]ParaxialOutput, batches)
 	for i := range systems {
 		systems[i] = randomSystem(rng, n)
-		efl, bfd, track, ok := referenceParaxial(systems[i])
-		refs[i] = ParaxialOutput{EFL: efl, BFD: bfd, Track: track, Valid: ok}
+		refs[i] = referenceParaxial(systems[i])
 	}
 
 	got, err := dev.Paraxial(systems)
@@ -111,35 +139,27 @@ func TestParaxialKernelMatchesCPU(t *testing.T) {
 		t.Fatalf("got %d results, want %d", len(got), len(systems))
 	}
 
-	var worstEFL, worstBFD, worstTrack float64
+	var worstEFL, worstBFD, worstTrack, worstEPD float64
 	for i := range got {
 		if got[i].Valid != refs[i].Valid {
 			t.Fatalf("system %d: valid = %v, want %v (efl gpu %g cpu %g)", i, got[i].Valid, refs[i].Valid, got[i].EFL, refs[i].EFL)
 		}
-		if !refs[i].Valid {
-			continue
+		rel := func(a, b float64) float64 {
+			return math.Abs(a-b) / math.Max(math.Abs(b), 1e-9)
 		}
-		if rel := math.Abs(got[i].EFL-refs[i].EFL) / math.Max(math.Abs(refs[i].EFL), 1e-9); rel > worstEFL {
-			worstEFL = rel
-		}
-		if rel := math.Abs(got[i].BFD-refs[i].BFD) / math.Max(math.Abs(refs[i].BFD), 1e-9); rel > worstBFD {
-			worstBFD = rel
-		}
-		if rel := math.Abs(got[i].Track-refs[i].Track) / math.Max(math.Abs(refs[i].Track), 1e-9); rel > worstTrack {
-			worstTrack = rel
-		}
+		worstEFL = math.Max(worstEFL, rel(got[i].EFL, refs[i].EFL))
+		worstBFD = math.Max(worstBFD, rel(got[i].BFD, refs[i].BFD))
+		worstTrack = math.Max(worstTrack, rel(got[i].Track, refs[i].Track))
+		worstEPD = math.Max(worstEPD, rel(got[i].EPD, refs[i].EPD))
 	}
-	t.Logf("f32 vs f64 worst relative error: EFL %.2e  BFD %.2e  Track %.2e", worstEFL, worstBFD, worstTrack)
-	// The gates read EFL to 5% and the edge to 0.1 mm; 1e-4 keeps the kernel a
-	// screening stage rather than a decision.
-	if worstEFL > 1e-4 || worstBFD > 1e-4 || worstTrack > 1e-4 {
-		t.Fatalf("kernel error too large: EFL %.2e BFD %.2e Track %.2e", worstEFL, worstBFD, worstTrack)
+	t.Logf("f32 vs f64 worst relative error: EFL %.2e  BFD %.2e  Track %.2e  EPD %.2e", worstEFL, worstBFD, worstTrack, worstEPD)
+	if worstEFL > 1e-4 || worstBFD > 1e-4 || worstTrack > 1e-4 || worstEPD > 1e-4 {
+		t.Fatalf("kernel error too large: EFL %.2e BFD %.2e Track %.2e EPD %.2e", worstEFL, worstBFD, worstTrack, worstEPD)
 	}
 }
 
 // BenchmarkParaxialBatch measures one batch end to end: buffers, pipeline,
-// dispatch and readback. The seed reuses a plan across batches, so this is an
-// upper bound on the per-batch cost, not the steady-state throughput.
+// dispatch and readback.
 func BenchmarkParaxialBatch(b *testing.B) {
 	dev, err := Open(ModeGPU, false)
 	if err != nil {
@@ -149,7 +169,7 @@ func BenchmarkParaxialBatch(b *testing.B) {
 
 	rng := rand.New(rand.NewSource(11))
 	const count, surfaces = 65536, 14
-	systems := make([][]ParaxialSurface, count)
+	systems := make([]ParaxialSystem, count)
 	for i := range systems {
 		systems[i] = randomSystem(rng, surfaces)
 	}
