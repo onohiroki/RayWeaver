@@ -330,9 +330,6 @@ func TestSeedResolveDefaults(t *testing.T) {
 	if sc.Cluster.Whitening == nil || !*sc.Cluster.Whitening {
 		t.Fatal("whitening is not enabled by default")
 	}
-	if sc.Cluster.PatternWeight != 0.5 {
-		t.Fatalf("pattern weight = %v, want 0.5", sc.Cluster.PatternWeight)
-	}
 }
 
 func TestSeedResolveCLIWins(t *testing.T) {

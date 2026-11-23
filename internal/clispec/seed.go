@@ -69,8 +69,6 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help:  "normalise every power dimension by its spread (default true; true|false)"},
 	{Name: "cluster-config", Kind: String, Role: RoleSetting, YAML: "optimization.seed.cluster.config",
 		Help: "config whose element powers form the fingerprint (default: the wide end)"},
-	{Name: "pattern-weight", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.cluster.pattern_weight",
-		Help: "distance added when the power sign patterns differ (default 0.5)"},
 	{Name: "workers", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.workers",
 		Help: "evaluation workers (default GOMAXPROCS)"},
 	{Name: "save", Kind: String, Role: RoleOutput,

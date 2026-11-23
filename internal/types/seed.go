@@ -150,9 +150,6 @@ type SeedClusterConfig struct {
 	// Config selects the config whose element powers form the fingerprint; the
 	// default is the wide end (smallest |EFL| target).
 	Config string `yaml:"config,omitempty"`
-	// PatternWeight is the distance added when two solutions have different
-	// element-power sign patterns (default 0.5).
-	PatternWeight float64 `yaml:"pattern_weight,omitempty"`
 }
 
 // SeedResult is the `seed_result` section appended by `rayweave seed`.
@@ -215,7 +212,6 @@ type SeedParams struct {
 	AllowSingleCluster   bool               `yaml:"allow_single_cluster"`
 	Whitening            bool               `yaml:"whitening"`
 	ClusterConfig        string             `yaml:"cluster_config"`
-	PatternWeight        float64            `yaml:"pattern_weight"`
 	Workers              int                `yaml:"workers"`
 }
 

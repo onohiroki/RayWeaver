@@ -1526,7 +1526,6 @@ Options:
                          (default true)
   --cluster-config ID    config whose element powers form the fingerprint
                          (default: the wide end, i.e. the smallest |EFL|)
-  --pattern-weight F     distance added when the sign patterns differ (default 0.5)
   --workers N            evaluation workers (default GOMAXPROCS)
   --save FILE            save every kept seed to FILE0.yaml, FILE1.yaml, ...
   --verbose              print a search summary to stderr

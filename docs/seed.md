@@ -20,7 +20,7 @@ rayweave seed [--samples N] [--top-n N] [--mode sobol|uniform|lhs]
               [--cluster true|false] [--min-cluster-size N] [--min-samples N]
               [--cluster-epsilon F] [--allow-single-cluster true|false]
               [--whitening true|false] [--cluster-config ID]
-              [--pattern-weight F] [--workers N] [--save FILE] [--verbose]
+              [--workers N] [--save FILE] [--verbose]
               [--glass-dir DIR] [--cpuprofile FILE] [--memprofile FILE]
               < zoom.yaml
 ```
@@ -90,7 +90,6 @@ optimization:
       allow_single_cluster: true
       whitening: true
       config: ""               # "" = the wide end (smallest |EFL|)
-      pattern_weight: 0.5
 cam:
   surfaces: [4, 12, 14]        # the airspaces the cam repairs
   targets:
@@ -273,10 +272,17 @@ close. The wide config is the one with the smallest |EFL| target (the tightest
 first-order constraint); `cluster.config` overrides it, and a document without
 EFL targets falls back to the widest field, then to the first config.
 
-The distance between two fingerprints is
+**The sign pattern is the first key.** The feasible set is split by the wide
+config's element-power pattern (e.g. `++--++`), and HDBSCAN runs inside each
+pattern group. A design whose elements change sign is a different structure by
+construction, so one dense blob of the base design's pattern cannot swallow
+every other family — which is what happened before the split, when a campaign
+of 16 x 100k draws reported a single family despite six distinct patterns.
+
+Inside a pattern group the distance between two fingerprints is
 
 ```
-d = sqrt( Σ_j ((p̂_a[j] − p̂_b[j]) / scale_j)² + w² · [pattern_a ≠ pattern_b] )
+d = sqrt( Σ_j ((p̂_a[j] − p̂_b[j]) / scale_j)² )
 ```
 
 - `p̂` is the normalised element-power vector, so a layout and its uniformly
@@ -284,8 +290,10 @@ d = sqrt( Σ_j ((p̂_a[j] − p̂_b[j]) / scale_j)² + w² · [pattern_a ≠ pat
 - `scale_j` is the population standard deviation of that element power across
   the feasible set (`whitening: true`, the default), so one high-power element
   cannot dominate every distance.
-- `w` is `cluster.pattern_weight` (default 0.5): a sign-pattern difference is a
-  different first-order valley even when the magnitudes are small.
+
+A pattern group with fewer than three members is reported as one family of its
+own size: a rare structure is a family, not noise. Families are numbered by
+their best member (the pool is best-first), so family 0 is the best family.
 
 HDBSCAN (`internal/cluster`) is density-based, so the number of families does
 not have to be declared and families separated by an empty region stay
@@ -372,7 +380,6 @@ seed_result:
     allow_single_cluster: true
     whitening: true
     cluster_config: wide
-    pattern_weight: 0.5
     workers: 10
   clusters:
     - id: 0

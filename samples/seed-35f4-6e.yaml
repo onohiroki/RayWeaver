@@ -279,7 +279,6 @@ optimization:
             tolerance: 0.05
         cluster:
             enabled: true
-            pattern_weight: 5
         efl_tolerance: 0.05
         epd_tolerance: 0.03
         max_track: 120

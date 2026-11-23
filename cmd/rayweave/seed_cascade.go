@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"math"
+
+	"github.com/hiroki/rayweaver/internal/cluster"
 	"sort"
 
 	"github.com/hiroki/rayweaver/internal/constraint"
@@ -249,4 +251,81 @@ func fanClipReason(tr types.RayResult) string {
 		return fmt.Sprintf("clip@%d", sid)
 	}
 	return "clip"
+}
+
+// clusterByPattern splits the feasible set by element-power pattern first, then
+// runs HDBSCAN inside each pattern group. Two designs whose elements change
+// sign are different structures by construction, so one dense blob of the base
+// design's pattern must not swallow every other family; designs that share a
+// pattern are still separated by their element powers. Groups are ordered by
+// their best member (the pool is best-first), so family ids follow the ranking.
+func clusterByPattern(items []seed.Candidate, cfg cluster.Config, scaled [][]float64) cluster.Result {
+	groups := make(map[string][]int, 8)
+	var order []string
+	for i := range items {
+		p := items[i].Pattern
+		if _, ok := groups[p]; !ok {
+			order = append(order, p)
+		}
+		groups[p] = append(groups[p], i)
+	}
+	labels := make([]int, len(items))
+	for i := range labels {
+		labels[i] = -1
+	}
+	var sizes []int
+	var stability []float64
+	distance := func(a, b []float64) float64 {
+		n := len(a)
+		if len(b) < n {
+			n = len(b)
+		}
+		sum := 0.0
+		for k := 0; k < n; k++ {
+			d := a[k] - b[k]
+			sum += d * d
+		}
+		return math.Sqrt(sum)
+	}
+	for _, pattern := range order {
+		members := groups[pattern]
+		if len(members) < 3 {
+			// Too few to cluster: the pattern itself is the family, so a rare
+			// structure still counts as one instead of disappearing as noise.
+			id := len(sizes)
+			sizes = append(sizes, len(members))
+			stability = append(stability, 0)
+			for _, i := range members {
+				labels[i] = id
+			}
+			continue
+		}
+		sub := cfg
+		if sub.MinClusterSize > len(members) {
+			sub.MinClusterSize = len(members)
+		}
+		if sub.MinSamples > len(members) {
+			sub.MinSamples = len(members)
+		}
+		local := func(a, b int) float64 {
+			return distance(scaled[members[a]], scaled[members[b]])
+		}
+		res := cluster.Run(len(members), local, sub)
+		remap := make(map[int]int, len(res.Sizes))
+		for li, l := range res.Labels {
+			if l < 0 {
+				continue
+			}
+			id, ok := remap[l]
+			if !ok {
+				id = len(sizes)
+				remap[l] = id
+				sizes = append(sizes, 0)
+				stability = append(stability, res.Stability[l])
+			}
+			labels[members[li]] = id
+			sizes[id]++
+		}
+	}
+	return cluster.Result{Labels: labels, Sizes: sizes, Stability: stability}
 }

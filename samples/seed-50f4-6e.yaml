@@ -75,7 +75,6 @@ optimization:
     min_edge: 0.3
     cluster:
       enabled: true
-      pattern_weight: 5.0
   variables:
     - {name: c1, target: {type: surface, id: 1, param: curvature}, min: 0.008, max: 0.025, active: true}
     - {name: c2, target: {type: surface, id: 2, param: curvature}, min: -0.006, max: 0.002, active: true}

@@ -39,7 +39,6 @@ optimization:
     min_edge: 0.1
     cluster:
       enabled: true
-      pattern_weight: 0.5
   variables:
     - name: s1_curvature
       target: {type: surface, id: 1, param: curvature}

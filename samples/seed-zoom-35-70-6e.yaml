@@ -452,7 +452,6 @@ optimization:
   seed:
     cluster:
       enabled: true
-      pattern_weight: 2
     efl_tolerance: 0.05
     efl_tolerance_by_config:
       tele: 0.0714

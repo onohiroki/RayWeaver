@@ -659,7 +659,6 @@ func runSeed(data []byte) {
 	var clusterResult cluster.Result
 	clusterEnabled := sc.Cluster.Enabled == nil || *sc.Cluster.Enabled
 	if clusterEnabled && len(items) > 0 {
-		patternWeight := sc.Cluster.PatternWeight
 		// Pre-divide by the whitening scale once: the MST evaluates O(n^2)
 		// distances, so a per-call division and Descriptor allocation would
 		// dominate a large feasible set.
@@ -675,23 +674,7 @@ func runSeed(data []byte) {
 			}
 			scaled[i] = row
 		}
-		dist := func(i, j int) float64 {
-			a, b := scaled[i], scaled[j]
-			n := len(a)
-			if len(b) < n {
-				n = len(b)
-			}
-			sum := 0.0
-			for k := 0; k < n; k++ {
-				d := a[k] - b[k]
-				sum += d * d
-			}
-			if patternWeight > 0 && items[i].Pattern != items[j].Pattern {
-				sum += patternWeight * patternWeight
-			}
-			return math.Sqrt(sum)
-		}
-		clusterResult = cluster.Run(len(items), dist, clusterCfg)
+		clusterResult = clusterByPattern(items, clusterCfg, scaled)
 		copy(labels, clusterResult.Labels)
 	}
 
@@ -1897,7 +1880,6 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	cc.MinClusterSize = seedInt(o, "min-cluster-size", cc.MinClusterSize, 0)
 	cc.MinSamples = seedInt(o, "min-samples", cc.MinSamples, 0)
 	cc.Epsilon = seedFloat(o, "cluster-epsilon", cc.Epsilon, 0)
-	cc.PatternWeight = seedFloat(o, "pattern-weight", cc.PatternWeight, 0.5)
 	cc.Config = seedString(o, "cluster-config", cc.Config, "")
 	return sc
 }
@@ -2010,9 +1992,6 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if sc.Cluster.MinClusterSize < 0 || sc.Cluster.MinSamples < 0 {
 		return fmt.Errorf("cluster sizes must not be negative")
 	}
-	if sc.Cluster.PatternWeight < 0 {
-		return fmt.Errorf("--pattern-weight must not be negative (got %v)", sc.Cluster.PatternWeight)
-	}
 	if sc.Cluster.Epsilon < 0 {
 		return fmt.Errorf("--cluster-epsilon must not be negative (got %v)", sc.Cluster.Epsilon)
 	}
@@ -2062,7 +2041,6 @@ func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedP
 		p.ClusterEpsilon = sc.Cluster.Epsilon
 		p.AllowSingleCluster = sc.Cluster.AllowSingleCluster != nil && *sc.Cluster.AllowSingleCluster
 		p.Whitening = sc.Cluster.Whitening != nil && *sc.Cluster.Whitening
-		p.PatternWeight = sc.Cluster.PatternWeight
 	}
 	return p
 }
