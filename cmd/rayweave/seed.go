@@ -1193,7 +1193,11 @@ func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, 
 				// later stages), and the device screen rejects a grid whose path
 				// itself breaks.
 				if r.SpotStats == nil {
-					continue
+					// No image point at all: the field was lost, so the sample
+					// cannot image it. Rejecting it is the CPU counterpart of the
+					// device's zero-surviving rejection; scoring the empty grid as
+					// zero would rank the worst samples best.
+					return seedSampleResult{stage: 2, reason: fmt.Sprintf("rays:%s/%d", e.cfg.ID, fi), violation: 5}
 				}
 				spot := r.SpotStats.RMS_R
 				if math.IsNaN(spot) || math.IsInf(spot, 0) {
@@ -1368,6 +1372,16 @@ func seedPupilVarIndex(oc *types.OptimizationConfig, vars []dls.VariableInfo) in
 		lv := &oc.LocalVariables[i]
 		if isPupil(lv.Target.Type, lv.Target.Param) {
 			names[lv.Name] = true
+		}
+	}
+	// A single-config document declares its variables in `variables`, not in
+	// `local_variables`; the evaluator samples them the same way, so the pupil
+	// variable must be found here too or the write-back leaves the sampled plane
+	// out of the saved document.
+	for i := range oc.Variables {
+		v := &oc.Variables[i]
+		if isPupil(v.Target.Type, v.Target.Param) {
+			names[v.Name] = true
 		}
 	}
 	for i := range vars {

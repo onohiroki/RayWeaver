@@ -137,7 +137,7 @@ its declared bounds), for exploring around a known layout.
    | paraxial \|EFL\| within `efl_tolerance` (or its per-config override) | `efl:<config>` |
    | paraxial EPD within `epd_tolerance` of the target | `epd:<config>` |
    | total track ≤ `max_track` | `track:<config>` |
-   | at least half of a field's grid reaches the image plane | `rays:<config>/<field>` (device) / `fan:<config>/<field>:<why>` |
+   | a field keeps no grid ray (the sample cannot image it) | `rays:<config>/<field>` (device: `gpu:rays:…`) / `fan:<config>/<field>:<why>` |
    | a field whose pupil grid is empty | `field_unreachable:<config>` |
    | no NaN/Inf | `numerical:<config>` |
 
@@ -247,12 +247,13 @@ and its results are not the reference. The rules are asymmetric on purpose — a
 mode that names a device fails when that device is unavailable, `auto` falls
 back to the CPU because it did not ask for one.
 
-The effective device is written back into `optimization.seed.device` (`cpu`,
-`metal`, `vulkan`, `dx12`, `gl` or `software`), so a document records what
-actually ran. A run never switches device mid-flight: the CPU and the GPU
-disagree at gate boundaries (f32 against f64), and a mixed run would not be
-reproducible from the same `scramble`. A device lost during a run is an error;
-re-run with `--device cpu`.
+The requested mode is written back into `optimization.seed.device`, and the
+effective device and adapter are reported in `seed_result.params.device` /
+`adapter` (`cpu`, `metal`, `vulkan`, `dx12`, `gl` or `software`), so a document
+records what actually ran. A run never switches device mid-flight: the CPU and
+the GPU disagree at gate boundaries (f32 against f64), and a mixed run would not
+be reproducible from the same `scramble`. A device lost during a run is an
+error; re-run with `--device cpu`.
 
 Four kernels are implemented in `internal/seedgpu` and validated against the CPU
 reference:
@@ -433,11 +434,13 @@ When `chief.pupil_model` declares a virtual entrance pupil, the seed samples
 
 and traces every config with its own diameter (`diameter_by_config`). The
 entrance pupil then fixes the beam by construction: the EPD gate and the stop
-repair are skipped, and the physical stop may be left as a plain aperture.
-Define the fields by `image_height` rather than `angle_deg` in this mode: with a
-pinned pupil the traced image height of a fixed angle moves with the pupil
-position (tens of millimetres), while an image-height field solves the angle and
-keeps the image circle.
+repair are skipped, and the physical stop may be left as a plain aperture. The
+sampled position is written back into `chief.pupil_model.axial_position` for the
+best seed (and for every `--save` file), so the saved document describes the
+lens that was scored. Define the fields by `image_height` rather than
+`angle_deg` in this mode: with a pinned pupil the traced image height of a fixed
+angle moves with the pupil position (tens of millimetres), while an image-height
+field solves the angle and keeps the image circle.
 
 ## Apertures are not a gate
 
@@ -451,8 +454,10 @@ What that changes:
 - **The grid never clips.** The device trace applies no diameter at all, so a
   ray is lost only when the prescription itself cannot carry it (a miss, total
   internal reflection). The row `rays:<config>/<field>` in the gate table is
-  that path check, not an aperture check: half a grid gone means the element
-  cannot take the beam, not that a rim is small.
+  that path check, not an aperture check: a grid that keeps no ray means the
+  element cannot take the beam at all, not that a rim is small. A field that
+  keeps at least one ray is scored on the rays that got through, weighted by the
+  fraction that did not (the device), or on the CPU's chief grid (the CPU).
 - **The glass edge is judged at the beam footprint.** The trace reports the
   largest height the grid reaches at every surface; the edge of an element is
   `centre_thickness + sag(back, h) − sag(front, h)` at the wider of its two

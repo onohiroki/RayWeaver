@@ -152,6 +152,64 @@ func TestSeedEndToEnd(t *testing.T) {
 	}
 }
 
+// seedPupilSmokeYAML is a single-config document whose pupil plane is a
+// variable in `optimization.variables` (the single-config spelling), used to
+// check that the sampled plane reaches the output document.
+const seedPupilSmokeYAML = `glass_catalog:
+  entries:
+    - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}
+chief:
+  reference_surface: 3
+  reference_wavelength: 0.00058756
+  num_rays: 8
+  grid_type: polar
+  stop_surface: 2
+  pupil_model: {mode: virtual_entrance_pupil, axial_position: 0, diameter: 8}
+  fields:
+    - {angle: 0, weight: 1}
+    - {angle: 4, weight: 1}
+configs:
+  - id: nominal
+    active: true
+    weight: 1
+    fields:
+      - {id: 0, angle_deg: 0, weight: 1}
+      - {id: 1, angle_deg: 4, weight: 1}
+    wavelengths:
+      - {id: 0, value: 0.00058756, weight: 1}
+    surfaces:
+      - {id: 1, type: sphere, radius: 60, thickness: 5, material: N-BK7, diameter: 24}
+      - {id: 2, type: sphere, radius: -200, thickness: 4, material: N-BK7, diameter: 22}
+      - {id: 3, type: sphere, radius: 0, thickness: 40, material: AIR, diameter: 22}
+optimization:
+  variables:
+    - {name: s1_curvature, target: {type: surface, id: 1, param: curvature}, min: 0.008, max: 0.022, active: true}
+    - {name: ep, target: {type: pupil_model, param: axial_position}, min: -5, max: 5, active: true}
+`
+
+func TestSeedWritesBackTheSampledPupil(t *testing.T) {
+	out := runSeedForTest(t, seedPupilSmokeYAML, "--samples", "16", "--top-n", "2", "--coarse-rays", "8")
+	res := out.SeedResult
+	if res == nil || len(res.Candidates) == 0 {
+		t.Fatal("no kept candidate")
+	}
+	if out.Chief == nil || out.Chief.PupilModel == nil {
+		t.Fatal("output lost the pupil model")
+	}
+	want := math.NaN()
+	for _, v := range res.Candidates[0].Variables {
+		if v.Name == "ep" {
+			want = v.Value
+		}
+	}
+	if math.IsNaN(want) {
+		t.Fatal("best candidate does not report the pupil variable")
+	}
+	if got := out.Chief.PupilModel.AxialPosition; got != want {
+		t.Fatalf("written-back pupil = %v, want the sampled %v", got, want)
+	}
+}
+
 func TestSeedDeterministicAcrossWorkers(t *testing.T) {
 	a := runSeedForTest(t, seedSmokeYAML, "--samples", "48", "--top-n", "5", "--min-throughput", "0.5", "--workers", "1")
 	b := runSeedForTest(t, seedSmokeYAML, "--samples", "48", "--top-n", "5", "--min-throughput", "0.5", "--workers", "5")
