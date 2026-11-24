@@ -69,22 +69,24 @@ fn intersectSphere(o: vec3<f32>, d: vec3<f32>, z: f32, R: f32) -> f32 {
     }
     let sq = sqrt(disc);
     let t1 = -b - sq;
-    if (t1 > 1e-9) {
-        return t1;
-    }
-    if (abs(t1) <= 1e-9) {
-        return t1;
-    }
     let t2 = -b + sq;
-    if (t2 > 1e-9) {
-        return t2;
+    // The optical surface is the sphere's cap around the vertex, so the root is
+    // the one whose hit lies closest to the vertex plane — the smaller t for a
+    // convex surface, the larger one for a concave surface. The smallest
+    // positive t lands on the far side of a concave sphere, 2|R| away.
+    var best: f32 = -1.0;
+    var bestZ: f32 = 1e30;
+    if (t1 >= -1e-9) {
+        best = t1;
+        bestZ = abs(o.z + t1 * d.z - z);
     }
-    // A coincident surface: the ray is already on the next sphere at its
-    // vertex, where the near root is t≈0 (convex) or the far one is (concave).
-    if (abs(t2) <= 1e-9) {
-        return t2;
+    if (t2 >= -1e-9) {
+        let z2 = abs(o.z + t2 * d.z - z);
+        if (best < 0.0 || z2 < bestZ) {
+            best = t2;
+        }
     }
-    return -1.0;
+    return best;
 }
 
 // Hit is one ray's outcome: its height at the image plane, or ok = false when the

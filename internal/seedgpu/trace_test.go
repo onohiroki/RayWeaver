@@ -38,18 +38,21 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 				}
 				sq := math.Sqrt(disc)
 				t1, t2 := -b-sq, -b+sq
-				switch {
-				case t1 > 1e-9:
-					t = t1
-				case math.Abs(t1) <= 1e-9:
-					t = t1
-				case t2 > 1e-9:
-					t = t2
-				case math.Abs(t2) <= 1e-9:
-					t = t2
-				default:
+				// The cap around the vertex: the root closest to the vertex
+				// plane (see raymath.IntersectSphere).
+				best, bestZ, found := 0.0, 0.0, false
+				if t1 >= -1e-9 {
+					best, bestZ, found = t1, math.Abs(o[2]+t1*d[2]-z), true
+				}
+				if t2 >= -1e-9 {
+					if z2 := math.Abs(o[2] + t2*d[2] - z); !found || z2 < bestZ {
+						best, found = t2, true
+					}
+				}
+				if !found {
 					return [2]float64{}, hs, false
 				}
+				t = best
 			}
 			if t < 0 {
 				return [2]float64{}, hs, false
