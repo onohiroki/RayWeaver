@@ -12,6 +12,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// zoomFixture is the 35-70 mm six-element zoom every kernel is compared on.
+// It is the sample document's own geometry, kept here so the kernel tests do not
+// depend on the sample directory.
+const zoomFixture = "testdata/seed-zoom-35-70-6e.yaml"
+
 // loadGeometrySystem reads one config into the flat geometry form, plus the
 // matching types.Surface slice for the CPU reference.
 func loadGeometrySystem(t testing.TB, path string, config int, edgeIDs []int) (GeometrySystem, []types.Surface) {
@@ -96,7 +101,7 @@ func TestGeometryKernelMatchesConstraint(t *testing.T) {
 	}
 	defer dev.Close()
 
-	path := "../../samples/seed-zoom-35-70-6e.yaml"
+	path := zoomFixture
 	base, cpuSurfaces := loadGeometrySystem(t, path, 0, []int{1, 3, 5, 8, 10, 12})
 	opts := GeometryOptions{MinGap: 0.2, MaxGap: 25, MinEdge: 0.3}
 
@@ -153,7 +158,7 @@ func BenchmarkGeometryBatch(b *testing.B) {
 	}
 	defer dev.Close()
 
-	path := "../../samples/seed-zoom-35-70-6e.yaml"
+	path := zoomFixture
 	base, _ := loadGeometrySystem(b, path, 0, []int{1, 3, 5, 8, 10, 12})
 	const count = 65536
 	systems := make([]GeometrySystem, count)

@@ -4,7 +4,6 @@ import (
 	"math"
 	"math/rand"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/cam"
@@ -25,7 +24,7 @@ func TestCamKernelConvergesLikeCPU(t *testing.T) {
 	}
 	defer dev.Close()
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "samples", "seed-zoom-35-70-6e.yaml"))
+	raw, err := os.ReadFile(zoomFixture)
 	if err != nil {
 		t.Fatal(err)
 	}

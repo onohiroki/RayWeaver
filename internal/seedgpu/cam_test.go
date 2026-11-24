@@ -3,7 +3,6 @@ package seedgpu
 import (
 	"math"
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -63,7 +62,7 @@ func TestCamKernelSolvesTheRealZoom(t *testing.T) {
 	}
 	defer dev.Close()
 
-	path := filepath.Join("..", "..", "samples", "seed-zoom-35-70-6e.yaml")
+	path := zoomFixture
 	camIDs := []int{4, 6, 7, 9, 11, 13}
 	sys := loadZoomSystem(t, path, 0, 35, camIDs)
 
@@ -114,7 +113,7 @@ func TestCamKernelRespectsBounds(t *testing.T) {
 	}
 	defer dev.Close()
 
-	path := filepath.Join("..", "..", "samples", "seed-zoom-35-70-6e.yaml")
+	path := zoomFixture
 	sys := loadZoomSystem(t, path, 0, 1, []int{4, 6, 7, 9, 11, 13}) // 1 mm EFL is unreachable
 
 	got, err := dev.Cam([]CamSystem{sys}, CamOptions{
@@ -146,7 +145,7 @@ func BenchmarkCamBatch(b *testing.B) {
 	}
 	defer dev.Close()
 
-	path := filepath.Join("..", "..", "samples", "seed-zoom-35-70-6e.yaml")
+	path := zoomFixture
 	base := loadZoomSystem(&testing.T{}, path, 0, 35, []int{4, 6, 7, 9, 11, 13})
 
 	const count = 4096
@@ -187,7 +186,7 @@ func TestCamKernelBatchAndDeterminism(t *testing.T) {
 	}
 	defer dev.Close()
 
-	path := filepath.Join("..", "..", "samples", "seed-zoom-35-70-6e.yaml")
+	path := zoomFixture
 	base := loadZoomSystem(t, path, 0, 35, []int{4, 6, 7, 9, 11, 13})
 
 	const count = 128

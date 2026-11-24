@@ -21,26 +21,13 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `glass-color-demo.yaml` | The US2645157 Cooke triplet with the flint/crown glasses **swapped** (the negative element carries a crown, the positive one a flint), so the axial + lateral colour is obvious. Declares the colour merit explicitly (`longitudinal_color` + per-field `lateral_color`); the script adds the nd/vd glass variables with `--glass-variables` and pins the element powers with `--power-solve`, so a lower merit is a true glass rebalance. |
 | `multi-config-zoom.yaml` | 3-config zoom demo. Uses `entrance_pupil_diameter` **equality** constraints (now supported), `edge_thickness` with the `back_surface` field, and vignetting constraints. |
 | `multi-config-zoom-demo.bash` | Multi-config zoom under hard engineering gates: DLS with an EPD equality constraint (20 mm), a per-field vignetting floor (`VF ≥ 0.5`) and the on-axis spot-RMS merit. Prints before/after RMS + vignetting factor per config/field, EFL and EPD per config, and the ray-overlaid layouts; every config must pass all gates. |
-| `seed-demo.yaml` | Input of `seed-demo.bash`: the US2645157 triplet with four curvatures sampled across zero. The declared `efl` constraint is the seed's first-order gate, `back_focus_solve` keeps the image plane on the paraxial focus, and the curvature ranges span sign changes so the samples fall into two first-order families. Scores are pre-optimization (the seeds are starts for `optimize`/`escape`). |
-| `seed-demo.bash` | Sobol initial-solution search demo: samples 8000 variable vectors, prints the gate funnel, the detected families (size, best score, power pattern, spread) and the kept seeds, and saves one file per seed. `--clean` removes the result, the summary and the saved seeds. |
-| `seed-80f4.yaml` | Seed experiment input: 80 mm f/4 three-element full-frame lens, d line, BFD 20 mm, two fields (0° and 21.633 mm) and a three-ray fan per field. The max field uses half the pupil (`pupil_fraction: 0.5` + 0.5 vignetting compression). It carries the prime paraxial repair (curvature scale for EFL, stop-to-rear gap for BFD) and 10 sampled variables (6 curvatures, 3 airspaces, stop diameter). Used to measure the sampler/cluster on a prime before the focal-length series. |
-| `seed-50f4.yaml` / `seed-35f4.yaml` / `seed-28f4.yaml` | 3-element series variants of `seed-80f4.yaml`, scaled with `rayweave scale --efl 50/35/28` and with the fields reset to the 21.633 mm FF half-diagonal, the F4 EPD target (EFL/4) and the BFD 20 mm gate. Same 10 variables and fan score. |
-| `seed-50f4-6e.yaml` | 6-element series base: 50 mm f/4 double-Gauss (from `ai-agent-optical-design-50mm-f4-demo.yaml`), d line, 0/21.633 mm fields, BFD ≥ 20 mm (`kind: min`), fan score, 25 sampled variables (12 curvatures, 6 airspaces, 6 element thicknesses, stop diameter). |
-| `seed-80f4-6e.yaml` / `seed-35f4-6e.yaml` / `seed-28f4-6e.yaml` | 6-element series variants scaled from `seed-50f4-6e.yaml` (EFL 80/35/28, EPD EFL/4, fields reset to 21.633 mm, BFD ≥ 20). The 80 mm variant raises `max_track` to 200 mm. |
-| `seed-zoom-3p-nocam.yaml` | Negative-result input: the JP 2008-122556A 3-position zoom stopped to F4, two fields (0 and 21.633 mm), three-ray fan, **no cam**. Variables: 13 shared curvatures, 6 zoom airspaces (surfaces 4/12 per config) and 3 stop diameters. 100k, 1M, 10M, 100M and 1000M samples find **zero feasible**; the cam repair is required. |
-| `seed-zoom-3p-cam.yaml` | Cam-repaired version: `cam.surfaces: [4, 12]`, three EFL targets, `hold_image_plane: false` (the JP document is varifocal: its positions focus on planes ~48 mm apart), sampled 13 shared curvatures + 3 stop diameters, BFD gate off. 20k samples: 3 929 feasible (19.6 %), best score 11.6. |
-| `seed-zoom-35-70-6e.yaml` | 35-70 mm f/4 six-element zoom on the 35 mm prime elements: virtual entrance pupil (8.75 / 17.5 mm by position), fields by image height (21.633 mm), auto apertures, 19 shared variables (12 curvatures, 6 thicknesses ≤ 15 mm, the pupil position), cam over the airspaces with `min_airspace 1` / `max_airspace 25`, BFD ≥ 10, `ray_gate_configs: [wide]`, cascade. **The declared field is beyond the element shapes**: 21.633 mm at 35 mm EFL is a 31.7° half-field, while the rear radii are 32-128 mm, so a ray at the image height cannot even intersect a |R| < 21.6 mm surface. `zoom` on the file reports the same limit (the tele position's closest reachable field is 9.56 mm at 10.5°), and the device's seed (no aperture gate, beam-footprint edge, fields aimed at the declared height, spot scaled by the surviving beam fraction) finds **0 feasible of 20 k**. With the field reduced to 12 mm (the `-bench` fixture) it finds 56 feasible of 20 k (0.64 s) and 311 of 100 k (43 families, 2.11 s); the CPU path finds 382 of 20 k in 152.6 s and 1,903 of 100 k in 679.2 s, because its chief grid scores the closest field it can reach. |
-| `seed-zoom-35-70-6e-bench.yaml` | Performance fixture for the CPU/device table in [seed.md](../docs/seed.md): `seed-zoom-35-70-6e.yaml` with the campaign's sign-free curvature box (every curvature in ±0.06) and 15 mm thickness cap, the off-axis field at 12 mm (the declared 21.633 mm is beyond the sampled radii — see the entry above), and no cascade, so a run is one global draw. Generated with `rayweave query --yaml --edit`. With `--scramble 1 --space bounds --thickness-repair`: 20 k takes 152.6 s on the CPU (382 feasible) and 0.64 s on the device (56 feasible); 100 k takes 679.2 s (1,903 feasible) and 2.11 s (311 feasible, 43 families). |
-| `seed-zoom-35-70-campaign.sh` | Bounded-budget campaign for the 35-70 zoom: a sign-free curvature box (every surface takes both signs) sampled over the whole box, 16 x 100k scrambles, four box variants and two 1M runs, one CSV row per run (`feasible`, the funnel, families, best score, pattern, seconds; `<1` for a sub-second device run). It runs the 12 mm `-bench` fixture (the declared 21.633 mm field is unformable, see above). The seed runs on the device by default, so a 100k run is ~2 s; set `optimization.seed.device: cpu` to reproduce the CPU path. `--clean` removes the generated `seed-zoom-35-70-campaign/` directory; `PHASES`, `P1_RUNS`, `P1_SAMPLES`, `P2_SAMPLES` and `P3_SAMPLES` size the phases. |
-| `seed-zoom-35-70-10h.sh` | Wall-clock sampling budget for the 21.633 mm 35-70 document (the image height is not touched): applies the campaign box (±0.06, thickness ≤15) and removes the cascade, then runs 4M-sample scrambles back to back on the device only until `HOURS` (default 10) is spent. Writes `campaign.csv` (one row per run), `campaign.log`, `runs/<name>.yaml`/`.err`, `best/<name>/` (only runs that improved the global best) and `summary.txt` under `OUT` (default `samples/seed-zoom-35-70-campaign/10h-<stamp>`); the output paths are printed at the start and in the summary. `--clean` removes `OUT`; `HOURS`, `RUN_SAMPLES`, `SCRAMBLE_START`, `BASE` and `OUT` size it. Measured 2026-11-23/24 at the full budget: 916 runs x 2M = 1,832,000,000 samples in 35,997 s (50,943 samples/s), 493,698 feasible draws (0.03 %), best score 0.925. **Those counts predate the concave-first-surface fix (`raymath: trace the cap of a concave sphere`): about half the sign-free box has R1 < 0 and was mis-traced, so the draw count and score are superseded. With the fixed tracer the same scrambles give about 190 feasible per 2M instead of about 530, and the pilot's best (R1 = −23.7 mm) reports a reachable field of 17.3 mm at 29.2° instead of a bogus one.** |
-| `seed-zoom-35-50-6e.yaml` | 35-50 mm f/4 six-element zoom (1.43x): the same construction with the tele target at 50 mm and EPD 12.5. The wide position keeps the 21.633 mm/35 mm field (the same limit as the 35-70 entry): the device's grid passes 6 of 20 k from the sample stage, and the cascade's polish adds 53 CPU-evaluated seeds (59 feasible, 8 kept, 124 s — the polish dominates). |
 | `simple-zoom.yaml` | 3-config zoom with fuzzy image-height / incident-angle constraints and `ray_paths` (render-only metadata). |
 | `simple-zoom-demo.bash` | Multi-config (shared-variable) zoom optimisation: one set of shared variables plus per-config local air gaps over wide/mid/tele. Runs `optimize --verbose --log`, then reports before/after EFL and on-axis RMS per config (gate: RMS < 0.3 mm each), draws the per-config ray-overlaid layouts, draws the before/after **multi-config layouts** (`chief --all-configs | trace | plot --multi-config`: all three positions in one PNG at a shared scale, image planes aligned, each with its own rays) and checks the lens air gap never falls below 5 mm. |
 | `asphere-optimize.yaml` | Singlet whose first surface is `asphere_polynomial`; optimizes `conic` and `a4`/`a6` coefficients (asphere variables). |
 | `asphere-optimize-spherical.yaml` | The same singlet with **only curvature** variables (no `conic`/`a4`/`a6`) and no `pass_through` — a spherical-only optimisation input. It is a standalone variant: `asphere-optimize-demo.bash` runs its spherical stage on `asphere-optimize.yaml` with `--exclude-param conic,a4,a6,...` and writes `asphere-optimize-spherical-result.yaml`. |
 | `asphere-demo-init.yaml` | Optimised 6-element double-Gauss (f/2.8 50 mm) whose curvatures carry **no** aspherical correction — the all-spherical baseline for `asphere-demo.bash`. |
 | `6elements-init.yaml` | 6-element symmetric air-spaced starting point for a 35mm-format 50 mm f/2.8 standard lens. Its lens-data prescription was generated by an AI agent without an existing lens prescription as a seed: the agent searched curvature scales to reach EFL ≈ 50 mm, then handed the result to DLS optimisation. Other settings in the current sample (merit, constraints, multi-field/wavelength evaluation, and related configuration) were added later through interactions between the human user and the AI agent. The optimised result reaches on-axis RMS < 0.1 mm (see `6elements-optimization-demo.bash`). It also carries an `optimization.escape` section so the same file drives the escape-function demo (`escape-demo.bash --lens 6elements`); the normal `6elements-optimization-demo.bash` ignores it. The escape merit is the spot merit (`spot_rms` per field, weights 2.0/1.0/1.0/0.5) plus moderate-weight off-axis spot kinds (`spot_rms_t`/`_s`/`spot_rms_worst` on 10°/16° at 0.3/0.3/0.6, `spot_rms_worst`/`spot_rms_weighted`/`spot_ee_radius` on 23° at 0.2/0.15/0.15), `lateral_color` and `opd_rms` — the full-weight off-axis set collapses the escape landscape to a single basin, but these reduced weights keep ~20 local minima while improving the edge-field (23°) spot RMS. |
-| `escape-6elements-init.yaml` | v52 spot-merit 6-element demo input (virtual entrance pupil, 37 variables, 256 rays). Same start point as the original v14 init but with the wavefront merit family replaced by `spot_flatness`/`spot_astigmatism`, `back_focus_solve.type: spot` (num_rays 256), `vp_z` range 0..30 mm, and `max_cycles: 4`. Carries one `pupil_fill` term per field (weight 1000) in both merit modes and `min_throughput_ratio: 0.9`: the unbounded pupil-coverage term stops the search buying a smaller spot residual by clipping a field's periphery, and the threshold makes the feasible/infeasible classification match the `+-0.03` delivered-vignetting checks (see [merit-and-constraints.md §3.2](merit-and-constraints.md) and [escape.md §Infeasible basins](escape.md#infeasible-basins)). Used by `escape-demo.bash --lens 6elements`. |
+| `escape-6elements-init.yaml` | v52 spot-merit 6-element demo input (virtual entrance pupil, 37 variables, 256 rays). Same start point as the original v14 init but with the wavefront merit family replaced by `spot_flatness`/`spot_astigmatism`, `back_focus_solve.type: spot` (num_rays 256), `vp_z` range 0..30 mm, and `max_cycles: 4`. Carries one `pupil_fill` term per field (weight 1000) in both merit modes and `min_throughput_ratio: 0.9`: the unbounded pupil-coverage term stops the search buying a smaller spot residual by clipping a field's periphery, and the threshold makes the feasible/infeasible classification match the `+-0.03` delivered-vignetting checks (see [merit-and-constraints.md §3.2](../docs/merit-and-constraints.md) and [escape.md §Infeasible basins](../docs/escape.md#infeasible-basins)). Used by `escape-demo.bash --lens 6elements`. |
 | `doublegauss-ghost.yaml` | Ghost-ray trace sample on the optimised double-Gauss. Uses the surface-sequence encoding of Ono et al. (Optical Review 32:402-411): each ray carries an ordered surface-ID list; a direction reversal in the list means reflection. One ghost path `[0,1,2,3,4,3,2,3,4,...,14]` (reflect at surface 4, reversed refraction through surface 3, reflect at surface 2) plus a normal reference ray, and a `chief` section for re-adjusting the lens effective diameters. See `ghost-demo.bash`. |
 | `ghost-demo-dbg.yaml` | Same system as `doublegauss-ghost.yaml` with the diagnostic comments expanded; `ghost-demo.bash` reads this copy for its traces and tables. |
 | `vignette-demo.yaml` | Optimised double-Gauss whose every `auto_aperture: true` surface is deliberately inflated to a uniform 36 mm so the beam only fills the centre of each element. `rayweave vignette` shrinks them to the surviving-beam envelope (2× extent + margin) with `min_glass_path: 0.5`, settling per-field vignetting; surfaces 7 (f/2.8 stop, D=17.5) and 14 (image) are fixed and never re-sized. No `chief.stop_surface` — the pupils come from the chief-ray crossings (dynamic pupil). |
@@ -106,49 +93,6 @@ script accepts `--clean` to delete exactly the files it generated.
   vignetting printed in the result files is a reference measurement with a
   different pupil-grid sampling.
 
-## Seed experiments (80/50/35/28 mm)
-
-The `seed-*f4*.yaml` inputs measure the sampler and the element-power
-clustering on the same two-field, d-line, three-ray-fan setup: 35 mm full
-frame (21.633 mm half-diagonal), F4 (EPD = EFL/4), and 20 000 Sobol samples
-(scramble 1). The 3-element set targets BFD 20 mm; the 6-element set requires
-BFD ≥ 20 mm (`kind: min`). The 50/35/28 variants are scaled from the 80 mm
-(3-element) or 50 mm (6-element) base, with the fields reset to 21.633 mm and
-the variable bounds scaled with the lens.
-
-| Set | EFL | Feasible | Families |
-|---|---|---|---|
-| 3 elements | 80 mm | 6 909 (34.5 %) | 4 (+++, ++-, +-+, +--) |
-| 3 elements | 50 mm | 2 116 (10.6 %) | 4 |
-| 3 elements | 35 mm | 277 (1.4 %) | 4 |
-| 3 elements | 28 mm | 17 (0.1 %) | 1 + noise |
-| 6 elements | 80 mm | 8 311 (41.6 %) | 1 + noise |
-| 6 elements | 50 mm | 96 (0.5 %) | 2 (+-++++, +-++-+) |
-| 6 elements | 35 mm | 2 826 (14.1 %) | 2 |
-| 6 elements | 28 mm | 185 (0.9 %) | 1 + noise |
-
-The 3-element feasible rate falls as the relative field (21.633/EFL) grows:
-0.27 at 80 mm, 0.43 at 50, 0.62 at 35, 0.77 at 28. The 6-element double-Gauss
-covers the wider fields, but its six-dimensional power fingerprint is sparser:
-density clustering finds one dense core plus noise at 80/28 mm, and two sign
-pattern families at 50/35 mm with `pattern_weight: 5`.
-
-**Zoom, cam-less (negative result).** The JP 2008-122556A 3-position zoom
-(F4, 0/21.633 mm fields, three-ray fan) with 13 shared curvatures and the six
-zoom airspaces (surfaces 4/12 per config) sampled, but **no cam**, gives zero
-feasible samples at 100k, 1M, 10M, 100M and 1000M draws (1000M took 5 h 15 min at ~19 µs per sample). The three EFL targets plus the BFD
-gate are a narrow first-order manifold; box sampling cannot hit it. A cam
-repair (or a multi-config paraxial repair) is required for a zoom seed search.
-
-**Zoom, cam on.** With the cam solving surfaces 4/12 to the three EFL targets,
-the same 20 000 draws yield 3 929 feasible (19.6 %) and a best score of 11.6
-(13.9 s), against zero at 1000M without the cam. The family detection is still
-sparse (one dense core plus noise): the zoom element-power descriptor is
-high-dimensional. The JP document's positions are varifocal (their image planes
-differ by ~48 mm), so the cam runs with `hold_image_plane: false`; a
-one-detector zoom needs a focus group (the held-plane cam does not converge on
-this document).
-
 ## Generated files
 
 ### Output of `run-demo.bash`
@@ -167,14 +111,6 @@ this document).
 | `optimize-demo-old.log` / `optimize-demo-new.log` | DLS logs; the new one ends with the per-term `{"event":"breakdown"}` for the new merit. |
 | `optimize-demo-result.txt` | Per-field spot RMS before / old / new (chief measurement, same sampling), the new-merit final values (RMS_T/S/worst, weighted RMS, EE80), and the on-axis threshold check. |
 | `optimize-demo-init.png` / `-old.png` / `-new.png` | Raytrace diagrams of the degraded start and the two optima. |
-
-### Output of `seed-demo.bash`
-
-| File | Description |
-|---|---|
-| `seed-demo-result.yaml` | Pipeline document with the best seed's prescription written into `configs[].surfaces` and the full `seed_result` section (funnel, rejected counts, params, families, kept seeds). |
-| `seed-demo-summary.txt` | The printed summary: gate funnel, one row per family (size, best score, power pattern, spread) and one row per kept seed. |
-| `seed-demo-seed0.yaml` … `seed-demo-seed7.yaml` | One saved seed per kept candidate (the best is `seed0`), each a complete input for `optimize`/`escape`. |
 
 ### Output of `6elements-optimization-demo.bash`
 

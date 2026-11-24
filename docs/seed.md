@@ -303,11 +303,12 @@ are re-measured on the CPU's chief grid once the pool is ranked, so the document
 carries the CPU's number for the lens it saves. That confirmation is the only CPU
 ray work a device run pays for (`top_n` seeds).
 
-Measured on [`samples/seed-zoom-35-70-6e-bench.yaml`](../samples/seed-zoom-35-70-6e-bench.yaml) — the campaign's sign-free
-curvature box, the off-axis field at 12 mm, no cascade — with
+Measured on the 35-70 mm six-element zoom (the kernel tests' own fixture,
+`internal/seedgpu/testdata/seed-zoom-35-70-6e.yaml`) with the campaign's
+sign-free curvature box, the off-axis field at 12 mm and no cascade, using
 `--samples N --scramble 1 --space bounds --thickness-repair`, 10 workers, an
-Apple M4. Both paths read the same file and apply the same gates; `--device` is
-the only difference:
+Apple M4. Both paths read the same document and apply the same gates;
+`--device` is the only difference:
 
 | Samples | CPU path | Device path | Speedup |
 |---|---|---|---|
