@@ -64,7 +64,7 @@ optimization:
     scramble: 1                # digital shift (0 = unscrambled)
     coarse_rays: 16
     rays: grid                  # grid | fan (chief + upper/lower marginal)
-    min_throughput: 0.9        # reported on each candidate; no longer a gate
+    min_throughput: 0.9        # gate on the staged first pass; report-only otherwise
     efl_tolerance: 0.01
     efl_tolerance_by_config: {tele: 0.07}   # per-config override (relative)
     epd_tolerance: 0.05
@@ -227,6 +227,58 @@ empty list gates every config. The relaxation is a seed-time device: the later
 0 = none). The back focal distance is exempt. It is the gate counterpart of
 `cam.max_airspace`: a cam solve with no ceiling can buy the EFL with one huge
 group gap and a collapsed back focus, and such a layout cannot form the field.
+
+## Two-pass evaluation (wide first)
+
+A zoom's feasible pocket is a pocket in the **wide end's shape**: the other
+positions are derived from it, not drawn as extra dimensions. `pass` makes that
+hierarchical:
+
+```yaml
+optimization:
+  seed:
+    pass:
+      first: wide                  # evaluated and gated alone
+      close_curvature: 16          # solved from the paraxial EFL (0 = last)
+      stop: {materialize: true, anchor: rear, surface: 8}
+    min_throughput: 0.97           # the first pass's floor
+cam:
+  targets: [{config: tele, efl: 70}]   # the first pass is not a cam target
+```
+
+- **Pass 1** draws the variables, repairs the geometry, solves the closing
+  surface's curvature to the first config's EFL target, and gates geometry,
+  first order, the glass edge at the beam, and the grid. `min_throughput`
+  becomes a **gate here** (and only here): the beam is fixed by the document,
+  so a lost ray is a path failure, not a small aperture the later sizing could
+  open. The fraction is reported, not enforced, on every other config and in a
+  run without `pass`.
+- **Pass 2** runs only for the samples that passed pass 1. It converts the
+  virtual entrance pupil into a real plane stop (`stop.Materialize`, anchored in
+  the named air gap), solves the cam **on that layout** for the remaining
+  configs (their airspaces are not variables), and gates and scores them. A
+  sample whose stop cannot be materialized is rejected (`stop:<config>`).
+- The first pass's config must **not** be a cam target: its airspaces are drawn,
+  not solved. `close_curvature` defaults to the last surface that carries an
+  active curvature variable, and that variable is removed from the draw (it is
+  solved for every sample). Without one, the run errors: a random EFL would
+  reject almost every draw.
+- `rays: grid` is required (a three-ray fan cannot measure a pupil fraction).
+- The saved seed carries the materialized stop (`chief.stop_surface`, the virtual
+  pupil removed) and the cammed derived positions, so the file a later stage
+  opens is the lens that was scored.
+- Ray misses are ranked by survival: a sample that keeps most of a field's pupil
+  is a nearer miss than one that keeps none, so the cascade descends on that
+  distance instead of treating every ray failure as equal.
+
+The device screen follows the same split: it screens the first pass alone, and
+only its survivors are prepared (stop and cam on the CPU) and screened for the
+remaining configs. Its grid samples the same 3-ring x 8-spoke pupil as the CPU's
+`coarse_rays` grid, so the screen and the kept-seed confirmation agree at the
+pupil edge.
+
+The evaluated count can exceed `samples`: the cascade's polish re-evaluates a
+handful of points, and each is a real draw.
 
 ## Device selection
 
@@ -467,9 +519,11 @@ What that changes:
   `auto_aperture` first, keeps its rim edge; a device run's confirmation does
   not re-impose it, because the 0.2 mm aperture clearance is a mechanical choice,
   not something the beam needs.
-- **`min_throughput` is reported, not enforced.** Each candidate still records
-  its worst field survival (`throughput_min`), and the setting is kept for the
-  later stages, but a seed never rejects a sample for it.
+- **`min_throughput` is reported, and enforced on a staged first pass.** Each
+  candidate records its worst field survival (`throughput_min`); a run with
+  `optimization.seed.pass` rejects a first-pass sample whose field keeps less
+  than the fraction, because the beam is fixed by the document there. Without a
+  pass the setting stays a report, because an aperture is sized to the beam.
 - **The written document is sized.** The kept seeds (and the best candidate
   written into `configs[]`) carry `auto_aperture` diameters sized to the beam by
   the CPU, so the file a later stage opens has apertures that fit the light.
@@ -574,7 +628,7 @@ seed_result:
     top_n: 10
     scramble: 1
     coarse_rays: 16
-    min_throughput: 0.9        # reported on each candidate; no longer a gate
+    min_throughput: 0.9        # gate on the staged first pass; report-only otherwise
     efl_tolerance: 0.01
     epd_tolerance: 0.05
     stop_margin: 1.0

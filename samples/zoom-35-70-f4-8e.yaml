@@ -1,0 +1,949 @@
+metadata:
+    tool:
+        name: RayWeaver
+        url: https://github.com/onohiroki/RayWeaver
+        version: dev
+        schema_version: 1
+        generator: scale
+        command:
+            - --config
+            - wide
+            - --efl
+            - "37.19"
+    created_at: "2026-11-25T21:45:08Z"
+glass_catalog: {}
+configs:
+    - id: wide
+      name: ""
+      weight: 1
+      active: true
+      fields:
+        - id: 0
+          angle_deg: 0
+          weight: 1
+        - id: 1
+          angle_deg: 0
+          image_height: 15
+          weight: 0.6
+          vignetting:
+            decenter_x: 0
+            decenter_y: 0
+            compression_x: 0.1
+            compression_y: 0.1
+        - id: 2
+          angle_deg: 0
+          image_height: 21.633
+          weight: 1
+          vignetting:
+            decenter_x: 0
+            decenter_y: 0
+            compression_x: 0.5
+            compression_y: 0.5
+      wavelengths:
+        - id: 0
+          value: 0.00058756
+          weight: 1
+      ray_paths: []
+      surfaces:
+        - id: 1
+          type: sphere
+          radius: 60.87489498999367
+          conic: 0
+          thickness: 3.784810680800402
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 2
+          type: sphere
+          radius: -356.22638127693386
+          conic: 0
+          thickness: 1.816709126784193
+          material: AIR
+          diffraction_order: 1
+        - id: 3
+          type: sphere
+          radius: 64.09955369003562
+          conic: 0
+          thickness: 2.270886408480241
+          material:
+            nd: 1.64831
+            vd: 33.84
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 4
+          type: sphere
+          radius: -456.4481681045284
+          conic: 0
+          thickness: 0.5298734953120563
+          material: AIR
+          diffraction_order: 1
+        - id: 5
+          type: sphere
+          radius: 121.71951149454095
+          conic: 0
+          thickness: 1.2868356314721368
+          material:
+            nd: 1.64831
+            vd: 33.84
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 6
+          type: sphere
+          radius: 45.644816810452845
+          conic: 0
+          thickness: 3.1943802145955393
+          material: AIR
+          diffraction_order: 1
+        - id: 7
+          type: sphere
+          radius: 54.77378017254343
+          conic: 0
+          thickness: 2.6645067192834833
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 8
+          type: sphere
+          radius: 182.57926724181138
+          conic: 0
+          thickness: 6.055697089280644
+          material: AIR
+          diffraction_order: 1
+        - id: 9
+          type: sphere
+          radius: -182.57926724181138
+          conic: 0
+          thickness: 2.6645067192834833
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 10
+          type: sphere
+          radius: -54.77378017254343
+          conic: 0
+          thickness: 3.1943802145955393
+          material: AIR
+          diffraction_order: 1
+        - id: 11
+          type: sphere
+          radius: -45.644816810452845
+          conic: 0
+          thickness: 1.2868356314721368
+          material:
+            nd: 1.64831
+            vd: 33.84
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 12
+          type: sphere
+          radius: -121.71951149454095
+          conic: 0
+          thickness: 3.027848544640322
+          material: AIR
+          diffraction_order: 1
+        - id: 13
+          type: sphere
+          radius: -170.9220503449462
+          conic: 0
+          thickness: 2.270886408480241
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 14
+          type: sphere
+          radius: -284.9205480506543
+          conic: 0
+          thickness: 1.513924272320161
+          material: AIR
+          diffraction_order: 1
+        - id: 15
+          type: sphere
+          radius: 170.9220503449462
+          conic: 0
+          thickness: 3.7393929526307974
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 16
+          type: sphere
+          radius: -60.87489498999367
+          conic: 0
+          thickness: 24.222788357122575
+          material: AIR
+          diffraction_order: 1
+        - id: 17
+          type: sphere
+          conic: 0
+          thickness: 0
+          material: AIR
+          diameter: 121.11394178561287
+          diffraction_order: 1
+      merit:
+        type: weighted_sum
+        terms:
+            - kind: spot_rms
+              field: 0
+              wavelength: 0
+              surface_set: []
+              weight: 1
+            - kind: spot_rms
+              field: 1
+              wavelength: 0
+              surface_set: []
+              weight: 0.6
+            - kind: spot_rms
+              field: 2
+              wavelength: 0
+              surface_set: []
+              weight: 1
+      constraints:
+        - id: ""
+          kind: equality
+          measure: efl
+          target: 35
+          weight: 1000
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 1
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 3
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 5
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 7
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 9
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 11
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 13
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 15
+          lower: 0.5
+          weight: 10
+          active: true
+    - id: tele
+      name: ""
+      weight: 1
+      active: true
+      fields:
+        - id: 0
+          angle_deg: 0
+          weight: 1
+        - id: 1
+          angle_deg: 0
+          image_height: 15
+          weight: 0.6
+          vignetting:
+            decenter_x: 0
+            decenter_y: 0
+            compression_x: 0.1
+            compression_y: 0.1
+        - id: 2
+          angle_deg: 0
+          image_height: 21.633
+          weight: 1
+          vignetting:
+            decenter_x: 0
+            decenter_y: 0
+            compression_x: 0.5
+            compression_y: 0.5
+      wavelengths:
+        - id: 0
+          value: 0.00058756
+          weight: 1
+      ray_paths: []
+      surfaces:
+        - id: 1
+          type: sphere
+          radius: 60.87489498999367
+          conic: 0
+          thickness: 3.784810680800402
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 2
+          type: sphere
+          radius: -356.22638127693386
+          conic: 0
+          thickness: 1.816709126784193
+          material: AIR
+          diffraction_order: 1
+        - id: 3
+          type: sphere
+          radius: 64.09955369003562
+          conic: 0
+          thickness: 2.270886408480241
+          material:
+            nd: 1.64831
+            vd: 33.84
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 4
+          type: sphere
+          radius: -456.4481681045284
+          conic: 0
+          thickness: 0.5298734953120563
+          material: AIR
+          diffraction_order: 1
+        - id: 5
+          type: sphere
+          radius: 121.71951149454095
+          conic: 0
+          thickness: 1.2868356314721368
+          material:
+            nd: 1.64831
+            vd: 33.84
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 6
+          type: sphere
+          radius: 45.644816810452845
+          conic: 0
+          thickness: 3.1943802145955393
+          material: AIR
+          diffraction_order: 1
+        - id: 7
+          type: sphere
+          radius: 54.77378017254343
+          conic: 0
+          thickness: 2.6645067192834833
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 8
+          type: sphere
+          radius: 182.57926724181138
+          conic: 0
+          thickness: 6.055697089280644
+          material: AIR
+          diffraction_order: 1
+        - id: 9
+          type: sphere
+          radius: -182.57926724181138
+          conic: 0
+          thickness: 2.6645067192834833
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 10
+          type: sphere
+          radius: -54.77378017254343
+          conic: 0
+          thickness: 3.1943802145955393
+          material: AIR
+          diffraction_order: 1
+        - id: 11
+          type: sphere
+          radius: -45.644816810452845
+          conic: 0
+          thickness: 1.2868356314721368
+          material:
+            nd: 1.64831
+            vd: 33.84
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 12
+          type: sphere
+          radius: -121.71951149454095
+          conic: 0
+          thickness: 3.027848544640322
+          material: AIR
+          diffraction_order: 1
+        - id: 13
+          type: sphere
+          radius: -170.9220503449462
+          conic: 0
+          thickness: 2.270886408480241
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 14
+          type: sphere
+          radius: -284.9205480506543
+          conic: 0
+          thickness: 1.513924272320161
+          material: AIR
+          diffraction_order: 1
+        - id: 15
+          type: sphere
+          radius: 170.9220503449462
+          conic: 0
+          thickness: 3.7393929526307974
+          material:
+            nd: 1.63854
+            vd: 55.42
+          auto_aperture: true
+          diffraction_order: 1
+        - id: 16
+          type: sphere
+          radius: -60.87489498999367
+          conic: 0
+          thickness: 24.222788357122575
+          material: AIR
+          diffraction_order: 1
+        - id: 17
+          type: sphere
+          conic: 0
+          thickness: 0
+          material: AIR
+          diameter: 121.11394178561287
+          diffraction_order: 1
+      merit:
+        type: weighted_sum
+        terms:
+            - kind: spot_rms
+              field: 0
+              wavelength: 0
+              surface_set: []
+              weight: 1
+            - kind: spot_rms
+              field: 1
+              wavelength: 0
+              surface_set: []
+              weight: 0.6
+            - kind: spot_rms
+              field: 2
+              wavelength: 0
+              surface_set: []
+              weight: 1
+      constraints:
+        - id: ""
+          kind: equality
+          measure: efl
+          target: 70
+          weight: 1000
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 1
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 3
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 5
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 7
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 9
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 11
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 13
+          lower: 0.5
+          weight: 10
+          active: true
+        - id: ""
+          kind: inequality_lower
+          measure: edge_thickness
+          surface: 15
+          lower: 0.5
+          weight: 10
+          active: true
+optimization:
+    method: ""
+    shared_variables:
+        - name: r1
+          min: -0.03
+          max: 0.03
+          active: true
+          bindings:
+            - config: wide
+              id: 1
+              param: curvature
+            - config: tele
+              id: 1
+              param: curvature
+        - name: r2
+          min: -0.03
+          max: 0.03
+          active: true
+          bindings:
+            - config: wide
+              id: 2
+              param: curvature
+            - config: tele
+              id: 2
+              param: curvature
+        - name: r3
+          min: -0.03
+          max: 0.03
+          active: true
+          bindings:
+            - config: wide
+              id: 3
+              param: curvature
+            - config: tele
+              id: 3
+              param: curvature
+        - name: r4
+          min: -0.03
+          max: 0.03
+          active: true
+          bindings:
+            - config: wide
+              id: 4
+              param: curvature
+            - config: tele
+              id: 4
+              param: curvature
+        - name: r5
+          min: -0.03
+          max: 0.03
+          active: true
+          bindings:
+            - config: wide
+              id: 5
+              param: curvature
+            - config: tele
+              id: 5
+              param: curvature
+        - name: r6
+          min: -0.03
+          max: 0.03
+          active: true
+          bindings:
+            - config: wide
+              id: 6
+              param: curvature
+            - config: tele
+              id: 6
+              param: curvature
+        - name: r7
+          min: -0.03
+          max: 0.03
+          active: true
+          bindings:
+            - config: wide
+              id: 7
+              param: curvature
+            - config: tele
+              id: 7
+              param: curvature
+        - name: r8
+          min: -0.03
+          max: 0.03
+          active: true
+          bindings:
+            - config: wide
+              id: 8
+              param: curvature
+            - config: tele
+              id: 8
+              param: curvature
+        - name: r9
+          min: -0.065
+          max: 0.065
+          active: true
+          bindings:
+            - config: wide
+              id: 9
+              param: curvature
+            - config: tele
+              id: 9
+              param: curvature
+        - name: r10
+          min: -0.065
+          max: 0.065
+          active: true
+          bindings:
+            - config: wide
+              id: 10
+              param: curvature
+            - config: tele
+              id: 10
+              param: curvature
+        - name: r11
+          min: -0.065
+          max: 0.065
+          active: true
+          bindings:
+            - config: wide
+              id: 11
+              param: curvature
+            - config: tele
+              id: 11
+              param: curvature
+        - name: r12
+          min: -0.065
+          max: 0.065
+          active: true
+          bindings:
+            - config: wide
+              id: 12
+              param: curvature
+            - config: tele
+              id: 12
+              param: curvature
+        - name: r13
+          min: -0.065
+          max: 0.065
+          active: true
+          bindings:
+            - config: wide
+              id: 13
+              param: curvature
+            - config: tele
+              id: 13
+              param: curvature
+        - name: r14
+          min: -0.065
+          max: 0.065
+          active: true
+          bindings:
+            - config: wide
+              id: 14
+              param: curvature
+            - config: tele
+              id: 14
+              param: curvature
+        - name: r15
+          min: -0.065
+          max: 0.065
+          active: true
+          bindings:
+            - config: wide
+              id: 15
+              param: curvature
+            - config: tele
+              id: 15
+              param: curvature
+        - name: r16
+          min: -0.08
+          max: 0.08
+          active: true
+          bindings:
+            - config: wide
+              id: 16
+              param: curvature
+            - config: tele
+              id: 16
+              param: curvature
+        - name: t1
+          min: 0.5
+          max: 20
+          active: true
+          bindings:
+            - config: wide
+              id: 1
+              param: thickness
+            - config: tele
+              id: 1
+              param: thickness
+        - name: t3
+          min: 0.5
+          max: 20
+          active: true
+          bindings:
+            - config: wide
+              id: 3
+              param: thickness
+            - config: tele
+              id: 3
+              param: thickness
+        - name: t5
+          min: 0.5
+          max: 20
+          active: true
+          bindings:
+            - config: wide
+              id: 5
+              param: thickness
+            - config: tele
+              id: 5
+              param: thickness
+        - name: t7
+          min: 0.5
+          max: 20
+          active: true
+          bindings:
+            - config: wide
+              id: 7
+              param: thickness
+            - config: tele
+              id: 7
+              param: thickness
+        - name: t9
+          min: 0.5
+          max: 20
+          active: true
+          bindings:
+            - config: wide
+              id: 9
+              param: thickness
+            - config: tele
+              id: 9
+              param: thickness
+        - name: t11
+          min: 0.5
+          max: 20
+          active: true
+          bindings:
+            - config: wide
+              id: 11
+              param: thickness
+            - config: tele
+              id: 11
+              param: thickness
+        - name: t13
+          min: 0.5
+          max: 20
+          active: true
+          bindings:
+            - config: wide
+              id: 13
+              param: thickness
+            - config: tele
+              id: 13
+              param: thickness
+        - name: t15
+          min: 0.5
+          max: 20
+          active: true
+          bindings:
+            - config: wide
+              id: 15
+              param: thickness
+            - config: tele
+              id: 15
+              param: thickness
+    local_variables:
+        - name: w_a2
+          config: wide
+          target:
+            type: surface
+            id: 2
+            param: thickness
+          min: 0.2
+          max: 20
+          active: true
+        - name: w_a4
+          config: wide
+          target:
+            type: surface
+            id: 4
+            param: thickness
+          min: 0.2
+          max: 20
+          active: true
+        - name: w_a6
+          config: wide
+          target:
+            type: surface
+            id: 6
+            param: thickness
+          min: 0.2
+          max: 20
+          active: true
+        - name: w_a8
+          config: wide
+          target:
+            type: surface
+            id: 8
+            param: thickness
+          min: 0.2
+          max: 20
+          active: true
+        - name: w_a10
+          config: wide
+          target:
+            type: surface
+            id: 10
+            param: thickness
+          min: 0.2
+          max: 20
+          active: true
+        - name: w_a12
+          config: wide
+          target:
+            type: surface
+            id: 12
+            param: thickness
+          min: 0.2
+          max: 20
+          active: true
+        - name: w_a14
+          config: wide
+          target:
+            type: surface
+            id: 14
+            param: thickness
+          min: 0.2
+          max: 20
+          active: true
+        - name: w_bfd
+          config: wide
+          target:
+            type: surface
+            id: 16
+            param: thickness
+          min: 12
+          max: 20
+          active: true
+    seed:
+        samples: 100000
+        top_n: 20
+        mode: sobol
+        space: bounds
+        scramble: 1
+        coarse_rays: 32
+        rays: grid
+        min_throughput: 0.9
+        pass:
+            first: wide
+            close_curvature: 16
+            stop:
+                materialize: true
+                anchor: rear
+                surface: 8
+        efl_tolerance: 0.01
+        epd_tolerance: 0.05
+        max_track: 200
+        min_gap: 0.2
+        max_gap: 20
+        min_edge: 0.5
+        thickness_repair: true
+        cascade:
+            stages: 2
+            keep: 300
+            shrink: 0.5
+            polish_top: 40
+            polish_iters: 6
+        max_points: 20000
+        cluster:
+            enabled: true
+            whitening: true
+            config: wide
+        workers: 10
+    cam_solve: true
+chief:
+    fields:
+        - angle: 0
+        - angle: 0
+          image_height: 15
+          vignetting:
+            decenter_x: 0
+            decenter_y: 0
+            compression_x: 0.1
+            compression_y: 0.1
+        - angle: 0
+          image_height: 21.633
+          vignetting:
+            decenter_x: 0
+            decenter_y: 0
+            compression_x: 0.5
+            compression_y: 0.5
+    reference_surface: 17
+    pupil_model:
+        mode: virtual_entrance_pupil
+        reference_surface: 0
+        axial_position: -15.139242723201608
+        diameter: 13.246837382801408
+        plane_orientation: ""
+    num_rays: 64
+    grid_type: polar
+    reference_wavelength: 0.00058756
+scale:
+    efl: 37.19
+cam:
+    surfaces:
+        - 6
+        - 8
+        - 10
+        - 12
+        - 14
+        - 16
+    image_plane: 17
+    hold_image_plane: true
+    targets:
+        - config: tele
+          efl: 70
+    max_iterations: 50
+    tolerance: 0.0001
+    min_airspace: 0.2
+    max_airspace: 20
