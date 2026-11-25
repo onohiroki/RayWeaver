@@ -1247,11 +1247,16 @@ func setUpCamCoupling(opt *optimize.Optimizer, input types.Input, gc *glass.Cata
 	}
 
 	for _, v := range input.Optimization.Variables {
-		if v.Target.Param == "thickness" && containsInt(input.Cam.Surfaces, v.Target.ID) {
+		if v.Target.Param == "thickness" && containsInt(input.Cam.Surfaces, v.Target.ID) && len(targets) > 0 {
 			optimize.Warnf("Warning: surface %d is both a cam airspace and an optimization variable; optimization.cam_solve overrides it every evaluation", v.Target.ID)
 		}
 	}
 	for _, v := range input.Optimization.LocalVariables {
+		// Only a position the cam actually solves can override the variable:
+		// a local airspace of the wide end is the draw, not a cam output.
+		if _, solved := targets[v.Config]; !solved {
+			continue
+		}
 		if v.Target.Param == "thickness" && containsInt(input.Cam.Surfaces, v.Target.ID) {
 			optimize.Warnf("Warning: surface %d is both a cam airspace and a local variable; optimization.cam_solve overrides it every evaluation", v.Target.ID)
 		}
