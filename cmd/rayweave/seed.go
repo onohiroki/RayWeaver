@@ -876,6 +876,11 @@ func runSeed(data []byte) {
 			go func() {
 				defer pw.Done()
 				opt := factory()
+				if screen != nil || ctx.passFirst >= 0 {
+					// The staged pass solves the cam itself, and a device run
+					// already has its answer: this optimizer must not solve it.
+					opt = factoryNoCam()
+				}
 				for i := range work {
 					x, v := seedPolish(opt, ctx, keep.list[i].x, bounds, cs.polishStep, cs.polishIters)
 					polished[i] = seedNearMiss{x: x, violation: v}
