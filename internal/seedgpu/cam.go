@@ -50,7 +50,7 @@ struct Params {
 @group(0) @binding(2) var<storage, read> camIdx: array<u32>;
 @group(0) @binding(3) var<storage, read_write> out: array<vec4<f32>>;
 
-var<private> L: array<vec4<f32>, 16>;
+var<private> L: array<vec4<f32>, 24>;
 var<private> CAM: array<u32, 6>;
 var<private> T: array<f32, 6>;
 var<private> T0: array<f32, 6>;
@@ -480,7 +480,7 @@ type CamResult struct {
 }
 
 // meshCamMaxSurfaces is the kernel's surface cap (a fixed-size local array).
-const camMaxSurfaces = 16
+const camMaxSurfaces = 24
 
 // Cam solves a batch of positions on the device. Every system must carry the
 // same six cam airspaces and at most camMaxSurfaces surfaces.

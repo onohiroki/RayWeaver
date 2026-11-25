@@ -48,7 +48,7 @@ struct Params {
 @group(0) @binding(4) var<storage, read> dirs: array<vec4<f32>>;
 
 var<private> hits: array<vec2<f32>, 65>;
-var<private> hmax: array<f32, 16>;
+var<private> hmax: array<f32, 24>;
 
 // intersectSphere returns the ray parameter of the first crossing of the sphere
 // whose vertex is at z with radius R (0 = plane), or -1 on a miss.
