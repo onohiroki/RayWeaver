@@ -40,6 +40,8 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "surface whose curvature is solved from the first pass's EFL (0 = last curvature variable)"},
 	{Name: "stop-anchor", Kind: String, Role: RoleSetting, YAML: "optimization.seed.pass.stop.anchor",
 		Help: "materialized stop anchoring in the other positions: rear (default) | front"},
+	{Name: "stop-surface", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.pass.stop.surface",
+		Help: "surface whose following airspace hosts the materialized stop (0 = search every gap)"},
 	{Name: "efl-tolerance", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.efl_tolerance",
 		Help: "relative EFL error a sample may have (default 0.01)"},
 	{Name: "epd-tolerance", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.epd_tolerance",

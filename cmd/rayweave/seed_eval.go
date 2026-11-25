@@ -1,0 +1,482 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+
+	"github.com/hiroki/rayweaver/internal/chief"
+	"github.com/hiroki/rayweaver/internal/optimize"
+	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/pupil"
+	"github.com/hiroki/rayweaver/internal/ray"
+	"github.com/hiroki/rayweaver/internal/seed"
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// evaluateSeedPass repairs and gates one pass of one sample, then scores the
+// survivors on the same chief-grid measurement `zoom` reports. Stage 0 fails
+// geometry, stage 1 the first-order gates, stage 2 the ray trace, stage 3
+// numerical, and stage 4 is a pass that survived.
+//
+// cfgs lists the configs (indices into ctx.configs) this pass judges. stage2
+// means the second pass of a staged run: the geometry is the materialized stop
+// with the cam solved on it, and the first config is not re-evaluated.
+//
+// beamEdgeJudged says the device already measured the glass edge at the beam
+// footprint, so the CPU must not re-impose its rim edge: an auto aperture is
+// sized 0.2 mm wider than the beam by convention, and making the rim that much
+// larger is a mechanical choice, not something the beam needs. The seed ranks
+// starts, so the beam's requirement is the one that counts.
+func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool, cfgs []int, stage2 bool, dev *seedPassDevice) seedSampleResult {
+	if ctx.paraxialRepair {
+		ctx.repairParaxial(opt, x)
+	}
+	if ctx.thicknessRepair {
+		ctx.repairThickness(opt, x)
+	}
+
+	var geo map[string][]types.Surface
+	stopID := 0
+	if stage2 {
+		g, id, why := ctx.pass2Surfaces(opt, x, solved)
+		if why != "" {
+			return seedSampleResult{stage: 2, reason: why, violation: 5}
+		}
+		geo, stopID = g, id
+	} else {
+		ctx.solveClosingCurvature(opt, x)
+		geo, _ = opt.FinalConfigs(x)
+		if solved != nil {
+			// The device solved the zoom linkage; judge the gates on its layout
+			// instead of solving again, so the CPU confirms the same geometry
+			// the screen saw.
+			for _, ci := range cfgs {
+				id := ctx.configs[ci].ID
+				if s := geo[id]; len(s) > 0 {
+					solved.apply(id, s)
+				}
+			}
+		}
+	}
+
+	// The virtual entrance pupil fixes the beam by construction, so the stop
+	// repair (and the EPD gate) have nothing to solve there. A materialized stop
+	// fixes it the same way.
+	pm := ctx.pupilModelAt(x)
+	virtualPupil := (pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0) || (stage2 && stopID > 0)
+
+	// Stop repair: EPD is linear in the stop diameter for a fixed layout, so
+	// one paraxial trace per config gives the exact scale factor. The loop is a
+	// config-order walk, not a map walk, so a shared stop variable cannot make
+	// the result depend on iteration order.
+	changed := false
+	for _, ci := range cfgs {
+		cfg := &ctx.configs[ci]
+		sv, ok := ctx.stopVars[cfg.ID]
+		if !ok || virtualPupil {
+			continue
+		}
+		target := ctx.epdTargets[cfg.ID]
+		if target <= 0 {
+			continue
+		}
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			continue
+		}
+		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		d := stopDiameter(surfaces, cfg.StopSurface)
+		if d <= 0 || pr.EntrancePupilDiameter <= 0 || math.IsNaN(pr.EntrancePupilDiameter) {
+			continue
+		}
+		newD := d * target / pr.EntrancePupilDiameter * ctx.stopMargin
+		if newD < sv.min {
+			newD = sv.min
+		}
+		if newD > sv.max {
+			newD = sv.max
+		}
+		if math.Abs(newD-d) > 1e-12 {
+			x[sv.idx] = newD
+			changed = true
+		}
+	}
+	if changed {
+		geo, _ = opt.FinalConfigs(x)
+		if stage2 {
+			// The stop moves with the stop diameter, so the materialized layout
+			// is stale after the repair. Rebuild it.
+			g, id, why := ctx.pass2Surfaces(opt, x, solved)
+			if why != "" {
+				return seedSampleResult{stage: 2, reason: why, violation: 5}
+			}
+			geo, stopID = g, id
+		}
+	}
+
+	type cfgEval struct {
+		cfg       *optimize.ConfigInput
+		surfaces  []types.Surface
+		sys       types.System
+		fields    []types.FieldDef
+		pupil     *types.PupilModelConfig
+		rayGate   bool
+		epdTarget float64
+		deferEPD  bool
+	}
+	evals := make([]cfgEval, 0, len(cfgs))
+	for _, ci := range cfgs {
+		cfg := &ctx.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			return seedSampleResult{stage: 0, reason: "no_geometry:" + cfg.ID, violation: 10}
+		}
+		if g := ctx.gateGeometry(cfg.ID, surfaces); g.failed() {
+			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+		}
+		// A materialized stop is the config's aperture: the grid must use it
+		// instead of the document's virtual pupil.
+		stop := cfg.StopSurface
+		pupilModel := pm.For(cfg.ID)
+		if stage2 && stopID > 0 {
+			stop = stopID
+			pupilModel = nil
+		}
+		sys := types.System{Surfaces: seedGridSurfaces(surfaces), StopSurface: stop}
+		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); g.failed() {
+			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+		}
+		e := cfgEval{
+			cfg:      cfg,
+			surfaces: surfaces,
+			sys:      sys,
+			fields:   fieldDefsFromItems(cfg.Fields),
+			pupil:    pupilModel,
+			rayGate:  ctx.rayGate[cfg.ID],
+		}
+		// A stop-free system reports its EPD only once the chief grid has found
+		// the pupil; that check stays here because it needs the ray stage.
+		if t := ctx.epdTargets[cfg.ID]; t > 0 && !virtualPupil && pr.EntrancePupilDiameter <= 0 {
+			e.deferEPD = true
+			e.epdTarget = t
+		}
+		evals = append(evals, e)
+	}
+
+	inPass := func(id string) bool {
+		for _, ci := range cfgs {
+			if ctx.configs[ci].ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	powersOf := func() []float64 {
+		if !inPass(ctx.wideConfig) {
+			return nil
+		}
+		if wide := geo[ctx.wideConfig]; len(wide) > 0 {
+			return paraxial.ElementPowers(wide, ctx.wavelength, ctx.gc)
+		}
+		return nil
+	}
+
+	// The device traced this pass's grid, measured the spot score and judged
+	// the glass edge at the beam footprint, so the CPU's chief grid and the
+	// auto-aperture sizing are both redundant here. The kept seeds are
+	// re-measured on the CPU once the pool is ranked, so this shortcut never
+	// reaches the report unconfirmed.
+	if dev != nil {
+		desc := seed.NewDescriptor(powersOf())
+		return seedSampleResult{
+			cand: seed.Candidate{
+				X:             x,
+				Score:         dev.score,
+				Descriptor:    desc.Powers,
+				Pattern:       desc.Pattern,
+				ThroughputMin: dev.throughput,
+				MaxSpot:       dev.maxSpot,
+			},
+			stage: 4,
+		}
+	}
+
+	// Auto apertures are sized before the edge gate: the rim sagitta that sets
+	// the glass edge depends on the clear diameter, so a stale diameter would
+	// judge an edge the sample will not actually have.
+	if ctx.hasAutoAperture {
+		aps := opt.FinalApertures(x)
+		for ei := range evals {
+			applyApertures(evals[ei].surfaces, aps[evals[ei].cfg.ID])
+		}
+	}
+	if !beamEdgeJudged {
+		for ei := range evals {
+			e := &evals[ei]
+			stop := e.cfg.StopSurface
+			if stage2 && stopID > 0 {
+				stop = stopID
+			}
+			if g := ctx.gateEdge(e.cfg.ID, e.surfaces, stop); g.failed() {
+				return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+			}
+		}
+	}
+
+	powers := powersOf()
+	score := 0.0
+	maxSpot := 0.0
+	throughputMin := 1.0
+	if ctx.rays == "fan" {
+		engine := ray.NewEngine(ctx.gc, nil)
+		for ei := range evals {
+			e := &evals[ei]
+			if !e.rayGate {
+				continue
+			}
+			idx := pupil.IndexByMaterial(engine, e.sys.Surfaces, ctx.wavelength)
+			var chiefRays []types.ChiefRayResult
+			for fi := range e.fields {
+				spot, cr, why, ok := seedFanField(engine, e.sys, e.fields[fi], e.cfg.ID, e.pupil, ctx, idx)
+				if !ok {
+					return seedSampleResult{stage: 2, reason: fmt.Sprintf("fan:%s/%d:%s", e.cfg.ID, fi, why), violation: 5}
+				}
+				chiefRays = append(chiefRays, cr)
+				if math.IsNaN(spot) || math.IsInf(spot, 0) {
+					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID, violation: 10}
+				}
+				w := ctx.fieldWeightOf(ei, fi)
+				score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
+				if spot > maxSpot {
+					maxSpot = spot
+				}
+			}
+			if e.deferEPD {
+				pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
+				if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
+					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID, violation: 5}
+				}
+			}
+		}
+	} else {
+		for ei := range evals {
+			e := &evals[ei]
+			if !e.rayGate {
+				continue
+			}
+			results := chief.DetermineChiefRaysGridMode(
+				e.sys, e.fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
+				false, ctx.gridType, nil, nil, nil,
+				e.pupil, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+			)
+			if len(results) == 0 {
+				return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
+			}
+			// Rank the ray miss by survival: a sample that keeps most of a
+			// field's pupil is a better near-miss than one that keeps none, and
+			// the cascade descends on that distance.
+			badRatio, badField := 1.0, -1
+			fieldScore, fieldMax := 0.0, 0.0
+			for fi, r := range results {
+				if r.PrescribedTotal == 0 {
+					return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
+				}
+				ratio := float64(r.PrescribedTraced) / float64(r.PrescribedTotal)
+				if ratio < throughputMin {
+					throughputMin = ratio
+				}
+				if ratio < badRatio {
+					badRatio, badField = ratio, fi
+				}
+				if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && ratio < 1 {
+					errOut("seed-debug: %s field %d traced %d/%d", e.cfg.ID, fi, r.PrescribedTraced, r.PrescribedTotal)
+				}
+				if r.SpotStats == nil {
+					// No image point at all: the field was lost, so the sample
+					// cannot image it. Rejecting it is the CPU counterpart of the
+					// device's zero-surviving rejection; scoring the empty grid as
+					// zero would rank the worst samples best.
+					continue
+				}
+				spot := r.SpotStats.RMS_R
+				if math.IsNaN(spot) || math.IsInf(spot, 0) {
+					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID, violation: 10}
+				}
+				w := ctx.fieldWeightOf(ei, fi)
+				fieldScore += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
+				if spot > fieldMax {
+					fieldMax = spot
+				}
+			}
+			if badRatio == 0 {
+				return seedSampleResult{stage: 2, reason: fmt.Sprintf("rays:%s/%d", e.cfg.ID, badField), violation: 1}
+			}
+			// The first pass's floor is the one place a seed rejects a sample
+			// for its pupil: the beam is fixed by the document and a lost ray
+			// is a path failure, not a small aperture the later sizing could
+			// open. The other configs report the fraction.
+			if g := ctx.gateThroughput(e.cfg.ID, badField, badRatio); g.failed() {
+				return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+			}
+			score += fieldScore
+			if fieldMax > maxSpot {
+				maxSpot = fieldMax
+			}
+			if e.deferEPD {
+				chiefRays := make([]types.ChiefRayResult, 0, len(results))
+				for _, r := range results {
+					chiefRays = append(chiefRays, types.ChiefRayResult{
+						FieldAngle:    r.FieldAngle,
+						EntrancePupil: r.EntrancePupil,
+						ImageHeight:   r.ImageHeight,
+					})
+				}
+				pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
+				if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
+					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID, violation: 5}
+				}
+			}
+		}
+	}
+	if math.IsNaN(score) || math.IsInf(score, 0) {
+		return seedSampleResult{stage: 3, reason: "numerical", violation: 10}
+	}
+	desc := seed.NewDescriptor(powers)
+	return seedSampleResult{
+		cand: seed.Candidate{
+			X:             x,
+			Score:         score,
+			Descriptor:    desc.Powers,
+			Pattern:       desc.Pattern,
+			ThroughputMin: throughputMin,
+			MaxSpot:       maxSpot,
+		},
+		stage: 4,
+	}
+}
+
+// candidateSurfaces rebuilds a candidate's survey geometry for the handover:
+// the staged pass converts the virtual pupil into a plane stop and solves the
+// cam on it, so the saved document describes the lens that was scored and later
+// stages open a physically stopped system.
+func (c *seedContext) candidateSurfaces(opt *optimize.Optimizer, x []float64, cam *solvedCam) (map[string][]types.Surface, []types.Glass, int) {
+	if c.passFirst >= 0 {
+		if geo, stopID, why := c.pass2Surfaces(opt, x, cam); why == "" {
+			return geo, nil, stopID
+		} else if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			errOut("seed-debug: candidate surfaces fell back: %s", why)
+		}
+	}
+	geo, glasses := opt.FinalConfigs(x)
+	if cam != nil {
+		for id := range geo {
+			cam.apply(id, geo[id])
+		}
+	}
+	return geo, glasses, 0
+}
+
+// applySeedStop writes the materialized stop into the document and drops the
+// virtual pupil it replaces, so the saved file cannot describe both beams.
+func applySeedStop(input *types.Input, stopID int) {
+	if stopID <= 0 || input == nil {
+		return
+	}
+	if input.Chief != nil {
+		input.Chief.StopSurface = stopID
+		input.Chief.PupilModel = nil
+	}
+	if input.PupilModel != nil {
+		input.PupilModel = nil
+	}
+	dropPupilModelVariables(input.Optimization)
+}
+
+// fieldWeightOf is the field's weight (1 when the document leaves it unset).
+func (c *seedContext) fieldWeightOf(ci, fi int) float64 {
+	if ci < len(c.fieldWeights) && fi < len(c.fieldWeights[ci]) && c.fieldWeights[ci][fi] > 0 {
+		return c.fieldWeights[ci][fi]
+	}
+	return 1
+}
+
+// seedGridSurfaces drops the auto-aperture diameters: the seed never clips a
+// ray on a diameter, so its grid must see the beam a shape carries, not the
+// rims an aperture sizing will draw around it later. A physical stop keeps its
+// diameter, because that is the aperture the document declares.
+func seedGridSurfaces(surfaces []types.Surface) []types.Surface {
+	out := make([]types.Surface, len(surfaces))
+	copy(out, surfaces)
+	for i := range out {
+		if out[i].AutoAperture {
+			out[i].Diameter = 0
+		}
+	}
+	return out
+}
+
+// mergeSeedPasses folds a second pass into the first. A sample that failed
+// either pass keeps that pass's verdict; a survivor carries the summed score.
+func mergeSeedPasses(r1, r2 seedSampleResult) seedSampleResult {
+	if r1.stage < 4 {
+		return r1
+	}
+	if r2.stage < 4 {
+		return r2
+	}
+	score, throughput, maxSpot := seedPassScore(r1, r2)
+	r1.cand.Score = score
+	r1.cand.ThroughputMin = throughput
+	r1.cand.MaxSpot = maxSpot
+	return r1
+}
+
+// evaluateFullSeed runs every pass of one sample on the CPU and folds the
+// result. It is the reference path the cascade polish and the kept-seed
+// confirmation use, so a staged run judges a seed exactly as the batch did.
+func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool) seedSampleResult {
+	cfgs := make([]int, 0, len(ctx.configs))
+	if ctx.passFirst >= 0 {
+		cfgs = append(cfgs, ctx.passFirst)
+	} else {
+		for i := range ctx.configs {
+			cfgs = append(cfgs, i)
+		}
+	}
+	r := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, cfgs, false, nil)
+	if ctx.passFirst < 0 || r.stage < 4 {
+		return r
+	}
+	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, ctx.passRest, true, nil)
+	return mergeSeedPasses(r, r2)
+}
+
+// mergeSolved combines the passes' cam solutions for one sample.
+func mergeSolved(a, b *solvedCam) *solvedCam {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	out := &solvedCam{cam: make(map[string][]int, len(a.cam)+len(b.cam)), thick: make(map[string][]float64, len(a.thick)+len(b.thick))}
+	for id, idx := range a.cam {
+		out.cam[id] = idx
+		out.thick[id] = a.thick[id]
+	}
+	for id, idx := range b.cam {
+		out.cam[id] = idx
+		out.thick[id] = b.thick[id]
+	}
+	return out
+}
+
+// seedEvalDebug is the temporary instrumentation switch for the staged path.
+func seedEvalDebug(n, scored int) {
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") == "" {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "seed-debug: batch %d device-scored %d\n", n, scored)
+}

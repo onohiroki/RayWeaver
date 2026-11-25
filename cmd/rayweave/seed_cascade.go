@@ -73,6 +73,7 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 	if c.thicknessRepair {
 		c.repairThickness(opt, x)
 	}
+	c.solveClosingCurvature(opt, x)
 	geo, _ := opt.FinalConfigs(x)
 	pm := c.pupilModelAt(x)
 	virtualPupil := pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0
@@ -80,8 +81,16 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 	// The gates themselves live in seed_gates.go so this ranking and the
 	// evaluator's verdict cannot drift. Auto apertures are not sized here: the
 	// score only orders near-misses, and the sizing is the expensive part.
+	//
+	// A staged search ranks near-misses on its first pass alone: the remaining
+	// configs are derived from the draw (stop and cam), so their miss is not a
+	// direction in the sampled variables.
+	first, last := 0, len(c.configs)
+	if c.passFirst >= 0 {
+		first, last = c.passFirst, c.passFirst+1
+	}
 	worst := 0.0
-	for ci := range c.configs {
+	for ci := first; ci < last; ci++ {
 		cfg := &c.configs[ci]
 		surfaces := geo[cfg.ID]
 		if len(surfaces) == 0 {

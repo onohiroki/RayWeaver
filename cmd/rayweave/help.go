@@ -1557,7 +1557,16 @@ Options:
                          (a global curvature scale + one airspace; default false)
   --repair-gap N         surface whose thickness the paraxial repair adjusts
   --repair-iterations N  paraxial-repair rounds (default 3)
-  --min-throughput R     smallest surviving pupil fraction (default 0.9; 0 = no gate)
+  --min-throughput R     smallest surviving pupil fraction (default 0.9; 0 = no gate;
+                         a gate on the first pass when --pass-config is set)
+  --pass-config ID       evaluate and gate this config alone; the other positions
+                         are solved (stop + cam) only for its survivors
+  --close-curvature N    surface whose curvature is solved from the first pass's
+                         EFL (0 = the last active curvature variable)
+  --stop-anchor SIDE     where the materialized stop sits in the other positions:
+                         rear (default) | front
+  --stop-surface N       surface whose following airspace hosts the stop
+                         (0 = search every gap; name it for a per-sample convert)
   --efl-tolerance R      relative EFL error a sample may have (default 0.01)
   --epd-tolerance R      relative EPD error a sample may have (default 0.05)
   --stop-margin F        multiply the EPD-repaired stop diameter (default 1.0)

@@ -133,6 +133,10 @@ type SeedPassStopConfig struct {
 	// its distance to the surface behind it, "front" the distance to the one
 	// in front (the anchoring `rayweave stop` uses).
 	Anchor string `yaml:"anchor,omitempty"`
+	// Surface is the surface whose following airspace hosts the stop (0 =
+	// search every gap). Naming it makes the conversion cheap and the stop
+	// position deterministic, which a per-sample conversion needs.
+	Surface int `yaml:"surface,omitempty"`
 }
 
 // SeedCascadeConfig configures the staged search of `rayweave seed`.

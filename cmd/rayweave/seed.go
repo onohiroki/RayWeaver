@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/hiroki/rayweaver/internal/cam"
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/cluster"
@@ -20,10 +21,10 @@ import (
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/pupil"
 	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/seed"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
+	"github.com/hiroki/rayweaver/internal/stop"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -126,6 +127,28 @@ type seedContext struct {
 	repairBFL       float64
 	configID        string
 	repairBFDMin    bool
+
+	// The staged evaluation (optimization.seed.pass). passFirst is the index of
+	// the first-pass config in configs (-1 = no pass), passRest the remaining
+	// ones in document order. closeCurv is the variable index of the closing
+	// curvature (-1 = none); throughputGate makes minThroughput a gate instead
+	// of a reported measurement.
+	passFirst      int
+	passRest       []int
+	closeCurv      int
+	closeMin       float64
+	closeMax       float64
+	throughputGate bool
+
+	// camOpts/camTargets are the explicit cam solve the second pass runs on the
+	// materialized stop, and camConfigs names the configs the cam owns (so the
+	// first pass's sampled airspaces are never solved over).
+	camOpts     cam.Options
+	camTargets  map[string]float64
+	camConfigs  map[string]bool
+	stopEnabled bool
+	stopAnchor  stop.Anchor
+	stopHost    int
 }
 
 type seedSampleResult struct {
@@ -245,6 +268,9 @@ func runSeed(data []byte) {
 		errExitf("Error: no active optimization variables (declare shared_variables/local_variables)")
 	}
 	initial := probe.InitialState()
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+		errOut("seed-debug: vars=%d initial=%d", len(vars), len(initial))
+	}
 
 	var active []int
 	var bounds []seed.Bounds
@@ -451,6 +477,24 @@ func runSeed(data []byte) {
 			}
 		}
 	}
+	if err := resolveSeedPass(sc, &input, configs, vars, gc, ctx); err != nil {
+		errExitf("Error: %v", err)
+	}
+	// The closing curvature is solved from the first pass's EFL, not drawn:
+	// dropping it from the sampling set removes one dimension and makes the EFL
+	// gate exact for every sample.
+	if ctx.closeCurv >= 0 {
+		for i := range active {
+			if active[i] == ctx.closeCurv {
+				active = append(active[:i], active[i+1:]...)
+				bounds = append(bounds[:i], bounds[i+1:]...)
+				break
+			}
+		}
+		// The context must see the filtered set too: it was built with the
+		// original header, and the scatter would index past the draw.
+		ctx.active = active
+	}
 
 	workers := sc.Workers
 	if workers <= 0 {
@@ -491,94 +535,225 @@ func runSeed(data []byte) {
 
 	// evaluate mirrors one draw into the result: it refreshes the funnel, the
 	// pool and the near-miss list, and returns the results for the caller.
-	evaluate := func(samples [][]float64) []seedSampleResult {
-		n := len(samples)
-		results := make([]seedSampleResult, n)
-		batchWorkers := workers
-		if batchWorkers > n {
-			batchWorkers = n
+	//
+	// With optimization.seed.pass the batch runs in two passes: every sample is
+	// drawn and gated on the first config alone, and only its survivors pay for
+	// the remaining configs (the stop conversion and the cam solve they need).
+	staged := ctx.passFirst >= 0
+	pass1Cfg := make([]int, 0, len(configs))
+	if staged {
+		pass1Cfg = append(pass1Cfg, ctx.passFirst)
+	} else {
+		for i := range configs {
+			pass1Cfg = append(pass1Cfg, i)
 		}
+	}
 
-		// One repaired full vector per sample: the screen and the CPU judge the
-		// same geometry, and the CPU re-runs the (idempotent) repairs.
-		xs := make([][]float64, n)
-		for i := range samples {
-			xs[i] = seedScatter(initial, active, samples[i])
+	// cpuPass evaluates one pass over a subset of the batch. dev[i], when set,
+	// is the device's ray measurement for that sample in this pass, so the CPU
+	// skips the grid but still judges the gates on the same geometry.
+	cpuPass := func(idxs []int, xs [][]float64, solved []*solvedCam, dev []*seedPassDevice, stage2 bool, base int) []seedSampleResult {
+		out := make([]seedSampleResult, len(idxs))
+		w := workers
+		if w > len(idxs) {
+			w = len(idxs)
 		}
-		rejectedByScreen := make([]bool, n)
-		var solvedCams []*solvedCam
-		if screen != nil {
-			// The flattening (variables, repairs, surface copy) is the CPU part of
-			// the screen and dominates a batch, so it runs on the same pool.
-			preps := make([]*preparedSample, n)
-			prepWorkers := workers
-			if prepWorkers > n {
-				prepWorkers = n
-			}
-			var prepWG sync.WaitGroup
-			prepWork := make(chan int)
-			for w := 0; w < prepWorkers; w++ {
-				prepWG.Add(1)
-				go func() {
-					defer prepWG.Done()
-					opt := factoryNoCam()
-					for idx := range prepWork {
-						preps[idx] = prepareSample(opt, xs[idx], ctx, screen)
-					}
-				}()
-			}
-			for i := 0; i < n; i++ {
-				prepWork <- i
-			}
-			close(prepWork)
-			prepWG.Wait()
-
-			var verdicts []screenVerdict
-			verdicts, solvedCams = screen.screenBatch(preps)
-			for i := range verdicts {
-				if verdicts[i].Reason == "" {
-					continue
-				}
-				rejectedByScreen[i] = true
-				v := verdicts[i].Violation
-				if v <= 0 {
-					v = 2
-				}
-				results[i] = seedSampleResult{stage: verdicts[i].Stage, reason: verdicts[i].Reason, violation: v}
-			}
-		}
-
 		var wg sync.WaitGroup
 		next := make(chan int)
-		for w := 0; w < batchWorkers; w++ {
+		for k := 0; k < w; k++ {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				opt := factory()
-				if screen != nil {
-					// The cam comes from the device; this optimizer must not solve
-					// it again (that would be the expensive path we just skipped).
+				if screen != nil || staged {
+					// The cam comes from the device or the explicit pass-2
+					// solve; this optimizer must not solve it again.
 					opt = factoryNoCam()
 				}
-				for idx := range next {
+				for j := range next {
+					i := idxs[j]
 					var cam *solvedCam
-					if solvedCams != nil {
-						cam = solvedCams[idx]
+					if solved != nil {
+						cam = solved[i]
 					}
-					r := evaluateSeedSample(opt, xs[idx], ctx, cam, cam != nil && cam.scored)
-					r.cand.Index = sampleIndex + idx
-					results[idx] = r
+					var d *seedPassDevice
+					if dev != nil {
+						d = dev[i]
+					}
+					cfgs := pass1Cfg
+					if stage2 {
+						cfgs = ctx.passRest
+					}
+					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d)
+					r.cand.Index = base + i
+					out[j] = r
 				}
 			}()
 		}
-		for i := 0; i < n; i++ {
-			if rejectedByScreen[i] {
-				continue
-			}
-			next <- i
+		for j := range idxs {
+			next <- j
 		}
 		close(next)
 		wg.Wait()
+		return out
+	}
+
+	prepBatch := func(xs [][]float64, idxs []int, stage2 bool) ([]*preparedSample, []string) {
+		preps := make([]*preparedSample, len(idxs))
+		whys := make([]string, len(idxs))
+		w := workers
+		if w > len(idxs) {
+			w = len(idxs)
+		}
+		var wg sync.WaitGroup
+		next := make(chan int)
+		for k := 0; k < w; k++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				opt := factoryNoCam()
+				for j := range next {
+					if stage2 {
+						preps[j], whys[j] = prepareSamplePass2(opt, xs[idxs[j]], ctx, screen)
+					} else {
+						preps[j] = prepareSample(opt, xs[idxs[j]], ctx, screen)
+					}
+				}
+			}()
+		}
+		for j := range idxs {
+			next <- j
+		}
+		close(next)
+		wg.Wait()
+		return preps, whys
+	}
+
+	evaluate := func(samples [][]float64) []seedSampleResult {
+		n := len(samples)
+		results := make([]seedSampleResult, n)
+		xs := make([][]float64, n)
+		for i := range samples {
+			xs[i] = seedScatter(initial, active, samples[i])
+		}
+		idx := make([]int, n)
+		for i := range idx {
+			idx[i] = i
+		}
+
+		// ---- first pass
+		rejected1 := make([]bool, n)
+		var dev1 []*seedPassDevice
+		var solved1 []*solvedCam
+		if screen != nil {
+			preps, whys := prepBatch(xs, idx, false)
+			solved1 = make([]*solvedCam, n)
+			verdicts := screen.screenBatch(preps, idx, screen.first, solved1)
+			dev1 = make([]*seedPassDevice, n)
+			for k := range verdicts {
+				i := idx[k]
+				if whys[k] != "" {
+					rejected1[i] = true
+					results[i] = seedSampleResult{stage: 2, reason: whys[k], violation: 5}
+					continue
+				}
+				if verdicts[k].Reason != "" {
+					rejected1[i] = true
+					v := verdicts[k].Violation
+					if v <= 0 {
+						v = 2
+					}
+					results[i] = seedSampleResult{stage: verdicts[k].Stage, reason: verdicts[k].Reason, violation: v}
+					continue
+				}
+				if verdicts[k].Scored {
+					dev1[i] = &seedPassDevice{score: verdicts[k].Score, throughput: verdicts[k].Throughput, maxSpot: verdicts[k].MaxSpot}
+				}
+			}
+		}
+		cpu1 := make([]int, 0, n)
+		for i := 0; i < n; i++ {
+			if !rejected1[i] {
+				cpu1 = append(cpu1, i)
+			}
+		}
+		if len(cpu1) > 0 {
+			pass1 := cpuPass(cpu1, xs, solved1, dev1, false, sampleIndex)
+			for j, i := range cpu1 {
+				results[i] = pass1[j]
+			}
+		}
+
+		// ---- second pass (staged only)
+		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			scored := 0
+			for i := range dev1 {
+				if dev1[i] != nil {
+					scored++
+				}
+			}
+			ok := 0
+			for i := range results {
+				if results[i].stage >= 4 {
+					ok++
+				}
+			}
+			errOut("seed-debug: n=%d screen-scored=%d pass1ok=%d", n, scored, ok)
+		}
+
+		sol2BySample := make([]*solvedCam, n)
+		dev2BySample := make([]*seedPassDevice, n)
+		if staged {
+			surv := make([]int, 0, n)
+			for i := 0; i < n; i++ {
+				if results[i].stage >= 4 {
+					surv = append(surv, i)
+					funnel.FirstPass++
+				}
+			}
+			if len(surv) > 0 {
+				rejected2 := make([]bool, len(surv))
+				if screen != nil {
+					preps, whys := prepBatch(xs, surv, true)
+					verdicts := screen.screenBatch(preps, surv, screen.rest, sol2BySample)
+					for k := range verdicts {
+						if whys[k] != "" {
+							rejected2[k] = true
+							results[surv[k]] = mergeSeedPasses(results[surv[k]], seedSampleResult{stage: 2, reason: whys[k], violation: 5})
+							continue
+						}
+						if verdicts[k].Reason != "" {
+							rejected2[k] = true
+							v := verdicts[k].Violation
+							if v <= 0 {
+								v = 2
+							}
+							results[surv[k]] = mergeSeedPasses(results[surv[k]], seedSampleResult{stage: verdicts[k].Stage, reason: verdicts[k].Reason, violation: v})
+							continue
+						}
+						if verdicts[k].Scored {
+							dev2BySample[surv[k]] = &seedPassDevice{score: verdicts[k].Score, throughput: verdicts[k].Throughput, maxSpot: verdicts[k].MaxSpot}
+						}
+					}
+				}
+				cpu2 := make([]int, 0, len(surv))
+				for k := range surv {
+					if !rejected2[k] {
+						cpu2 = append(cpu2, k)
+					}
+				}
+				if len(cpu2) > 0 {
+					sub := make([]int, len(cpu2))
+					for j, k := range cpu2 {
+						sub[j] = surv[k]
+					}
+					pass2 := cpuPass(sub, xs, sol2BySample, dev2BySample, true, sampleIndex)
+					for j, k := range cpu2 {
+						results[surv[k]] = mergeSeedPasses(results[surv[k]], pass2[j])
+					}
+				}
+			}
+		}
 		sampleIndex += n
 
 		for i := range results {
@@ -599,8 +774,12 @@ func runSeed(data []byte) {
 				if firstFeasible < 0 {
 					firstFeasible = r.cand.Index
 				}
-				if solvedCams != nil && solvedCams[i] != nil && solvedCams[i].scored {
-					camOf[r.cand.Index] = solvedCams[i]
+				if staged {
+					if sol := mergeSolved(solved1[i], sol2BySample[i]); sol != nil {
+						camOf[r.cand.Index] = sol
+					}
+				} else if solved1 != nil && solved1[i] != nil {
+					camOf[r.cand.Index] = solved1[i]
 				}
 				pool.Add(r.cand)
 				continue
@@ -713,7 +892,7 @@ func runSeed(data []byte) {
 			if polished[i].violation > 0 {
 				continue
 			}
-			r := evaluateSeedSample(factory(), seedScatter(initial, active, polished[i].x), ctx, nil, false)
+			r := evaluateFullSeed(factory, seedScatter(initial, active, polished[i].x), ctx, nil, false)
 			r.cand.Index = sampleIndex
 			sampleIndex++
 			evaluated++
@@ -812,7 +991,13 @@ func runSeed(data []byte) {
 	// CPU's auto apertures) and a seed the CPU rejects is dropped. This is the
 	// only CPU ray work a device run pays for.
 	if screen != nil && screen.score {
-		kept = confirmKeptSeeds(ctx, kept, camOf, factoryNoCam, factory)
+		newOpt := factoryNoCam
+		newCam := factory
+		if ctx.passFirst >= 0 {
+			// The staged pass solves the cam itself, on the materialized stop.
+			newCam = factoryNoCam
+		}
+		kept = confirmKeptSeeds(ctx, kept, camOf, newOpt, newCam)
 	}
 
 	// Report the families before the candidates so a reader can see which
@@ -958,7 +1143,7 @@ func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 			cam = &solvedCam{cam: src.cam, thick: src.thick}
 			factory = newOpt
 		}
-		r := evaluateSeedSample(factory(), x, ctx, cam, true)
+		r := evaluateFullSeed(factory, x, ctx, cam, true)
 		if r.stage < 4 {
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 				fmt.Fprintf(os.Stderr, "confirm: dropped stage %d %s\n", r.stage, r.reason)
@@ -970,279 +1155,6 @@ func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Score < out[j].Score })
 	return out
-}
-
-// evaluateSeedSample repairs and gates one sample, then scores the survivors on
-// the same chief-grid measurement `zoom` reports. Stage 0 fails geometry,
-// stage 1 the first-order gates, stage 2 the ray trace, stage 3 numerical, and
-// stage 4 is feasible.
-//
-// beamEdgeJudged says the device already measured the glass edge at the beam
-// footprint, so the CPU must not re-impose its rim edge: an auto aperture is
-// sized 0.2 mm wider than the beam by convention, and making the rim that much
-// larger is a mechanical choice, not something the beam needs. The seed ranks
-// starts, so the beam's requirement is the one that counts.
-func evaluateSeedSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool) seedSampleResult {
-	if ctx.paraxialRepair {
-		ctx.repairParaxial(opt, x)
-	}
-	if ctx.thicknessRepair {
-		ctx.repairThickness(opt, x)
-	}
-	geo, _ := opt.FinalConfigs(x)
-	if solved != nil {
-		// The device solved the zoom linkage; judge the gates on its layout
-		// instead of solving again, so the CPU confirms the same geometry the
-		// screen saw.
-		for id := range geo {
-			solved.apply(id, geo[id])
-		}
-	}
-
-	// The virtual entrance pupil fixes the beam by construction, so the stop
-	// repair (and the EPD gate) have nothing to solve there.
-	pm := ctx.pupilModelAt(x)
-	virtualPupil := pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0
-
-	// Stop repair: EPD is linear in the stop diameter for a fixed layout, so
-	// one paraxial trace per config gives the exact scale factor.
-	changed := false
-	for cfg, sv := range ctx.stopVars {
-		if virtualPupil {
-			break
-		}
-		target := ctx.epdTargets[cfg]
-		if target <= 0 {
-			continue
-		}
-		surfaces := geo[cfg]
-		if len(surfaces) == 0 {
-			continue
-		}
-		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: ctx.stopSurfaceOf(cfg)}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
-		d := stopDiameter(surfaces, ctx.stopSurfaceOf(cfg))
-		if d <= 0 || pr.EntrancePupilDiameter <= 0 || math.IsNaN(pr.EntrancePupilDiameter) {
-			continue
-		}
-		newD := d * target / pr.EntrancePupilDiameter * ctx.stopMargin
-		if newD < sv.min {
-			newD = sv.min
-		}
-		if newD > sv.max {
-			newD = sv.max
-		}
-		if math.Abs(newD-d) > 1e-12 {
-			x[sv.idx] = newD
-			changed = true
-		}
-	}
-	if changed {
-		geo, _ = opt.FinalConfigs(x)
-	}
-
-	type cfgEval struct {
-		cfg       *optimize.ConfigInput
-		surfaces  []types.Surface
-		sys       types.System
-		fields    []types.FieldDef
-		pupil     *types.PupilModelConfig
-		rayGate   bool
-		epdTarget float64
-		deferEPD  bool
-	}
-	evals := make([]cfgEval, 0, len(ctx.configs))
-	for ci := range ctx.configs {
-		cfg := &ctx.configs[ci]
-		surfaces := geo[cfg.ID]
-		if len(surfaces) == 0 {
-			return seedSampleResult{stage: 0, reason: "no_geometry:" + cfg.ID, violation: 10}
-		}
-		if g := ctx.gateGeometry(cfg.ID, surfaces); g.failed() {
-			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
-		}
-		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
-		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
-		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); g.failed() {
-			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
-		}
-		e := cfgEval{
-			cfg:      cfg,
-			surfaces: surfaces,
-			sys:      sys,
-			fields:   fieldDefsFromItems(cfg.Fields),
-			pupil:    pm.For(cfg.ID),
-			rayGate:  ctx.rayGate[cfg.ID],
-		}
-		// A stop-free system reports its EPD only once the chief grid has found
-		// the pupil; that check stays here because it needs the ray stage.
-		if t := ctx.epdTargets[cfg.ID]; t > 0 && !virtualPupil && pr.EntrancePupilDiameter <= 0 {
-			e.deferEPD = true
-			e.epdTarget = t
-		}
-		evals = append(evals, e)
-	}
-
-	// The device traced the grid, measured the spot score and judged the glass
-	// edge at the beam footprint, so the CPU's chief grid and the auto-aperture
-	// sizing are both redundant here. The kept seeds are re-measured on the CPU
-	// once the pool is ranked, so this shortcut never reaches the report
-	// unconfirmed.
-	if solved != nil && solved.scored {
-		var powers []float64
-		if wide := geo[ctx.wideConfig]; len(wide) > 0 {
-			powers = paraxial.ElementPowers(wide, ctx.wavelength, ctx.gc)
-		}
-		desc := seed.NewDescriptor(powers)
-		return seedSampleResult{
-			cand: seed.Candidate{
-				X:             x,
-				Score:         solved.score,
-				Descriptor:    desc.Powers,
-				Pattern:       desc.Pattern,
-				ThroughputMin: solved.throughput,
-				MaxSpot:       solved.maxSpot,
-			},
-			stage: 4,
-		}
-	}
-
-	// Auto apertures are sized before the edge gate: the rim sagitta that sets
-	// the glass edge depends on the clear diameter, so a stale diameter would
-	// judge an edge the sample will not actually have.
-	if ctx.hasAutoAperture {
-		aps := opt.FinalApertures(x)
-		for ei := range evals {
-			applyApertures(evals[ei].surfaces, aps[evals[ei].cfg.ID])
-		}
-	}
-	if !beamEdgeJudged {
-		for ei := range evals {
-			e := &evals[ei]
-			if g := ctx.gateEdge(e.cfg.ID, e.surfaces, e.cfg.StopSurface); g.failed() {
-				return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
-			}
-		}
-	}
-
-	var powers []float64
-	if wide := geo[ctx.wideConfig]; len(wide) > 0 {
-		powers = paraxial.ElementPowers(wide, ctx.wavelength, ctx.gc)
-	}
-	score := 0.0
-	maxSpot := 0.0
-	throughputMin := 1.0
-	if ctx.rays == "fan" {
-		engine := ray.NewEngine(ctx.gc, nil)
-		for ei := range evals {
-			e := &evals[ei]
-			if !e.rayGate {
-				continue
-			}
-			idx := pupil.IndexByMaterial(engine, e.sys.Surfaces, ctx.wavelength)
-			var chiefRays []types.ChiefRayResult
-			for fi := range e.fields {
-				spot, cr, why, ok := seedFanField(engine, e.sys, e.fields[fi], e.cfg.ID, e.pupil, ctx, idx)
-				if !ok {
-					return seedSampleResult{stage: 2, reason: fmt.Sprintf("fan:%s/%d:%s", e.cfg.ID, fi, why), violation: 5}
-				}
-				chiefRays = append(chiefRays, cr)
-				if math.IsNaN(spot) || math.IsInf(spot, 0) {
-					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID, violation: 10}
-				}
-				w := 1.0
-				if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
-					w = ctx.fieldWeights[ei][fi]
-				}
-				score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
-				if spot > maxSpot {
-					maxSpot = spot
-				}
-			}
-			if e.deferEPD {
-				pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
-				if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
-					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID, violation: 5}
-				}
-			}
-		}
-	} else {
-		for ei := range evals {
-			e := &evals[ei]
-			if !e.rayGate {
-				continue
-			}
-			results := chief.DetermineChiefRaysGridMode(
-				e.sys, e.fields, ctx.refSurface, ctx.coarseRays, ctx.gc, ctx.pol, ctx.wavelength,
-				false, ctx.gridType, nil, nil, nil,
-				e.pupil, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
-			)
-			if len(results) == 0 {
-				return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
-			}
-			for fi, r := range results {
-				if r.PrescribedTotal == 0 {
-					return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
-				}
-				ratio := float64(r.PrescribedTraced) / float64(r.PrescribedTotal)
-				if ratio < throughputMin {
-					throughputMin = ratio
-				}
-				// No throughput rejection: a clear aperture is sized to the beam
-				// afterwards, so a diameter must not make a start infeasible. The
-				// survival is still reported (min_throughput is a check for the
-				// later stages), and the device screen rejects a grid whose path
-				// itself breaks.
-				if r.SpotStats == nil {
-					// No image point at all: the field was lost, so the sample
-					// cannot image it. Rejecting it is the CPU counterpart of the
-					// device's zero-surviving rejection; scoring the empty grid as
-					// zero would rank the worst samples best.
-					return seedSampleResult{stage: 2, reason: fmt.Sprintf("rays:%s/%d", e.cfg.ID, fi), violation: 5}
-				}
-				spot := r.SpotStats.RMS_R
-				if math.IsNaN(spot) || math.IsInf(spot, 0) {
-					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID, violation: 10}
-				}
-				w := 1.0
-				if ei < len(ctx.fieldWeights) && fi < len(ctx.fieldWeights[ei]) && ctx.fieldWeights[ei][fi] > 0 {
-					w = ctx.fieldWeights[ei][fi]
-				}
-				score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
-				if spot > maxSpot {
-					maxSpot = spot
-				}
-			}
-			if e.deferEPD {
-				chiefRays := make([]types.ChiefRayResult, 0, len(results))
-				for _, r := range results {
-					chiefRays = append(chiefRays, types.ChiefRayResult{
-						FieldAngle:    r.FieldAngle,
-						EntrancePupil: r.EntrancePupil,
-						ImageHeight:   r.ImageHeight,
-					})
-				}
-				pr := paraxial.Compute(e.sys, ctx.wavelength, ctx.gc, ctx.objectHeight, chiefRays)
-				if math.Abs(pr.EntrancePupilDiameter-e.epdTarget) > ctx.epdTol*e.epdTarget {
-					return seedSampleResult{stage: 2, reason: "epd:" + e.cfg.ID, violation: 5}
-				}
-			}
-		}
-	}
-	if math.IsNaN(score) || math.IsInf(score, 0) {
-		return seedSampleResult{stage: 3, reason: "numerical", violation: 10}
-	}
-	desc := seed.NewDescriptor(powers)
-	return seedSampleResult{
-		cand: seed.Candidate{
-			X:             x,
-			Score:         score,
-			Descriptor:    desc.Powers,
-			Pattern:       desc.Pattern,
-			ThroughputMin: throughputMin,
-			MaxSpot:       maxSpot,
-		},
-		stage: 4,
-	}
 }
 
 // seedEdgeVars finds the active thickness variable that controls each edge
@@ -1821,12 +1733,7 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 			Name: vars[j].Name, Param: vars[j].Param, Surface: vars[j].SurfaceID, Value: cand.X[j],
 		})
 	}
-	geo, _ := opt.FinalConfigs(cand.X)
-	for id := range geo {
-		if cam != nil {
-			cam.apply(id, geo[id])
-		}
-	}
+	geo, _, stopID := ctx.candidateSurfaces(opt, cand.X, cam)
 	for ci := range input.Configs {
 		cfg := input.Configs[ci]
 		surfaces := geo[cfg.ID]
@@ -1834,8 +1741,15 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 			continue
 		}
 		stop := ctx.stopSurfaceOf(cfg.ID)
-		if len(cfg.RayPaths) > 0 && cfg.RayPaths[0].StopSurface > 0 {
-			stop = cfg.RayPaths[0].StopSurface
+		if stopID > 0 {
+			stop = stopID
+		} else {
+			if len(cfg.RayPaths) > 0 && cfg.RayPaths[0].StopSurface > 0 {
+				stop = cfg.RayPaths[0].StopSurface
+			}
+		}
+		if stopID > 0 {
+			m.StopSurface = stopID
 		}
 		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: stop}, ctx.wavelength, ctx.gc, 0, nil)
 		efl := math.Abs(pr.FocalLength)
@@ -1886,12 +1800,7 @@ func applySeedPupil(input *types.Input, ctx *seedContext, x []float64) {
 // and the sized apertures) into the output document.
 func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
 	applySeedPupil(input, ctx, x)
-	geo, glasses := opt.FinalConfigs(x)
-	for id := range geo {
-		if cam != nil {
-			cam.apply(id, geo[id])
-		}
-	}
+	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	apertures := opt.FinalApertures(x)
 	for i := range input.Configs {
 		if s, ok := geo[input.Configs[i].ID]; ok {
@@ -1899,6 +1808,7 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 			input.Configs[i].Surfaces = s
 		}
 	}
+	applySeedStop(input, stopID)
 	if len(glasses) > 0 && input.GlassCatalog != nil {
 		input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, glasses...)
 	}
@@ -1920,12 +1830,7 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		}
 	}
 	applySeedPupil(&clone, ctx, x)
-	geo, glasses := opt.FinalConfigs(x)
-	for id := range geo {
-		if cam != nil {
-			cam.apply(id, geo[id])
-		}
-	}
+	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	apertures := opt.FinalApertures(x)
 	for i := range clone.Configs {
 		if s, ok := geo[clone.Configs[i].ID]; ok {
@@ -1933,6 +1838,7 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 			clone.Configs[i].Surfaces = s
 		}
 	}
+	applySeedStop(&clone, stopID)
 	if len(glasses) > 0 && clone.GlassCatalog != nil {
 		clone.GlassCatalog.Entries = append(clone.GlassCatalog.Entries, glasses...)
 	}
@@ -2193,6 +2099,9 @@ func validateSeedConfig(sc types.SeedConfig) error {
 			return fmt.Errorf("optimization.seed.pass.close_curvature must not be negative (got %d)", sc.Pass.CloseCurvature)
 		}
 		if sc.Pass.Stop != nil {
+			if sc.Pass.Stop.Surface < 0 {
+				return fmt.Errorf("optimization.seed.pass.stop.surface must not be negative (got %d)", sc.Pass.Stop.Surface)
+			}
 			switch sc.Pass.Stop.Anchor {
 			case "", "rear", "front":
 			default:

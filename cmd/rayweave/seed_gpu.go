@@ -3,8 +3,10 @@ package main
 import (
 	"fmt"
 	"math"
+	"os"
 
 	"github.com/hiroki/rayweaver/internal/optimize"
+	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 )
@@ -22,22 +24,31 @@ type gpuScreen struct {
 	cam    seedgpu.CamOptions
 	geo    seedgpu.GeometryOptions
 	margin float64
-	// score is true when every ray-gated config can be traced on the device, so
-	// the screen supplies the score. Otherwise the ray stage is the CPU's and
-	// the screen only rejects what it can judge identically.
-	score bool
 	// gate is the context the screen judges with. The back-focus gate is
 	// switched off, because the cam's minimum-motion solution puts the focus
 	// somewhere the CPU's Newton would not (the BFD then differs); that gate
 	// stays with the CPU.
 	gate *seedContext
+	// score reports whether every ray-gated config is traceable on the device,
+	// so a kept seed still needs its CPU re-measurement.
+	score bool
+	// first/rest split the staged evaluation: the first pass screens `first`
+	// alone, and only its survivors are handed to `rest`.
+	first []gpuScreenCfg
+	rest  []gpuScreenCfg
 }
 
 // gpuScreenCfg is one config's screen setup: where its cam surfaces are, its
 // first-order targets, and the fields whose grid the device traces.
 type gpuScreenCfg struct {
-	id  string
-	cam []int
+	id string
+	// camIDs are the cam surfaces as IDs, resolved against the prepared
+	// (materialized) surface list of each sample: inserting a stop shifts every
+	// index, so an index cannot be resolved once per run.
+	camIDs []int
+	// solveCam is false for the staged first pass: its airspaces are sampled,
+	// not solved, and its EFL comes from the closing curvature.
+	solveCam bool
 	// target is the config's EFL magnitude; camTarget carries the sign its
 	// reflections imply (negative after an odd number of mirrors), which the cam
 	// kernel needs to stay on the branch the document describes.
@@ -60,7 +71,6 @@ type gpuScreenCfg struct {
 type gpuScreenField struct {
 	field  types.FieldDef
 	weight float64
-	pupil  seedgpu.TracePupil
 }
 
 // screenMargin is how far outside a limit the GPU must be before it rejects. A
@@ -94,10 +104,6 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 	gateCopy := *ctx
 	gateCopy.backFocus = 0
 	s.gate = &gateCopy
-	// Every ray-gated config has to be traceable before the device's score can
-	// stand in for the CPU's: a partial score would rank samples against a
-	// different measurement.
-	s.score = ctx.rays == "grid" && len(ctx.rayGate) > 0
 	for ci := range configs {
 		cfg := &configs[ci]
 		fields := fieldDefsFromItems(cfg.Fields)
@@ -106,25 +112,22 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 		for i := range cfg.Surfaces {
 			index[cfg.Surfaces[i].ID] = i
 		}
-		cam := make([]int, 0, len(input.Cam.Surfaces))
 		ok := true
 		for _, id := range input.Cam.Surfaces {
-			at, found := index[id]
-			if !found {
+			if _, found := index[id]; !found {
 				ok = false
 				break
 			}
-			cam = append(cam, at)
 		}
-		if !ok || len(cam) == 0 || ctx.eflTargets[cfg.ID] <= 0 {
-			// The screen cannot judge this config, so its score cannot stand in
-			// for the CPU's partial one.
-			if rayGated {
-				s.score = false
-			}
+		if !ok || len(input.Cam.Surfaces) == 0 {
 			continue
 		}
-		sc := gpuScreenCfg{id: cfg.ID, cam: cam, target: ctx.eflTargets[cfg.ID], camTarget: ctx.eflTargets[cfg.ID], stop: -1, weight: cfg.Weight}
+		solveCam := ctx.camConfigs[cfg.ID]
+		sc := gpuScreenCfg{
+			id: cfg.ID, camIDs: input.Cam.Surfaces, solveCam: solveCam,
+			target: ctx.eflTargets[cfg.ID], camTarget: ctx.eflTargets[cfg.ID],
+			stop: -1, weight: cfg.Weight,
+		}
 		reflections := 0
 		for i := range cfg.Surfaces {
 			if cfg.Surfaces[i].Reflects() {
@@ -150,37 +153,44 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 		sc.rayGate = rayGated
 		sc.scorable = sc.rayGate && sc.virtual && sc.pupilR > 0 && seedTraceable(cfg.Surfaces)
 		for fi, f := range fields {
-			p := seedgpu.TracePupil{Radius: sc.pupilR}
-			if v := f.Vignetting; v != nil {
-				p.ScaleX = 1 - v.CompressionX
-				p.ScaleY = 1 - v.CompressionY
-				p.OffsetX = v.DecenterX * sc.pupilR
-				p.OffsetY = v.DecenterY * sc.pupilR
-				p.Tangent = v.Tangent
-				if p.ScaleX <= 0 || p.ScaleY <= 0 {
-					// An empty vignetting ellipse has no pupil to trace; the
-					// CPU decides what that field means.
-					sc.scorable = false
-				}
+			if v := f.Vignetting; v != nil && (1-v.CompressionX <= 0 || 1-v.CompressionY <= 0) {
+				// An empty vignetting ellipse has no pupil to trace; the CPU
+				// decides what that field means.
+				sc.scorable = false
 			}
 			w := 1.0
 			if fi < len(ctx.fieldWeights[ci]) && ctx.fieldWeights[ci][fi] > 0 {
 				w = ctx.fieldWeights[ci][fi]
 			}
-			sc.fields = append(sc.fields, gpuScreenField{field: f, weight: w, pupil: p})
-		}
-		if sc.rayGate && !sc.scorable {
-			s.score = false
+			sc.fields = append(sc.fields, gpuScreenField{field: f, weight: w})
 		}
 		s.cfgs = append(s.cfgs, sc)
 	}
-	if !s.score {
-		for i := range s.cfgs {
-			s.cfgs[i].scorable = false
-		}
-	}
 	if len(s.cfgs) == 0 {
 		return nil
+	}
+	s.score = true
+	for _, c := range s.cfgs {
+		if c.rayGate && !c.scorable {
+			s.score = false
+		}
+	}
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+		for _, c := range s.cfgs {
+			errOut("seed-debug: screen cfg %s rayGate=%v virtual=%v pupilR=%.3f scorable=%v", c.id, c.rayGate, c.virtual, c.pupilR, c.scorable)
+		}
+		errOut("seed-debug: screen score=%v first=%d rest=%d", s.score, len(s.first), len(s.rest))
+	}
+	if ctx.passFirst >= 0 {
+		for _, c := range s.cfgs {
+			if c.id == ctx.configs[ctx.passFirst].ID {
+				s.first = append(s.first, c)
+			} else {
+				s.rest = append(s.rest, c)
+			}
+		}
+	} else {
+		s.first = s.cfgs
 	}
 	return s
 }
@@ -211,20 +221,34 @@ type solvedCam struct {
 	cam   map[string][]int
 	thick map[string][]float64
 	// score, maxSpot, throughput and scored are the device's measurement over
-	// every ray-gated config and field.
+	// every ray-gated config and field of the pass that produced them.
 	score      float64
 	maxSpot    float64
 	throughput float64
 	scored     bool
 }
 
-// screenVerdict is one sample's screen outcome: Reason is empty when the sample
-// goes to the CPU, and Stage is the funnel stage the rejection belongs to (0
-// geometry, 1 first order, 2 rays).
+// screenVerdict is one sample's screen outcome for one pass: Reason is empty
+// when the sample goes to the CPU, and Stage is the funnel stage the rejection
+// belongs to (0 geometry, 1 first order, 2 rays). Scored means the device
+// traced this pass's rays, so Score/Throughput/MaxSpot are this pass's
+// contribution and the CPU must not trace them again.
 type screenVerdict struct {
-	Reason    string
-	Stage     int
-	Violation float64
+	Reason     string
+	Stage      int
+	Violation  float64
+	Score      float64
+	Throughput float64
+	MaxSpot    float64
+	Scored     bool
+}
+
+// seedPassDevice is the device's ray measurement for one pass, handed to the
+// CPU evaluator so it can skip the grid it already saw.
+type seedPassDevice struct {
+	score      float64
+	throughput float64
+	maxSpot    float64
 }
 
 // preparedSample is one sample flattened for the device: the surfaces of each
@@ -232,20 +256,24 @@ type screenVerdict struct {
 // holds no types.Surface, so a 20k batch stays small.
 type preparedSample struct {
 	cfg map[string]preparedCfg
-	// pupilZ is the sample's virtual entrance-pupil plane: the axial position is
-	// a sampled variable, so the trace cannot use the document's value.
-	pupilZ float64
+	// stopID is the materialized plane stop (0 when the document has none).
+	stopID int
 }
 
 type preparedCfg struct {
 	para []seedgpu.ParaxialSurface
 	geom []seedgpu.GeometrySurface
 	ids  []int
+	// pupilR/pupilZ are this config's beam pupil: the virtual model's plane for
+	// a sampled position, or the materialized stop's paraxial entrance pupil
+	// for a derived one.
+	pupilR float64
+	pupilZ float64
 }
 
 // prepareSample applies the variables and the seed repairs and flattens the
-// result. It is the expensive CPU part of the screen and is called from the
-// worker pool.
+// result for the first pass. It is the expensive CPU part of the screen and is
+// called from the worker pool.
 func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gpuScreen) *preparedSample {
 	if ctx.paraxialRepair {
 		ctx.repairParaxial(opt, x)
@@ -253,10 +281,30 @@ func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gp
 	if ctx.thicknessRepair {
 		ctx.repairThickness(opt, x)
 	}
+	ctx.solveClosingCurvature(opt, x)
 	geo, _ := opt.FinalConfigs(x)
-	out := &preparedSample{cfg: make(map[string]preparedCfg, len(s.cfgs))}
-	if pm := ctx.pupilModelAt(x); pm != nil {
-		out.pupilZ = pm.AxialPosition
+	return flattenPrepared(geo, s, ctx.pupilModelAt(x), ctx, 0)
+}
+
+// prepareSamplePass2 flattens the second pass's geometry: the materialized stop
+// and the cam solved on it. A sample whose stop cannot be materialized returns
+// the rejection reason instead.
+func prepareSamplePass2(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gpuScreen) (*preparedSample, string) {
+	geo, stopID, why := ctx.pass2Surfaces(opt, x, nil)
+	if why != "" {
+		return nil, why
+	}
+	return flattenPrepared(geo, s, nil, ctx, stopID), ""
+}
+
+// flattenPrepared turns the config surfaces into the kernels' layout. A
+// materialized stop replaces the virtual pupil: the beam is then the stop's
+// paraxial entrance pupil in each config.
+func flattenPrepared(geo map[string][]types.Surface, s *gpuScreen, pm *types.PupilModelConfig, ctx *seedContext, stopID int) *preparedSample {
+	out := &preparedSample{cfg: make(map[string]preparedCfg, len(s.cfgs)), stopID: stopID}
+	pupilZ := 0.0
+	if pm != nil {
+		pupilZ = pm.AxialPosition
 	}
 	for _, c := range s.cfgs {
 		surfaces := geo[c.id]
@@ -267,173 +315,234 @@ func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gp
 		for i := range surfaces {
 			ids[i] = surfaces[i].ID
 		}
-		out.cfg[c.id] = preparedCfg{
-			para: paraxialSurfaces(surfaces),
-			geom: geometrySurfaces(surfaces),
-			ids:  ids,
+		pc := preparedCfg{
+			para:   paraxialSurfaces(surfaces),
+			geom:   geometrySurfaces(surfaces),
+			ids:    ids,
+			pupilR: c.pupilR,
+			pupilZ: pupilZ,
 		}
+		if stopID > 0 {
+			if loc, radius, ok := paraxial.EntrancePupil(surfaces, stopID, ctx.wavelength, ctx.gc); ok && radius > 0 {
+				pc.pupilR = radius
+				pc.pupilZ = loc
+			}
+		}
+		out.cfg[c.id] = pc
 	}
 	return out
 }
 
-// screenBatch runs the device screen over a batch of full variable vectors and
-// returns one verdict per sample ("" = hand it to the CPU) plus the device's
-// answer for the samples it scored.
-func (s *gpuScreen) screenBatch(preps []*preparedSample) ([]screenVerdict, []*solvedCam) {
+// screenBatch runs the screen over a subset of prepared samples and configs.
+// preps[k] is the sample at at[k] in the batch; solved is indexed by the batch
+// index and accumulates the cam solutions across passes. The verdicts are
+// indexed like preps.
+func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScreenCfg, solved []*solvedCam) []screenVerdict {
 	n := len(preps)
 	verdicts := make([]screenVerdict, n)
-	solved := make([]*solvedCam, n)
-	// The score, the worst spot and the worst survival accumulate over configs
-	// and fields; cpuOnly marks a sample the device cannot judge, which then
-	// goes to the CPU with no verdict.
 	score := make([]float64, n)
 	maxSpot := make([]float64, n)
 	throughput := make([]float64, n)
 	for i := range throughput {
 		throughput[i] = 1
 	}
-	cpuOnly := make([]bool, n)
 	reject := func(i, stage int, violation float64, reason string) {
 		verdicts[i] = screenVerdict{Reason: reason, Stage: stage, Violation: violation}
 	}
-
-	for _, c := range s.cfgs {
-		at := make([]int, 0, n)
-		for i := range preps {
-			if _, ok := preps[i].cfg[c.id]; ok {
-				at = append(at, i)
-			} else {
-				// The CPU rejects a missing config as no_geometry; the screen
-				// must not score a sample it never saw.
-				cpuOnly[i] = true
-			}
+	// The device's score can stand in for the CPU's only when every ray-gated
+	// config of this pass is traceable.
+	allScorable := true
+	for _, c := range cfgs {
+		if c.rayGate && !c.scorable {
+			allScorable = false
 		}
-		if len(at) == 0 {
+	}
+
+	for _, c := range cfgs {
+		in := make([]int, 0, n)
+		for i := range preps {
+			if _, ok := preps[i].cfg[c.id]; !ok {
+				continue
+			}
+			if verdicts[i].Reason != "" {
+				continue
+			}
+			in = append(in, i)
+		}
+		if len(in) == 0 {
 			continue
 		}
-		camIn := make([]seedgpu.CamSystem, len(at))
-		for j, i := range at {
-			camIn[j] = seedgpu.CamSystem{Surfaces: preps[i].cfg[c.id].para, Cam: c.cam, Target: c.camTarget}
-		}
-		camOut, err := s.dev.Cam(camIn, s.cam)
-		if err != nil || len(camOut) != len(camIn) {
-			// A broken screen must not reject anything.
-			return verdicts, solved
-		}
-		parIn := make([]seedgpu.ParaxialSystem, 0, len(at))
-		geoms := make([]seedgpu.GeometrySystem, 0, len(at))
-		kept := make([]int, 0, len(at))
-		for j, i := range at {
+		para := make([][]seedgpu.ParaxialSurface, len(in))
+		geom := make([][]seedgpu.GeometrySurface, len(in))
+		for k, i := range in {
 			pc := preps[i].cfg[c.id]
-			if solved[i] == nil {
-				solved[i] = &solvedCam{cam: map[string][]int{}, thick: map[string][]float64{}}
+			para[k] = append([]seedgpu.ParaxialSurface{}, pc.para...)
+			geom[k] = append([]seedgpu.GeometrySurface{}, pc.geom...)
+		}
+		// The cam is solved on the sample's own surfaces: inserting a stop
+		// shifts every index, so the cam surfaces are resolved by ID here.
+		if c.solveCam && c.target > 0 {
+			withCam := make([]int, 0, len(in))
+			camIn := make([]seedgpu.CamSystem, 0, len(in))
+			camIdx := make([][]int, 0, len(in))
+			for k, i := range in {
+				pc := preps[i].cfg[c.id]
+				cam := make([]int, 0, len(c.camIDs))
+				ok := true
+				for _, id := range c.camIDs {
+					found := -1
+					for q := range pc.ids {
+						if pc.ids[q] == id {
+							found = q
+							break
+						}
+					}
+					if found < 0 {
+						ok = false
+						break
+					}
+					cam = append(cam, found)
+				}
+				if !ok {
+					continue
+				}
+				withCam = append(withCam, k)
+				camIdx = append(camIdx, cam)
+				camIn = append(camIn, seedgpu.CamSystem{Surfaces: pc.para, Cam: cam, Target: c.camTarget})
 			}
-			solved[i].cam[c.id] = c.cam
-			solved[i].thick[c.id] = camOut[j].Airspaces
-
-			para := append([]seedgpu.ParaxialSurface{}, pc.para...)
-			geom := append([]seedgpu.GeometrySurface{}, pc.geom...)
-			for k, camAt := range c.cam {
-				if k < len(camOut[j].Airspaces) && camAt < len(para) {
-					para[camAt].Thickness = camOut[j].Airspaces[k]
-					geom[camAt].Thickness = camOut[j].Airspaces[k]
+			if len(camIn) > 0 {
+				camOut, err := s.dev.Cam(camIn, s.cam)
+				if err != nil || len(camOut) != len(camIn) {
+					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+						errOut("seed-debug: cam kernel failed for %s: %v (%d/%d)", c.id, err, len(camOut), len(camIn))
+					}
+					return verdicts
+				}
+				for q, k := range withCam {
+					i := in[k]
+					if at[i] < len(solved) {
+						if solved[at[i]] == nil {
+							solved[at[i]] = &solvedCam{cam: map[string][]int{}, thick: map[string][]float64{}}
+						}
+						solved[at[i]].cam[c.id] = camIdx[q]
+						solved[at[i]].thick[c.id] = camOut[q].Airspaces
+					}
+					for m, camAt := range camIdx[q] {
+						if m < len(camOut[q].Airspaces) && camAt < len(para[k]) {
+							para[k][camAt].Thickness = camOut[q].Airspaces[m]
+							geom[k][camAt].Thickness = camOut[q].Airspaces[m]
+						}
+					}
 				}
 			}
-			parIn = append(parIn, seedgpu.ParaxialSystem{Surfaces: para, Stop: c.stop, StopRadius: c.stopR})
-			geoms = append(geoms, seedgpu.GeometrySystem{Surfaces: geom})
-			kept = append(kept, i)
+		}
+		parIn := make([]seedgpu.ParaxialSystem, len(in))
+		geoms := make([]seedgpu.GeometrySystem, len(in))
+		for k := range in {
+			parIn[k] = seedgpu.ParaxialSystem{Surfaces: para[k], Stop: c.stop, StopRadius: c.stopR}
+			geoms[k] = seedgpu.GeometrySystem{Surfaces: geom[k]}
 		}
 		parOut, err := s.dev.Paraxial(parIn)
 		if err != nil || len(parOut) != len(parIn) {
-			return verdicts, solved
+			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+				errOut("seed-debug: paraxial kernel failed for %s: %v", c.id, err)
+			}
+			return verdicts
 		}
 		gopts := s.geo
 		gopts.PupilRadius = c.pupilR
 		geoOut, err := s.dev.Geometry(geoms, gopts)
 		if err != nil || len(geoOut) != len(geoms) {
-			return verdicts, solved
+			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+				errOut("seed-debug: geometry kernel failed for %s: %v", c.id, err)
+			}
+			return verdicts
 		}
-		alive := make([]bool, len(kept))
-		for j, i := range kept {
-			if !parOut[j].Valid {
-				// A first order the device could not compute is not a clear
-				// miss; leave the sample to the CPU.
-				cpuOnly[i] = true
+		alive := make([]bool, len(in))
+		for k, i := range in {
+			if !parOut[k].Valid {
 				continue
 			}
 			pr := types.ParaxialResult{
-				FocalLength:           parOut[j].EFL,
-				SecondPrincipalFocus:  parOut[j].BFD,
-				TotalTrack:            parOut[j].Track,
-				EntrancePupilDiameter: parOut[j].EPD,
+				FocalLength:           parOut[k].EFL,
+				SecondPrincipalFocus:  parOut[k].BFD,
+				TotalTrack:            parOut[k].Track,
+				EntrancePupilDiameter: parOut[k].EPD,
 			}
-			if g := s.gate.gateParaxial(c.id, pr, c.virtual); g.failed() && g.Violation > s.margin {
+			if g := s.gate.gateParaxial(c.id, pr, c.virtual || s.gate.stopEnabled); g.failed() && g.Violation > s.margin {
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 				continue
 			}
-			if geoOut[j].Violation > s.margin {
+			if geoOut[k].Violation > s.margin {
 				sid := 0
-				if geoOut[j].Surface >= 0 && geoOut[j].Surface < len(preps[i].cfg[c.id].ids) {
-					sid = preps[i].cfg[c.id].ids[geoOut[j].Surface]
+				if geoOut[k].Surface >= 0 && geoOut[k].Surface < len(preps[i].cfg[c.id].ids) {
+					sid = preps[i].cfg[c.id].ids[geoOut[k].Surface]
 				}
-				reject(i, 0, geoOut[j].Violation, fmt.Sprintf("gpu:%s:%s/%d", geoOut[j].Kind, c.id, sid))
+				reject(i, 0, geoOut[k].Violation, fmt.Sprintf("gpu:%s:%s/%d", geoOut[k].Kind, c.id, sid))
 				continue
 			}
-			alive[j] = true
+			alive[k] = true
 		}
 		if !c.scorable {
 			continue
 		}
 
-		// The ray stage: the device traces each field's grid with no clear
-		// aperture, so the beam reaches its natural footprint and a diameter
-		// can never reject a sample. What the trace measures is the spot, the
-		// survival and the beam height at every surface.
-		heights := make([][]float64, n)
+		heights := make([][]float64, len(in))
+		// Ray failures are ranked, not just flagged: a sample that keeps most of
+		// a field's pupil is a better near-miss than one that keeps none, and the
+		// cascade descends on that distance.
+		badField := make([]int, len(in))
+		badRatio := make([]float64, len(in))
+		for k := range badField {
+			badField[k] = -1
+			badRatio[k] = 1
+		}
 		for fi := range c.fields {
 			field := &c.fields[fi]
-			pass := make([]int, 0, len(kept))
-			pos := make([]int, 0, len(kept))
-			for j, i := range kept {
-				if alive[j] && verdicts[i].Reason == "" {
+			pass := make([]int, 0, len(in))
+			pos := make([]int, 0, len(in))
+			for k, i := range in {
+				if alive[k] && verdicts[i].Reason == "" {
 					pass = append(pass, i)
-					pos = append(pos, j)
+					pos = append(pos, k)
 				}
 			}
 			if len(pass) == 0 {
 				break
 			}
 			batch := make([]seedgpu.TraceSystem, len(pass))
-			for k, i := range pass {
+			for m, i := range pass {
 				pc := preps[i].cfg[c.id]
-				geom := geoms[pos[k]].Surfaces
-				dir := seedFieldDirection(field.field, parOut[pos[k]].EFL)
-				ts := make([]seedgpu.TraceSurface, len(geom))
-				for q := range geom {
+				geomS := geom[pos[m]]
+				dir := seedFieldDirection(field.field, parOut[pos[m]].EFL)
+				ts := make([]seedgpu.TraceSurface, len(geomS))
+				for q := range geomS {
 					var radius float64
-					if geom[q].Curvature != 0 {
-						radius = 1 / geom[q].Curvature
+					if geomS[q].Curvature != 0 {
+						radius = 1 / geomS[q].Curvature
 					}
 					ts[q] = seedgpu.TraceSurface{
 						Radius:    radius,
-						Thickness: geom[q].Thickness,
-						Index:     pc.para[q].Index,
+						Thickness: geomS[q].Thickness,
+						Index:     para[pos[m]][q].Index,
 					}
 				}
-				batch[k] = seedgpu.TraceSystem{Surfaces: ts, Dir: dir, PupilZ: preps[i].pupilZ}
+				batch[m] = seedgpu.TraceSystem{Surfaces: ts, Dir: dir, PupilZ: pc.pupilZ}
 			}
-			tr, err := s.dev.Trace(batch, seedgpu.TraceOptions{
-				Pupil: field.pupil, Rings: 2, Spokes: 16,
+			opts := seedgpu.TraceOptions{
+				Pupil: tracePupil(field.field, preps[pass[0]].cfg[c.id].pupilR),
+				Rings: 3, Spokes: 8,
 				TargetHeight: field.field.ImageHeight,
-			})
+			}
+			tr, err := s.dev.Trace(batch, opts)
 			if err != nil || len(tr) != len(batch) {
-				for _, i := range pass {
-					cpuOnly[i] = true
+				if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+					errOut("seed-debug: trace failed for %s: %v (%d/%d)", c.id, err, len(tr), len(batch))
 				}
 				continue
 			}
-			for k, i := range pass {
-				r := tr[k]
+			for m, i := range pass {
+				r := tr[m]
 				ratio := 0.0
 				if r.Total > 0 {
 					ratio = float64(r.Surviving) / float64(r.Total)
@@ -441,18 +550,16 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample) ([]screenVerdict, []*so
 				if ratio < throughput[i] {
 					throughput[i] = ratio
 				}
+				k := pos[m]
+				if ratio < badRatio[k] {
+					badRatio[k] = ratio
+					badField[k] = fi
+				}
 				if r.Surviving == 0 {
-					// No ray of the field reaches the image plane: the sample
-					// cannot image it at all. (Any surviving ray is scored, even
-					// if the rest were lost — the seed does not reject a start
-					// for a beam it could not carry yet.)
-					reject(i, 2, 5, fmt.Sprintf("gpu:rays:%s/%d", c.id, fi))
+					// No image point: the field is lost. Keep tracing the other
+					// fields so the near-miss carries the worst survival.
 					continue
 				}
-				// The score is the spot over the rays that got through, scaled by
-				// the fraction that did not: a field that loses three quarters of
-				// its beam is worse than one that loses none, without being
-				// rejected before an optimiser has had a chance to open it up.
 				loss := float64(r.Total) / float64(r.Surviving)
 				score[i] += c.weight * field.weight * (r.RMS / seedSpotScale) * (r.RMS / seedSpotScale) * loss
 				if r.RMS > maxSpot[i] {
@@ -468,20 +575,40 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample) ([]screenVerdict, []*so
 				}
 			}
 		}
+		// The ray verdict: a lost field is rejected, and the first pass's floor
+		// is the one place a seed rejects a sample for its pupil (the beam is
+		// fixed by the document there and a lost ray is a path failure). The
+		// 10 % margin keeps an f32 boundary sample on the CPU.
+		for k, i := range in {
+			if !alive[k] || verdicts[i].Reason != "" {
+				continue
+			}
+			first := c.id == s.gate.configs[s.gate.passFirst].ID
+			floor := 0.0
+			if first && s.gate.throughputGate {
+				floor = s.gate.minThroughput
+			}
+			if badRatio[k] == 0 {
+				reject(i, 2, 1, fmt.Sprintf("gpu:rays:%s/%d", c.id, badField[k]))
+				continue
+			}
+			if floor > 0 && badRatio[k]*(1+screenMargin) < floor {
+				reject(i, 2, 1-badRatio[k]/math.Max(floor, 1e-6),
+					fmt.Sprintf("gpu:throughput:%s/%d", c.id, badField[k]))
+			}
+		}
 
-		// The glass edge at the beam footprint: the widest beam over every
-		// field, at the element's wider surface.
-		for j, i := range kept {
-			if !alive[j] || verdicts[i].Reason != "" || heights[i] == nil {
+		for k, i := range in {
+			if !alive[k] || verdicts[i].Reason != "" || heights[i] == nil {
 				continue
 			}
 			pc := preps[i].cfg[c.id]
-			edge := make([]seedEdgeSurface, len(geoms[j].Surfaces))
+			edge := make([]seedEdgeSurface, len(geoms[k].Surfaces))
 			for q := range edge {
 				edge[q] = seedEdgeSurface{
 					ID:        pc.ids[q],
-					Curvature: geoms[j].Surfaces[q].Curvature,
-					Thickness: geoms[j].Surfaces[q].Thickness,
+					Curvature: geoms[k].Surfaces[q].Curvature,
+					Thickness: geoms[k].Surfaces[q].Thickness,
 				}
 			}
 			if g := s.gate.gateEdgeAtBeam(c.id, edge, heights[i]); g.failed() && g.Violation > s.margin {
@@ -489,18 +616,31 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample) ([]screenVerdict, []*so
 			}
 		}
 	}
-	if s.score {
+	if allScorable {
 		for i := range preps {
-			if verdicts[i].Reason != "" || cpuOnly[i] || solved[i] == nil {
+			if verdicts[i].Reason != "" || preps[i].cfg == nil {
 				continue
 			}
-			solved[i].score = score[i]
-			solved[i].maxSpot = maxSpot[i]
-			solved[i].throughput = throughput[i]
-			solved[i].scored = true
+			verdicts[i].Score = score[i]
+			verdicts[i].Throughput = throughput[i]
+			verdicts[i].MaxSpot = maxSpot[i]
+			verdicts[i].Scored = true
 		}
 	}
-	return verdicts, solved
+	return verdicts
+}
+
+// tracePupil builds the kernel's pupil ellipse from a field's vignetting.
+func tracePupil(field types.FieldDef, radius float64) seedgpu.TracePupil {
+	p := seedgpu.TracePupil{Radius: radius}
+	if v := field.Vignetting; v != nil {
+		p.ScaleX = 1 - v.CompressionX
+		p.ScaleY = 1 - v.CompressionY
+		p.OffsetX = v.DecenterX * radius
+		p.OffsetY = v.DecenterY * radius
+		p.Tangent = v.Tangent
+	}
+	return p
 }
 
 // seedFieldDirection is the chief direction of one field. A grid field defined
