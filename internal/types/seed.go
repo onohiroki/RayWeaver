@@ -34,9 +34,16 @@ type SeedConfig struct {
 	// after the draw: a global curvature scale for EFL and one airspace for the
 	// back focal distance. It is the prime-lens counterpart of the cam repair.
 	ParaxialRepair *SeedParaxialRepairConfig `yaml:"paraxial_repair,omitempty"`
-	// MinThroughput rejects a candidate when any field keeps less than this
-	// fraction of its prescribed pupil (0 disables the gate).
+	// MinThroughput rejects a candidate when any field of the first pass keeps
+	// less than this fraction of its prescribed pupil (0 disables the gate).
+	// With Pass unset the fraction is reported on every candidate instead, so
+	// a single-config search is never vetoed by an aperture it could size.
 	MinThroughput float64 `yaml:"min_throughput,omitempty"`
+	// Pass splits the evaluation of a multi-config document into two passes:
+	// the named config is drawn, repaired and gated alone, and the remaining
+	// configs are solved from its layout only for the samples that pass. Nil
+	// evaluates every config for every sample, as before.
+	Pass *SeedPassConfig `yaml:"pass,omitempty"`
 	// EFLTolerance is the relative EFL error a candidate may have.
 	EFLTolerance float64 `yaml:"efl_tolerance,omitempty"`
 	// EFLToleranceByConfig overrides EFLTolerance for the named configs, so a
@@ -93,6 +100,39 @@ type SeedConfig struct {
 	Cluster *SeedClusterConfig `yaml:"cluster,omitempty"`
 	// Workers is the evaluation worker count (0 = GOMAXPROCS).
 	Workers int `yaml:"workers,omitempty"`
+}
+
+// SeedPassConfig configures the two-pass evaluation of `rayweave seed`.
+//
+// Pass 1 draws and gates First alone; pass 2 solves the remaining configs from
+// that layout (the cam moves only their airspaces) and gates them. It is the
+// hierarchical form a zoom needs: the wide end decides the shape, and the other
+// positions are derived, not sampled.
+type SeedPassConfig struct {
+	// First is the config evaluated and gated alone (required). It must not be
+	// a cam target: its airspaces are sampled, not solved.
+	First string `yaml:"first,omitempty"`
+	// CloseCurvature is the surface ID whose curvature is solved from the
+	// paraxial EFL of First, so every sample reaches the target focal length
+	// instead of being rejected for a random one. 0 selects the last surface
+	// that carries an active curvature variable.
+	CloseCurvature int `yaml:"close_curvature,omitempty"`
+	// Stop materializes the virtual entrance pupil as a real plane stop before
+	// pass 2 solves the remaining configs (nil = on when First declares one).
+	Stop *SeedPassStopConfig `yaml:"stop,omitempty"`
+}
+
+// SeedPassStopConfig configures the virtual-pupil to plane-stop conversion of
+// the second pass.
+type SeedPassStopConfig struct {
+	// Materialize converts the first pass's virtual entrance pupil into a real
+	// plane stop (default true). The stop is one physical plane, so every
+	// position delivers the first pass's entrance-pupil diameter.
+	Materialize *bool `yaml:"materialize,omitempty"`
+	// Anchor places the stop in the other positions: "rear" (default) keeps
+	// its distance to the surface behind it, "front" the distance to the one
+	// in front (the anchoring `rayweave stop` uses).
+	Anchor string `yaml:"anchor,omitempty"`
 }
 
 // SeedCascadeConfig configures the staged search of `rayweave seed`.
@@ -191,6 +231,9 @@ type SeedFunnel struct {
 	// trace itself.
 	Rays     int `yaml:"rays"`
 	Feasible int `yaml:"feasible"`
+	// FirstPass counts the samples that passed a staged first pass (0 when no
+	// pass is declared). Only these are handed to the remaining configs.
+	FirstPass int `yaml:"first_pass,omitempty"`
 }
 
 // SeedParams records the effective settings of a run.
@@ -209,7 +252,13 @@ type SeedParams struct {
 	RepairGapSurface   int     `yaml:"repair_gap_surface,omitempty"`
 	RepairIterations   int     `yaml:"repair_iterations,omitempty"`
 	MinThroughput      float64 `yaml:"min_throughput"`
-	EFLTolerance       float64 `yaml:"efl_tolerance"`
+	// MinThroughputGate reports whether the fraction was a gate (a staged first
+	// pass) or only a reported measurement, so a reader can tell the two apart.
+	MinThroughputGate bool    `yaml:"min_throughput_gate"`
+	PassConfig        string  `yaml:"pass_config,omitempty"`
+	CloseCurvature    int     `yaml:"close_curvature,omitempty"`
+	StopAnchor        string  `yaml:"stop_anchor,omitempty"`
+	EFLTolerance      float64 `yaml:"efl_tolerance"`
 	// EFLToleranceByConfig holds the per-config overrides actually used.
 	EFLToleranceByConfig map[string]float64 `yaml:"efl_tolerance_by_config,omitempty"`
 	EPDTolerance         float64            `yaml:"epd_tolerance"`
@@ -263,7 +312,10 @@ type SeedCandidate struct {
 	ThroughputMin float64        `yaml:"throughput_min"`
 	MaxSpotRMS    float64        `yaml:"max_spot_rms,omitempty"`
 	Variables     []SeedVariable `yaml:"variables,omitempty"`
-	File          string         `yaml:"file,omitempty"`
+	// StopSurface is the materialized plane stop's surface ID when the seed
+	// converted the first pass's virtual pupil (0 = the document has none).
+	StopSurface int    `yaml:"stop_surface,omitempty"`
+	File        string `yaml:"file,omitempty"`
 }
 
 // SeedMetric is one candidate's value for one config, with the document's

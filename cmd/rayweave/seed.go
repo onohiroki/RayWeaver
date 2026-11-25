@@ -2055,6 +2055,32 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 		sc.ParaxialRepair = nil
 	}
 	sc.MinThroughput = seedFloat(o, "min-throughput", sc.MinThroughput, 0.9)
+	// The two-pass options override the YAML section field by field, so a flag
+	// can turn a declared pass into one with a different first config without
+	// dropping the rest of the section.
+	if sc.Pass != nil || o.Set("pass-config") || o.Set("close-curvature") || o.Set("stop-anchor") {
+		pc := types.SeedPassConfig{}
+		if sc.Pass != nil {
+			pc = *sc.Pass
+		}
+		if c := pc.Stop; c != nil {
+			cp := *c
+			pc.Stop = &cp
+		}
+		if o.Set("pass-config") {
+			pc.First = o.String("pass-config")
+		}
+		if o.Set("close-curvature") {
+			pc.CloseCurvature = o.Int("close-curvature")
+		}
+		if o.Set("stop-anchor") {
+			if pc.Stop == nil {
+				pc.Stop = &types.SeedPassStopConfig{}
+			}
+			pc.Stop.Anchor = o.String("stop-anchor")
+		}
+		sc.Pass = &pc
+	}
 	sc.EFLTolerance = seedFloat(o, "efl-tolerance", sc.EFLTolerance, 0.01)
 	sc.EPDTolerance = seedFloat(o, "epd-tolerance", sc.EPDTolerance, 0.05)
 	sc.StopMargin = seedFloat(o, "stop-margin", sc.StopMargin, 1.0)
@@ -2162,6 +2188,18 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if sc.MinThroughput < 0 || sc.MinThroughput > 1 {
 		return fmt.Errorf("--min-throughput must be in [0,1] (got %v)", sc.MinThroughput)
 	}
+	if sc.Pass != nil {
+		if sc.Pass.CloseCurvature < 0 {
+			return fmt.Errorf("optimization.seed.pass.close_curvature must not be negative (got %d)", sc.Pass.CloseCurvature)
+		}
+		if sc.Pass.Stop != nil {
+			switch sc.Pass.Stop.Anchor {
+			case "", "rear", "front":
+			default:
+				return fmt.Errorf("optimization.seed.pass.stop.anchor must be rear or front (got %q)", sc.Pass.Stop.Anchor)
+			}
+		}
+	}
 	if sc.EFLTolerance < 0 || sc.EPDTolerance < 0 {
 		return fmt.Errorf("tolerances must not be negative")
 	}
@@ -2230,6 +2268,14 @@ func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedP
 	}
 	if sc.Scramble != nil {
 		p.Scramble = *sc.Scramble
+	}
+	if sc.Pass != nil {
+		p.PassConfig = sc.Pass.First
+		p.CloseCurvature = sc.Pass.CloseCurvature
+		p.MinThroughputGate = sc.MinThroughput > 0
+		if sc.Pass.Stop != nil {
+			p.StopAnchor = sc.Pass.Stop.Anchor
+		}
 	}
 	if sc.Cluster != nil {
 		p.Cluster = sc.Cluster.Enabled == nil || *sc.Cluster.Enabled
