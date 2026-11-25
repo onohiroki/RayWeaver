@@ -71,6 +71,11 @@ type Request struct {
 	EPD float64
 	// Anchor is Rear (default) or Front.
 	Anchor Anchor
+	// Surface restricts the stop plane to the airspace following this surface
+	// ID (0 searches every usable gap). A caller that converts per sample names
+	// it: the search is a root per gap, and a per-sample budget cannot pay for
+	// all of them.
+	Surface int
 	// ID is the surface ID to insert; 0 selects one above the largest ID.
 	ID int
 	// Wavelength is the reference wavelength for the paraxial solve.
@@ -193,6 +198,21 @@ func Materialize(req Request) ([][]types.Surface, Report, error) {
 	tempID := nextSurfaceID(req.Surfaces)
 	if tempID == id {
 		tempID = id + 1
+	}
+	if req.Surface > 0 {
+		// A named host gap: the caller has chosen where the iris sits, so the
+		// search is one root instead of one per gap.
+		named := -1
+		for _, gi := range gaps {
+			if refSurfaces[gi].ID == req.Surface {
+				named = gi
+				break
+			}
+		}
+		if named < 0 {
+			return nil, Report{}, fmt.Errorf("surface %d does not start a usable air gap (it must be air, have a positive thickness, and lie before the first fold)", req.Surface)
+		}
+		gaps = []int{named}
 	}
 	bestGap, bestZ, found := bestRoot(refSurfaces, zs, gaps, req.EPZ, req.Wavelength, req.Glass, tempID)
 	if !found {
