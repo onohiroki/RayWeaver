@@ -808,26 +808,32 @@ func runSeed(data []byte) {
 			stageSamples = 1
 		}
 	}
-	drawGlobal := func(count int) [][]float64 {
-		var out [][]float64
-		for len(out) < count {
-			n := count - len(out)
+	// evaluateBatched draws `count` samples and evaluates them one batch at a
+	// time. The sampler is a stream, so a 100-million-sample run holds one batch
+	// (plus the feasible pool); concatenating the whole stage first would need
+	// tens of gigabytes and is what a detached long run cannot afford.
+	evaluateBatched := func(count int, draw func(n int) [][]float64) {
+		for count > 0 {
+			n := count
 			if n > seedBatch {
 				n = seedBatch
 			}
-			batch := make([][]float64, n)
-			if sc.Mode == "sobol" {
-				for i := range batch {
-					batch[i] = sobolSampler.Next()
-				}
-			} else {
-				batch = seed.Sample(rng, bounds, seedSubset(initial, active), n, sc.Mode, sc.Space, sc.Jitter)
-			}
-			out = append(out, batch...)
+			evaluate(draw(n))
+			count -= n
 		}
-		return out
 	}
-	evaluate(drawGlobal(stageSamples))
+	drawGlobal := func(n int) [][]float64 {
+		batch := make([][]float64, n)
+		if sc.Mode == "sobol" {
+			for i := range batch {
+				batch[i] = sobolSampler.Next()
+			}
+		} else {
+			batch = seed.Sample(rng, bounds, seedSubset(initial, active), n, sc.Mode, sc.Space, sc.Jitter)
+		}
+		return batch
+	}
+	evaluateBatched(stageSamples, drawGlobal)
 	for stage := 2; stage <= cs.stages; stage++ {
 		centres := append([]seedNearMiss(nil), keep.list...)
 		if len(centres) == 0 {
@@ -845,11 +851,12 @@ func runSeed(data []byte) {
 			base = 0.5
 		}
 		half := base * math.Pow(cs.shrink, float64(stage-1))
-		var samples [][]float64
 		for _, c := range centres {
-			samples = append(samples, seed.Sample(rng, bounds, c.x, per, "sobol", "jitter", half)...)
+			centre := c
+			evaluateBatched(per, func(n int) [][]float64 {
+				return seed.Sample(rng, bounds, centre.x, n, "sobol", "jitter", half)
+			})
 		}
-		evaluate(samples)
 	}
 
 	// Polish the closest near-misses: a short descent on the gate violation
