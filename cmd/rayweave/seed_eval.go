@@ -45,7 +45,9 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		}
 		geo, stopID = g, id
 	} else {
-		ctx.solveClosingCurvature(opt, x)
+		if ok, why := ctx.repairFirstPass(opt, x); !ok {
+			return seedSampleResult{stage: 1, reason: why, violation: 5}
+		}
 		geo, _ = opt.FinalConfigs(x)
 		if solved != nil {
 			// The device solved the zoom linkage; judge the gates on its layout

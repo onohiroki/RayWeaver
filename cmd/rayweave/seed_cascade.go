@@ -73,7 +73,9 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 	if c.thicknessRepair {
 		c.repairThickness(opt, x)
 	}
-	c.solveClosingCurvature(opt, x)
+	if ok, _ := c.repairFirstPass(opt, x); !ok {
+		return 10
+	}
 	geo, _ := opt.FinalConfigs(x)
 	pm := c.pupilModelAt(x)
 	virtualPupil := pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0

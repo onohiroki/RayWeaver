@@ -274,16 +274,18 @@ type preparedCfg struct {
 // prepareSample applies the variables and the seed repairs and flattens the
 // result for the first pass. It is the expensive CPU part of the screen and is
 // called from the worker pool.
-func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gpuScreen) *preparedSample {
+func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gpuScreen) (*preparedSample, string) {
 	if ctx.paraxialRepair {
 		ctx.repairParaxial(opt, x)
 	}
 	if ctx.thicknessRepair {
 		ctx.repairThickness(opt, x)
 	}
-	ctx.solveClosingCurvature(opt, x)
+	if ok, why := ctx.repairFirstPass(opt, x); !ok {
+		return nil, why
+	}
 	geo, _ := opt.FinalConfigs(x)
-	return flattenPrepared(geo, s, ctx.pupilModelAt(x), ctx, 0)
+	return flattenPrepared(geo, s, ctx.pupilModelAt(x), ctx, 0), ""
 }
 
 // prepareSamplePass2 flattens the second pass's geometry: the materialized stop
@@ -565,12 +567,12 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				if r.RMS > maxSpot[i] {
 					maxSpot[i] = r.RMS
 				}
-				if heights[i] == nil {
-					heights[i] = make([]float64, len(r.Heights))
+				if heights[pos[m]] == nil {
+					heights[pos[m]] = make([]float64, len(r.Heights))
 				}
 				for q := range r.Heights {
-					if r.Heights[q] > heights[i][q] {
-						heights[i][q] = r.Heights[q]
+					if r.Heights[q] > heights[pos[m]][q] {
+						heights[pos[m]][q] = r.Heights[q]
 					}
 				}
 			}
@@ -599,7 +601,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 		}
 
 		for k, i := range in {
-			if !alive[k] || verdicts[i].Reason != "" || heights[i] == nil {
+			if !alive[k] || verdicts[i].Reason != "" || heights[k] == nil {
 				continue
 			}
 			pc := preps[i].cfg[c.id]
@@ -611,7 +613,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					Thickness: geoms[k].Surfaces[q].Thickness,
 				}
 			}
-			if g := s.gate.gateEdgeAtBeam(c.id, edge, heights[i]); g.failed() && g.Violation > s.margin {
+			if g := s.gate.gateEdgeAtBeam(c.id, edge, heights[k]); g.failed() && g.Violation > s.margin {
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 			}
 		}

@@ -153,6 +153,18 @@ type seedContext struct {
 	// eflSign is the sign the paraxial EFL must carry per config: positive for a
 	// refracting system, negative after an odd number of reflections.
 	eflSign map[string]float64
+	// focusVar is the variable of the first pass's image-plane airspace and
+	// focusSurface the surface it follows. The wide focus is solved (the plane
+	// is put on the paraxial back focus), not drawn.
+	focusVar     int
+	focusSurface int
+	focusMin     float64
+	focusMax     float64
+	// curvVars are every active curvature variable, the basis of the global
+	// EFL scale; closeExplicit says the document named a closing surface (a
+	// one-surface solve) rather than asking for the scale.
+	curvVars      []int
+	closeExplicit bool
 }
 
 type seedSampleResult struct {
@@ -504,19 +516,23 @@ func runSeed(data []byte) {
 	}
 	// The closing curvature is solved from the first pass's EFL, not drawn:
 	// dropping it from the sampling set removes one dimension and makes the EFL
-	// gate exact for every sample.
-	if ctx.closeCurv >= 0 {
+	// gate exact for every sample. The image-plane airspace is solved the same
+	// way, onto the paraxial focus.
+	for _, solvedIndex := range []int{ctx.closeCurv, ctx.focusVar} {
+		if solvedIndex < 0 {
+			continue
+		}
 		for i := range active {
-			if active[i] == ctx.closeCurv {
+			if active[i] == solvedIndex {
 				active = append(active[:i], active[i+1:]...)
 				bounds = append(bounds[:i], bounds[i+1:]...)
 				break
 			}
 		}
-		// The context must see the filtered set too: it was built with the
-		// original header, and the scatter would index past the draw.
-		ctx.active = active
 	}
+	// The context must see the filtered set too: it was built with the original
+	// header, and the scatter would index past the draw.
+	ctx.active = active
 
 	workers := sc.Workers
 	if workers <= 0 {
@@ -638,7 +654,12 @@ func runSeed(data []byte) {
 					if stage2 {
 						preps[j], whys[j] = prepareSamplePass2(opt, xs[idxs[j]], ctx, screen)
 					} else {
-						preps[j] = prepareSample(opt, xs[idxs[j]], ctx, screen)
+						preps[j], whys[j] = prepareSample(opt, xs[idxs[j]], ctx, screen)
+					}
+					if preps[j] == nil {
+						// The prep failed (focus, stop); the caller quotes whys
+						// and rejects the sample. The screen must not see a nil.
+						preps[j] = &preparedSample{cfg: map[string]preparedCfg{}}
 					}
 				}
 			}()
@@ -676,7 +697,7 @@ func runSeed(data []byte) {
 				i := idx[k]
 				if whys[k] != "" {
 					rejected1[i] = true
-					results[i] = seedSampleResult{stage: 2, reason: whys[k], violation: 5}
+					results[i] = seedSampleResult{stage: 1, reason: whys[k], violation: 5}
 					continue
 				}
 				if verdicts[k].Reason != "" {

@@ -246,13 +246,29 @@ cam:
   targets: [{config: tele, efl: 70}]   # the first pass is not a cam target
 ```
 
-- **Pass 1** draws the variables, repairs the geometry, solves the closing
-  surface's curvature to the first config's EFL target, and gates geometry,
-  first order, the glass edge at the beam, and the grid. `min_throughput`
-  becomes a **gate here** (and only here): the beam is fixed by the document,
-  so a lost ray is a path failure, not a small aperture the later sizing could
-  open. The fraction is reported, not enforced, on every other config and in a
-  run without `pass`.
+- **Pass 1** draws the variables, repairs the geometry, puts the layout on its
+  first order, and gates geometry, first order, the glass edge at the beam, and
+  the grid. `min_throughput` becomes a **gate here** (and only here): the beam
+  is fixed by the document, so a lost ray is a path failure, not a small
+  aperture the later sizing could open. The fraction is reported, not enforced,
+  on every other config and in a run without `pass`.
+- **The first order is two solves, not one.** The EFL is closed by scaling every
+  curvature together (`close_curvature: 0`, the default): a global scale keeps
+  the sampled shape and the sign of the back focus, while a one-surface solve on
+  the last element can put the focus in front of it (a negative back focus) even
+  with the right |EFL|. Naming a surface (`close_curvature: 16`) selects that
+  one-surface solve. The image-plane airspace is then set to the paraxial back
+  focus, so the plane sits on the focus; a layout whose back focus is not behind
+  the last element is rejected (`focus:<config>`), because no detector can
+  receive it.
+- **The EFL branch is checked.** A refracting system must converge; only an odd
+  reflection count flips the expected sign. A layout with the right |EFL| but the
+  wrong branch is rejected, not accepted as a camera lens.
+- `thickness_repair` grows element thicknesses to the edge floor at the
+  document's clear diameters; with `auto_aperture` sizes not yet computed it can
+  inflate a whole element to its bound and change the first order. A campaign
+  that samples thicknesses and lets the apertures be sized later should leave it
+  off and gate the edge instead.
 - **Pass 2** runs only for the samples that passed pass 1. It converts the
   virtual entrance pupil into a real plane stop (`stop.Materialize`, anchored in
   the named air gap), solves the cam **on that layout** for the remaining

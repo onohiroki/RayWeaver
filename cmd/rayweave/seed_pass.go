@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"os"
 
 	"github.com/hiroki/rayweaver/internal/cam"
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -101,36 +102,112 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 		return fmt.Errorf("optimization.seed.pass.stop.materialize needs chief.stop_surface unset (the document already has a physical stop)")
 	}
 
-	// The closing surface: an explicit ID, else the last surface of the first
-	// pass that carries an active curvature variable. Without one the EFL would
-	// be random and the first pass would reject almost every sample.
-	closeSurface := sc.Pass.CloseCurvature
-	if closeSurface <= 0 {
-		for si := range configs[first].Surfaces {
-			id := configs[first].Surfaces[si].ID
-			if _, _, _, ok := seedCurvatureVariable(input.Optimization, id); ok {
-				closeSurface = id
+	// The EFL repair. An explicit close_curvature solves that one surface; the
+	// default (0) scales every curvature variable together, which keeps the
+	// sampled shape and the sign of the back focus. A one-surface solve on the
+	// last element can put the focus in front of it (a negative back focus)
+	// even with the right |EFL|, and no detector can receive that.
+	ctx.closeExplicit = sc.Pass.CloseCurvature > 0
+	ctx.curvVars = nil
+	for i := range vars {
+		if vars[i].Param == "curvature" && vars[i].Max > vars[i].Min {
+			ctx.curvVars = append(ctx.curvVars, i)
+		}
+	}
+	if ctx.closeExplicit {
+		closeSurface := sc.Pass.CloseCurvature
+		name, lo, hi, ok := seedCurvatureVariable(input.Optimization, closeSurface)
+		if !ok || hi <= lo {
+			return fmt.Errorf("optimization.seed.pass.close_curvature %d has no active curvature variable", closeSurface)
+		}
+		for i := range vars {
+			if vars[i].Name == name && vars[i].Param == "curvature" && vars[i].Max > vars[i].Min {
+				ctx.closeCurv = i
+				break
 			}
 		}
-		if closeSurface <= 0 {
-			return fmt.Errorf("optimization.seed.pass.close_curvature: no active curvature variable to solve the first pass's EFL (declare one, or set close_curvature)")
+		if ctx.closeCurv < 0 {
+			return fmt.Errorf("optimization.seed.pass.close_curvature: surface %d's curvature variable %q is pinned", closeSurface, name)
 		}
+		ctx.closeMin, ctx.closeMax = vars[ctx.closeCurv].Min, vars[ctx.closeCurv].Max
+	} else if len(ctx.curvVars) == 0 {
+		return fmt.Errorf("optimization.seed.pass: no active curvature variable to solve the first pass's EFL (declare one)")
 	}
-	name, lo, hi, ok := seedCurvatureVariable(input.Optimization, closeSurface)
-	if !ok || hi <= lo {
-		return fmt.Errorf("optimization.seed.pass.close_curvature %d has no active curvature variable", closeSurface)
+
+	// The image plane must sit on the paraxial focus: the airspace that sets its
+	// distance is solved, not drawn. Without it a random draw is defocused by
+	// tens of millimetres, which a spot score cannot rank.
+	ctx.focusVar, ctx.focusSurface = -1, 0
+	firstCfg := configs[first]
+	imagePlane := ctx.refSurface
+	if imagePlane <= 0 && len(firstCfg.Surfaces) > 0 {
+		imagePlane = firstCfg.Surfaces[len(firstCfg.Surfaces)-1].ID
 	}
-	for i := range vars {
-		if vars[i].Name == name && vars[i].Param == "curvature" && vars[i].Max > vars[i].Min {
-			ctx.closeCurv = i
+	at := -1
+	for i := range firstCfg.Surfaces {
+		if firstCfg.Surfaces[i].ID == imagePlane {
+			at = i
 			break
 		}
 	}
-	if ctx.closeCurv < 0 {
-		return fmt.Errorf("optimization.seed.pass.close_curvature: surface %d's curvature variable %q is pinned", closeSurface, name)
+	if at <= 0 {
+		return fmt.Errorf("optimization.seed.pass: chief.reference_surface %d is not a surface of %q (the focus needs the image plane)", imagePlane, firstCfg.ID)
 	}
-	ctx.closeMin, ctx.closeMax = vars[ctx.closeCurv].Min, vars[ctx.closeCurv].Max
+	ctx.focusSurface = firstCfg.Surfaces[at-1].ID
+	name, fmin, fmax, ok := seedThicknessVariable(input.Optimization, firstCfg.ID, ctx.focusSurface)
+	if !ok || fmax <= fmin {
+		return fmt.Errorf("optimization.seed.pass: the image-plane airspace (surface %d of %q) has no active thickness variable; the wide focus cannot be repaired", ctx.focusSurface, firstCfg.ID)
+	}
+	for i := range vars {
+		if vars[i].Name == name && vars[i].Param == "thickness" && vars[i].Max > vars[i].Min {
+			ctx.focusVar = i
+			break
+		}
+	}
+	if ctx.focusVar < 0 {
+		return fmt.Errorf("optimization.seed.pass: the image-plane airspace variable %q is pinned", name)
+	}
+	ctx.focusMin, ctx.focusMax = vars[ctx.focusVar].Min, vars[ctx.focusVar].Max
 	return nil
+}
+
+// seedThicknessVariable finds the document variable that drives one surface's
+// thickness in one config, in the three spellings the commands accept.
+func seedThicknessVariable(oc *types.OptimizationConfig, configID string, surface int) (name string, min, max float64, ok bool) {
+	if oc == nil || surface <= 0 {
+		return "", 0, 0, false
+	}
+	match := func(param string, id int) bool { return param == "thickness" && id == surface }
+	for i := range oc.LocalVariables {
+		lv := &oc.LocalVariables[i]
+		if !lv.Active || lv.Config != configID || lv.Target.Type != "surface" {
+			continue
+		}
+		if match(lv.Target.Param, lv.Target.ID) {
+			return lv.Name, lv.Min, lv.Max, true
+		}
+	}
+	for i := range oc.Variables {
+		v := &oc.Variables[i]
+		if !v.Active || v.Target.Type != "surface" {
+			continue
+		}
+		if match(v.Target.Param, v.Target.ID) {
+			return v.Name, v.Min, v.Max, true
+		}
+	}
+	for i := range oc.SharedVariables {
+		sv := &oc.SharedVariables[i]
+		if !sv.Active {
+			continue
+		}
+		for _, b := range sv.Bindings {
+			if b.Config == configID && match(b.Param, b.ID) {
+				return sv.Name, sv.Min, sv.Max, true
+			}
+		}
+	}
+	return "", 0, 0, false
 }
 
 // seedCurvatureVariable finds the document variable that drives one surface's
@@ -242,6 +319,142 @@ func seedCamSetup(input *types.Input, gc *glass.Catalog) (map[string]float64, ca
 		MinAirspace:    input.Cam.MinAirspace,
 		MaxAirspace:    input.Cam.MaxAirspace,
 	}, nil
+}
+
+// repairFirstPass puts the first config on its first-order targets: the closing
+// curvature drives the signed EFL to the target, then the image-plane airspace
+// is set to the paraxial back focus so the plane sits on the focus. A layout
+// whose back focus is not behind the last element has no real image and is
+// rejected here, before any ray is traced.
+func (c *seedContext) repairFirstPass(opt *optimize.Optimizer, x []float64) (bool, string) {
+	if c.closeExplicit {
+		c.solveClosingCurvature(opt, x)
+	} else {
+		c.solveCurvatureScale(opt, x)
+	}
+	if c.focusVar < 0 || c.passFirst < 0 {
+		return true, ""
+	}
+	id := c.configs[c.passFirst].ID
+	geo, _ := opt.FinalConfigs(x)
+	surfaces := geo[id]
+	if len(surfaces) == 0 {
+		return false, "no_geometry:" + id
+	}
+	pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: c.stopSurfaceOf(id)}, c.wavelength, c.gc, c.objectHeight, nil)
+	bfl := pr.SecondPrincipalFocus
+	if math.IsNaN(bfl) || math.IsInf(bfl, 0) || bfl <= 0.2 {
+		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			errOut("seed-debug: focus fail %s bfl=%.3f efl=%.3f explicit=%v", id, bfl, pr.FocalLength, c.closeExplicit)
+		}
+		// The beam does not converge behind the last element: no plane stop and
+		// no detector can receive it.
+		return false, "focus:" + id
+	}
+	lo, hi := c.focusBounds()
+	v := bfl
+	if v < lo {
+		v = lo
+	}
+	if v > hi {
+		v = hi
+	}
+	x[c.focusVar] = v
+	if math.Abs(v-bfl) > math.Max(0.05, 1e-3*bfl) {
+		return false, "focus:" + id
+	}
+	return true, ""
+}
+
+// focusBounds returns the image-plane airspace's variable bounds.
+func (c *seedContext) focusBounds() (float64, float64) {
+	if c.focusVar < 0 {
+		return 0, 0
+	}
+	return c.focusMin, c.focusMax
+}
+
+// solveCurvatureScale scales every curvature variable together until the first
+// config's signed EFL is its target. A global scale keeps the sampled shape
+// (and the normalised element-power descriptor) and, unlike a one-surface
+// solve, keeps the back focus behind the last element.
+func (c *seedContext) solveCurvatureScale(opt *optimize.Optimizer, x []float64) {
+	if len(c.curvVars) == 0 || c.passFirst < 0 {
+		return
+	}
+	id := c.configs[c.passFirst].ID
+	target := c.eflTargets[id] * c.eflSign[id]
+	if target == 0 {
+		return
+	}
+	base := make([]float64, len(c.curvVars))
+	for k, i := range c.curvVars {
+		base[k] = x[i]
+	}
+	set := func(s float64) {
+		for k, i := range c.curvVars {
+			x[i] = base[k] * s
+		}
+	}
+	eflAt := func(s float64) (float64, bool) {
+		set(s)
+		geo, _ := opt.FinalConfigs(x)
+		surfaces := geo[id]
+		if len(surfaces) == 0 {
+			return 0, false
+		}
+		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: c.stopSurfaceOf(id)}, c.wavelength, c.gc, c.objectHeight, nil)
+		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
+			return 0, false
+		}
+		return pr.FocalLength, true
+	}
+	s0 := 1.0
+	f0, ok := eflAt(s0)
+	if !ok {
+		set(1)
+		return
+	}
+	s1 := 1.05
+	f1, ok := eflAt(s1)
+	if !ok {
+		set(s0)
+		return
+	}
+	bestS, bestR := s0, math.Abs(f0-target)
+	if r := math.Abs(f1 - target); r < bestR {
+		bestS, bestR = s1, r
+	}
+	for k := 0; k < 8; k++ {
+		r0, r1 := f0-target, f1-target
+		if math.Abs(r1) <= 1e-7*math.Abs(target) {
+			break
+		}
+		den := r1 - r0
+		if math.Abs(den) < 1e-14 {
+			break
+		}
+		s2 := s1 - r1*(s1-s0)/den
+		if s2 < 0.1 {
+			s2 = 0.1
+		}
+		if s2 > 10 {
+			s2 = 10
+		}
+		if s2 == s1 {
+			break
+		}
+		s0, s1 = s1, s2
+		f0 = f1
+		f1, ok = eflAt(s1)
+		if !ok {
+			break
+		}
+		if r := math.Abs(f1 - target); r < bestR {
+			bestS, bestR = s1, r
+		}
+	}
+	set(bestS)
 }
 
 // solveClosingCurvature drives the closing surface's curvature until the first
@@ -399,6 +612,22 @@ func (c *seedContext) pass2Surfaces(opt *optimize.Optimizer, x []float64, solved
 		}
 		stopID = id
 	}
+	// The detector is the first pass's image plane: every derived position is
+	// solved onto that Z, so the zoom shares one plane. It moves with the
+	// sample's focus airspace, so it cannot come from the run-level option.
+	camOpts := c.camOpts
+	if first := c.configs[c.passFirst].ID; c.passFirst >= 0 {
+		plane := out[first]
+		if len(plane) > 0 {
+			surface.Precompute(plane)
+			for i := range plane {
+				if plane[i].ID == camOpts.ImagePlane {
+					camOpts.ImagePlaneZ = plane[i].PhysicalZ
+					break
+				}
+			}
+		}
+	}
 	for id, target := range c.camTargets {
 		s := out[id]
 		if len(s) == 0 || target <= 0 {
@@ -408,7 +637,7 @@ func (c *seedContext) pass2Surfaces(opt *optimize.Optimizer, x []float64, solved
 			solved.apply(id, s)
 			continue
 		}
-		res, err := cam.Solve([]cam.Config{{ID: id, Surfaces: s, TargetEFL: target}}, c.gc, c.camOpts)
+		res, err := cam.Solve([]cam.Config{{ID: id, Surfaces: s, TargetEFL: target}}, c.gc, camOpts)
 		if err != nil || len(res.Configs) == 0 || len(res.Configs[0].Surfaces) != len(s) {
 			return nil, stopID, "cam:" + id
 		}

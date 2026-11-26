@@ -168,7 +168,7 @@ configs:
           type: sphere
           radius: 170.9220503449462
           conic: 0
-          thickness: 3.7393929526307974
+          thickness: 8.0
           material:
             nd: 1.63854
             vd: 55.42
@@ -424,7 +424,7 @@ configs:
           type: sphere
           radius: 170.9220503449462
           conic: 0
-          thickness: 3.7393929526307974
+          thickness: 8.0
           material:
             nd: 1.63854
             vd: 55.42
@@ -862,8 +862,8 @@ optimization:
             type: surface
             id: 16
             param: thickness
-          min: 12
-          max: 20
+          min: 1
+          max: 100
           active: true
     seed:
         samples: 100000
@@ -876,7 +876,7 @@ optimization:
         min_throughput: 0.9
         pass:
             first: wide
-            close_curvature: 16
+            close_curvature: 0
             stop:
                 materialize: true
                 anchor: rear
@@ -887,7 +887,7 @@ optimization:
         min_gap: 0.2
         max_gap: 20
         min_edge: 0.5
-        thickness_repair: true
+        thickness_repair: false
         cascade:
             stages: 2
             keep: 300
@@ -922,8 +922,8 @@ chief:
     pupil_model:
         mode: virtual_entrance_pupil
         reference_surface: 0
-        axial_position: -15.139242723201608
-        diameter: 13.246837382801408
+        axial_position: -10
+        diameter: 8.75
         plane_orientation: ""
     num_rays: 64
     grid_type: polar
