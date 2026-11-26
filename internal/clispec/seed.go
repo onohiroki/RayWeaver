@@ -34,6 +34,8 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "paraxial-repair rounds (default 3)"},
 	{Name: "min-throughput", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.min_throughput",
 		Help: "surviving pupil fraction every field of the first pass must keep (default 0.9; 0 = no gate)"},
+	{Name: "confirm-keep", Kind: Bool, Role: RoleSetting, YAML: "optimization.seed.confirm_keep",
+		Help: "keep a device-scored seed whose CPU confirmation misses a gate (recorded as cpu_reject)"},
 	{Name: "pass-config", Kind: String, Role: RoleSetting, YAML: "optimization.seed.pass.first",
 		Help: "evaluate and gate this config alone; the others are solved only for its survivors"},
 	{Name: "close-curvature", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.pass.close_curvature",

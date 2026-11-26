@@ -103,6 +103,11 @@ func (c *seedContext) gateParaxial(cfgID string, pr types.ParaxialResult, virtua
 		}
 	}
 	if t := c.eflTargets[cfgID]; t > 0 {
+		if sign := c.eflSign[cfgID]; sign != 0 && pr.FocalLength*sign < 0 {
+			// The magnitude is right but the branch is not: a diverging layout
+			// is not a camera lens, however close its |EFL| is to the target.
+			set("efl:"+cfgID, 10)
+		}
 		if v := ratioMiss(math.Abs(math.Abs(pr.FocalLength)-t), c.eflToleranceFor(cfgID)*t); v > 0 {
 			set("efl:"+cfgID, v)
 		}

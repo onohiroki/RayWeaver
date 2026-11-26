@@ -1559,6 +1559,8 @@ Options:
   --repair-iterations N  paraxial-repair rounds (default 3)
   --min-throughput R     smallest surviving pupil fraction (default 0.9; 0 = no gate;
                          a gate on the first pass when --pass-config is set)
+  --confirm-keep         keep a device-scored seed when the CPU confirmation
+                         misses a gate (the miss is recorded as cpu_reject)
   --pass-config ID       evaluate and gate this config alone; the other positions
                          are solved (stop + cam) only for its survivors
   --close-curvature N    surface whose curvature is solved from the first pass's

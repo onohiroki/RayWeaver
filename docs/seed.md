@@ -524,6 +524,15 @@ What that changes:
   `optimization.seed.pass` rejects a first-pass sample whose field keeps less
   than the fraction, because the beam is fixed by the document there. Without a
   pass the setting stays a report, because an aperture is sized to the beam.
+- **The EFL branch is part of the gate.** A refracting system must converge, so
+  an EFL with the wrong sign is rejected even when its magnitude is on target
+  (only an odd reflection count flips the expected sign). The closing-curvature
+  solve targets the signed EFL for the same reason.
+- **`confirm_keep` keeps a seed the CPU confirmation misses.** The device aims
+  the chief at the declared image height while the CPU solves it, so the two
+  grids disagree at the pupil edge; with the option on, a device-scored
+  candidate survives that difference and the missed gate is recorded in
+  `candidates[].cpu_reject`. Without it the candidate is dropped.
 - **The written document is sized.** The kept seeds (and the best candidate
   written into `configs[]`) carry `auto_aperture` diameters sized to the beam by
   the CPU, so the file a later stage opens has apertures that fit the light.

@@ -149,6 +149,10 @@ type seedContext struct {
 	stopEnabled bool
 	stopAnchor  stop.Anchor
 	stopHost    int
+	confirmKeep bool
+	// eflSign is the sign the paraxial EFL must carry per config: positive for a
+	// refracting system, negative after an odd number of reflections.
+	eflSign map[string]float64
 }
 
 type seedSampleResult struct {
@@ -479,6 +483,24 @@ func runSeed(data []byte) {
 	}
 	if err := resolveSeedPass(sc, &input, configs, vars, gc, ctx); err != nil {
 		errExitf("Error: %v", err)
+	}
+	// The paraxial EFL's branch is part of the lens: a refracting system must
+	// converge (positive EFL), and only an odd reflection count flips it. The
+	// closing-curvature solve and the EFL gate both check the sign, or a
+	// diverging layout with the right magnitude passes as a camera lens.
+	ctx.eflSign = make(map[string]float64, len(configs))
+	for ci := range configs {
+		sign := 1.0
+		reflections := 0
+		for si := range configs[ci].Surfaces {
+			if configs[ci].Surfaces[si].Reflects() {
+				reflections++
+			}
+		}
+		if reflections%2 == 1 {
+			sign = -1
+		}
+		ctx.eflSign[configs[ci].ID] = sign
 	}
 	// The closing curvature is solved from the first pass's EFL, not drawn:
 	// dropping it from the sampling set removes one dimension and makes the EFL
@@ -1002,6 +1024,7 @@ func runSeed(data []byte) {
 	// run hands over, so it is re-measured on the CPU's chief grid (with the
 	// CPU's auto apertures) and a seed the CPU rejects is dropped. This is the
 	// only CPU ray work a device run pays for.
+	var cpuReject map[int]string
 	if screen != nil && screen.score {
 		newOpt := factoryNoCam
 		newCam := factory
@@ -1009,7 +1032,7 @@ func runSeed(data []byte) {
 			// The staged pass solves the cam itself, on the materialized stop.
 			newCam = factoryNoCam
 		}
-		kept = confirmKeptSeeds(ctx, kept, camOf, newOpt, newCam)
+		kept, cpuReject = confirmKeptSeeds(ctx, kept, camOf, newOpt, newCam)
 	}
 
 	// Report the families before the candidates so a reader can see which
@@ -1086,6 +1109,9 @@ func runSeed(data []byte) {
 			saveOpt = saveNoCam
 		}
 		outCandidates = append(outCandidates, buildSeedCandidate(saveOpt, input, vars, ctx, cand, i, label, membership, outlier, saveStem, saveExt, gc, cam))
+		if reason, ok := cpuReject[cand.Index]; ok {
+			outCandidates[len(outCandidates)-1].CPUReject = reason
+		}
 	}
 
 	bestIndex := -1
@@ -1143,8 +1169,9 @@ func runSeed(data []byte) {
 // A seed the device scored is measured on the device's cam (the cam problem is
 // underdetermined, so re-solving it would measure a different lens); a polished
 // seed has no device cam and is measured with the CPU's own solve.
-func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*solvedCam, newOpt, newOptCam func() *optimize.Optimizer) []seed.Candidate {
+func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*solvedCam, newOpt, newOptCam func() *optimize.Optimizer) ([]seed.Candidate, map[int]string) {
 	out := cands[:0]
+	rejected := make(map[int]string)
 	for _, cand := range cands {
 		x := append([]float64(nil), cand.X...)
 		// The device's cam, but not its score: the CPU still traces its own
@@ -1160,13 +1187,21 @@ func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 				fmt.Fprintf(os.Stderr, "confirm: dropped stage %d %s\n", r.stage, r.reason)
 			}
+			if ctx.confirmKeep {
+				// Keep the device-scored candidate and say which gate the CPU
+				// missed. A campaign's handover is a set of *starts*; the two
+				// grids differ at the pupil edge, and dropping every seed for
+				// that difference would throw the search away.
+				rejected[cand.Index] = r.reason
+				out = append(out, cand)
+			}
 			continue
 		}
 		r.cand.Index = cand.Index
 		out = append(out, r.cand)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Score < out[j].Score })
-	return out
+	return out, rejected
 }
 
 // seedEdgeVars finds the active thickness variable that controls each edge
@@ -1973,6 +2008,9 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 		sc.ParaxialRepair = nil
 	}
 	sc.MinThroughput = seedFloat(o, "min-throughput", sc.MinThroughput, 0.9)
+	if o.Set("confirm-keep") {
+		sc.ConfirmKeep = o.Bool("confirm-keep")
+	}
 	// The two-pass options override the YAML section field by field, so a flag
 	// can turn a declared pass into one with a different first config without
 	// dropping the rest of the section.
@@ -2161,6 +2199,7 @@ func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedP
 		TopN:                 sc.TopN,
 		CoarseRays:           sc.CoarseRays,
 		MinThroughput:        sc.MinThroughput,
+		ConfirmKeep:          sc.ConfirmKeep,
 		EFLTolerance:         sc.EFLTolerance,
 		EFLToleranceByConfig: sc.EFLToleranceByConfig,
 		EPDTolerance:         sc.EPDTolerance,

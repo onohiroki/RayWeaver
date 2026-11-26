@@ -29,6 +29,7 @@ import (
 func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize.ConfigInput, vars []dls.VariableInfo, gc *glass.Catalog, ctx *seedContext) error {
 	ctx.passFirst = -1
 	ctx.closeCurv = -1
+	ctx.confirmKeep = sc.ConfirmKeep
 	if sc.Pass == nil {
 		return nil
 	}
@@ -256,8 +257,8 @@ func (c *seedContext) solveClosingCurvature(opt *optimize.Optimizer, x []float64
 		return
 	}
 	id := c.configs[c.passFirst].ID
-	target := c.eflTargets[id]
-	if target <= 0 {
+	target := c.eflTargets[id] * c.eflSign[id]
+	if target == 0 {
 		return
 	}
 	lo, hi := c.closeMin, c.closeMax
@@ -281,7 +282,9 @@ func (c *seedContext) solveClosingCurvature(opt *optimize.Optimizer, x []float64
 		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
 			return 0, false
 		}
-		return math.Abs(pr.FocalLength), true
+		// The signed EFL, so the solve cannot land on the diverging branch that
+		// has the right magnitude.
+		return pr.FocalLength, true
 	}
 	v0 := x[c.closeCurv]
 	f0, ok := eflAt(v0)
@@ -304,7 +307,7 @@ func (c *seedContext) solveClosingCurvature(opt *optimize.Optimizer, x []float64
 	}
 	for k := 0; k < 8; k++ {
 		r0, r1 := f0-target, f1-target
-		if math.Abs(r1) <= 1e-7*target {
+		if math.Abs(r1) <= 1e-7*math.Abs(target) {
 			break
 		}
 		den := r1 - r0

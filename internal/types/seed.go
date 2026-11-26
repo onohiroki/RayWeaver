@@ -39,6 +39,13 @@ type SeedConfig struct {
 	// With Pass unset the fraction is reported on every candidate instead, so
 	// a single-config search is never vetoed by an aperture it could size.
 	MinThroughput float64 `yaml:"min_throughput,omitempty"`
+	// ConfirmKeep keeps a device-scored candidate even when the CPU
+	// confirmation misses one of its gates, recording the missed gate in
+	// cpu_reject. The two grids disagree at the pupil edge (the device aims the
+	// chief at the declared image height, the CPU solves it), and a campaign
+	// whose handover is a set of *starts* should not lose every seed to that
+	// difference. The reported metrics are still the CPU's when it passes.
+	ConfirmKeep bool `yaml:"confirm_keep,omitempty"`
 	// Pass splits the evaluation of a multi-config document into two passes:
 	// the named config is drawn, repaired and gated alone, and the remaining
 	// configs are solved from its layout only for the samples that pass. Nil
@@ -259,6 +266,7 @@ type SeedParams struct {
 	// MinThroughputGate reports whether the fraction was a gate (a staged first
 	// pass) or only a reported measurement, so a reader can tell the two apart.
 	MinThroughputGate bool    `yaml:"min_throughput_gate"`
+	ConfirmKeep       bool    `yaml:"confirm_keep,omitempty"`
 	PassConfig        string  `yaml:"pass_config,omitempty"`
 	CloseCurvature    int     `yaml:"close_curvature,omitempty"`
 	StopAnchor        string  `yaml:"stop_anchor,omitempty"`
@@ -318,8 +326,12 @@ type SeedCandidate struct {
 	Variables     []SeedVariable `yaml:"variables,omitempty"`
 	// StopSurface is the materialized plane stop's surface ID when the seed
 	// converted the first pass's virtual pupil (0 = the document has none).
-	StopSurface int    `yaml:"stop_surface,omitempty"`
-	File        string `yaml:"file,omitempty"`
+	StopSurface int `yaml:"stop_surface,omitempty"`
+	// CPUReject names the gate the CPU confirmation missed when the candidate
+	// was kept anyway (optimization.seed.confirm_keep). Empty means the CPU
+	// confirmed it.
+	CPUReject string `yaml:"cpu_reject,omitempty"`
+	File      string `yaml:"file,omitempty"`
 }
 
 // SeedMetric is one candidate's value for one config, with the document's
