@@ -112,6 +112,9 @@ func configSurfaces(configs []types.Config, configFlag *string) []types.Surface 
 // implicit selection truncated by the limit. In single-config mode exactly one
 // index is returned.
 func configTargets(configs []types.Config, configFlag string, multi bool, list []string, limit int, multiLabel string) ([]int, bool, []string, error) {
+	if len(configs) == 0 {
+		return nil, false, nil, fmt.Errorf("no configs to process (define configs[].surfaces)")
+	}
 	multiMode := multi || len(list) > 0
 	if configFlag != "" && multiMode {
 		return nil, false, nil, fmt.Errorf("--config and %s are mutually exclusive", multiLabel)

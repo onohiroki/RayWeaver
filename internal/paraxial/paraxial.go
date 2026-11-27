@@ -35,6 +35,11 @@ func surfacePower(s types.Surface, nBefore, nAfter, R float64) float64 {
 // formula uses the local (beam-frame) radius. Physical Z is only used for the
 // reported vertex positions.
 func traceForward(surfaces []types.Surface, nIndex []float64, y0, u0 float64) ([]rayState, rayState) {
+	if len(surfaces) == 0 {
+		// A downstream command fed an empty document must get a zero result,
+		// not an index panic (the pipeline may have lost its input upstream).
+		return nil, rayState{Y: y0, U: u0}
+	}
 	physZ := surface.PhysicalZ(surfaces)
 	vertices := make([]rayState, 0, len(surfaces))
 	y, u := y0, u0
@@ -65,6 +70,9 @@ func traceForward(surfaces []types.Surface, nIndex []float64, y0, u0 float64) ([
 }
 
 func traceReversed(surfaces []types.Surface, nIndex []float64, y0, u0 float64) ([]rayState, rayState) {
+	if len(surfaces) == 0 {
+		return nil, rayState{}
+	}
 	physZ := surface.PhysicalZ(surfaces)
 	vertices := make([]rayState, 0, len(surfaces))
 	z := physZ[len(physZ)-1]
@@ -273,6 +281,10 @@ func Compute(
 	chiefRays []types.ChiefRayResult,
 ) types.ParaxialResult {
 	surfaces := system.Surfaces
+	var r types.ParaxialResult
+	if len(surfaces) == 0 {
+		return r
+	}
 	nIndex := resolveIndices(surfaces, wavelength, gc)
 
 	nObj := 1.0
@@ -283,8 +295,6 @@ func Compute(
 
 	tt := totalTrack(surfaces)
 	stopIdx := stopSurfaceIndex(surfaces, system.StopSurface)
-
-	var r types.ParaxialResult
 
 	r.TotalTrack = tt
 	r.ObjectSpaceIndex = nObj

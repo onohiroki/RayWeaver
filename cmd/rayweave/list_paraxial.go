@@ -15,6 +15,9 @@ import (
 // of writing pipeline YAML.
 func computeParaxial(data []byte, input types.Input, gc *glass.Catalog, configFlag string) *types.ParaxialResult {
 	surfaces := configSurfaces(input.Configs, &configFlag)
+	if len(surfaces) == 0 {
+		errExitf("Error: no configs to process (define configs[].surfaces)")
+	}
 	surface.Precompute(surfaces)
 
 	selectedSys := input.System
