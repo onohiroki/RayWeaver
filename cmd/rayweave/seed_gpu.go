@@ -5,8 +5,11 @@ import (
 	"math"
 	"os"
 
+	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/pupil"
+	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 )
@@ -622,6 +625,14 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 			}
 			if g := s.gate.gateEdgeAtBeam(c.id, edge, heights[k]); g.failed() && g.Violation > s.margin {
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
+				continue
+			}
+			air := make([]bool, len(geoms[k].Surfaces))
+			for q := range air {
+				air[q] = para[k][q].Index <= 1.0
+			}
+			if g := s.gate.gateAirAtBeam(c.id, edge, heights[k], air); g.failed() && g.Violation > s.margin {
+				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 			}
 		}
 	}
@@ -662,6 +673,89 @@ func seedFieldDirection(field types.FieldDef, efl float64) [3]float64 {
 		angle = math.Atan(field.ImageHeight / math.Abs(efl))
 	}
 	return [3]float64{0, math.Sin(angle), math.Cos(angle)}
+}
+
+// beamDiameters measures the beam envelope on a finished layout: every field's
+// chief and eight pupil-rim rays are traced through the saved surfaces, and the
+// largest height at every surface is kept. The clear diameters of a seed are
+// sized from this, so a drawing (or a later grid) sees the light the shape
+// carries — and the envelope comes from the *saved* lens, whose stop and frame
+// can differ from the screened one.
+func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int) map[string]map[int]float64 {
+	out := make(map[string]map[int]float64, len(c.configs))
+	engine := ray.NewEngine(c.gc, nil)
+	for ci := range c.configs {
+		cfg := &c.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			continue
+		}
+		stop := cfg.StopSurface
+		if stopID > 0 {
+			stop = stopID
+		}
+		sys := types.System{Surfaces: surfaces, StopSurface: stop}
+		idx := pupil.IndexByMaterial(engine, surfaces, c.wavelength)
+		heights := make(map[int]float64)
+		fields := fieldDefsFromItems(cfg.Fields)
+		for fi := range fields {
+			res := chief.DetermineChiefRaysGridMode(
+				sys, []types.FieldDef{fields[fi]}, c.refSurface, c.coarseRays, c.gc, c.pol, c.wavelength,
+				false, c.gridType, nil, nil, nil, nil, c.numRings, c.numSpokes, c.rayDefinition,
+			)
+			if len(res) == 0 || res[0].EntrancePupil == nil {
+				continue
+			}
+			r := res[0]
+			base := r.ChiefRay.Initial.Origin
+			dir := r.ChiefRay.Initial.Direction
+			rad := r.EntrancePupil.Radius
+			for k := 0; k < 9; k++ {
+				ox, oy := 0.0, 0.0
+				if k > 0 {
+					a := 2 * math.Pi * float64(k-1) / 8
+					ox, oy = rad*math.Cos(a), rad*math.Sin(a)
+				}
+				in := types.Ray{
+					Wavelength:      c.wavelength,
+					Initial:         types.RayState{Origin: types.Vec3{X: base.X + ox, Y: base.Y + oy, Z: base.Z}, Direction: dir},
+					Path:            r.ChiefRay.Path,
+					Jones:           c.pol,
+					IndexByMaterial: idx,
+				}
+				tr := engine.TraceRay(in, sys.Surfaces, false)
+				if tr.Error != "" {
+					continue
+				}
+				for _, sr := range tr.Surfaces {
+					if h := math.Hypot(sr.Position.X, sr.Position.Y); h > heights[sr.SurfaceID] {
+						heights[sr.SurfaceID] = h
+					}
+				}
+			}
+		}
+		out[cfg.ID] = heights
+	}
+	return out
+}
+
+// applyBeamDiameters sets every surface's clear diameter to the measured beam
+// plus a small clearance. The air surfaces are sized too: an element is drawn
+// between its two surfaces, and a surface left at zero makes the renderer fall
+// back to the largest semi-diameter in the system.
+func applyBeamDiameters(surfaces []types.Surface, heights map[int]float64, stopID int) {
+	for i := range surfaces {
+		if surfaces[i].ID == stopID {
+			continue
+		}
+		h, ok := heights[surfaces[i].ID]
+		if !ok {
+			continue
+		}
+		if d := 2 * (1.1*h + 0.5); d > surfaces[i].Diameter {
+			surfaces[i].Diameter = d
+		}
+	}
 }
 
 // apply writes the device's airspaces into the config's surfaces.

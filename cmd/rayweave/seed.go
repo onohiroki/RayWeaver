@@ -1881,10 +1881,16 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 	applySeedPupil(input, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	apertures := opt.FinalApertures(x)
+	var beam map[string]map[int]float64
+	if ctx.passFirst >= 0 {
+		beam = ctx.beamDiameters(geo, stopID)
+	}
 	for i := range input.Configs {
 		if s, ok := geo[input.Configs[i].ID]; ok {
 			if ctx.passFirst < 0 {
 				applyApertures(s, apertures[input.Configs[i].ID])
+			} else {
+				applyBeamDiameters(s, beam[input.Configs[i].ID], stopID)
 			}
 			input.Configs[i].Surfaces = s
 		}
@@ -1913,10 +1919,16 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	applySeedPupil(&clone, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	apertures := opt.FinalApertures(x)
+	var beam map[string]map[int]float64
+	if ctx.passFirst >= 0 {
+		beam = ctx.beamDiameters(geo, stopID)
+	}
 	for i := range clone.Configs {
 		if s, ok := geo[clone.Configs[i].ID]; ok {
 			if ctx.passFirst < 0 {
 				applyApertures(s, apertures[clone.Configs[i].ID])
+			} else {
+				applyBeamDiameters(s, beam[clone.Configs[i].ID], stopID)
 			}
 			clone.Configs[i].Surfaces = s
 		}

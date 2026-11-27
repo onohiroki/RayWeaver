@@ -290,11 +290,16 @@ cam:
   least 2 % of its peak height at every surface before the image plane: a
   crossing inside the system means the prescription is a relay, not a camera
   lens. The gate rejects `intermediate:<config>/<surface>`.
-- **A staged seed leaves the auto apertures unsized.** Its gates judge the beam
-  footprint, and the sized diameters a non-staged run writes can be smaller than
-  a corner field's chief path (which makes `chief`/`plot` report the field
-  unresolved). The saved document keeps `auto_aperture: true` and lets the later
-  stage size them.
+- **The saved seed is sized to its beam.** After the stop and the cam are
+  applied, every field's chief and eight pupil-rim rays are traced on the saved
+  surfaces and every surface (air included) gets a clear diameter of twice the
+  largest height plus 10 % and 0.5 mm. Without it a drawing falls back to the
+  system's largest semi-diameter (an element shows as a blob) and a chief pass
+  can clip the field itself.
+- **An air gap must stay open across the beam.** The axial `min_gap` only
+  describes the axis; the gap at the beam is `thickness + sag(next) − sag(this)`
+  at the larger of the two beam heights, and a gap that closes off-axis is two
+  elements running through each other (`air:<config>/<surface>`).
 
 The device screen follows the same split: it screens the first pass alone, and
 only its survivors are prepared (stop and cam on the CPU) and screened for the

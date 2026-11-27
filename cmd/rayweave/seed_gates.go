@@ -219,6 +219,38 @@ func (c *seedContext) gateIntermediateImage(cfgID string, surfaces []types.Surfa
 	return g
 }
 
+// gateAirAtBeam checks that every air gap stays open across the beam: the axial
+// gap plus the two facing surfaces' sag difference must stay above min_gap. A
+// gap that closes off-axis is two elements running through each other, which a
+// drawing shows immediately and a camera lens never has. air reports whether
+// the space after surface i is air (index 1.0 in the paraxial layout).
+func (c *seedContext) gateAirAtBeam(cfgID string, surfaces []seedEdgeSurface, heights []float64, air []bool) seedGate {
+	var g seedGate
+	if len(heights) != len(surfaces) {
+		return g
+	}
+	for i := 0; i+1 < len(surfaces); i++ {
+		if i < len(air) && !air[i] {
+			continue
+		}
+		h := math.Max(heights[i], heights[i+1])
+		if h <= 0 {
+			continue
+		}
+		gap := surfaces[i].Thickness +
+			constraint.Sagitta(surfaces[i+1].Curvature, h) -
+			constraint.Sagitta(surfaces[i].Curvature, h)
+		if gap < c.minGap {
+			v := floorMiss(c.minGap-gap, math.Max(c.minGap, 1e-3))
+			g.worse(v)
+			if g.Reason == "" {
+				g.Reason = fmt.Sprintf("air:%s/%d", cfgID, surfaces[i].ID)
+			}
+		}
+	}
+	return g
+}
+
 // seedEdgeSurface is the part of a surface the beam-footprint edge gate reads.
 // It keeps a prepared sample from holding a full types.Surface per surface.
 type seedEdgeSurface struct {
