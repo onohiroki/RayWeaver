@@ -82,6 +82,7 @@ Augmented YAML with a `paraxial_result:` section:
 | `color.secondary_spectrum_mm` | largest departure from the F–C BFL line |
 | `color.white_focal_length` / `white_back_focal` | weighted white EFL / BFL |
 | `element_roles` | per-lens-element glass-role classification (`surface_ids`, `phi`, `y`, `w`, `role` = `dominant`\|`compensating`\|`neutral`, `nd_target`, `vd_target`, plus `nd_actual`/`vd_actual`) — the same judgement the optimizer's `glass_role` merit kind uses |
+| `marginal_heights` | the infinite-conjugate paraxial marginal ray's normalised height at every surface (1 at the first). A sign change before the image plane is an intermediate image; `seed` rejects one by default. |
 
 `element_roles` is always populated: it is computed from the surface groups
 before the marginal-ray trace's early returns, so it is present even when that

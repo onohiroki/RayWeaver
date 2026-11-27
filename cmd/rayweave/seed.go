@@ -1219,7 +1219,7 @@ func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 				fmt.Fprintf(os.Stderr, "confirm: dropped stage %d %s\n", r.stage, r.reason)
 			}
-			if ctx.confirmKeep {
+			if ctx.confirmKeep && seedConfirmKeepable(r.reason) {
 				// Keep the device-scored candidate and say which gate the CPU
 				// missed. A campaign's handover is a set of *starts*; the two
 				// grids differ at the pupil edge, and dropping every seed for
@@ -1883,7 +1883,9 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 	apertures := opt.FinalApertures(x)
 	for i := range input.Configs {
 		if s, ok := geo[input.Configs[i].ID]; ok {
-			applyApertures(s, apertures[input.Configs[i].ID])
+			if ctx.passFirst < 0 {
+				applyApertures(s, apertures[input.Configs[i].ID])
+			}
 			input.Configs[i].Surfaces = s
 		}
 	}
@@ -1913,7 +1915,9 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	apertures := opt.FinalApertures(x)
 	for i := range clone.Configs {
 		if s, ok := geo[clone.Configs[i].ID]; ok {
-			applyApertures(s, apertures[clone.Configs[i].ID])
+			if ctx.passFirst < 0 {
+				applyApertures(s, apertures[clone.Configs[i].ID])
+			}
 			clone.Configs[i].Surfaces = s
 		}
 	}
@@ -2319,4 +2323,13 @@ func reportSeed(res types.SeedResult) {
 		}
 		errOut("seed: top rejections %s", strings.Join(parts, " "))
 	}
+}
+
+// seedConfirmKeepable reports whether a CPU confirmation miss is one the
+// confirm_keep option may tolerate: the two grids disagree at the pupil edge
+// (survival and a lost field), but a field the CPU cannot form, a lens with the
+// wrong first order or a defocused layout is not a disagreement, it is a
+// rejection.
+func seedConfirmKeepable(reason string) bool {
+	return strings.HasPrefix(reason, "throughput:") || strings.HasPrefix(reason, "rays:")
 }

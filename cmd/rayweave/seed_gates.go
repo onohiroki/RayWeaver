@@ -184,6 +184,41 @@ func (c *seedContext) gateFieldImageHeight(cfgID string, field int, declared, ac
 	return g
 }
 
+// gateIntermediateImage rejects a layout whose paraxial marginal ray crosses
+// the axis before the image plane. A camera lens focuses once, at the detector:
+// a crossing inside the system is an intermediate image, which makes the
+// prescription a relay (or an erector) rather than a camera lens.
+func (c *seedContext) gateIntermediateImage(cfgID string, surfaces []types.Surface, heights []float64) seedGate {
+	g := seedGate{Stage: 1}
+	if len(heights) < 3 || len(heights) != len(surfaces) {
+		return g
+	}
+	sign := 1.0
+	if heights[0] < 0 {
+		sign = -1
+	}
+	maxH := 0.0
+	for i := 0; i < len(heights)-1; i++ {
+		if v := math.Abs(heights[i]); v > maxH {
+			maxH = v
+		}
+	}
+	if maxH <= 0 {
+		return g
+	}
+	// The floor keeps a marginal ray that merely grazes the axis (a field lens
+	// can legitimately pinch it) from counting as an image.
+	floor := 0.02 * maxH
+	for i := 0; i < len(heights)-1; i++ {
+		if v := heights[i] * sign; v <= floor {
+			g.Reason = fmt.Sprintf("intermediate:%s/%d", cfgID, surfaces[i].ID)
+			g.Violation = 1 + (floor-v)/maxH
+			return g
+		}
+	}
+	return g
+}
+
 // seedEdgeSurface is the part of a surface the beam-footprint edge gate reads.
 // It keeps a prepared sample from holding a full types.Surface per surface.
 type seedEdgeSurface struct {
@@ -243,3 +278,10 @@ func (c *seedContext) gateEdgeAtBeam(cfgID string, surfaces []seedEdgeSurface, h
 // applies the exact tolerance, and a seed that is off there is dropped (or
 // recorded when confirm_keep is on).
 const screenHeightTolerance = 3.0
+
+// seedHeightTolerance is the CPU field-height allowance, relative to the
+// config's EFL tolerance. It is half the chief solver's own 1 % resolution
+// tolerance: the seed's compiled grid and the `chief` command solve the field
+// slightly differently, and a seed that sits on the boundary would be reported
+// unreachable by the command a later stage runs.
+const seedHeightTolerance = 0.5

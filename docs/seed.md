@@ -286,6 +286,15 @@ cam:
 - Ray misses are ranked by survival: a sample that keeps most of a field's pupil
   is a nearer miss than one that keeps none, so the cascade descends on that
   distance instead of treating every ray failure as equal.
+- **No intermediate image.** The paraxial marginal ray must keep its sign and at
+  least 2 % of its peak height at every surface before the image plane: a
+  crossing inside the system means the prescription is a relay, not a camera
+  lens. The gate rejects `intermediate:<config>/<surface>`.
+- **A staged seed leaves the auto apertures unsized.** Its gates judge the beam
+  footprint, and the sized diameters a non-staged run writes can be smaller than
+  a corner field's chief path (which makes `chief`/`plot` report the field
+  unresolved). The saved document keeps `auto_aperture: true` and lets the later
+  stage size them.
 
 The device screen follows the same split: it screens the first pass alone, and
 only its survivors are prepared (stop and cam on the CPU) and screened for the

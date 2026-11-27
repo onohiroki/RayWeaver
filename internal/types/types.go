@@ -2204,6 +2204,10 @@ type ParaxialResult struct {
 	Wavelengths              []ParaxialWavelength `yaml:"wavelengths,omitempty"`
 	Color                    *ParaxialColor       `yaml:"color,omitempty"`
 	ElementRoles             []ElementRole        `yaml:"element_roles,omitempty"`
+	// MarginalHeights is the paraxial marginal ray's normalised height at every
+	// surface (1.0 at the first). A sign change before the image plane is an
+	// intermediate image: a camera lens focuses once, at the detector.
+	MarginalHeights []float64 `yaml:"marginal_heights,omitempty"`
 }
 
 // ElementRole is the YAML-serializable mirror of the paraxial glass-role

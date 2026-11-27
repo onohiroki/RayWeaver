@@ -150,6 +150,9 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); g.failed() {
 			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}
+		if g := ctx.gateIntermediateImage(cfg.ID, surfaces, pr.MarginalHeights); g.failed() {
+			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+		}
 		e := cfgEval{
 			cfg:      cfg,
 			surfaces: surfaces,
@@ -296,7 +299,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 				// solver returns the closest reachable field, and scoring that
 				// would measure a different lens.
 				if h := math.Hypot(r.ImageHeight.X, r.ImageHeight.Y); fi < len(e.fields) {
-					if g := ctx.gateFieldImageHeight(e.cfg.ID, fi, e.fields[fi].ImageHeight, h, 1); g.failed() {
+					if g := ctx.gateFieldImageHeight(e.cfg.ID, fi, e.fields[fi].ImageHeight, h, seedHeightTolerance); g.failed() {
 						return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 					}
 				}

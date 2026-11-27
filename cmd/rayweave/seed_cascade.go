@@ -109,6 +109,9 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 		if g := c.gateParaxial(cfg.ID, pr, virtualPupil); g.Violation > worst {
 			worst = g.Violation
 		}
+		if g := c.gateIntermediateImage(cfg.ID, surfaces, pr.MarginalHeights); g.Violation > worst {
+			worst = g.Violation
+		}
 	}
 	if math.IsNaN(worst) || math.IsInf(worst, 0) {
 		return 10

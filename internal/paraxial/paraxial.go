@@ -312,6 +312,10 @@ func Compute(
 	if len(fwdVerts) == 0 {
 		return r
 	}
+	r.MarginalHeights = make([]float64, len(fwdVerts))
+	for i := range fwdVerts {
+		r.MarginalHeights[i] = fwdVerts[i].Y
+	}
 
 	// EFL uses the last vertex's angle (image space)
 	lastVert := fwdVerts[len(fwdVerts)-1]
