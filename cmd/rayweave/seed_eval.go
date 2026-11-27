@@ -398,20 +398,20 @@ func (c *seedContext) candidateSurfaces(opt *optimize.Optimizer, x []float64, ca
 				if s := geo[id]; len(s) > 0 {
 					pr := paraxial.Compute(types.System{Surfaces: s}, c.wavelength, c.gc, c.objectHeight, nil)
 					errOut("seed-debug: save %s efl=%.3f bfl=%.3f c1=%.6f fv=%.3f", id, pr.FocalLength, pr.SecondPrincipalFocus, s[0].Curvature, x[c.focusVar])
-				if c.newOpt != nil {
-					if g2, _ := c.newOpt().FinalConfigs(x); len(g2[id]) > 0 {
-						pr2 := paraxial.Compute(types.System{Surfaces: g2[id]}, c.wavelength, c.gc, c.objectHeight, nil)
-						errOut("seed-debug: save-fresh efl=%.3f bfl=%.3f n=%d", pr2.FocalLength, pr2.SecondPrincipalFocus, len(g2[id]))
+					if c.newOpt != nil {
+						if g2, _ := c.newOpt().FinalConfigs(x); len(g2[id]) > 0 {
+							pr2 := paraxial.Compute(types.System{Surfaces: g2[id]}, c.wavelength, c.gc, c.objectHeight, nil)
+							errOut("seed-debug: save-fresh efl=%.3f bfl=%.3f n=%d", pr2.FocalLength, pr2.SecondPrincipalFocus, len(g2[id]))
+						}
 					}
-				}
-				var noStop []types.Surface
-				for _, ss := range s {
-					if ss.Role != "stop" {
-						noStop = append(noStop, ss)
+					var noStop []types.Surface
+					for _, ss := range s {
+						if ss.Role != "stop" {
+							noStop = append(noStop, ss)
+						}
 					}
-				}
-				pr3 := paraxial.Compute(types.System{Surfaces: noStop}, c.wavelength, c.gc, c.objectHeight, nil)
-				errOut("seed-debug: save-nostop efl=%.3f n=%d", pr3.FocalLength, len(noStop))
+					pr3 := paraxial.Compute(types.System{Surfaces: noStop}, c.wavelength, c.gc, c.objectHeight, nil)
+					errOut("seed-debug: save-nostop efl=%.3f n=%d", pr3.FocalLength, len(noStop))
 					for _, ss := range s {
 						errOut("seed-debug:   save surf %d R=%.4f t=%.4f nd=%.5f d=%.4f pr=%.4f", ss.ID, ss.Radius(), ss.Thickness, ss.Material.ND, ss.Diameter, ss.ParaxialRadius)
 					}
