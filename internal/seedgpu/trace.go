@@ -186,20 +186,30 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // is a sampled variable, so two samples do not share a pupil plane.
     let pupilZ = dv.w;
     if (P.targetH > 0.0) {
-        let c = traceOne(vec3<f32>(0.0, 0.0, pupilZ), d, base, P.s);
-        if (c.ok && abs(c.p.y) >= 1e-4) {
-            let scale = P.targetH / c.p.y;
-            if (scale >= 0.02 && scale <= 50.0) {
-                let aimed = normalize(vec3<f32>(d.x, d.y * scale, d.z));
-                // Only move if the chief still reaches the image plane there:
-                // the declared field can sit beyond what the element radii
-                // carry, and a seed scores the closest field it can reach (the
-                // CPU's grid mode does the same) instead of rejecting the sample.
-                let probe = traceOne(vec3<f32>(0.0, 0.0, pupilZ), aimed, base, P.s);
-                if (probe.ok) {
-                    d = aimed;
-                }
+        // Two or three linear steps: one step is exact only for a paraxial
+        // field, and a wide field lands several percent short of its height,
+        // which a height gate would then misread as "cannot form the field".
+        for (var it: u32 = 0u; it < 4u; it = it + 1u) {
+            let c = traceOne(vec3<f32>(0.0, 0.0, pupilZ), d, base, P.s);
+            if (!c.ok || abs(c.p.y) < 1e-4) {
+                break;
             }
+            if (abs(c.p.y - P.targetH) <= 0.002 * P.targetH) {
+                break;
+            }
+            let scale = P.targetH / c.p.y;
+            if (scale < 0.02 || scale > 50.0) {
+                break;
+            }
+            let aimed = normalize(vec3<f32>(d.x, d.y * scale, d.z));
+            // Only move if the chief still reaches the image plane there: the
+            // declared field can sit beyond what the element radii carry, and a
+            // seed scores the closest field it can reach.
+            let probe = traceOne(vec3<f32>(0.0, 0.0, pupilZ), aimed, base, P.s);
+            if (!probe.ok) {
+                break;
+            }
+            d = aimed;
         }
         // A blocked chief or an absurd angle change leaves the caller's
         // direction; the achieved height is reported for the caller to judge.

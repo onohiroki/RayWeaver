@@ -292,6 +292,14 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 				if ratio < badRatio {
 					badRatio, badField = ratio, fi
 				}
+				// The field must be the one the document declares: the chief
+				// solver returns the closest reachable field, and scoring that
+				// would measure a different lens.
+				if h := math.Hypot(r.ImageHeight.X, r.ImageHeight.Y); fi < len(e.fields) {
+					if g := ctx.gateFieldImageHeight(e.cfg.ID, fi, e.fields[fi].ImageHeight, h, 1); g.failed() {
+						return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+					}
+				}
 				if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && ratio < 1 {
 					errOut("seed-debug: %s field %d traced %d/%d", e.cfg.ID, fi, r.PrescribedTraced, r.PrescribedTotal)
 				}
@@ -346,6 +354,16 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		return seedSampleResult{stage: 3, reason: "numerical", violation: 10}
 	}
 	desc := seed.NewDescriptor(powers)
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && ctx.passFirst >= 0 {
+		id := ctx.configs[ctx.passFirst].ID
+		if geo, _ := opt.FinalConfigs(x); len(geo[id]) > 0 {
+			pr := paraxial.Compute(types.System{Surfaces: geo[id]}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+			errOut("seed-debug: cand efl=%.3f bfl=%.3f c1=%.6f fv=%.3f", pr.FocalLength, pr.SecondPrincipalFocus, geo[id][0].Curvature, x[ctx.focusVar])
+			for _, ss := range geo[id] {
+				errOut("seed-debug:   cand surf %d R=%.4f t=%.4f", ss.ID, ss.Radius(), ss.Thickness)
+			}
+		}
+	}
 	return seedSampleResult{
 		cand: seed.Candidate{
 			X:             x,
@@ -366,6 +384,16 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 func (c *seedContext) candidateSurfaces(opt *optimize.Optimizer, x []float64, cam *solvedCam) (map[string][]types.Surface, []types.Glass, int) {
 	if c.passFirst >= 0 {
 		if geo, stopID, why := c.pass2Surfaces(opt, x, cam); why == "" {
+			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+				id := c.configs[c.passFirst].ID
+				if s := geo[id]; len(s) > 0 {
+					pr := paraxial.Compute(types.System{Surfaces: s}, c.wavelength, c.gc, c.objectHeight, nil)
+					errOut("seed-debug: save %s efl=%.3f bfl=%.3f c1=%.6f", id, pr.FocalLength, pr.SecondPrincipalFocus, s[0].Curvature)
+					for _, ss := range s {
+						errOut("seed-debug:   save surf %d R=%.4f t=%.4f", ss.ID, ss.Radius(), ss.Thickness)
+					}
+				}
+			}
 			return geo, nil, stopID
 		} else if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 			errOut("seed-debug: candidate surfaces fell back: %s", why)

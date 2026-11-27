@@ -158,6 +158,32 @@ func (c *seedContext) gateEdge(cfgID string, surfaces []types.Surface, stop int)
 	return g
 }
 
+// gateFieldImageHeight checks that the traced chief actually reaches the
+// declared image height. A grid scored at a field the shape cannot form is not
+// a start: the chief solver returns the closest reachable field, and ranking
+// that would silently measure a different lens.
+func (c *seedContext) gateFieldImageHeight(cfgID string, field int, declared, achieved, tolMul float64) seedGate {
+	g := seedGate{Stage: 2}
+	if declared <= 0 || achieved < 0 {
+		return g
+	}
+	if tolMul <= 0 {
+		tolMul = 1
+	}
+	tol := c.eflToleranceFor(cfgID) * tolMul
+	if tol <= 0 {
+		tol = 0.005 * tolMul
+	}
+	if d := math.Abs(achieved - declared); d > tol*declared {
+		g.Reason = fmt.Sprintf("height:%s/%d", cfgID, field)
+		g.Violation = d / (tol * declared)
+		if g.Violation < 1 {
+			g.Violation = 1
+		}
+	}
+	return g
+}
+
 // seedEdgeSurface is the part of a surface the beam-footprint edge gate reads.
 // It keeps a prepared sample from holding a full types.Surface per surface.
 type seedEdgeSurface struct {
@@ -210,3 +236,10 @@ func (c *seedContext) gateEdgeAtBeam(cfgID string, surfaces []seedEdgeSurface, h
 	}
 	return g
 }
+
+// screenHeightTolerance is the field-height allowance of the device screen,
+// relative to the config's EFL tolerance. The kernel aims the chief with one
+// linear step, so it lands a couple of percent off; the CPU confirmation
+// applies the exact tolerance, and a seed that is off there is dropped (or
+// recorded when confirm_keep is on).
+const screenHeightTolerance = 3.0

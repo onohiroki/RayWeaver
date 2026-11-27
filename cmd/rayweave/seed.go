@@ -746,7 +746,7 @@ func runSeed(data []byte) {
 
 		sol2BySample := make([]*solvedCam, n)
 		dev2BySample := make([]*seedPassDevice, n)
-		if staged {
+		if staged && len(ctx.passRest) > 0 {
 			surv := make([]int, 0, n)
 			for i := 0; i < n; i++ {
 				if results[i].stage >= 4 {
@@ -818,7 +818,11 @@ func runSeed(data []byte) {
 					firstFeasible = r.cand.Index
 				}
 				if staged {
-					if sol := mergeSolved(solved1[i], sol2BySample[i]); sol != nil {
+					var sol1 *solvedCam
+					if solved1 != nil {
+						sol1 = solved1[i]
+					}
+					if sol := mergeSolved(sol1, sol2BySample[i]); sol != nil {
 						camOf[r.cand.Index] = sol
 					}
 				} else if solved1 != nil && solved1[i] != nil {

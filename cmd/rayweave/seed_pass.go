@@ -37,8 +37,8 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 	if sc.Pass.First == "" {
 		return fmt.Errorf("optimization.seed.pass.first is required (the config the first pass evaluates)")
 	}
-	if len(configs) < 2 {
-		return fmt.Errorf("optimization.seed.pass needs at least two active configs (got %d)", len(configs))
+	if len(configs) < 1 {
+		return fmt.Errorf("optimization.seed.pass needs an active config")
 	}
 	first := -1
 	for i := range configs {
@@ -168,6 +168,10 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 		return fmt.Errorf("optimization.seed.pass: the image-plane airspace variable %q is pinned", name)
 	}
 	ctx.focusMin, ctx.focusMax = vars[ctx.focusVar].Min, vars[ctx.focusVar].Max
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+		errOut("seed-debug: focus var %d = %q param=%q surf=%d bounds=[%.3f,%.3f]",
+			ctx.focusVar, vars[ctx.focusVar].Name, vars[ctx.focusVar].Param, vars[ctx.focusVar].SurfaceID, ctx.focusMin, ctx.focusMax)
+	}
 	return nil
 }
 
@@ -331,6 +335,13 @@ func (c *seedContext) repairFirstPass(opt *optimize.Optimizer, x []float64) (boo
 		c.solveClosingCurvature(opt, x)
 	} else {
 		c.solveCurvatureScale(opt, x)
+	}
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && c.passFirst >= 0 {
+		if geo, _ := opt.FinalConfigs(x); len(geo[c.configs[c.passFirst].ID]) > 0 {
+			id := c.configs[c.passFirst].ID
+			pr := paraxial.Compute(types.System{Surfaces: geo[id]}, c.wavelength, c.gc, c.objectHeight, nil)
+			errOut("seed-debug: repaired %s efl=%.3f bfl=%.3f c1=%.6f", id, pr.FocalLength, pr.SecondPrincipalFocus, geo[id][0].Curvature)
+		}
 	}
 	if c.focusVar < 0 || c.passFirst < 0 {
 		return true, ""

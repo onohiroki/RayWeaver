@@ -557,6 +557,13 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					badRatio[k] = ratio
 					badField[k] = fi
 				}
+				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, screenHeightTolerance); g.failed() && g.Violation > s.margin {
+					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+						errOut("seed-debug: height %s/%d want %.3f got %.3f", c.id, fi, field.field.ImageHeight, r.ImageHeight)
+					}
+					reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
+					continue
+				}
 				if r.Surviving == 0 {
 					// No image point: the field is lost. Keep tracing the other
 					// fields so the near-miss carries the worst survival.

@@ -91,19 +91,26 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	d := normalize3([3]float64{dx, dy, dz})
 	imageH = -1
 	if targetH > 0 {
-		c, _, ok := twinRay([3]float64{0, 0, sys.PupilZ}, d)
-		if !ok || math.Abs(c[1]) < 1e-4 {
-			return 0, 0, heights, -1
-		}
-		scale := targetH / c[1]
-		if scale >= 0.02 && scale <= 50 {
+		for it := 0; it < 4; it++ {
+			c, _, ok := twinRay([3]float64{0, 0, sys.PupilZ}, d)
+			if !ok || math.Abs(c[1]) < 1e-4 {
+				break
+			}
+			if math.Abs(c[1]-targetH) <= 0.002*targetH {
+				break
+			}
+			scale := targetH / c[1]
+			if scale < 0.02 || scale > 50 {
+				break
+			}
 			aimed := normalize3([3]float64{d[0], d[1] * scale, d[2]})
 			// The aim is taken only when the chief survives there: a declared
 			// field beyond what the element radii carry falls back to the
 			// caller's angle (the closest field the sample can reach).
-			if _, _, ok := twinRay([3]float64{0, 0, sys.PupilZ}, aimed); ok {
-				d = aimed
+			if _, _, ok := twinRay([3]float64{0, 0, sys.PupilZ}, aimed); !ok {
+				break
 			}
+			d = aimed
 		}
 	}
 
