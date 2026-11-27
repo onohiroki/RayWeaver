@@ -461,6 +461,10 @@ func (c *seedContext) firstPassStop(geo map[string][]types.Surface, pm *types.Pu
 	for i := range c.configs {
 		geo[c.configs[i].ID] = out[i]
 	}
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+		cr := rep.Configs[c.passFirst]
+		errOut("seed-debug: gap stop %d at Z=%.3f diameter=%.3f EP=%.3f/%.3f", rep.StopID, cr.StopZ, cr.StopDiameter, cr.EntrancePupilZ, cr.EntrancePupilDiameter)
+	}
 	return rep.StopID, nil
 }
 

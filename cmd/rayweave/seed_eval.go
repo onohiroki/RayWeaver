@@ -307,6 +307,9 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 				// would measure a different lens.
 				if h := math.Hypot(r.ImageHeight.X, r.ImageHeight.Y); fi < len(e.fields) {
 					if g := ctx.gateFieldImageHeight(e.cfg.ID, fi, e.fields[fi].ImageHeight, h, seedHeightTolerance); g.failed() {
+						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+							errOut("seed-debug: cpu height %s/%d want %.3f got %.3f", e.cfg.ID, fi, e.fields[fi].ImageHeight, h)
+						}
 						return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 					}
 				}

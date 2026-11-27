@@ -162,8 +162,10 @@ func Materialize(req Request) ([][]types.Surface, Report, error) {
 	// The stop falls at or in front of the first surface: the target plane has
 	// no optical power in front of it, so the stop is the plane itself and the
 	// diameter is the entrance-pupil diameter. The document frame is shifted so
-	// the stop becomes the first surface.
-	if req.EPZ <= 0 {
+	// the stop becomes the first surface. A caller that names a Plane asks for
+	// an internal stop instead: the plane is the iris, and the entrance pupil is
+	// whatever it images to (which can be in front or inside).
+	if req.EPZ <= 0 && req.Plane <= 0 {
 		if anchor == Front {
 			return nil, Report{}, fmt.Errorf(
 				"anchor %q needs a surface in front of the stop, but the virtual entrance pupil at Z=%g mm is at or before the first surface, so the stop would be the first surface; use --anchor %s",
