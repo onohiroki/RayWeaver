@@ -144,6 +144,14 @@ type SeedPassStopConfig struct {
 	// search every gap). Naming it makes the conversion cheap and the stop
 	// position deterministic, which a per-sample conversion needs.
 	Surface int `yaml:"surface,omitempty"`
+	// Place is "pupil" (default: solve the plane whose paraxial image is the
+	// virtual pupil) or "gap" (put the iris at Fraction of the host gap, and
+	// take the entrance pupil that plane delivers, which may lie inside the
+	// lens). "gap" is the design form: the barrel decides where the iris sits.
+	Place string `yaml:"place,omitempty"`
+	// Fraction is the stop plane's position within the host gap for Place
+	// "gap" (default 0.5, the middle).
+	Fraction float64 `yaml:"fraction,omitempty"`
 }
 
 // SeedCascadeConfig configures the staged search of `rayweave seed`.

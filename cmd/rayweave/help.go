@@ -1569,6 +1569,11 @@ Options:
                          rear (default) | front
   --stop-surface N       surface whose following airspace hosts the stop
                          (0 = search every gap; name it for a per-sample convert)
+  --stop-place MODE      pupil (solve the plane imaging the virtual pupil) |
+                         gap (put the iris at a fraction of the host gap; the
+                         entrance pupil may then lie inside the lens)
+  --stop-fraction F      iris position within the host gap for stop-place gap
+                         (default 0.5)
   --efl-tolerance R      relative EFL error a sample may have (default 0.01)
   --epd-tolerance R      relative EPD error a sample may have (default 0.05)
   --stop-margin F        multiply the EPD-repaired stop diameter (default 1.0)

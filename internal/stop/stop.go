@@ -76,6 +76,12 @@ type Request struct {
 	// it: the search is a root per gap, and a per-sample budget cannot pay for
 	// all of them.
 	Surface int
+	// Plane places the stop at this absolute Z (unfolded frame of the reference
+	// config) instead of solving for the plane whose paraxial image is EPZ. It
+	// is the design form: the iris sits where the barrel puts it, and the
+	// entrance pupil is whatever that plane images to (which may be inside the
+	// lens). Requires Surface (the host gap) and must lie inside that gap.
+	Plane float64
 	// ID is the surface ID to insert; 0 selects one above the largest ID.
 	ID int
 	// Wavelength is the reference wavelength for the paraxial solve.
@@ -214,7 +220,19 @@ func Materialize(req Request) ([][]types.Surface, Report, error) {
 		}
 		gaps = []int{named}
 	}
-	bestGap, bestZ, found := bestRoot(refSurfaces, zs, gaps, req.EPZ, req.Wavelength, req.Glass, tempID)
+	bestGap, bestZ, found := -1, 0.0, false
+	if req.Plane > 0 {
+		if req.Surface <= 0 {
+			return nil, Report{}, fmt.Errorf("a placed stop plane needs the host gap (surface)")
+		}
+		gi := gaps[0]
+		if req.Plane <= zs[gi]+edgeTolMM || req.Plane >= zs[gi+1]-edgeTolMM {
+			return nil, Report{}, fmt.Errorf("stop plane Z=%g mm falls outside the host air gap after surface %d (%.6f .. %.6f mm)", req.Plane, req.Surface, zs[gi], zs[gi+1])
+		}
+		bestGap, bestZ, found = gi, req.Plane, true
+	} else {
+		bestGap, bestZ, found = bestRoot(refSurfaces, zs, gaps, req.EPZ, req.Wavelength, req.Glass, tempID)
+	}
 	if !found {
 		return nil, Report{}, fmt.Errorf(
 			"no stop plane produces an entrance pupil at Z=%g mm (diameter %g mm); %s",

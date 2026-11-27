@@ -296,6 +296,14 @@ cam:
   largest height plus 10 % and 0.5 mm. Without it a drawing falls back to the
   system's largest semi-diameter (an element shows as a blob) and a chief pass
   can clip the field itself.
+- **`stop.place: gap` puts the iris inside the barrel.** The default `pupil`
+  solves the plane whose paraxial image is the virtual pupil (which, for a
+  pupil in front of the lens, is a plane in front of it). `gap` places the iris
+  at `fraction` of the `surface` air gap and takes the entrance pupil that plane
+  delivers — inside the lens, as a camera lens has it. The pass is then
+  evaluated with the physical stop (`pupil` model ignored, EPD sized by the
+  stop), on the CPU path: the device grid starts its rays at the pupil plane and
+  cannot start inside the lens.
 - **An air gap must stay open across the beam.** The axial `min_gap` only
   describes the axis; the gap at the beam is `thickness + sag(next) − sag(this)`
   at the larger of the two beam heights, and a gap that closes off-axis is two

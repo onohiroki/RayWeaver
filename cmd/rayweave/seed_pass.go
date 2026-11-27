@@ -88,6 +88,20 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 	}
 	ctx.stopAnchor = stop.Anchor(stopCfg.Anchor)
 	ctx.stopHost = stopCfg.Surface
+	switch stopCfg.Place {
+	case "", "pupil":
+	case "gap":
+		ctx.stopGap = true
+		if ctx.stopHost <= 0 {
+			return fmt.Errorf("optimization.seed.pass.stop.place gap needs stop.surface (the host air gap)")
+		}
+		ctx.stopFraction = stopCfg.Fraction
+		if ctx.stopFraction <= 0 || ctx.stopFraction >= 1 {
+			ctx.stopFraction = 0.5
+		}
+	default:
+		return fmt.Errorf("optimization.seed.pass.stop.place must be pupil or gap (got %q)", stopCfg.Place)
+	}
 	if ctx.stopAnchor == "" {
 		ctx.stopAnchor = stop.Rear
 	}
@@ -383,6 +397,71 @@ func (c *seedContext) focusBounds() (float64, float64) {
 		return 0, 0
 	}
 	return c.focusMin, c.focusMax
+}
+
+// firstPassStop materializes the iris in the first pass's geometry when the
+// document places it in a gap, and returns the stop's surface ID. The repairs
+// must already have run: the plane is derived from the repaired layout, and the
+// entrance pupil it delivers (which may lie inside the lens) is what the pass
+// then traces — the scored and the saved lens are the same.
+func (c *seedContext) firstPassStop(geo map[string][]types.Surface, pm *types.PupilModelConfig) (int, error) {
+	if !c.stopGap {
+		return 0, nil
+	}
+	first := c.configs[c.passFirst]
+	per := pm.For(first.ID)
+	if per == nil || per.Diameter <= 0 {
+		return 0, fmt.Errorf("no entrance-pupil diameter for %s", first.ID)
+	}
+	work := append([]types.Surface{}, geo[first.ID]...)
+	if len(work) == 0 {
+		return 0, fmt.Errorf("no geometry for %s", first.ID)
+	}
+	surface.Precompute(work)
+	zs := make([]float64, len(work))
+	cur := 0.0
+	for i := range work {
+		zs[i] = cur
+		cur += work[i].Thickness
+	}
+	gi := -1
+	for i := range work {
+		if work[i].ID == c.stopHost {
+			gi = i
+			break
+		}
+	}
+	if gi < 0 || gi+1 >= len(work) {
+		return 0, fmt.Errorf("host surface %d is not in %s", c.stopHost, first.ID)
+	}
+	plane := zs[gi] + c.stopFraction*(zs[gi+1]-zs[gi])
+	ids := make([]string, len(c.configs))
+	surfaces := make([][]types.Surface, len(c.configs))
+	for i := range c.configs {
+		ids[i] = c.configs[i].ID
+		surfaces[i] = geo[ids[i]]
+		if len(surfaces[i]) == 0 {
+			return 0, fmt.Errorf("no geometry for %s", ids[i])
+		}
+	}
+	out, rep, err := stop.Materialize(stop.Request{
+		ConfigIDs:  ids,
+		Surfaces:   surfaces,
+		Reference:  c.passFirst,
+		EPD:        per.Diameter,
+		Anchor:     c.stopAnchor,
+		Surface:    c.stopHost,
+		Plane:      plane,
+		Wavelength: c.wavelength,
+		Glass:      c.gc,
+	})
+	if err != nil {
+		return 0, err
+	}
+	for i := range c.configs {
+		geo[c.configs[i].ID] = out[i]
+	}
+	return rep.StopID, nil
 }
 
 // solveCurvatureScale scales every curvature variable together until the first

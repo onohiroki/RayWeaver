@@ -149,7 +149,12 @@ type seedContext struct {
 	stopEnabled bool
 	stopAnchor  stop.Anchor
 	stopHost    int
-	confirmKeep bool
+	// stopGap places the iris at a fraction of the host gap instead of solving
+	// the plane that images the virtual pupil: the entrance pupil is then
+	// whatever that plane delivers (inside the lens is normal for a camera).
+	stopGap      bool
+	stopFraction float64
+	confirmKeep  bool
 	// newOpt builds a fresh evaluator (used by the diagnostics that compare a
 	// just-evaluated lens with the one a clean evaluator derives).
 	newOpt func() *optimize.Optimizer
@@ -500,6 +505,17 @@ func runSeed(data []byte) {
 		errExitf("Error: %v", err)
 	}
 	ctx.newOpt = factoryNoCam
+	// A stop placed in a gap has its entrance pupil inside the lens, where the
+	// device grid cannot start its rays; the CPU path traces it correctly.
+	if ctx.stopGap && !dev.CPU() {
+		dev.Close()
+		dev, err = seedgpu.OpenWith(seedgpu.Options{Mode: seedgpu.ModeCPU})
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		sc.Device = seedgpu.ModeCPU
+		errOut("seed: stop.place gap evaluates on the CPU path (the device grid cannot start inside the lens)")
+	}
 	// The paraxial EFL's branch is part of the lens: a refracting system must
 	// converge (positive EFL), and only an odd reflection count flips it. The
 	// closing-curvature solve and the EFL gate both check the sign, or a

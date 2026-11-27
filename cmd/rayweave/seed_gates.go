@@ -74,13 +74,33 @@ func (c *seedContext) gateGeometry(cfgID string, surfaces []types.Surface) seedG
 		if t < -1e-9 {
 			set("geometry:"+cfgID, 1+(-t)/math.Max(c.minGap, 1e-3))
 		}
+		// A plane stop splits one air gap into two: the mechanical gap is the
+		// air between the elements (the iris plane sits in it), so the two
+		// sub-gaps are judged by their sum, not one at a time.
 		if i < len(surfaces)-1 && t < c.minGap {
-			set(fmt.Sprintf("gap:%s/%d", cfgID, surfaces[i].ID),
-				floorMiss(c.minGap-t, math.Max(c.minGap, 1e-3)))
+			switch {
+			case surfaces[i].Role == "stop":
+				// Its own thickness is the far half of the gap already judged
+				// on the surface before the plane.
+			case i+2 < len(surfaces) && surfaces[i+1].Role == "stop":
+				if t+surfaces[i+1].Thickness < c.minGap {
+					set(fmt.Sprintf("gap:%s/%d", cfgID, surfaces[i].ID),
+						floorMiss(c.minGap-(t+surfaces[i+1].Thickness), math.Max(c.minGap, 1e-3)))
+				}
+			default:
+				set(fmt.Sprintf("gap:%s/%d", cfgID, surfaces[i].ID),
+					floorMiss(c.minGap-t, math.Max(c.minGap, 1e-3)))
+			}
 		}
-		if c.maxGap > 0 && i < len(surfaces)-2 && t > c.maxGap {
-			set(fmt.Sprintf("gapmax:%s/%d", cfgID, surfaces[i].ID),
-				floorMiss(t-c.maxGap, c.maxGap))
+		if c.maxGap > 0 && i < len(surfaces)-2 && surfaces[i].Role != "stop" {
+			air := t
+			if i+2 < len(surfaces) && surfaces[i+1].Role == "stop" {
+				air = t + surfaces[i+1].Thickness
+			}
+			if air > c.maxGap {
+				set(fmt.Sprintf("gapmax:%s/%d", cfgID, surfaces[i].ID),
+					floorMiss(air-c.maxGap, c.maxGap))
+			}
 		}
 	}
 	return g

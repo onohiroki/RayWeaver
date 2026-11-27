@@ -49,6 +49,13 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			return seedSampleResult{stage: 1, reason: why, violation: 5}
 		}
 		geo, _ = opt.FinalConfigs(x)
+		if ctx.stopGap {
+			id, err := ctx.firstPassStop(geo, ctx.pupilModelAt(x))
+			if err != nil {
+				return seedSampleResult{stage: 2, reason: "stop:" + ctx.configs[ctx.passFirst].ID, violation: 5}
+			}
+			stopID = id
+		}
 		if solved != nil {
 			// The device solved the zoom linkage; judge the gates on its layout
 			// instead of solving again, so the CPU confirms the same geometry
@@ -141,7 +148,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		// instead of the document's virtual pupil.
 		stop := cfg.StopSurface
 		pupilModel := pm.For(cfg.ID)
-		if stage2 && stopID > 0 {
+		if stopID > 0 && (stage2 || ci == ctx.passFirst) {
 			stop = stopID
 			pupilModel = nil
 		}
@@ -392,6 +399,12 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 // stages open a physically stopped system.
 func (c *seedContext) candidateSurfaces(opt *optimize.Optimizer, x []float64, cam *solvedCam) (map[string][]types.Surface, []types.Glass, int) {
 	if c.passFirst >= 0 {
+		if c.stopGap {
+			geo, _ := opt.FinalConfigs(x)
+			if id, err := c.firstPassStop(geo, c.pupilModelAt(x)); err == nil {
+				return geo, nil, id
+			}
+		}
 		if geo, stopID, why := c.pass2Surfaces(opt, x, cam); why == "" {
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 				id := c.configs[c.passFirst].ID
