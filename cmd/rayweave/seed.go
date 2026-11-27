@@ -150,6 +150,9 @@ type seedContext struct {
 	stopAnchor  stop.Anchor
 	stopHost    int
 	confirmKeep bool
+	// newOpt builds a fresh evaluator (used by the diagnostics that compare a
+	// just-evaluated lens with the one a clean evaluator derives).
+	newOpt func() *optimize.Optimizer
 	// eflSign is the sign the paraxial EFL must carry per config: positive for a
 	// refracting system, negative after an odd number of reflections.
 	eflSign map[string]float64
@@ -496,6 +499,7 @@ func runSeed(data []byte) {
 	if err := resolveSeedPass(sc, &input, configs, vars, gc, ctx); err != nil {
 		errExitf("Error: %v", err)
 	}
+	ctx.newOpt = factoryNoCam
 	// The paraxial EFL's branch is part of the lens: a refracting system must
 	// converge (positive EFL), and only an odd reflection count flips it. The
 	// closing-curvature solve and the EFL gate both check the sign, or a
@@ -1130,7 +1134,10 @@ func runSeed(data []byte) {
 			}
 		}
 		saveOpt, cam := saveWithCam, camOf[cand.Index]
-		if cam != nil {
+		if cam != nil || staged {
+			// The staged pass solves the cam itself, on the materialized stop;
+			// a cam-coupled optimizer would re-solve the derived position (and,
+			// with one active config, apply a target that belongs to another).
 			saveOpt = saveNoCam
 		}
 		outCandidates = append(outCandidates, buildSeedCandidate(saveOpt, input, vars, ctx, cand, i, label, membership, outlier, saveStem, saveExt, gc, cam))
@@ -1145,7 +1152,7 @@ func runSeed(data []byte) {
 		// sampler position is candidates[0].sample_index.
 		bestIndex = 0
 		bestOpt, bestCam := saveWithCam, camOf[kept[0].Index]
-		if bestCam != nil {
+		if bestCam != nil || staged {
 			bestOpt = saveNoCam
 		}
 		applySeedCandidate(&input, bestOpt, kept[0].X, bestCam, ctx)
