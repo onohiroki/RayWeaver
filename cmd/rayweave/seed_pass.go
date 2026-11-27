@@ -503,49 +503,49 @@ func (c *seedContext) solveCurvatureScale(opt *optimize.Optimizer, x []float64) 
 		}
 		return pr.FocalLength, true
 	}
-	s0 := 1.0
-	f0, ok := eflAt(s0)
-	if !ok {
-		set(1)
-		return
-	}
-	s1 := 1.05
-	f1, ok := eflAt(s1)
-	if !ok {
-		set(s0)
-		return
-	}
-	bestS, bestR := s0, math.Abs(f0-target)
-	if r := math.Abs(f1 - target); r < bestR {
-		bestS, bestR = s1, r
-	}
-	for k := 0; k < 8; k++ {
-		r0, r1 := f0-target, f1-target
-		if math.Abs(r1) <= 1e-7*math.Abs(target) {
-			break
-		}
-		den := r1 - r0
-		if math.Abs(den) < 1e-14 {
-			break
-		}
-		s2 := s1 - r1*(s1-s0)/den
-		if s2 < 0.1 {
-			s2 = 0.1
-		}
-		if s2 > 10 {
-			s2 = 10
-		}
-		if s2 == s1 {
-			break
-		}
-		s0, s1 = s1, s2
-		f0 = f1
-		f1, ok = eflAt(s1)
+	// A bracket then a bisection: a secant on two nearby scales assumes the
+	// EFL is smooth and monotone in the scale, which a thick, widely spaced
+	// eight-element layout is not (it can sit near a flat or folded part of the
+	// curve and walk away from the target).
+	const lo, hi = 0.05, 20.0
+	bestS, bestR := 1.0, math.Inf(1)
+	sample := func(sv float64) (float64, bool) {
+		f, ok := eflAt(sv)
 		if !ok {
+			return 0, false
+		}
+		if r := math.Abs(f - target); r < bestR {
+			bestS, bestR = sv, r
+		}
+		return f, true
+	}
+	var bLo, bHi float64
+	prevS, prevF, prevOK := 0.0, 0.0, false
+	for k := 0; k <= 24; k++ {
+		sv := lo * math.Pow(hi/lo, float64(k)/24)
+		f, ok := sample(sv)
+		if ok && prevOK && (prevF-target == 0 || f-target == 0 || (prevF-target < 0) != (f-target < 0)) {
+			bLo, bHi = prevS, sv
 			break
 		}
-		if r := math.Abs(f1 - target); r < bestR {
-			bestS, bestR = s1, r
+		prevS, prevF, prevOK = sv, f, ok
+	}
+	if bHi > 0 {
+		fLo, okLo := eflAt(bLo)
+		for k := 0; k < 30 && okLo; k++ {
+			mid := 0.5 * (bLo + bHi)
+			f, ok := sample(mid)
+			if !ok {
+				break
+			}
+			if math.Abs(f-target) <= 1e-7*math.Abs(target) {
+				break
+			}
+			if (f-target < 0) == (fLo-target < 0) {
+				bLo, fLo = mid, f
+			} else {
+				bHi = mid
+			}
 		}
 	}
 	set(bestS)
