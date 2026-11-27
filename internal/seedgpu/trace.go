@@ -50,6 +50,18 @@ struct Params {
 var<private> hits: array<vec2<f32>, 65>;
 var<private> hmax: array<f32, 24>;
 
+// START_Z is the launch plane of every grid ray: far enough in front that even
+// a deeply concave first surface (its cap can bulge tens of millimetres toward
+// the object) is still ahead of it. The pupil plane may lie *inside* the lens
+// (a camera stop's entrance pupil does), and a ray must enter through the front
+// group, so each grid ray starts on the line through its pupil point.
+const START_Z: f32 = -100.0;
+
+fn startPoint(p: vec3<f32>, pupilZ: f32, d: vec3<f32>) -> vec3<f32> {
+    let t = (pupilZ - START_Z) / max(d.z, 0.05);
+    return vec3<f32>(p.x - t * d.x, p.y - t * d.y, START_Z);
+}
+
 // intersectSphere returns the ray parameter of the first crossing of the sphere
 // whose vertex is at z with radius R (0 = plane), or -1 on a miss.
 fn intersectSphere(o: vec3<f32>, d: vec3<f32>, z: f32, R: f32) -> f32 {
@@ -190,7 +202,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // field, and a wide field lands several percent short of its height,
         // which a height gate would then misread as "cannot form the field".
         for (var it: u32 = 0u; it < 4u; it = it + 1u) {
-            let c = traceOne(vec3<f32>(0.0, 0.0, pupilZ), d, base, P.s);
+            let c = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, d), d, base, P.s);
             if (!c.ok || abs(c.p.y) < 1e-4) {
                 break;
             }
@@ -205,7 +217,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             // Only move if the chief still reaches the image plane there: the
             // declared field can sit beyond what the element radii carry, and a
             // seed scores the closest field it can reach.
-            let probe = traceOne(vec3<f32>(0.0, 0.0, pupilZ), aimed, base, P.s);
+            let probe = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s);
             if (!probe.ok) {
                 break;
             }
@@ -236,7 +248,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             px = P.cx + ex * P.ct - ey * P.st;
             py = P.cy + ex * P.st + ey * P.ct;
         }
-        let o = vec3<f32>(px, py, pupilZ);
+        let o = startPoint(vec3<f32>(px, py, pupilZ), pupilZ, d);
         let hit = traceOne(o, d, base, P.s);
         if (!hit.ok && count == 0u && failAt == 0.0) {
             failAt = hit.p.x;

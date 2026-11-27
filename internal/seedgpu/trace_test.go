@@ -92,7 +92,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	imageH = -1
 	if targetH > 0 {
 		for it := 0; it < 4; it++ {
-			c, _, ok := twinRay([3]float64{0, 0, sys.PupilZ}, d)
+			c, _, ok := twinRay(twinStart([3]float64{0, 0, sys.PupilZ}, sys.PupilZ, d), d)
 			if !ok || math.Abs(c[1]) < 1e-4 {
 				break
 			}
@@ -107,7 +107,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 			// The aim is taken only when the chief survives there: a declared
 			// field beyond what the element radii carry falls back to the
 			// caller's angle (the closest field the sample can reach).
-			if _, _, ok := twinRay([3]float64{0, 0, sys.PupilZ}, aimed); !ok {
+			if _, _, ok := twinRay(twinStart([3]float64{0, 0, sys.PupilZ}, sys.PupilZ, aimed), aimed); !ok {
 				break
 			}
 			d = aimed
@@ -117,7 +117,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	offsets := gridRayOffsets(rings, spokes, pupil)
 	var pts [][2]float64
 	for gi, off := range offsets {
-		o := [3]float64{off[0], off[1], sys.PupilZ}
+		o := twinStart([3]float64{off[0], off[1], sys.PupilZ}, sys.PupilZ, d)
 		p, hs, ok := twinRay(o, d)
 		if !ok {
 			continue
@@ -146,6 +146,19 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 		sum += (p[0]-cx)*(p[0]-cx) + (p[1]-cy)*(p[1]-cy)
 	}
 	return math.Sqrt(sum / float64(len(pts))), len(pts), heights, imageH
+}
+
+// twinStart is the launch point of a grid ray: on the line through its pupil
+// point, at the plane just before the first surface (see the shader's
+// startPoint).
+func twinStart(p [3]float64, pupilZ float64, d [3]float64) [3]float64 {
+	const startZ = -100.0
+	dz := d[2]
+	if dz < 0.05 {
+		dz = 0.05
+	}
+	t := (pupilZ - startZ) / dz
+	return [3]float64{p[0] - t*d[0], p[1] - t*d[1], startZ}
 }
 
 func normalize3(v [3]float64) [3]float64 {

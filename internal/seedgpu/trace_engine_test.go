@@ -25,10 +25,12 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 
 	cases := []struct {
 		name     string
+		pupilZ   float64
 		surfaces []types.Surface
 	}{
 		{
-			name: "convex first",
+			name:   "convex first",
+			pupilZ: -30,
 			surfaces: []types.Surface{
 				{ID: 1, Type: types.Sphere, Curvature: 1.0 / 50, Thickness: 5, Material: types.Material{ND: 1.5, VD: 60}, Diameter: 200},
 				{ID: 2, Type: types.Sphere, Curvature: -1.0 / 100, Thickness: 95, Material: types.Material{}, Diameter: 200},
@@ -36,7 +38,8 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 			},
 		},
 		{
-			name: "concave first",
+			name:   "concave first",
+			pupilZ: -30,
 			surfaces: []types.Surface{
 				{ID: 1, Type: types.Sphere, Curvature: -1.0 / 42.2, Thickness: 3.3, Material: types.Material{ND: 1.63854, VD: 55}, Diameter: 200},
 				{ID: 2, Type: types.Sphere, Curvature: -1.0 / 100, Thickness: 60, Material: types.Material{}, Diameter: 200},
@@ -44,6 +47,12 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 			},
 		},
 	}
+
+	cases = append(cases, struct {
+		name     string
+		pupilZ   float64
+		surfaces []types.Surface
+	}{name: "pupil inside the lens", pupilZ: 10, surfaces: cases[0].surfaces})
 
 	const wl = 0.00058756
 	const deg = math.Pi / 180
@@ -63,7 +72,7 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 				sys.Surfaces[i] = TraceSurface{Radius: surfaces[i].Radius(), Thickness: surfaces[i].Thickness, Index: n}
 			}
 			sys.Dir = [3]float64{0, math.Sin(7 * deg), math.Cos(7 * deg)}
-			sys.PupilZ = -30
+			sys.PupilZ = c.pupilZ
 			got, err := dev.Trace([]TraceSystem{sys}, opts)
 			if err != nil {
 				t.Fatalf("Trace: %v", err)
@@ -78,11 +87,13 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 			var xs, ys []float64
 			heights := make([]float64, len(surfaces))
 			for _, off := range gridRayOffsets(opts.Rings, opts.Spokes, pupil) {
+				dir := [3]float64{sys.Dir[0], sys.Dir[1], sys.Dir[2]}
+				o := twinStart([3]float64{off[0], off[1], sys.PupilZ}, sys.PupilZ, dir)
 				start := types.Ray{
 					Wavelength: wl,
 					Initial: types.RayState{
-						Origin:    types.Vec3{X: off[0], Y: off[1], Z: sys.PupilZ},
-						Direction: types.Vec3{X: sys.Dir[0], Y: sys.Dir[1], Z: sys.Dir[2]},
+						Origin:    types.Vec3{X: o[0], Y: o[1], Z: o[2]},
+						Direction: types.Vec3{X: dir[0], Y: dir[1], Z: dir[2]},
 					},
 					Path:            path,
 					IndexByMaterial: idx,
@@ -105,7 +116,7 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 				ys = append(ys, last.Position.Y)
 			}
 			if len(xs) != got[0].Surviving {
-				t.Fatalf("surviving: engine %d, gpu %d", len(xs), got[0].Surviving)
+				t.Fatalf("surviving: engine %d, gpu %d (total %d failAt %.1f)", len(xs), got[0].Surviving, got[0].Total, got[0].FailAt)
 			}
 			var sx, sy float64
 			for i := range xs {
