@@ -541,11 +541,3 @@ func mergeSolved(a, b *solvedCam) *solvedCam {
 	}
 	return out
 }
-
-// seedEvalDebug is the temporary instrumentation switch for the staged path.
-func seedEvalDebug(n, scored int) {
-	if os.Getenv("RAYWEAVE_SEED_DEBUG") == "" {
-		return
-	}
-	fmt.Fprintf(os.Stderr, "seed-debug: batch %d device-scored %d\n", n, scored)
-}

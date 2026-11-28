@@ -168,11 +168,16 @@ type seedContext struct {
 	focusSurface int
 	focusMin     float64
 	focusMax     float64
-	// curvVars are every active curvature variable, the basis of the global
-	// EFL scale; closeExplicit says the document named a closing surface (a
-	// one-surface solve) rather than asking for the scale.
-	curvVars      []int
+	// closeExplicit says the document named a closing surface (a one-surface
+	// solve) rather than asking for the default first-order DLS.
 	closeExplicit bool
+	// repairVars are the curvature variables the first-order DLS adjusts (the
+	// last group's four surfaces) and bfdTarget the back focal distance it aims
+	// for (the document's detector distance, clamped to a sane range).
+	repairVars []int
+	repairLo   []float64
+	repairHi   []float64
+	bfdTarget  float64
 }
 
 type seedSampleResult struct {

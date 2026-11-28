@@ -223,12 +223,6 @@ func seedTraceable(surfaces []types.Surface) bool {
 type solvedCam struct {
 	cam   map[string][]int
 	thick map[string][]float64
-	// score, maxSpot, throughput and scored are the device's measurement over
-	// every ray-gated config and field of the pass that produced them.
-	score      float64
-	maxSpot    float64
-	throughput float64
-	scored     bool
 }
 
 // screenVerdict is one sample's screen outcome for one pass: Reason is empty
