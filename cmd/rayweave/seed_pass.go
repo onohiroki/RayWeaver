@@ -726,6 +726,13 @@ func (c *seedContext) solveFirstOrder(probe *firstOrderProbe) bool {
 		}
 		candidates = append(candidates, c.bfdTarget)
 	}
+	// The iteration's working slices are reused: a sample evaluates hundreds of
+	// trials, and allocating them per iteration is what the collector spends its
+	// time on.
+	colE := make([]float64, len(dirs))
+	colB := make([]float64, len(dirs))
+	delta := make([]float64, len(dirs))
+	prev := make([]float64, len(c.repairVars))
 	for _, bfdT := range candidates {
 		for j := range c.repairVars {
 			probe.setCurv(j, base[j])
@@ -751,23 +758,34 @@ func (c *seedContext) solveFirstOrder(probe *firstOrderProbe) bool {
 				solved = true
 				break
 			}
-			colE := make([]float64, len(dirs))
-			colB := make([]float64, len(dirs))
 			for q := range dirs {
-				prev := make([]float64, len(c.repairVars))
-				for j := range c.repairVars {
-					prev[j] = probe.curv(j)
-					probe.setCurv(j, clampAt(j, prev[j]+dirs[q].step*dirs[q].coef[j]))
+				colE[q], colB[q] = 0, 0
+			}
+			if dJEFL, dJBFD, analytic := probe.jacobian(); analytic {
+				// One forward trace and two adjoint sweeps replace a full trace
+				// per direction: the Jacobian is exact in the curvatures.
+				for q := range dirs {
+					for j := range c.repairVars {
+						colE[q] += dJEFL[probe.curvAt[j]] * dirs[q].coef[j]
+						colB[q] += dJBFD[probe.curvAt[j]] * dirs[q].coef[j]
+					}
 				}
-				p := eval()
-				for j := range c.repairVars {
-					probe.setCurv(j, prev[j])
+			} else {
+				for q := range dirs {
+					for j := range c.repairVars {
+						prev[j] = probe.curv(j)
+						probe.setCurv(j, clampAt(j, prev[j]+dirs[q].step*dirs[q].coef[j]))
+					}
+					p := eval()
+					for j := range c.repairVars {
+						probe.setCurv(j, prev[j])
+					}
+					if !p.ok {
+						continue
+					}
+					colE[q] = (p.efl - cur.efl) / dirs[q].step
+					colB[q] = (p.bfl - cur.bfl) / dirs[q].step
 				}
-				if !p.ok {
-					continue
-				}
-				colE[q] = (p.efl - cur.efl) / dirs[q].step
-				colB[q] = (p.bfl - cur.bfl) / dirs[q].step
 			}
 			var a11, a12, a22 float64
 			for q := range dirs {
@@ -794,11 +812,9 @@ func (c *seedContext) solveFirstOrder(probe *firstOrderProbe) bool {
 			// on the scaled residual: the step is a Gauss-Newton one and these
 			// layouts are far from linear, so a full step can overshoot into the
 			// folded part of the EFL curve.
-			delta := make([]float64, len(dirs))
 			for q := range dirs {
 				delta[q] = colE[q]*y0 + colB[q]*y1
 			}
-			prev := make([]float64, len(c.repairVars))
 			for j := range c.repairVars {
 				prev[j] = probe.curv(j)
 			}

@@ -143,13 +143,25 @@ func bendsFrame(surfaces []types.Surface) bool {
 // Precompute to have run.
 func PhysicalZ(surfaces []types.Surface) []float64 {
 	z := make([]float64, len(surfaces))
+	PhysicalZInto(surfaces, z)
+	return z
+}
+
+// PhysicalZInto writes the folded physical vertex Z of every surface into dst
+// (len(dst) must equal len(surfaces)). A repair loop re-traces one layout
+// thousands of times, so the z column must be reusable instead of allocated per
+// trial.
+func PhysicalZInto(surfaces []types.Surface, z []float64) {
+	if len(z) != len(surfaces) {
+		return
+	}
 	if !bendsFrame(surfaces) {
 		t := 0.0
 		for i := range surfaces {
 			z[i] = t
 			t += surfaces[i].Thickness
 		}
-		return z
+		return
 	}
 	frameOrigin := 0.0
 	frameRot := types.NewIdentity()
@@ -173,5 +185,4 @@ func PhysicalZ(surfaces []types.Surface) []float64 {
 			currentZ += s.Thickness
 		}
 	}
-	return z
 }

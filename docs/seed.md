@@ -263,9 +263,13 @@ cam:
   document's back focus, with one moderate probe in between when that target is
   far out. The Jacobian is taken over every active curvature, so the step is the
   least-norm one; its tolerance is 0.1 % of the EFL (the EFL gate is 1 %). The
-  image-plane airspace is then set to the paraxial back focus, so the plane sits
-  on the focus; a layout whose back focus is not behind the last element is
-  rejected (`focus:<config>`), because no detector can receive it.
+  Jacobian is analytic in the curvatures: one forward trace and two adjoint
+  sweeps give both derivatives for every surface, where a finite-difference
+  Jacobian needs one full trace per variable per iteration (a non-spherical or
+  folded layout falls back to finite differences). The image-plane airspace is
+  then set to the paraxial back focus, so the plane sits on the focus; a layout
+  whose back focus is not behind the last element is rejected
+  (`focus:<config>`), because no detector can receive it.
 - **The repair evaluates trials without rebuilding the prescription.** The
   repair runs tens of paraxial trials per sample, so `repairFirstPass` builds
   one base layout (the variables applied) and one resolved index vector, then
@@ -273,7 +277,11 @@ cam:
   first-order trace (`paraxial.FirstOrderWithIndices`, the same forward trace
   `paraxial.Compute` uses, minus the element roles, cardinal points and entrance
   pupil the repair never reads). Rebuilding the prescription for every trial was
-  most of the search's cost.
+  most of the search's cost. The trace reuses its physical-Z and vertex buffers
+  across trials, and a `seed` run raises the collector's heap goal (`GOGC=400`
+  unless the environment sets one): the search allocates a vector per sample
+  but holds a small live set, and the default goal made the collector run about
+  a thousand times a second.
 - **The EFL branch is checked.** A refracting system must converge; only an odd
   reflection count flips the expected sign. A layout with the right |EFL| but the
   wrong branch is rejected, not accepted as a camera lens.

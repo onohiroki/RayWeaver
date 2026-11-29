@@ -22,6 +22,9 @@ import (
 type firstOrderProbe struct {
 	surfaces []types.Surface
 	indices  []float64
+	// scratch is the trace's working set: the repair evaluates thousands of
+	// trials of this one layout, so it must not allocate per trial.
+	scratch paraxial.FirstOrderScratch
 	// curvAt maps each repair variable (in repairVars order) to its surface.
 	curvAt []int
 	// focusAt is the image-plane airspace's surface index, -1 when the document
@@ -73,8 +76,16 @@ func (c *seedContext) firstOrderProbe(opt *optimize.Optimizer, x []float64) *fir
 
 // eval traces the probe's current layout and returns its EFL and back focus.
 func (p *firstOrderProbe) eval() (efl, bfl float64, ok bool) {
-	fo := paraxial.FirstOrderWithIndices(p.surfaces, p.indices)
+	fo := p.scratch.FirstOrder(p.surfaces, p.indices)
 	return fo.FocalLength, fo.BackFocalDistance, fo.OK
+}
+
+// jacobian returns the curvature derivatives of the EFL and the back focus at
+// the probe's current state. ok is false for a layout whose analytic sweep does
+// not apply (an asphere, a mirror, no real back focus); the caller then falls
+// back to finite differences.
+func (p *firstOrderProbe) jacobian() (dEFL, dBFD []float64, ok bool) {
+	return p.scratch.Jacobian(p.surfaces, p.indices)
 }
 
 func (p *firstOrderProbe) curv(j int) float64 {
