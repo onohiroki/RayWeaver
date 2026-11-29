@@ -28,12 +28,21 @@ import (
 // sized 0.2 mm wider than the beam by convention, and making the rim that much
 // larger is a mechanical choice, not something the beam needs. The seed ranks
 // starts, so the beam's requirement is the one that counts.
-func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool, cfgs []int, stage2 bool, dev *seedPassDevice) seedSampleResult {
-	if ctx.paraxialRepair {
-		ctx.repairParaxial(opt, x)
-	}
-	if ctx.thicknessRepair {
-		ctx.repairThickness(opt, x)
+//
+// prepared says the caller already applied the repairs to x (the device
+// pre-screen prepares every sample before it is screened). The repair is the
+// expensive part of one sample — a curvature-scale search and, when the scale
+// folds, a damped least squares — so it must not run twice; a second solve
+// could also pick a different EFL branch and make the saved lens differ from
+// the one the screen scored.
+func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool, cfgs []int, stage2 bool, dev *seedPassDevice, prepared bool) seedSampleResult {
+	if !prepared {
+		if ctx.paraxialRepair {
+			ctx.repairParaxial(opt, x)
+		}
+		if ctx.thicknessRepair {
+			ctx.repairThickness(opt, x)
+		}
 	}
 
 	var geo map[string][]types.Surface
@@ -45,8 +54,10 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		}
 		geo, stopID = g, id
 	} else {
-		if ok, why := ctx.repairFirstPass(opt, x); !ok {
-			return seedSampleResult{stage: 1, reason: why, violation: 5}
+		if !prepared {
+			if ok, why := ctx.repairFirstPass(opt, x); !ok {
+				return seedSampleResult{stage: 1, reason: why, violation: 5}
+			}
 		}
 		geo, _ = opt.FinalConfigs(x)
 		if ctx.stopGap {
@@ -152,7 +163,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			stop = stopID
 			pupilModel = nil
 		}
-		sys := types.System{Surfaces: seedGridSurfaces(surfaces), StopSurface: stop}
+		sys := types.System{Surfaces: seedGridSurfaces(surfaces, stop), StopSurface: stop}
 		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
 		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); g.failed() {
 			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
@@ -471,15 +482,18 @@ func (c *seedContext) fieldWeightOf(ci, fi int) float64 {
 	return 1
 }
 
-// seedGridSurfaces drops the auto-aperture diameters: the seed never clips a
-// ray on a diameter, so its grid must see the beam a shape carries, not the
-// rims an aperture sizing will draw around it later. A physical stop keeps its
-// diameter, because that is the aperture the document declares.
-func seedGridSurfaces(surfaces []types.Surface) []types.Surface {
+// seedGridSurfaces drops every clear diameter except the physical stop's: the
+// seed never clips a ray on a diameter, so its grid must see the beam a shape
+// carries, not the rims an aperture sizing will draw around it later. This
+// includes the air surfaces, whose diameters a previous seed's sizing writes
+// without `auto_aperture`: a saved document is a valid seed input, and its own
+// frame must not clip the field the seed then measures. A physical stop keeps
+// its diameter, because that is the aperture the document declares.
+func seedGridSurfaces(surfaces []types.Surface, stop int) []types.Surface {
 	out := make([]types.Surface, len(surfaces))
 	copy(out, surfaces)
 	for i := range out {
-		if out[i].AutoAperture {
+		if out[i].ID != stop {
 			out[i].Diameter = 0
 		}
 	}
@@ -514,11 +528,11 @@ func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedC
 			cfgs = append(cfgs, i)
 		}
 	}
-	r := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, cfgs, false, nil)
+	r := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, cfgs, false, nil, false)
 	if ctx.passFirst < 0 || r.stage < 4 {
 		return r
 	}
-	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, ctx.passRest, true, nil)
+	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, ctx.passRest, true, nil, false)
 	return mergeSeedPasses(r, r2)
 }
 

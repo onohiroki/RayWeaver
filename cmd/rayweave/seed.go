@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hiroki/rayweaver/internal/cam"
 	"github.com/hiroki/rayweaver/internal/chief"
@@ -171,13 +172,15 @@ type seedContext struct {
 	// closeExplicit says the document named a closing surface (a one-surface
 	// solve) rather than asking for the default first-order DLS.
 	closeExplicit bool
-	// repairVars are the curvature variables the first-order DLS adjusts (the
-	// last group's four surfaces) and bfdTarget the back focal distance it aims
+	// repairVars are the curvature variables the first-order DLS adjusts, and
+	// repairSurface their surface ids (the probe needs the position in the
+	// layout); bfdTarget is the back focal distance the two-residual solve aims
 	// for (the document's detector distance, clamped to a sane range).
-	repairVars []int
-	repairLo   []float64
-	repairHi   []float64
-	bfdTarget  float64
+	repairVars    []int
+	repairSurface []int
+	repairLo      []float64
+	repairHi      []float64
+	bfdTarget     float64
 }
 
 type seedSampleResult struct {
@@ -647,7 +650,7 @@ func runSeed(data []byte) {
 					if stage2 {
 						cfgs = ctx.passRest
 					}
-					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d)
+					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d, screen != nil)
 					r.cand.Index = base + i
 					out[j] = r
 				}
@@ -710,13 +713,24 @@ func runSeed(data []byte) {
 		}
 
 		// ---- first pass
+		debugTiming := os.Getenv("RAYWEAVE_SEED_DEBUG") != ""
+		tPrep, tScreen, tCPU := time.Duration(0), time.Duration(0), time.Duration(0)
+		defer func() {
+			if debugTiming {
+				errOut("seed-debug: timing n=%d prep=%v screen=%v cpu=%v", n, tPrep.Round(time.Millisecond), tScreen.Round(time.Millisecond), tCPU.Round(time.Millisecond))
+			}
+		}()
 		rejected1 := make([]bool, n)
 		var dev1 []*seedPassDevice
 		var solved1 []*solvedCam
 		if screen != nil {
+			t0 := time.Now()
 			preps, whys := prepBatch(xs, idx, false)
+			tPrep += time.Since(t0)
 			solved1 = make([]*solvedCam, n)
+			t0 = time.Now()
 			verdicts := screen.screenBatch(preps, idx, screen.first, solved1)
+			tScreen += time.Since(t0)
 			dev1 = make([]*seedPassDevice, n)
 			for k := range verdicts {
 				i := idx[k]
@@ -746,7 +760,9 @@ func runSeed(data []byte) {
 			}
 		}
 		if len(cpu1) > 0 {
+			t0 := time.Now()
 			pass1 := cpuPass(cpu1, xs, solved1, dev1, false, sampleIndex)
+			tCPU += time.Since(t0)
 			for j, i := range cpu1 {
 				results[i] = pass1[j]
 			}
@@ -1896,6 +1912,18 @@ func applySeedPupil(input *types.Input, ctx *seedContext, x []float64) {
 	input.Chief.PupilModel.AxialPosition = x[ctx.pupilVar]
 }
 
+// saveBeamPupil is the pupil model the saved document will carry: the sample's
+// virtual pupil, or nil once a physical stop was materialized (applySeedStop
+// clears the model, and the grid then uses the stop). The beam is measured with
+// exactly this model, or the sized diameters describe a different bundle from
+// the one the saved document traces.
+func saveBeamPupil(ctx *seedContext, x []float64, stopID int) *types.PupilModelConfig {
+	if stopID > 0 {
+		return nil
+	}
+	return ctx.pupilModelAt(x)
+}
+
 // applySeedCandidate writes one candidate's prescription (with the cam solve
 // and the sized apertures) into the output document.
 func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
@@ -1904,7 +1932,7 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 	apertures := opt.FinalApertures(x)
 	var beam map[string]map[int]float64
 	if ctx.passFirst >= 0 {
-		beam = ctx.beamDiameters(geo, stopID)
+		beam = ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	}
 	for i := range input.Configs {
 		if s, ok := geo[input.Configs[i].ID]; ok {
@@ -1942,7 +1970,7 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	apertures := opt.FinalApertures(x)
 	var beam map[string]map[int]float64
 	if ctx.passFirst >= 0 {
-		beam = ctx.beamDiameters(geo, stopID)
+		beam = ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	}
 	for i := range clone.Configs {
 		if s, ok := geo[clone.Configs[i].ID]; ok {

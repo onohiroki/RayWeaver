@@ -190,7 +190,17 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 		// the field stop then lost rays.
 		for i := range vars {
 			if vars[i].Param == "curvature" && vars[i].Max > vars[i].Min {
+				sid := vars[i].SurfaceID
+				if sid <= 0 {
+					// A shared variable carries its surfaces in bindings, so the
+					// optimizer's list has no single id for it.
+					sid = seedVariableSurface(input.Optimization, vars[i].Name, firstCfg.ID, 0)
+				}
+				if sid <= 0 {
+					return fmt.Errorf("optimization.seed.pass: curvature variable %q has no surface in %q", vars[i].Name, firstCfg.ID)
+				}
 				ctx.repairVars = append(ctx.repairVars, i)
+				ctx.repairSurface = append(ctx.repairSurface, sid)
 				ctx.repairLo = append(ctx.repairLo, vars[i].Min)
 				ctx.repairHi = append(ctx.repairHi, vars[i].Max)
 			}
@@ -204,6 +214,39 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 			ctx.focusVar, vars[ctx.focusVar].Name, vars[ctx.focusVar].Param, vars[ctx.focusVar].SurfaceID, ctx.focusMin, ctx.focusMax)
 	}
 	return nil
+}
+
+// seedVariableSurface returns the surface a named variable targets in one
+// config. A shared variable has no single surface (VariableInfo.SurfaceID is
+// unset): its surfaces live in the bindings, one per config.
+func seedVariableSurface(oc *types.OptimizationConfig, name, configID string, fallback int) int {
+	if oc == nil {
+		return fallback
+	}
+	for i := range oc.SharedVariables {
+		sv := &oc.SharedVariables[i]
+		if sv.Name != name {
+			continue
+		}
+		for _, b := range sv.Bindings {
+			if b.Config == configID && b.Param == "curvature" && b.ID > 0 {
+				return b.ID
+			}
+		}
+	}
+	for i := range oc.LocalVariables {
+		lv := &oc.LocalVariables[i]
+		if lv.Name == name && lv.Config == configID && lv.Target.Param == "curvature" {
+			return lv.Target.ID
+		}
+	}
+	for i := range oc.Variables {
+		v := &oc.Variables[i]
+		if v.Name == name && v.Target.Param == "curvature" {
+			return v.Target.ID
+		}
+	}
+	return fallback
 }
 
 // seedThicknessVariable finds the document variable that drives one surface's
@@ -367,39 +410,58 @@ func (c *seedContext) repairFirstPass(opt *optimize.Optimizer, x []float64) (boo
 		// single-config lens's first order).
 		return true, ""
 	}
+	id := c.configs[c.passFirst].ID
+	// The probe evaluates every trial of the EFL solve from one base layout and
+	// one index vector. The explicit closing-curvature mode owns a single
+	// variable and stays on the rebuild path.
+	var probe *firstOrderProbe
+	if !c.closeExplicit {
+		probe = c.firstOrderProbe(opt, x)
+	}
+	eflSolved := false
 	switch {
 	case c.closeExplicit:
 		c.solveClosingCurvature(opt, x)
-	case c.solveCurvatureScale(opt, x):
+	case probe != nil && c.solveCurvatureScale(probe):
 		// The shape-preserving control met the EFL; keep the sampled shape.
+		eflSolved = true
 	default:
 		// A thick or widely spaced layout folds the EFL against the scale; the
 		// least-squares solve closes it where the scale cannot.
-		if !c.solveFirstOrder(opt, x) {
-			return false, "efl:" + c.configs[c.passFirst].ID
+		if probe == nil || !c.solveFirstOrder(probe) {
+			return false, "efl:" + id
 		}
+		eflSolved = true
 	}
-	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && c.passFirst >= 0 {
-		if geo, _ := opt.FinalConfigs(x); len(geo[c.configs[c.passFirst].ID]) > 0 {
-			id := c.configs[c.passFirst].ID
+	if eflSolved {
+		c.commitProbe(probe, x)
+	}
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+		if geo, _ := opt.FinalConfigs(x); len(geo[id]) > 0 {
 			pr := paraxial.Compute(types.System{Surfaces: geo[id]}, c.wavelength, c.gc, c.objectHeight, nil)
 			errOut("seed-debug: repaired %s efl=%.3f bfl=%.3f c1=%.6f", id, pr.FocalLength, pr.SecondPrincipalFocus, geo[id][0].Curvature)
 		}
 	}
-	if c.focusVar < 0 || c.passFirst < 0 {
+	if c.focusVar < 0 {
 		return true, ""
 	}
-	id := c.configs[c.passFirst].ID
-	geo, _ := opt.FinalConfigs(x)
-	surfaces := geo[id]
-	if len(surfaces) == 0 {
-		return false, "no_geometry:" + id
+	// The focus step reads the layout the EFL solve produced: the probe when it
+	// was used, otherwise the rebuilt prescription.
+	var efl, bfl float64
+	if probe != nil && eflSolved {
+		efl, bfl, _ = probe.eval()
+	} else {
+		geo, _ := opt.FinalConfigs(x)
+		surfaces := geo[id]
+		if len(surfaces) == 0 {
+			return false, "no_geometry:" + id
+		}
+		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: c.stopSurfaceOf(id)}, c.wavelength, c.gc, c.objectHeight, nil)
+		efl, bfl = pr.FocalLength, pr.SecondPrincipalFocus
 	}
-	pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: c.stopSurfaceOf(id)}, c.wavelength, c.gc, c.objectHeight, nil)
-	bfl := pr.SecondPrincipalFocus
 	if math.IsNaN(bfl) || math.IsInf(bfl, 0) || bfl <= 0.2 {
 		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
-			errOut("seed-debug: focus fail %s bfl=%.3f efl=%.3f explicit=%v", id, bfl, pr.FocalLength, c.closeExplicit)
+			errOut("seed-debug: focus fail %s bfl=%.3f efl=%.3f explicit=%v", id, bfl, efl, c.closeExplicit)
 		}
 		// The beam does not converge behind the last element: no plane stop and
 		// no detector can receive it.
@@ -413,7 +475,12 @@ func (c *seedContext) repairFirstPass(opt *optimize.Optimizer, x []float64) (boo
 	if v > hi {
 		v = hi
 	}
-	x[c.focusVar] = v
+	if probe != nil && eflSolved {
+		probe.setFocus(v)
+		c.commitProbe(probe, x)
+	} else {
+		x[c.focusVar] = v
+	}
 	if math.Abs(v-bfl) > math.Max(0.05, 1e-3*bfl) {
 		return false, "focus:" + id
 	}
@@ -501,8 +568,8 @@ func (c *seedContext) firstPassStop(geo map[string][]types.Surface, pm *types.Pu
 // EFL is the target. It is the shape-preserving control a near-thin layout
 // wants; it reports whether it met the target and left a real back focus, so the
 // caller can fall back to the least-squares solve when it cannot.
-func (c *seedContext) solveCurvatureScale(opt *optimize.Optimizer, x []float64) bool {
-	if len(c.repairVars) == 0 || c.passFirst < 0 {
+func (c *seedContext) solveCurvatureScale(probe *firstOrderProbe) bool {
+	if probe == nil || len(c.repairVars) == 0 || c.passFirst < 0 {
 		return false
 	}
 	id := c.configs[c.passFirst].ID
@@ -511,26 +578,21 @@ func (c *seedContext) solveCurvatureScale(opt *optimize.Optimizer, x []float64) 
 		return false
 	}
 	base := make([]float64, len(c.repairVars))
-	for k, i := range c.repairVars {
-		base[k] = x[i]
+	for k := range c.repairVars {
+		base[k] = probe.curv(k)
 	}
 	set := func(s float64) {
-		for k, i := range c.repairVars {
-			x[i] = base[k] * s
+		for k := range c.repairVars {
+			probe.setCurv(k, base[k]*s)
 		}
 	}
 	eflAt := func(s float64) (float64, bool) {
 		set(s)
-		geo, _ := opt.FinalConfigs(x)
-		surfaces := geo[id]
-		if len(surfaces) == 0 {
+		efl, _, ok := probe.eval()
+		if !ok || math.IsNaN(efl) || math.IsInf(efl, 0) {
 			return 0, false
 		}
-		pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: c.stopSurfaceOf(id)}, c.wavelength, c.gc, c.objectHeight, nil)
-		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
-			return 0, false
-		}
-		return pr.FocalLength, true
+		return efl, true
 	}
 	// A bracket then a bisection: a secant on two nearby scales assumes the
 	// EFL is smooth and monotone in the scale, which a thick, widely spaced
@@ -582,14 +644,19 @@ func (c *seedContext) solveCurvatureScale(opt *optimize.Optimizer, x []float64) 
 }
 
 // solveFirstOrder puts the first config on its first-order targets with a damped
-// least-squares step on the last group's curvatures. It solves two residuals —
-// the signed EFL and the back focal distance — with up to four variables, so the
-// system is underdetermined and the step is the least-norm one: the sampled
-// shape survives as far as the targets allow. A thin-lens curvature scale cannot
-// do this on a thick, widely spaced layout, where the EFL folds through a
-// near-afocal layout and walks away from the target.
-func (c *seedContext) solveFirstOrder(opt *optimize.Optimizer, x []float64) bool {
-	if c.passFirst < 0 || len(c.repairVars) == 0 {
+// least-squares step on a reduced direction basis: the global curvature scale
+// (the front group's power) plus the rear group's last three curvatures (the
+// focus). It solves two residuals — the signed EFL and the back focal distance —
+// so the step is the least-norm one in that basis: the sampled shape survives
+// as far as the targets allow. A thin-lens curvature scale cannot do this on a
+// thick, widely spaced layout, where the EFL folds through a near-afocal layout
+// and walks away from the target.
+//
+// The basis matters for the seed's cost: a full Jacobian over every curvature
+// costs one paraxial solve per variable per iteration (sixteen on an eight-
+// element lens), and two residuals cannot use that information.
+func (c *seedContext) solveFirstOrder(probe *firstOrderProbe) bool {
+	if probe == nil || c.passFirst < 0 || len(c.repairVars) == 0 {
 		return false
 	}
 	id := c.configs[c.passFirst].ID
@@ -602,16 +669,11 @@ func (c *seedContext) solveFirstOrder(opt *optimize.Optimizer, x []float64) bool
 		ok       bool
 	}
 	eval := func() metrics {
-		geo, _ := opt.FinalConfigs(x)
-		s := geo[id]
-		if len(s) == 0 {
+		efl, bfl, ok := probe.eval()
+		if !ok || math.IsNaN(efl) || math.IsInf(efl, 0) {
 			return metrics{}
 		}
-		pr := paraxial.Compute(types.System{Surfaces: s, StopSurface: c.stopSurfaceOf(id)}, c.wavelength, c.gc, c.objectHeight, nil)
-		if math.IsNaN(pr.FocalLength) || math.IsInf(pr.FocalLength, 0) {
-			return metrics{}
-		}
-		return metrics{pr.FocalLength, pr.SecondPrincipalFocus, true}
+		return metrics{efl, bfl, true}
 	}
 	clampAt := func(j int, v float64) float64 {
 		if v < c.repairLo[j] {
@@ -623,22 +685,54 @@ func (c *seedContext) solveFirstOrder(opt *optimize.Optimizer, x []float64) bool
 		return v
 	}
 	base := make([]float64, len(c.repairVars))
-	for j, vi := range c.repairVars {
-		base[j] = x[vi]
+	for j := range c.repairVars {
+		base[j] = probe.curv(j)
 	}
-	// The detector distance is the document's, with two fallbacks for a layout
-	// that cannot carry it.
-	// An EFL-only solve first (the least-norm step over four surfaces changes
-	// the sampled shape least); if it leaves the focus in front of the last
-	// element, a two-residual solve with a moderate back focus.
-	candidates := []float64{0, 0.6 * math.Abs(target), 0.9 * math.Abs(target), c.bfdTarget}
+	// The direction basis: the global curvature scale plus the rear group's
+	// last three curvatures. Two residuals (EFL, back focus) never need sixteen
+	// columns — a full Jacobian costs one paraxial solve per variable per
+	// iteration, and the layout has exactly two controls: the front group sets
+	// the power (the scale direction) and the rear group sets the focus. The
+	// scale column is the shape-preserving control the fast path already uses,
+	// so this basis keeps the correction as close to the sampled shape as it
+	// can while still reaching the focus.
+	type dlsDir struct {
+		coef []float64
+		step float64
+	}
+	dirs := make([]dlsDir, 0, 4)
+	scaleDir := make([]float64, len(c.repairVars))
+	copy(scaleDir, base)
+	dirs = append(dirs, dlsDir{coef: scaleDir, step: 0.01})
+	for k := len(c.repairVars) - 1; k >= 0; k-- {
+		d := make([]float64, len(c.repairVars))
+		d[k] = 1
+		h := 1e-3 * (c.repairHi[k] - c.repairLo[k])
+		if h <= 1e-9 {
+			h = 1e-5
+		}
+		dirs = append(dirs, dlsDir{coef: d, step: h})
+	}
+	// The detector distance is the document's. An EFL-only solve comes first
+	// (it changes the sampled shape least); if it leaves the focus in front of
+	// the last element, a two-residual solve targets the document's back focus,
+	// with one moderate probe when that target is far out: the focus repair
+	// accepts any positive back focus, but the layout has to be able to carry
+	// one, and a 32 mm target is reachable far more often than a 58 mm one.
+	candidates := []float64{0}
+	if c.bfdTarget > 0 {
+		if probe := 0.9 * math.Abs(target); probe < 0.95*c.bfdTarget {
+			candidates = append(candidates, probe)
+		}
+		candidates = append(candidates, c.bfdTarget)
+	}
 	for _, bfdT := range candidates {
-		for j, vi := range c.repairVars {
-			x[vi] = base[j]
+		for j := range c.repairVars {
+			probe.setCurv(j, base[j])
 		}
 		lam := 1e-3
 		solved := false
-		for it := 0; it < 15; it++ {
+		for it := 0; it < 10; it++ {
 			cur := eval()
 			if !cur.ok {
 				break
@@ -650,41 +744,36 @@ func (c *seedContext) solveFirstOrder(opt *optimize.Optimizer, x []float64) bool
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && it < 6 {
 				errOut("seed-debug: dls it=%d efl=%.3f bfl=%.3f target=%.1f bfdT=%.1f lam=%.2g", it, cur.efl, cur.bfl, target, bfdT, lam)
 			}
-			if math.Abs(r0) <= 1e-4*math.Abs(target) && (bfdT == 0 || math.Abs(r1) <= 0.05) {
+			// The EFL tolerance is 0.1 % of the target: the seed's own gate is
+			// 1 %, and chasing 0.01 % costs several extra paraxial solves per
+			// sample for a difference the gate never sees.
+			if math.Abs(r0) <= 1e-3*math.Abs(target) && (bfdT == 0 || math.Abs(r1) <= 0.1) {
 				solved = true
 				break
 			}
-			n := len(c.repairVars)
-			ja := make([]float64, n)
-			jb := make([]float64, n)
-			for j, vi := range c.repairVars {
-				old := x[vi]
-				h := 1e-3 * (c.repairHi[j] - c.repairLo[j])
-				if h <= 1e-9 {
-					h = 1e-5
+			colE := make([]float64, len(dirs))
+			colB := make([]float64, len(dirs))
+			for q := range dirs {
+				prev := make([]float64, len(c.repairVars))
+				for j := range c.repairVars {
+					prev[j] = probe.curv(j)
+					probe.setCurv(j, clampAt(j, prev[j]+dirs[q].step*dirs[q].coef[j]))
 				}
-				nv := clampAt(j, old+h)
-				if nv == old {
-					nv = clampAt(j, old-h)
-				}
-				if nv == old {
-					continue
-				}
-				x[vi] = nv
 				p := eval()
-				x[vi] = old
+				for j := range c.repairVars {
+					probe.setCurv(j, prev[j])
+				}
 				if !p.ok {
 					continue
 				}
-				d := nv - old
-				ja[j] = (p.efl - cur.efl) / d
-				jb[j] = (p.bfl - cur.bfl) / d
+				colE[q] = (p.efl - cur.efl) / dirs[q].step
+				colB[q] = (p.bfl - cur.bfl) / dirs[q].step
 			}
 			var a11, a12, a22 float64
-			for j := 0; j < n; j++ {
-				a11 += ja[j] * ja[j]
-				a12 += ja[j] * jb[j]
-				a22 += jb[j] * jb[j]
+			for q := range dirs {
+				a11 += colE[q] * colE[q]
+				a12 += colE[q] * colB[q]
+				a22 += colB[q] * colB[q]
 			}
 			y0, y1 := 0.0, 0.0
 			if bfdT > 0 {
@@ -701,12 +790,17 @@ func (c *seedContext) solveFirstOrder(opt *optimize.Optimizer, x []float64) bool
 				}
 				y0 = -r0 / (a11 + lam)
 			}
-			// A backtracking line search on the scaled residual: the step is
-			// a Gauss-Newton one and these layouts are far from linear, so a
-			// full step can overshoot into the folded part of the EFL curve.
+			// One least-norm step per direction, then a backtracking line search
+			// on the scaled residual: the step is a Gauss-Newton one and these
+			// layouts are far from linear, so a full step can overshoot into the
+			// folded part of the EFL curve.
+			delta := make([]float64, len(dirs))
+			for q := range dirs {
+				delta[q] = colE[q]*y0 + colB[q]*y1
+			}
 			prev := make([]float64, len(c.repairVars))
-			for j, vi := range c.repairVars {
-				prev[j] = x[vi]
+			for j := range c.repairVars {
+				prev[j] = probe.curv(j)
 			}
 			norm := math.Abs(r0) / math.Abs(target)
 			if bfdT > 0 {
@@ -714,8 +808,12 @@ func (c *seedContext) solveFirstOrder(opt *optimize.Optimizer, x []float64) bool
 			}
 			alpha, accepted := 1.0, false
 			for trial := 0; trial < 5; trial++ {
-				for j, vi := range c.repairVars {
-					x[vi] = clampAt(j, prev[j]+alpha*(ja[j]*y0+jb[j]*y1))
+				for j := range c.repairVars {
+					v := prev[j]
+					for q := range dirs {
+						v += alpha * delta[q] * dirs[q].coef[j]
+					}
+					probe.setCurv(j, clampAt(j, v))
 				}
 				p := eval()
 				if p.ok {
@@ -731,8 +829,8 @@ func (c *seedContext) solveFirstOrder(opt *optimize.Optimizer, x []float64) bool
 				alpha /= 2
 			}
 			if !accepted {
-				for j, vi := range c.repairVars {
-					x[vi] = prev[j]
+				for j := range c.repairVars {
+					probe.setCurv(j, prev[j])
 				}
 				lam *= 10
 				if lam > 1e8 {
@@ -750,8 +848,8 @@ func (c *seedContext) solveFirstOrder(opt *optimize.Optimizer, x []float64) bool
 			}
 		}
 	}
-	for j, vi := range c.repairVars {
-		x[vi] = base[j]
+	for j := range c.repairVars {
+		probe.setCurv(j, base[j])
 	}
 	return false
 }

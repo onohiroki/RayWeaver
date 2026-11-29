@@ -5,9 +5,9 @@ low-discrepancy sequence**, repairs each one into a usable first-order layout
 (cam airspaces, stop diameter, optionally thicknesses), **gates** it on the
 first-order targets and total track, scores the survivors on a real-ray grid
 spot RMS, and groups them into **solution families** with HDBSCAN over the wide
-config's element paraxial powers. It never runs DLS: the output is a set of
-diverse starts for `optimize` / `escape`, and the best candidate is also written
-into `configs[].surfaces`.
+config's element paraxial powers. It never runs a merit optimisation: the
+output is a set of diverse starts for `optimize` / `escape`, and the best
+candidate is also written into `configs[].surfaces`.
 
 Clear apertures are **not** a gate. The seed never samples, varies or rejects on
 a diameter: an aperture is sized to the beam afterwards, so the geometry is
@@ -257,10 +257,23 @@ cam:
   the sampled shape and the sign of the back focus, while a one-surface solve on
   the last element can put the focus in front of it (a negative back focus) even
   with the right |EFL|. Naming a surface (`close_curvature: 16`) selects that
-  one-surface solve. The image-plane airspace is then set to the paraxial back
-  focus, so the plane sits on the focus; a layout whose back focus is not behind
-  the last element is rejected (`focus:<config>`), because no detector can
-  receive it.
+  one-surface solve. When the scale cannot reach the target, a damped least
+  squares solves the signed EFL and the back focus together: an EFL-only attempt
+  (it keeps the sampled shape), then a two-residual attempt aimed at the
+  document's back focus, with one moderate probe in between when that target is
+  far out. The Jacobian is taken over every active curvature, so the step is the
+  least-norm one; its tolerance is 0.1 % of the EFL (the EFL gate is 1 %). The
+  image-plane airspace is then set to the paraxial back focus, so the plane sits
+  on the focus; a layout whose back focus is not behind the last element is
+  rejected (`focus:<config>`), because no detector can receive it.
+- **The repair evaluates trials without rebuilding the prescription.** The
+  repair runs tens of paraxial trials per sample, so `repairFirstPass` builds
+  one base layout (the variables applied) and one resolved index vector, then
+  rewrites only the trial curvatures and the focus airspace before each
+  first-order trace (`paraxial.FirstOrderWithIndices`, the same forward trace
+  `paraxial.Compute` uses, minus the element roles, cardinal points and entrance
+  pupil the repair never reads). Rebuilding the prescription for every trial was
+  most of the search's cost.
 - **The EFL branch is checked.** A refracting system must converge; only an odd
   reflection count flips the expected sign. A layout with the right |EFL| but the
   wrong branch is rejected, not accepted as a camera lens.
@@ -291,11 +304,14 @@ cam:
   crossing inside the system means the prescription is a relay, not a camera
   lens. The gate rejects `intermediate:<config>/<surface>`.
 - **The saved seed is sized to its beam.** After the stop and the cam are
-  applied, every field's chief and eight pupil-rim rays are traced on the saved
-  surfaces and every surface (air included) gets a clear diameter of twice the
-  largest height plus 10 % and 0.5 mm. Without it a drawing falls back to the
-  system's largest semi-diameter (an element shows as a blob) and a chief pass
-  can clip the field itself.
+  applied, every field's chief grid (at least 256 rays, denser than the screen's
+  coarse grid) is solved on the saved surfaces with the sample's own pupil model
+  and traced without an aperture check; every surface (air included) gets a clear
+  diameter of twice the largest height plus 20 % and 1 mm. Measuring with the
+  dynamic pupil instead of the sample's shifts the beam inside the lens, and the
+  diameters written from it then clip the virtual-pupil bundle — a later `chief`
+  run fails on a field the seed accepted. Without any sizing a drawing falls
+  back to the system's largest semi-diameter (an element shows as a blob).
 - **`stop.place: gap` puts the iris inside the barrel.** The default `pupil`
   solves the plane whose paraxial image is the virtual pupil (which, for a
   pupil in front of the lens, is a plane in front of it). `gap` places the iris
@@ -542,13 +558,16 @@ words, the beam may take whatever room it needs.
 
 What that changes:
 
-- **The grid never clips.** The device trace applies no diameter at all, so a
-  ray is lost only when the prescription itself cannot carry it (a miss, total
-  internal reflection). The row `rays:<config>/<field>` in the gate table is
-  that path check, not an aperture check: a grid that keeps no ray means the
-  element cannot take the beam at all, not that a rim is small. A field that
-  keeps at least one ray is scored on the rays that got through, weighted by the
-  fraction that did not (the device), or on the CPU's chief grid (the CPU).
+- **The grid never clips.** The device trace applies no diameter at all, and the
+  CPU confirmation drops every diameter except the physical stop's (the air
+  surfaces included, whose diameters a previous seed's sizing writes without
+  `auto_aperture`), so a ray is lost only when the prescription itself cannot
+  carry it (a miss, total internal reflection). The row `rays:<config>/<field>`
+  in the gate table is that path check, not an aperture check: a grid that keeps
+  no ray means the element cannot take the beam at all, not that a rim is small.
+  A field that keeps at least one ray is scored on the rays that got through,
+  weighted by the fraction that did not (the device), or on the CPU's chief grid
+  (the CPU).
 - **The glass edge is judged at the beam footprint.** The trace reports the
   largest height the grid reaches at every surface; the edge of an element is
   `centre_thickness + sag(back, h) − sag(front, h)` at the wider of its two
@@ -573,7 +592,11 @@ What that changes:
   `candidates[].cpu_reject`. Without it the candidate is dropped.
 - **The written document is sized.** The kept seeds (and the best candidate
   written into `configs[]`) carry `auto_aperture` diameters sized to the beam by
-  the CPU, so the file a later stage opens has apertures that fit the light.
+  the CPU — measured with the sample's own pupil model, so the saved frame and a
+  later `chief` pass see the same bundle the seed scored. A surface sized this
+  way is marked `auto_aperture` (the diameter is beam-derived, not a mechanical
+  aperture), so `chief --clear-aperture` may re-size it and the seed's own grid
+  ignores it.
 
 ## Solution families
 

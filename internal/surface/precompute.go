@@ -25,6 +25,23 @@ func frameRotation(s types.Surface) types.Mat4 {
 }
 
 func Precompute(surfaces []types.Surface) {
+	if !bendsFrame(surfaces) {
+		// A straight axis: every frame transform is a plain translation, so the
+		// vertex Z is a prefix sum of the thicknesses. This is the ordinary
+		// camera lens and by far the hottest path here (the seed's first-order
+		// repair precomputes the whole layout dozens of times per sample).
+		z := 0.0
+		for i := range surfaces {
+			s := &surfaces[i]
+			s.LocalToGlobal = types.NewTranslation(types.Vec3{Z: z})
+			s.GlobalToLocal = types.NewTranslation(types.Vec3{Z: -z})
+			s.PhysicalZ = z
+			precomputeRadius(s)
+			z += s.Thickness
+		}
+		return
+	}
+
 	frameOrigin := 0.0
 	frameRot := types.NewIdentity()
 	currentZ := 0.0
@@ -41,40 +58,7 @@ func Precompute(surfaces []types.Surface) {
 		s.GlobalToLocal = lt.Inverse()
 		s.PhysicalZ = lt.MultiplyPoint(types.Vec3{}).Z
 
-		switch s.Type {
-		case types.Sphere:
-			if s.Curvature != 0 {
-				s.ParaxialRadius = raymath.SphereParaxialRadius(s.Radius(), s.Coefficients)
-			} else {
-				s.ParaxialRadius = 0
-			}
-		case types.AspherePolynomial:
-			sagFunc := func(h float64) float64 {
-				return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, s.Coefficients)
-			}
-			curvature := raymath.ComputeParaxialCurvature(sagFunc)
-			if curvature != 0 {
-				s.ParaxialRadius = 1.0 / curvature
-			} else {
-				s.ParaxialRadius = 0
-			}
-		case types.AsphereZernike:
-			sagFunc := func(h float64) float64 {
-				return raymath.ZernikeAsphereSag(h, s.Radius(), s.Conic, s.Coefficients, s.NormRadius)
-			}
-			curvature := raymath.ComputeParaxialCurvature(sagFunc)
-			if curvature != 0 {
-				s.ParaxialRadius = 1.0 / curvature
-			} else {
-				s.ParaxialRadius = 0
-			}
-		case types.PhaseFresnel:
-			if s.Curvature != 0 {
-				s.ParaxialRadius = s.Radius()
-			} else {
-				s.ParaxialRadius = 0
-			}
-		}
+		precomputeRadius(s)
 
 		if s.Bends() {
 			frameOrigin = s.PhysicalZ
@@ -86,11 +70,87 @@ func Precompute(surfaces []types.Surface) {
 	}
 }
 
+// SetCurvature writes a surface's curvature and keeps the derived paraxial
+// radius consistent, so an existing layout can be re-evaluated after a
+// curvature step without a full Precompute. The paraxial trace reads
+// ParaxialRadius, not Curvature: a curvature written alone would be ignored.
+func SetCurvature(s *types.Surface, c float64) {
+	s.Curvature = c
+	if c == 0 {
+		s.ParaxialRadius = 0
+		return
+	}
+	switch s.Type {
+	case types.PhaseFresnel:
+		s.ParaxialRadius = s.Radius()
+	default:
+		s.ParaxialRadius = raymath.SphereParaxialRadius(s.Radius(), s.Coefficients)
+	}
+}
+
+// precomputeRadius sets the surface's paraxial radius from its type and shape.
+func precomputeRadius(s *types.Surface) {
+	switch s.Type {
+	case types.Sphere:
+		if s.Curvature != 0 {
+			s.ParaxialRadius = raymath.SphereParaxialRadius(s.Radius(), s.Coefficients)
+		} else {
+			s.ParaxialRadius = 0
+		}
+	case types.AspherePolynomial:
+		sagFunc := func(h float64) float64 {
+			return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, s.Coefficients)
+		}
+		curvature := raymath.ComputeParaxialCurvature(sagFunc)
+		if curvature != 0 {
+			s.ParaxialRadius = 1.0 / curvature
+		} else {
+			s.ParaxialRadius = 0
+		}
+	case types.AsphereZernike:
+		sagFunc := func(h float64) float64 {
+			return raymath.ZernikeAsphereSag(h, s.Radius(), s.Conic, s.Coefficients, s.NormRadius)
+		}
+		curvature := raymath.ComputeParaxialCurvature(sagFunc)
+		if curvature != 0 {
+			s.ParaxialRadius = 1.0 / curvature
+		} else {
+			s.ParaxialRadius = 0
+		}
+	case types.PhaseFresnel:
+		if s.Curvature != 0 {
+			s.ParaxialRadius = s.Radius()
+		} else {
+			s.ParaxialRadius = 0
+		}
+	}
+}
+
+// bendsFrame reports whether any surface deviates from a straight axis: a
+// decenter step (surface or frame scope) or a fold mirror. Without one, every
+// transform is a translation and the fold walk collapses to a prefix sum.
+func bendsFrame(surfaces []types.Surface) bool {
+	for i := range surfaces {
+		if len(surfaces[i].Decenter) > 0 || surfaces[i].Bends() {
+			return true
+		}
+	}
+	return false
+}
+
 // PhysicalZ returns the folded physical vertex Z of every surface, using the
 // same fold walk as Precompute. It is self-contained and does not require
 // Precompute to have run.
 func PhysicalZ(surfaces []types.Surface) []float64 {
 	z := make([]float64, len(surfaces))
+	if !bendsFrame(surfaces) {
+		t := 0.0
+		for i := range surfaces {
+			z[i] = t
+			t += surfaces[i].Thickness
+		}
+		return z
+	}
 	frameOrigin := 0.0
 	frameRot := types.NewIdentity()
 	currentZ := 0.0

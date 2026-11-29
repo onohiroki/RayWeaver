@@ -6,9 +6,9 @@ import (
 	"os"
 
 	"github.com/hiroki/rayweaver/internal/chief"
+	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/pupil"
 	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
@@ -669,15 +669,32 @@ func seedFieldDirection(field types.FieldDef, efl float64) [3]float64 {
 	return [3]float64{0, math.Sin(angle), math.Cos(angle)}
 }
 
-// beamDiameters measures the beam envelope on a finished layout: every field's
-// chief and eight pupil-rim rays are traced through the saved surfaces, and the
-// largest height at every surface is kept. The clear diameters of a seed are
-// sized from this, so a drawing (or a later grid) sees the light the shape
-// carries — and the envelope comes from the *saved* lens, whose stop and frame
-// can differ from the screened one.
-func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int) map[string]map[int]float64 {
+// beamRays is the pupil-grid density used to measure the saved beam envelope.
+// It is denser than the screen's coarse grid so the envelope bounds the grid a
+// later `chief` run traces on the saved document; a sparse rim sample leaves
+// the grid's edge rays outside the sized diameters, and `chief` then clips the
+// field the seed accepted (the seed itself never clips on a diameter).
+const beamRays = 256
+
+// beamDiameters measures the beam envelope on a finished layout: the chief grid
+// of every field is solved through the saved surfaces and traced without an
+// aperture check, and the largest height at every surface is kept. The clear
+// diameters of a seed are sized from this, so a drawing (or a later grid) sees
+// the light the shape carries — and the envelope comes from the *saved* lens,
+// whose stop and pupil model can differ from the screened one.
+//
+// pm is the pupil model the saved document declares (nil when a physical stop
+// was materialized). It must be the same one the screen used: measuring with
+// the dynamic pupil instead shifts the beam inside the lens, and the diameters
+// written from it then clip the virtual-pupil bundle.
+func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int, pm *types.PupilModelConfig) map[string]map[int]float64 {
 	out := make(map[string]map[int]float64, len(c.configs))
 	engine := ray.NewEngine(c.gc, nil)
+	rays := c.coarseRays
+	if rays < beamRays {
+		rays = beamRays
+	}
+	wavelengths := []float64{c.wavelength}
 	for ci := range c.configs {
 		cfg := &c.configs[ci]
 		surfaces := geo[cfg.ID]
@@ -689,54 +706,34 @@ func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int) 
 			stop = stopID
 		}
 		sys := types.System{Surfaces: surfaces, StopSurface: stop}
-		idx := pupil.IndexByMaterial(engine, surfaces, c.wavelength)
-		heights := make(map[int]float64)
 		fields := fieldDefsFromItems(cfg.Fields)
+		var results []chief.Result
 		for fi := range fields {
 			res := chief.DetermineChiefRaysGridMode(
-				sys, []types.FieldDef{fields[fi]}, c.refSurface, c.coarseRays, c.gc, c.pol, c.wavelength,
-				false, c.gridType, nil, nil, nil, nil, c.numRings, c.numSpokes, c.rayDefinition,
+				sys, []types.FieldDef{fields[fi]}, c.refSurface, rays, c.gc, c.pol, c.wavelength,
+				false, c.gridType, nil, nil, nil, pm, c.numRings, c.numSpokes, c.rayDefinition,
 			)
-			if len(res) == 0 || res[0].EntrancePupil == nil {
-				continue
-			}
-			r := res[0]
-			base := r.ChiefRay.Initial.Origin
-			dir := r.ChiefRay.Initial.Direction
-			rad := r.EntrancePupil.Radius
-			for k := 0; k < 9; k++ {
-				ox, oy := 0.0, 0.0
-				if k > 0 {
-					a := 2 * math.Pi * float64(k-1) / 8
-					ox, oy = rad*math.Cos(a), rad*math.Sin(a)
-				}
-				in := types.Ray{
-					Wavelength:      c.wavelength,
-					Initial:         types.RayState{Origin: types.Vec3{X: base.X + ox, Y: base.Y + oy, Z: base.Z}, Direction: dir},
-					Path:            r.ChiefRay.Path,
-					Jones:           c.pol,
-					IndexByMaterial: idx,
-				}
-				tr := engine.TraceRay(in, sys.Surfaces, false)
-				if tr.Error != "" {
-					continue
-				}
-				for _, sr := range tr.Surfaces {
-					if h := math.Hypot(sr.Position.X, sr.Position.Y); h > heights[sr.SurfaceID] {
-						heights[sr.SurfaceID] = h
-					}
-				}
-			}
+			results = append(results, res...)
 		}
-		out[cfg.ID] = heights
+		if len(results) == 0 {
+			continue
+		}
+		path := dls.BuildPath(surfaces)
+		out[cfg.ID] = chief.BeamEnvelopeMax(results, engine, surfaces, path, wavelengths, c.pol)
 	}
 	return out
 }
 
 // applyBeamDiameters sets every surface's clear diameter to the measured beam
-// plus a small clearance. The air surfaces are sized too: an element is drawn
+// plus a clearance. The air surfaces are sized too: an element is drawn
 // between its two surfaces, and a surface left at zero makes the renderer fall
-// back to the largest semi-diameter in the system.
+// back to the largest semi-diameter in the system. The clearance is larger than
+// the 0.2 mm a `chief --clear-aperture` pass adds: the envelope is sampled on a
+// finite grid, and the saved document's own grid must not clip it.
+//
+// A surface sized here is marked `auto_aperture`: the diameter is derived from
+// the beam, not a mechanical aperture the designer chose, so a later
+// `chief --clear-aperture` may re-size it and the seed's own grid ignores it.
 func applyBeamDiameters(surfaces []types.Surface, heights map[int]float64, stopID int) {
 	for i := range surfaces {
 		if surfaces[i].ID == stopID {
@@ -746,8 +743,9 @@ func applyBeamDiameters(surfaces []types.Surface, heights map[int]float64, stopI
 		if !ok {
 			continue
 		}
-		if d := 2 * (1.1*h + 0.5); d > surfaces[i].Diameter {
+		if d := 2 * (1.2*h + 1.0); d > surfaces[i].Diameter {
 			surfaces[i].Diameter = d
+			surfaces[i].AutoAperture = true
 		}
 	}
 }

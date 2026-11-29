@@ -249,10 +249,31 @@ func MarginalRayHeights(surfaces []types.Surface, wavelength float64, gc *glass.
 
 func resolveIndices(surfaces []types.Surface, wavelength float64, gc *glass.Catalog) []float64 {
 	n := make([]float64, len(surfaces))
+	// Materials repeat: an element has one glass and a lens a handful, so resolve
+	// each distinct material once instead of once per surface. The catalog's
+	// index cache is behind an RWMutex, and a repair loop calls this thousands of
+	// times per sample — the lock and the map hash are what shows up here, not
+	// the dispersion formula.
+	type resolved struct {
+		mat   types.Material
+		index float64
+	}
+	seen := make([]resolved, 0, 4)
 	for i, s := range surfaces {
-		v, err := gc.RefractiveIndex(s.Material, wavelength)
-		if err != nil || v == 0 {
+		v := 1.0
+		found := false
+		for k := range seen {
+			if seen[k].mat == s.Material {
+				v, found = seen[k].index, true
+				break
+			}
+		}
+		if !found {
 			v = 1.0
+			if got, err := gc.RefractiveIndex(s.Material, wavelength); err == nil && got != 0 {
+				v = got
+			}
+			seen = append(seen, resolved{mat: s.Material, index: v})
 		}
 		n[i] = v
 	}
@@ -271,6 +292,58 @@ func resolveIndices(surfaces []types.Surface, wavelength float64, gc *glass.Cata
 		}
 	}
 	return n
+}
+
+// Indices resolves the refractive index of every surface at one wavelength.
+// Callers that re-evaluate the same layout many times (the seed's first-order
+// repair) resolve once and reuse the vector through FirstOrderWithIndices.
+func Indices(surfaces []types.Surface, wavelength float64, gc *glass.Catalog) []float64 {
+	return resolveIndices(surfaces, wavelength, gc)
+}
+
+// FirstOrder is the first-order answer the seed's repair needs: the EFL and the
+// back focal distance. Entry 0 of the returned pair is the signed focal length,
+// entry 1 the back focal distance from the last lens vertex. ok is false when
+// the layout has no image-space angle (an afocal or degenerate system).
+type FirstOrder struct {
+	FocalLength       float64
+	BackFocalDistance float64
+	OK                bool
+}
+
+// FirstOrderWithIndices is Compute restricted to the EFL and the back focal
+// distance, using a pre-resolved index vector. It skips the glass-role
+// classification, the reverse trace, the cardinal points and the entrance
+// pupil — most of Compute's cost and none of the repair's information. The
+// optics are the same trace Compute uses (same vertices, same sign
+// conventions), so a repaired layout still satisfies Compute's EFL.
+func FirstOrderWithIndices(surfaces []types.Surface, nIndex []float64) FirstOrder {
+	var out FirstOrder
+	if len(surfaces) == 0 || len(nIndex) != len(surfaces) {
+		return out
+	}
+	fwdVerts, _ := traceForward(surfaces, nIndex, 1.0, 0.0)
+	if len(fwdVerts) == 0 {
+		return out
+	}
+	last := fwdVerts[len(fwdVerts)-1]
+	if math.Abs(last.U) <= 1e-15 {
+		return out
+	}
+	nImg := nIndex[len(nIndex)-1]
+	efl := -1.0 / (nImg * last.U)
+	bflIdx := len(fwdVerts) - 1
+	for bflIdx > 0 && surfaces[bflIdx].Radius() == 0 && surfaces[bflIdx].Thickness == 0 {
+		bflIdx--
+	}
+	bflVert := fwdVerts[bflIdx]
+	if math.Abs(bflVert.U) <= 1e-15 {
+		return out
+	}
+	out.FocalLength = efl
+	out.BackFocalDistance = -bflVert.Y / bflVert.U
+	out.OK = true
+	return out
 }
 
 func Compute(
