@@ -1,11 +1,12 @@
 # `seed` redesign — target design
 
 This document is the **specification** of the `seed` revision. Implemented: the
-sub-command split (`run` / `sweep` / a stub `select`), the grouped schema with
-the legacy-key errors, the enforced wide-first/cam document rules, the `S` marker
-in the family pattern, and the save path (long-position gaps as variables, split
-wide gaps, `cam_solve` off, the physical stop). Not implemented: `seed select`
-with the multi-start handover.
+sub-command split (`run` / `sweep` / `select`), the grouped schema with the
+legacy-key errors, the enforced wide-first/cam document rules, the `S` marker in
+the family pattern, the save path (long-position gaps as variables, split wide
+gaps, `cam_solve` off, the physical stop), and `select` with the handover
+document. Not implemented: the multi-start consumers (`escape` / `pso` reading
+`seed_selection_result`).
 
 Two implementation notes that differ from the text below:
 

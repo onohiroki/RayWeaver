@@ -49,6 +49,8 @@ type SeedConfig struct {
 	Workers int `yaml:"workers,omitempty"`
 	// Sweep configures `seed sweep` (ignored by `seed run`).
 	Sweep *SeedSweepConfig `yaml:"sweep,omitempty"`
+	// Select configures `seed select`.
+	Select *SeedSelectConfig `yaml:"select,omitempty"`
 	// Output names the files a run writes.
 	Output *SeedOutputConfig `yaml:"output,omitempty"`
 }
@@ -284,6 +286,18 @@ type SeedSweepConfig struct {
 	Resume *bool `yaml:"resume,omitempty"`
 }
 
+// SeedSelectConfig configures `rayweave seed select`.
+type SeedSelectConfig struct {
+	// N is the number of starts to select (default 300).
+	N int `yaml:"n,omitempty"`
+	// MaxScore drops the seeds above this score before the family
+	// round-robin (0 = no cap).
+	MaxScore float64 `yaml:"max_score,omitempty"`
+	// Confirm is "keep" (default: run chief --all-configs and record the
+	// failures) or "drop" (drop them and fill the quota from the next starts).
+	Confirm string `yaml:"confirm,omitempty"`
+}
+
 // SeedOutputConfig names the files a run writes.
 type SeedOutputConfig struct {
 	// Save is the prefix of the kept seeds (PREFIX0.yaml, PREFIX1.yaml, ...).
@@ -397,6 +411,28 @@ type SeedParams struct {
 	Workers              int                `yaml:"workers"`
 }
 
+// SeedSelectionResult is the `seed_selection_result` section `seed select`
+// emits: the starts the next stage consumes, in selection order (rank 1 first).
+// Each start's variables have the shape of global_result.minima[].variables, so
+// escape / pso read the same structure whatever produced it.
+type SeedSelectionResult struct {
+	Count       int         `yaml:"count"`
+	Fingerprint string      `yaml:"fingerprint,omitempty"`
+	MaxScore    float64     `yaml:"max_score,omitempty"`
+	Seeds       []SeedStart `yaml:"seeds"`
+}
+
+// SeedStart is one selected seed: the file that carries its prescription, the
+// score it was ranked on, its family and pattern, and the variable values the
+// next stage starts from.
+type SeedStart struct {
+	File      string           `yaml:"file"`
+	Score     float64          `yaml:"score"`
+	Family    int              `yaml:"family"`
+	Pattern   string           `yaml:"pattern"`
+	Variables []GlobalVarState `yaml:"variables"`
+}
+
 // SeedCluster is one detected family of solutions.
 type SeedCluster struct {
 	ID         int       `yaml:"id"`
@@ -430,6 +466,11 @@ type SeedCandidate struct {
 	// StopSurface is the materialized plane stop's surface ID when the seed
 	// converted the first pass's virtual pupil (0 = the document has none).
 	StopSurface int `yaml:"stop_surface,omitempty"`
+	// WideGaps is the drawn config's internal air gaps, in system order. The
+	// campaign's fingerprint uses them (`wide_powers+gaps`); recording them on
+	// the candidate lets `select` cluster globally without re-reading every
+	// saved file.
+	WideGaps []float64 `yaml:"wide_gaps,omitempty"`
 	// CPUReject names the gate the CPU confirmation missed when the candidate
 	// was kept anyway (optimization.seed.confirm_keep). Empty means the CPU
 	// confirmed it.

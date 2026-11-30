@@ -1,0 +1,497 @@
+package main
+
+import (
+	"encoding/csv"
+	"flag"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+
+	"github.com/hiroki/rayweaver/internal/chief"
+	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/cluster"
+	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/optimize"
+	"github.com/hiroki/rayweaver/internal/seed"
+	"github.com/hiroki/rayweaver/internal/surface"
+	"github.com/hiroki/rayweaver/internal/types"
+	"gopkg.in/yaml.v3"
+)
+
+// seedCampaignCandidate is one kept seed of one chunk, resolved to its file.
+type seedCampaignCandidate struct {
+	file    string // saved prescription, resolved against the campaign directory
+	score   float64
+	pattern string
+	index   int // sampler position inside the chunk
+	chunk   int
+	powers  []float64
+	gaps    []float64
+}
+
+// runSeedSelect reads a sweep's output, clusters every kept seed globally and
+// writes the starts the next stage consumes: the selected files, selection.csv
+// and — on stdout — the rank-1 prescription as a handover document with the
+// rim_gap constraints and a `seed_selection_result` list.
+func runSeedSelect(args []string) {
+	fs := flag.NewFlagSet("seed select", flag.ExitOnError)
+	opts := clispec.Bind(clispec.SeedSelect, fs)
+	if err := opts.Parse(args); err != nil {
+		errExitf("Error: %v", err)
+	}
+	dir := opts.String("dir")
+	if dir == "" {
+		errExitf("Error: seed select needs --dir DIR (a seed sweep's campaign directory)")
+	}
+	outDir := opts.String("out")
+	if outDir == "" {
+		outDir = filepath.Join(dir, "selected")
+	}
+	selectCfg := types.SeedSelectConfig{N: 300, Confirm: "keep"}
+	if opts.Set("n") {
+		selectCfg.N = opts.Int("n")
+	}
+	if opts.Set("max-score") {
+		selectCfg.MaxScore = opts.Float("max-score")
+	}
+	if opts.Set("confirm") {
+		selectCfg.Confirm = opts.String("confirm")
+	}
+	fingerprint := opts.String("fingerprint")
+	minCluster := opts.Int("min-cluster")
+	verbose := opts.Bool("verbose")
+	if selectCfg.N <= 0 {
+		errExitf("Error: --n must be positive (got %d)", selectCfg.N)
+	}
+	switch selectCfg.Confirm {
+	case "keep", "drop":
+	default:
+		errExitf("Error: --confirm must be keep or drop (got %q)", selectCfg.Confirm)
+	}
+	switch fingerprint {
+	case "", "wide_powers+gaps":
+	default:
+		errExitf("Error: --fingerprint must be \"\" or wide_powers+gaps (got %q)", fingerprint)
+	}
+
+	candidates, err := readSeedCampaign(dir)
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+	if len(candidates) == 0 {
+		errExitf("Error: %s has no seed_result candidates (was the sweep run with --save?)", dir)
+	}
+	capped := candidates[:0]
+	for _, c := range candidates {
+		if selectCfg.MaxScore > 0 && c.score > selectCfg.MaxScore {
+			continue
+		}
+		capped = append(capped, c)
+	}
+	if len(capped) == 0 {
+		errExitf("Error: no seed scores at or below --max-score %v", selectCfg.MaxScore)
+	}
+	candidates = capped
+
+	// The global family pass: the power pattern groups the candidates, HDBSCAN
+	// splits each group. This is the same rule the per-chunk run used, applied
+	// once over the whole campaign, which is what makes the family count a
+	// property of the campaign instead of of its chunks.
+	items := make([]seed.Candidate, len(candidates))
+	for i, c := range candidates {
+		vec := c.powers
+		if fingerprint == "wide_powers+gaps" {
+			if len(c.gaps) == 0 {
+				errExitf("Error: %s has no wide_gaps (the campaign predates the field); select on powers only", c.file)
+			}
+			vec = append(append([]float64{}, c.powers...), c.gaps...)
+		}
+		desc := seed.NewDescriptor(vec)
+		desc.Pattern = c.pattern
+		if desc.Pattern == "" {
+			desc.Pattern = seed.Pattern(c.powers)
+		}
+		items[i] = seed.Candidate{Index: i, Score: c.score, Descriptor: desc.Powers, Pattern: desc.Pattern}
+	}
+	scales := seed.Scales(descriptorsOf(items))
+	scaled := make([][]float64, len(items))
+	for i := range items {
+		row := make([]float64, len(items[i].Descriptor))
+		for j, v := range items[i].Descriptor {
+			s := 1.0
+			if j < len(scales) && scales[j] > 0 {
+				s = scales[j]
+			}
+			row[j] = v / s
+		}
+		scaled[i] = row
+	}
+	clusterCfg := cluster.Config{MinClusterSize: minCluster, MinSamples: minCluster, AllowSingleCluster: true}
+	if clusterCfg.MinClusterSize <= 0 {
+		clusterCfg.MinClusterSize = int(math.Ceil(0.02 * float64(len(items))))
+		if clusterCfg.MinClusterSize < 5 {
+			clusterCfg.MinClusterSize = 5
+		}
+	}
+	if clusterCfg.MinSamples <= 0 {
+		clusterCfg.MinSamples = clusterCfg.MinClusterSize
+	}
+	res := clusterByPattern(items, clusterCfg, scaled)
+	kept := seed.SelectByCluster(items, res.Labels, min(len(items), selectCfg.N*10))
+	if verbose {
+		errOut("seed select: %d candidates, %d families, selecting %d", len(items), len(res.Sizes), selectCfg.N)
+	}
+
+	// Confirmation runs each start through chief --all-configs. A seed the
+	// chief solver cannot image is not a start the DLS can use; "drop" removes
+	// it and takes the next one in family order.
+	docCache := make(map[int]*types.Input, len(kept))
+	loadDoc := func(i int) *types.Input {
+		if doc, ok := docCache[i]; ok {
+			return doc
+		}
+		doc, err := readSeedDocument(candidates[i].file)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		docCache[i] = doc
+		return doc
+	}
+	gc, _ := openGlass(loadDoc(0), opts.String("glass-dir"))
+	failures := make(map[int]string)
+	var picked []int
+	for _, cand := range kept {
+		if len(picked) >= selectCfg.N {
+			break
+		}
+		i := cand.Index
+		doc := loadDoc(i)
+		if err := seedConfirmStart(doc, gc); err != nil {
+			failures[i] = err.Error()
+			if selectCfg.Confirm == "drop" {
+				if verbose {
+					errOut("seed select: dropping %s: %v", candidates[i].file, err)
+				}
+				continue
+			}
+		}
+		picked = append(picked, i)
+	}
+	if len(picked) == 0 {
+		errExitf("Error: no start survived the chief confirmation")
+	}
+	if len(picked) < selectCfg.N && verbose {
+		errOut("seed select: only %d starts selected (asked %d)", len(picked), selectCfg.N)
+	}
+
+	// The starts, in selection order: family of the candidate and its values.
+	labelOf := make(map[int]int, len(items))
+	for i, l := range res.Labels {
+		labelOf[i] = l
+	}
+	starts := make([]types.SeedStart, 0, len(picked))
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		errExitf("Error: %v", err)
+	}
+	for rank, i := range picked {
+		doc := loadDoc(i)
+		x, err := seedDocumentVector(doc, gc)
+		if err != nil {
+			errExitf("Error: %s: %v", candidates[i].file, err)
+		}
+		states := seedStartStates(doc, x)
+		name := filepath.Base(candidates[i].file)
+		if err := copySeedFile(candidates[i].file, filepath.Join(outDir, name)); err != nil {
+			errExitf("Error: %v", err)
+		}
+		starts = append(starts, types.SeedStart{
+			File:      name,
+			Score:     candidates[i].score,
+			Family:    labelOf[i],
+			Pattern:   candidates[i].pattern,
+			Variables: states,
+		})
+		if verbose {
+			errOut("seed select: %d %s score %.6g family %d", rank+1, name, candidates[i].score, labelOf[i])
+		}
+	}
+	if err := writeSeedSelectionCSV(filepath.Join(outDir, "selection.csv"), starts, failures, picked); err != nil {
+		errExitf("Error: %v", err)
+	}
+
+	// The handover document is the rank-1 prescription with what the next
+	// stage needs and without what would fight it.
+	doc := loadDoc(picked[0])
+	seedHandoverConstraints(doc, 0.2)
+	output := types.Output{Input: *doc, SeedSelection: &types.SeedSelectionResult{
+		Count:       len(starts),
+		Fingerprint: fingerprint,
+		MaxScore:    selectCfg.MaxScore,
+		Seeds:       starts,
+	}}
+	withOutputMetadata(&output.Input, "seed", subcmdArgs())
+	writeYAML(&output)
+}
+
+var seedResultChunk = regexp.MustCompile(`^result-c(\d+)\.yaml$`)
+
+// readSeedCampaign reads every result-cN.yaml of a campaign in chunk order and
+// resolves the saved seed files relative to the campaign directory.
+func readSeedCampaign(dir string) ([]seedCampaignCandidate, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	type chunk struct {
+		n    int
+		file string
+	}
+	var chunks []chunk
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		m := seedResultChunk.FindStringSubmatch(e.Name())
+		if m == nil {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		chunks = append(chunks, chunk{n: n, file: filepath.Join(dir, e.Name())})
+	}
+	if len(chunks) == 0 {
+		return nil, fmt.Errorf("%s has no result-cN.yaml file", dir)
+	}
+	sort.Slice(chunks, func(i, j int) bool { return chunks[i].n < chunks[j].n })
+	var out []seedCampaignCandidate
+	seen := make(map[string]bool)
+	for _, ch := range chunks {
+		data, err := os.ReadFile(ch.file)
+		if err != nil {
+			return nil, err
+		}
+		var doc types.Output
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			return nil, fmt.Errorf("%s: %v", ch.file, err)
+		}
+		if doc.SeedResult == nil {
+			continue
+		}
+		for _, c := range doc.SeedResult.Candidates {
+			if c.File == "" {
+				continue
+			}
+			file := c.File
+			if !filepath.IsAbs(file) {
+				file = filepath.Join(dir, file)
+			}
+			if _, err := os.Stat(file); err != nil {
+				return nil, fmt.Errorf("%s names %s, which is missing: %v", ch.file, c.File, err)
+			}
+			if seen[file] {
+				continue
+			}
+			seen[file] = true
+			out = append(out, seedCampaignCandidate{
+				file:    file,
+				score:   c.Score,
+				pattern: c.PowerPattern,
+				index:   c.SampleIndex,
+				chunk:   ch.n,
+				powers:  c.ElementPowers,
+				gaps:    c.WideGaps,
+			})
+		}
+	}
+	return out, nil
+}
+
+func descriptorsOf(items []seed.Candidate) [][]float64 {
+	out := make([][]float64, len(items))
+	for i := range items {
+		out[i] = items[i].Descriptor
+	}
+	return out
+}
+
+func readSeedDocument(path string) (*types.Input, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc types.Input
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	return &doc, nil
+}
+
+// seedConfirmStart runs the chief solver over every active config, which is
+// what `chief --all-configs` reports as an error.
+func seedConfirmStart(input *types.Input, gc *glass.Catalog) error {
+	if input.Chief == nil || len(input.Configs) == 0 {
+		return fmt.Errorf("no chief section or configs")
+	}
+	wl := input.Chief.ReferenceWavelength
+	if wl <= 0 {
+		wl = types.DefaultWavelength
+	}
+	pol := types.NewCircularJones(true)
+	if input.Rays != nil {
+		pol = input.Rays.Polarization
+	}
+	for i := range input.Configs {
+		cfg := &input.Configs[i]
+		if !cfg.Active {
+			continue
+		}
+		cfgCopy := cfg
+		surface.Precompute(cfgCopy.Surfaces)
+		sys := types.System{Surfaces: cfgCopy.Surfaces, StopSurface: input.Chief.StopSurface}
+		results := chief.DetermineChiefRaysGridMode(
+			sys,
+			fieldDefsFromItems(cfgCopy.Fields),
+			input.Chief.ReferenceSurface,
+			input.Chief.NumRays,
+			gc,
+			pol,
+			wl,
+			false,
+			input.Chief.GridType,
+			nil, nil, nil,
+			input.Chief.PupilModel.For(cfg.ID),
+			input.Chief.NumRings, input.Chief.NumSpokes,
+			input.Chief.ChiefRayDefinition,
+		)
+		if err := chief.CheckFieldResolution(cfg.ID, results); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// seedDocumentVector is the variable vector the document itself describes:
+// every variable's current value, in the optimizer's order.
+func seedDocumentVector(input *types.Input, gc *glass.Catalog) ([]float64, error) {
+	if input.Optimization == nil {
+		return nil, fmt.Errorf("no optimization section")
+	}
+	configs := buildConfigInputs(*input, gc)
+	if len(configs) == 0 {
+		return nil, fmt.Errorf("no active configs")
+	}
+	oc := input.Optimization
+	shared, local := oc.SharedVariables, oc.LocalVariables
+	if len(shared) == 0 && len(local) == 0 {
+		shared, local = seedVariables(*input, configs)
+	}
+	tuning := resolveDLSTuning(oc, false)
+	opt := optimize.NewMultiOptimizer(configs, shared, local, oc.VariableLinks, gc,
+		tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.apertureMargin,
+		tuning.numRays, oc.MuConMax, 2, nil, nil, 0, 0, false, false,
+		oc.AdaptiveDamping, oc.RegionActive)
+	return opt.InitialState(), nil
+}
+
+// seedStartStates renders the vector as the state list escape / pso consume.
+func seedStartStates(input *types.Input, x []float64) []types.GlobalVarState {
+	oc := input.Optimization
+	if len(oc.SharedVariables) == 0 && len(oc.LocalVariables) == 0 {
+		vars := make([]optimize.Variable, 0, len(oc.Variables))
+		for _, v := range oc.Variables {
+			if !v.Active {
+				continue
+			}
+			vars = append(vars, optimize.Variable{Name: v.Name, SurfaceID: v.Target.ID, Param: v.Target.Param})
+		}
+		return buildSingleVarStates(vars, x)
+	}
+	return buildMultiVarStates(oc, x)
+}
+
+func copySeedFile(src, dst string) error {
+	if filepath.Clean(src) == filepath.Clean(dst) {
+		return nil
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(dst, data)
+}
+
+// writeSeedSelectionCSV records the selection in the campaign's own words: rank,
+// file, score, family, pattern and whether the chief confirmation passed.
+func writeSeedSelectionCSV(path string, starts []types.SeedStart, failures map[int]string, picked []int) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	w := csv.NewWriter(f)
+	defer w.Flush()
+	if err := w.Write([]string{"rank", "file", "score", "family", "pattern", "chief"}); err != nil {
+		return err
+	}
+	for i, s := range starts {
+		status := "ok"
+		if i < len(picked) {
+			if msg, bad := failures[picked[i]]; bad {
+				status = "failed: " + msg
+			}
+		}
+		if err := w.Write([]string{
+			strconv.Itoa(i + 1), s.File, strconv.FormatFloat(s.Score, 'g', -1, 64),
+			strconv.Itoa(s.Family), s.Pattern, status,
+		}); err != nil {
+			return err
+		}
+	}
+	return w.Error()
+}
+
+// seedHandoverConstraints appends a rim_gap floor to every internal air gap of
+// the document, so the DLS keeps the mechanical clearance the seed's shape needs
+// at every position. It is idempotent: an air gap that already carries the
+// constraint is left alone.
+func seedHandoverConstraints(input *types.Input, floor float64) {
+	if input.Optimization == nil || len(input.Configs) == 0 {
+		return
+	}
+	oc := input.Optimization
+	existing := make(map[int]bool)
+	for _, c := range oc.Constraints {
+		if c.Measure == types.MeasureRimGap {
+			existing[c.Surface] = true
+		}
+	}
+	// Every config shares one prescription, so the air gaps of config 0 are the
+	// air gaps of the document; the constraint is global and is evaluated per
+	// position by surface id. The physical stop is a plane, not an element: it
+	// has no rim to keep clear.
+	stop := 0
+	if input.Chief != nil {
+		stop = input.Chief.StopSurface
+	}
+	for i := 0; i+1 < len(input.Configs[0].Surfaces); i++ {
+		s := input.Configs[0].Surfaces[i]
+		if !s.Material.IsAir() || input.Configs[0].Surfaces[i+1].Material.IsAir() || s.ID == stop {
+			continue
+		}
+		if existing[s.ID] {
+			continue
+		}
+		oc.Constraints = append(oc.Constraints, types.ConstraintOperand{
+			Kind:    types.ConstraintInequalityLower,
+			Measure: types.MeasureRimGap,
+			Surface: s.ID,
+			Lower:   floor,
+			Weight:  1,
+			Active:  true,
+		})
+		existing[s.ID] = true
+	}
+}

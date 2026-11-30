@@ -243,6 +243,7 @@ var seedKeyTree = map[string]any{
 		"allow_single": nil, "whitening": nil, "fingerprint": nil, "max_points": nil,
 	},
 	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil},
+	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
 	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
 }
@@ -373,7 +374,7 @@ func runSeedCommand(data []byte) {
 	case "sweep":
 		runSeedSweep(data, args[1:])
 	case "select":
-		errExitf("Error: seed select is not implemented yet (see docs/seed-redesign.md)")
+		runSeedSelect(args[1:])
 	default:
 		seedUsage()
 		os.Exit(2)
@@ -1715,13 +1716,19 @@ func (c *seedContext) fingerprintVector(powers []float64, geo map[string][]types
 	}
 	out := make([]float64, 0, len(powers)+8)
 	out = append(out, powers...)
-	for i := 0; i+1 < len(s); i++ {
-		// An internal air gap sits before a glass surface; the object-side air
-		// and the back focus are not part of the zoom's airspace signature.
-		if !s[i].Material.IsAir() || s[i+1].Material.IsAir() {
+	out = append(out, internalAirGaps(s)...)
+	return out
+}
+
+// internalAirGaps lists the airspaces between elements: the object-side air and
+// the back focus are not part of a zoom's airspace signature.
+func internalAirGaps(surfaces []types.Surface) []float64 {
+	var out []float64
+	for i := 0; i+1 < len(surfaces); i++ {
+		if !surfaces[i].Material.IsAir() || surfaces[i+1].Material.IsAir() {
 			continue
 		}
-		out = append(out, s[i].Thickness)
+		out = append(out, surfaces[i].Thickness)
 	}
 	return out
 }
@@ -2213,8 +2220,12 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 			})
 		}
 		m.Track = append(m.Track, types.SeedMetric{Config: cfg.ID, Value: pr.TotalTrack})
-		if cfg.ID == ctx.wideConfig && len(m.ElementPowers) == 0 {
-			m.ElementPowers = paraxial.ElementPowers(surfaces, ctx.wavelength, ctx.gc)
+		if cfg.ID == ctx.wideConfig {
+			if len(m.ElementPowers) == 0 {
+				m.ElementPowers = paraxial.ElementPowers(surfaces, ctx.wavelength, ctx.gc)
+			}
+			// The gaps are what a zoom's fingerprint adds to the powers.
+			m.WideGaps = internalAirGaps(surfaces)
 		}
 	}
 	if saveStem != "" {

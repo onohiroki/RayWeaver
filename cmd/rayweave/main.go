@@ -259,11 +259,14 @@ func main() {
 		}
 	}
 
+	// The commands that do not consume a pipeline document from stdin.
+	noStdin := subcommand == "query" ||
+		(subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select")
 	data, err := readStdin()
 	if err != nil {
 		// `query` can evaluate literal expressions / bindings without any
-		// document, so an interactive terminal is not an error for it.
-		if subcommand != "query" {
+		// document, and `seed select` reads a campaign directory instead.
+		if !noStdin {
 			errExitf("Error reading stdin: %v", err)
 		}
 		data = nil

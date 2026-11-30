@@ -229,3 +229,26 @@ func seedResumeBool(input *types.Input, o *Options) {
 	}
 	sc.Sweep.Resume = &v
 }
+
+// SeedSelect is the flag surface of `rayweave seed select`, which reads a
+// campaign directory and writes the handover document.
+var SeedSelect = Spec{Command: "seed-select", Flags: []Flag{
+	{Name: "dir", Kind: String, Role: RoleSelector,
+		Help: "campaign directory (result-cN.yaml and the saved seeds)"},
+	{Name: "out", Kind: String, Role: RoleOutput,
+		Help: "directory for the selected seeds and selection.csv (default DIR/selected)"},
+	{Name: "n", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.select.n",
+		Help: "starts to select (default 300)"},
+	{Name: "max-score", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.select.max_score",
+		Help: "drop seeds above this score before the family round-robin (0 = no cap)"},
+	{Name: "fingerprint", Kind: String, Role: RoleSetting, YAML: "optimization.seed.cluster.fingerprint",
+		Help: "clustering vector: \"\" (element powers) or wide_powers+gaps (needs the campaign's wide_gaps)"},
+	{Name: "confirm", Kind: String, Role: RoleSetting, YAML: "optimization.seed.select.confirm",
+		Help: "run chief --all-configs on each start: keep (default, verified) or drop the failures"},
+	{Name: "min-cluster", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.cluster.min_size",
+		Help: "smallest family (default: max(5, 2% of the candidates))"},
+	{Name: "verbose", Kind: Bool, Role: RoleAction,
+		Help: "print the family and selection summary to stderr"},
+	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
+		Help: "AGF glass catalog directory"},
+}}

@@ -329,14 +329,59 @@ seed_sweep_result:
   files: [result-c1.yaml, result-c2.yaml, ...]
 ```
 
-## `seed select` (specified, not implemented)
+## `seed select`
 
-`select` reads a campaign directory, clusters **globally** (the power pattern
-first, then HDBSCAN inside each group), drops the seeds above a score cap, runs
-the `chief` confirmation, and emits a handover document: the rank-1 seed, the
-full variable set, `rim_gap >= 0.2` constraints and no `cam`/`cam_solve`. The
-`seed_selection_result.seeds[]` list is what `escape` / `pso` consume for
-multi-start. The contract is in [seed-redesign.md](seed-redesign.md).
+A campaign's per-chunk clustering overcounts families (the same form found in
+ten chunks is ten families) and cannot choose globally. `select` reads the
+campaign and decides once:
+
+```sh
+rayweave seed select --dir campaign --n 300 --max-score 5000 \
+    --confirm drop > handover.yaml
+```
+
+- It reads every `result-cN.yaml` in chunk order, takes the kept candidates
+  (their scores, element powers, wide gaps and patterns) and resolves each saved
+  file against the campaign directory.
+- `--max-score` drops the seeds above the cap before the family round-robin.
+- The **global family pass** is the seed's own rule applied once: the power
+  pattern (with the stop's `S`) groups the candidates and HDBSCAN splits each
+  group. `--fingerprint wide_powers+gaps` clusters on the air gaps as well; it
+  needs the campaign to carry `seed_result.candidates[].wide_gaps`, which this
+  revision records (an older campaign has to select on powers).
+- `--confirm` runs the chief solver over every active config of each start, which
+  is what `chief --all-configs` reports as an error. `keep` (default) records a
+  failure in `selection.csv` and keeps the start; `drop` drops it and takes the
+  next start in family order.
+- The selected files and `selection.csv` (`rank,file,score,family,pattern,chief`)
+  go to `--out` (default `DIR/selected`).
+
+stdout is the **handover document**: the rank-1 seed's prescription with
+
+- a `rim_gap >= 0.2` constraint (`inequality_lower`) on every internal air gap
+  (the stop plane is excluded — it has no rim), appended to
+  `optimization.constraints` and applied to every position by surface id;
+- the EFL constraints as they are;
+- no `cam:` / `cam_solve` (the long positions' gaps are variables, see above);
+- `seed_selection_result`:
+
+```yaml
+seed_selection_result:
+  count: 300
+  fingerprint: wide_powers+gaps
+  max_score: 5000
+  seeds:
+    - file: c838-s0.yaml
+      score: 59.27
+      family: 21
+      pattern: --S++++-+
+      variables:                 # the same shape as global_result.minima[].variables
+        - {name: r1, param: curvature, after: -0.0110}
+        - {name: t_a2, config: tele, surf: 2, param: thickness, after: 11.90}
+```
+
+`escape` and `pso` consume that list for multi-start (still specified in
+[seed-redesign.md](seed-redesign.md)).
 
 ## Determinism
 

@@ -1644,11 +1644,27 @@ after the chunk in flight, and a chunk whose result file is non-empty is skipped
   --scramble N           first chunk's digital shift (default 1)
   --device MODE --workers N --verbose --log FILE --glass-dir DIR
 
-Usage: rayweave seed select <campaign directory>
+Usage: rayweave seed select --dir DIR [options]
 
-Not implemented yet; docs/seed-redesign.md specifies it (global families, a
-score cap, a chief confirmation, and a handover document that escape/pso read
-for multi-start).
+Reads a sweep's campaign directory (result-cN.yaml and the saved seeds),
+clusters every kept seed globally (the power pattern first, HDBSCAN inside each
+group), and writes the starts the next stage consumes: the selected seed files
+and selection.csv under --out, and a handover document on stdout (the rank-1
+prescription with rim_gap >= 0.2 constraints, no cam, and a
+seed_selection_result.seeds[] list that escape/pso read for multi-start).
+
+  --dir DIR              campaign directory (required)
+  --out DIR              selected seeds and selection.csv (default DIR/selected)
+  --n N                  starts to select (default 300)
+  --max-score F          drop seeds above this score before the family
+                         round-robin (0 = no cap)
+  --fingerprint NAME     clustering vector: "" (element powers) or
+                         wide_powers+gaps (needs the campaign's wide_gaps)
+  --confirm keep|drop    run chief --all-configs on each start and keep the
+                         failures (default) or drop them and fill the quota
+  --min-cluster N        smallest family (default: max(5, 2% of candidates))
+  --verbose              print the family and selection summary to stderr
+  --glass-dir DIR        AGF glass catalog directory
 `)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml

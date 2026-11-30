@@ -3182,6 +3182,7 @@ type Output struct {
 	ZoomSummary      *ZoomSummary            `yaml:"zoom_summary,omitempty"`
 	SeedResult       *SeedResult             `yaml:"seed_result,omitempty"`
 	SeedSweepResult  *SeedSweepResult        `yaml:"seed_sweep_result,omitempty"`
+	SeedSelection    *SeedSelectionResult    `yaml:"seed_selection_result,omitempty"`
 	CamResult        *CamResult              `yaml:"cam_result,omitempty"`
 	AsphereResult    *AsphereCandidateResult `yaml:"asphere_candidate_result,omitempty"`
 	PsfResults       []PSFResult             `yaml:"psf_results,omitempty"`

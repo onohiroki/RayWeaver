@@ -71,6 +71,7 @@ func TestSeedCurrentKeysAccepted(t *testing.T) {
     device: {mode: auto, allow_software: false, adapter: ""}
     workers: 10
     sweep: {chunks: 2, hours: 0, out: run, resume: true}
+    select: {n: 300, max_score: 5000, confirm: keep}
     output: {save: seed, log: run.jsonl, cpuprofile: "", memprofile: ""}
 `
 	if err := validateSeedKeys([]byte(doc)); err != nil {
