@@ -169,6 +169,8 @@ func main() {
 	optEscapeMemProfile := ""
 	optEscapeGorProfile := ""
 	optEscapeGOGC := 0
+	optEscapeSeedLimit := 0
+	optEscapeNoSeeds := false
 	if subcommand == "escape" {
 		if len(args) >= 2 && args[1] == "extract" {
 			escapeExtractMode = true
@@ -195,6 +197,8 @@ func main() {
 			optEscapeMemLimit = o.String("mem-limit")
 			optEscapePhases.cleanDLS = o.String("clean-dls")
 			optEscapePhases.cleanDLSSet = o.Set("clean-dls")
+			optEscapeSeedLimit = o.Int("seeds")
+			optEscapeNoSeeds = o.Bool("no-seeds")
 			args = append([]string{"escape"}, fs.Args()...)
 		}
 	}
@@ -218,6 +222,8 @@ func main() {
 	optPSOMemProfile := ""
 	optPSOGorProfile := ""
 	optPSOGOGC := 0
+	optPSOSeedLimit := 0
+	optPSONoSeeds := false
 	if subcommand == "pso" {
 		if len(args) >= 2 && args[1] == "extract" {
 			psoExtractMode = true
@@ -247,6 +253,8 @@ func main() {
 			optPSOMemLimit = o.String("mem-limit")
 			optPSOPhases.cleanDLS = o.String("clean-dls")
 			optPSOPhases.cleanDLSSet = o.Set("clean-dls")
+			optPSOSeedLimit = o.Int("seeds")
+			optPSONoSeeds = o.Bool("no-seeds")
 			args = append([]string{"pso"}, fs.Args()...)
 		}
 	}
@@ -305,7 +313,7 @@ func main() {
 		} else {
 			applyGCPercent(optEscapeGOGC)
 			stop := startCPUProfile(optEscapeCPUProfile)
-			runEscape(data, optEscapeGlassDir, optEscapeVerbose, optEscapeLogFile, optEscapeSaveFile, optEscapePowerSolve, optEscapePowerSolveSurfaces, optEscapeGlassVariables, optEscapeKeepInfeasible, optEscapeDebug, nil)
+			runEscape(data, optEscapeGlassDir, optEscapeVerbose, optEscapeLogFile, optEscapeSaveFile, optEscapePowerSolve, optEscapePowerSolveSurfaces, optEscapeGlassVariables, optEscapeKeepInfeasible, optEscapeDebug, optEscapeSeedLimit, optEscapeNoSeeds, nil)
 			stop()
 			writeMemGorProfiles(optEscapeMemProfile, optEscapeGorProfile)
 		}
@@ -315,7 +323,7 @@ func main() {
 		} else {
 			applyGCPercent(optPSOGOGC)
 			stop := startCPUProfile(optPSOCPUProfile)
-			runPSO(data, optPSOGlassDir, optPSOVerbose, optPSOLogFile, optPSOSaveFile, optPSOPowerSolve, optPSOPowerSolveSurfaces, optPSOGlassVariables, optPSOKeepInfeasible, optPSOSwarmSize, optPSOIterations, optPSOConstraintPenalty, optPSOGbest)
+			runPSO(data, optPSOGlassDir, optPSOVerbose, optPSOLogFile, optPSOSaveFile, optPSOPowerSolve, optPSOPowerSolveSurfaces, optPSOGlassVariables, optPSOKeepInfeasible, optPSOSwarmSize, optPSOIterations, optPSOConstraintPenalty, optPSOGbest, optPSOSeedLimit, optPSONoSeeds)
 			stop()
 			writeMemGorProfiles(optPSOMemProfile, optPSOGorProfile)
 		}

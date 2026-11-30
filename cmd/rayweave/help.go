@@ -520,6 +520,10 @@ Options:
   --memprofile FILE  write a heap profile (pprof) to FILE at exit
   --gorprofile FILE  write a goroutine profile to FILE at exit
   --gogc N           GC target percentage (0 = 400 for compute commands)
+  --seeds N          start the workers from the first N seed_selection_result
+                     starts of a ` + "`seed select`" + ` handover (0 = all)
+  --no-seeds         ignore seed_selection_result and start from the document's
+                     single vector
 
 A SIGINT/SIGTERM stops the search in three stages: the first signal waits for
 the current DLS run to finish (everything saved, interrupted: true, exit 0); the
@@ -638,6 +642,10 @@ Options:
   --memprofile FILE  write a heap profile (pprof) to FILE at exit
   --gorprofile FILE  write a goroutine profile to FILE at exit
   --gogc N           GC target percentage (0 = 400 for compute commands)
+  --seeds N          start each swarm around the first N seed_selection_result
+                     starts of a ` + "`seed select`" + ` handover (0 = all)
+  --no-seeds         ignore seed_selection_result and start from the document's
+                     single vector
 
 Sub-commands:
   pso (default)       run the PSO global optimisation loop

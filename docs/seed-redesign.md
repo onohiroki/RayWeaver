@@ -5,7 +5,7 @@ sub-command split (`run` / `sweep` / `select`), the grouped schema with the
 legacy-key errors, the enforced wide-first/cam document rules, the `S` marker in
 the family pattern, the save path (long-position gaps as variables, split wide
 gaps, `cam_solve` off, the physical stop), and `select` with the handover
-document. Not implemented: the multi-start consumers (`escape` / `pso` reading
+document, and the multi-start consumers (`escape` / `pso` reading
 `seed_selection_result`).
 
 Two implementation notes that differ from the text below:

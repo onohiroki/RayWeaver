@@ -709,6 +709,35 @@ the completion writes it. A force-quit run also loses the completion block, so
 `optimization.escape.stream` / `.clean_dls` only when the flag is actually
 given, so an unset flag never overrides the input YAML.
 
+## Multi-start from a seed handover
+
+`rayweave seed select` writes a handover document whose
+`seed_selection_result.seeds[]` lists the starts it chose (the same shape as
+`global_result.minima[].variables`). Piping that document into `escape` makes
+the workers begin at different points instead of every one of them at the
+document's single vector:
+
+```sh
+rayweave seed select --dir campaign --n 300 > handover.yaml
+rayweave escape < handover.yaml > escape-result.yaml
+```
+
+- Worker `w` starts at `seeds[w mod N]` (plus `initial_perturb` for `w > 0`).
+- The seeds beyond the worker count are handed to the workers one per cycle, in
+  order, so all N starts are visited instead of only the first `workers`.
+  After a cycle with no seed left the worker continues from its own best point
+  as usual.
+- `--seeds N` uses only the first N starts; `--no-seeds` ignores the list and
+  reproduces the single-start behaviour.
+- Every start is checked against the document's own variable definitions: an
+  unknown name, a different `param` or `surf`, or a value outside its box is an
+  error naming the start and the variable. A start that silently did not apply
+  would look like a multi-start run that found nothing new.
+
+The handover document carries `rim_gap >= 0.2` constraints on every internal air
+gap and no `cam:`/`cam_solve`, so the escape's merit keeps the mechanical
+clearance the seed's shape needs at every position.
+
 ## Examples
 
 ```sh

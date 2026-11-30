@@ -29,7 +29,7 @@ import (
 // saveBase1.yaml, ... (see escapeFileSaver). SIGINT/SIGTERM stops the search
 // in three escalating stages (graceful cycle boundary → mid-DLS interrupt →
 // force quit), each producing interrupted: true and exit 0 except the last.
-func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, debug bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, debug bool, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	input := parseYAML[types.Input](data)
 	setReferenceWavelength(input.Chief)
 	if input.Optimization != nil && input.Optimization.BackFocusSolve != nil {
@@ -65,7 +65,7 @@ func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveB
 		errExitf("Error: %v", err)
 	}
 
-	runEscapeCore(input, gc, progress, saveBase, keepInfeasible, debug, "escape", newExplorer)
+	runEscapeCore(input, gc, progress, saveBase, keepInfeasible, debug, "escape", parseSeedSelection(data), seedLimit, noSeeds, newExplorer)
 }
 
 // globalSettings is the resolved configuration of one global-search run. It
@@ -106,7 +106,7 @@ func resolveGlobalSettings(input *types.Input, command string) globalSettings {
 // already-parsed input (so callers like runPSO can modify it first) plus the
 // loaded glass catalog, and handles progress logging, signal handling, single/
 // multi-config dispatch, output, and result validation.
-func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progress, saveBase string, keepInfeasible bool, debug bool, command string, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progress, saveBase string, keepInfeasible bool, debug bool, command string, sel *types.SeedSelectionResult, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	// Apply the Go soft memory limit (CLI --mem-limit wins over
 	// optimization.mem_limit_mb); the effective value is written back.
 	applyMemLimit(&input, optEscapeMemLimit)
@@ -204,10 +204,10 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 	}
 
 	if isMultiConfig && len(input.Configs) > 1 {
-		runEscapeMulti(input, gc, settings, progress, dlsLogger, saveBase, ctx, hardStop, gctx, keepInfeasible, debug, command, newExplorer)
+		runEscapeMulti(input, gc, settings, progress, dlsLogger, saveBase, ctx, hardStop, gctx, keepInfeasible, debug, command, sel, seedLimit, noSeeds, newExplorer)
 		return
 	}
-	runEscapeSingle(input, gc, settings, progress, dlsLogger, saveBase, ctx, hardStop, gctx, keepInfeasible, debug, command, newExplorer)
+	runEscapeSingle(input, gc, settings, progress, dlsLogger, saveBase, ctx, hardStop, gctx, keepInfeasible, debug, command, sel, seedLimit, noSeeds, newExplorer)
 }
 
 // glassPhaseCtx carries the power-preserving glass-phase configuration through
@@ -523,7 +523,7 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 	}
 }
 
-func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettings, progress *escape.Progress, dlsLogger dls.Logger, saveBase string, ctx context.Context, hardStop <-chan struct{}, gctx glassPhaseCtx, keepInfeasible bool, debug bool, command string, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettings, progress *escape.Progress, dlsLogger dls.Logger, saveBase string, ctx context.Context, hardStop <-chan struct{}, gctx glassPhaseCtx, keepInfeasible bool, debug bool, command string, sel *types.SeedSelectionResult, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	var surfaces []types.Surface
 	if len(input.Configs) > 0 {
 		surfaces = input.Configs[0].Surfaces
@@ -712,6 +712,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		settings:        settings,
 		progress:        progress,
 		factory:         factory,
+		seeds:           seedStartsOrExit(sel, factory(), seedLimit, noSeeds),
 		fingerprint:     fingerprint,
 		validateFn:      validateFn,
 		ctx:             ctx,
@@ -753,7 +754,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	})
 }
 
-func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSettings, progress *escape.Progress, dlsLogger dls.Logger, saveBase string, ctx context.Context, hardStop <-chan struct{}, gctx glassPhaseCtx, keepInfeasible bool, debug bool, command string, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSettings, progress *escape.Progress, dlsLogger dls.Logger, saveBase string, ctx context.Context, hardStop <-chan struct{}, gctx glassPhaseCtx, keepInfeasible bool, debug bool, command string, sel *types.SeedSelectionResult, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	configs := buildConfigInputs(input, gc)
 	if len(configs) == 0 {
 		errExitf("Error: no active configs found")
@@ -933,6 +934,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 		settings:        settings,
 		progress:        progress,
 		factory:         factory,
+		seeds:           seedStartsOrExit(sel, factory(), seedLimit, noSeeds),
 		fingerprint:     fingerprint,
 		validateFn:      validateFn,
 		ctx:             ctx,

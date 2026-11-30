@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/types"
@@ -166,5 +167,41 @@ func TestSeedSelectMaxScore(t *testing.T) {
 		if s.Score > 1000 {
 			t.Fatalf("seed %s score %v is above the cap", s.File, s.Score)
 		}
+	}
+}
+
+// TestSeedSelectionFeedsMultiStart closes the loop: the select handover parses
+// as a pipeline document, escape's reader finds its starts, and they map onto
+// the document's own variable vector.
+func TestSeedSelectionFeedsMultiStart(t *testing.T) {
+	_, out := seedSelectCampaign(t)
+	data, err := yaml.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel := parseSeedSelection(data)
+	if sel == nil || len(sel.Seeds) != 4 {
+		t.Fatalf("parsed %d starts, want 4", len(sel.Seeds))
+	}
+	gc, _ := openGlass(&out.Input, "")
+	model, err := seedDocumentModel(&out.Input, gc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	starts, err := resolveSeedStarts(sel, model, 2, false)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if len(starts) != 2 {
+		t.Fatalf("--seeds 2 gave %d starts", len(starts))
+	}
+	if len(starts[0]) != len(model.InitialState()) {
+		t.Fatalf("start length %d, want %d", len(starts[0]), len(model.InitialState()))
+	}
+	if reflect.DeepEqual(starts[0], starts[1]) {
+		t.Fatal("the two starts are identical")
+	}
+	if got, err := resolveSeedStarts(sel, model, 0, true); err != nil || got != nil {
+		t.Fatalf("--no-seeds: %v %v", got, err)
 	}
 }

@@ -39,6 +39,9 @@ type escapeTail struct {
 	buildMinimum    func(position, storeIdx int, p escape.Point) types.GlobalMinimum
 	buildInfeasible func(position int, p escape.Point) types.GlobalMinimum
 	applyBest       func(input *types.Input, res escape.Result)
+	// seeds are the multi-start points in the model's variable order (nil keeps
+	// the document's single start).
+	seeds [][]float64
 }
 
 // runEscapeTail runs the search and writes the pipeline document.
@@ -78,6 +81,7 @@ func runEscapeTail(t escapeTail) {
 		Debug:       t.debug,
 		NewPhaseLog: newPhaseLogIfDebug(progress, t.debug),
 		NewExplorer: t.newExplorer,
+		Seeds:       t.seeds,
 	})
 	progress.Event("done", map[string]any{
 		"workers":      res.Workers,

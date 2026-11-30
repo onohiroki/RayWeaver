@@ -14,6 +14,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/cluster"
+	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/seed"
@@ -376,6 +377,17 @@ func seedConfirmStart(input *types.Input, gc *glass.Catalog) error {
 // seedDocumentVector is the variable vector the document itself describes:
 // every variable's current value, in the optimizer's order.
 func seedDocumentVector(input *types.Input, gc *glass.Catalog) ([]float64, error) {
+	model, err := seedDocumentModel(input, gc)
+	if err != nil {
+		return nil, err
+	}
+	return model.InitialState(), nil
+}
+
+// seedDocumentModel builds the optimizer a document describes, without running
+// it: the variable order and the values are all the handover and the selection
+// need.
+func seedDocumentModel(input *types.Input, gc *glass.Catalog) (dls.Model, error) {
 	if input.Optimization == nil {
 		return nil, fmt.Errorf("no optimization section")
 	}
@@ -389,11 +401,10 @@ func seedDocumentVector(input *types.Input, gc *glass.Catalog) ([]float64, error
 		shared, local = seedVariables(*input, configs)
 	}
 	tuning := resolveDLSTuning(oc, false)
-	opt := optimize.NewMultiOptimizer(configs, shared, local, oc.VariableLinks, gc,
+	return optimize.NewMultiOptimizer(configs, shared, local, oc.VariableLinks, gc,
 		tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.apertureMargin,
 		tuning.numRays, oc.MuConMax, 2, nil, nil, 0, 0, false, false,
-		oc.AdaptiveDamping, oc.RegionActive)
-	return opt.InitialState(), nil
+		oc.AdaptiveDamping, oc.RegionActive), nil
 }
 
 // seedStartStates renders the vector as the state list escape / pso consume.

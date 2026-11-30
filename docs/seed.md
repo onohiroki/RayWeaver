@@ -380,8 +380,10 @@ seed_selection_result:
         - {name: t_a2, config: tele, surf: 2, param: thickness, after: 11.90}
 ```
 
-`escape` and `pso` consume that list for multi-start (still specified in
-[seed-redesign.md](seed-redesign.md)).
+`escape` and `pso` consume that list for multi-start: worker `w` begins at
+`seeds[w mod N]`, the surplus seeds are handed out one per cycle, `--seeds N`
+takes the first N and `--no-seeds` ignores the list
+([escape.md](escape.md#multi-start-from-a-seed-handover)).
 
 ## Determinism
 
