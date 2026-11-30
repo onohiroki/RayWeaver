@@ -788,6 +788,10 @@ const (
 	MeasureBeamClearance         ConstraintMeasure = "beam_clearance"
 	MeasureVignettingFactor      ConstraintMeasure = "vignetting_factor"
 	MeasureBeamDiameter          ConstraintMeasure = "beam_diameter"
+	// MeasureRimGap is the axial air clearance between two adjacent surfaces at
+	// the shared clear-aperture rim (min of the two diameters), so a zoom whose
+	// positions share one element cannot put two rims through each other.
+	MeasureRimGap ConstraintMeasure = "rim_gap"
 )
 
 type ConstraintOperand struct {
@@ -2497,8 +2501,14 @@ type ZoomConfigSummary struct {
 	ImagePlaneZ float64 `yaml:"image_plane_z,omitempty"`
 	// Color is the config's paraxial colour summary (axial colour, secondary
 	// spectrum and weighted white EFL/BFL) when it declares wavelengths.
-	Color  *ParaxialColor     `yaml:"color,omitempty"`
-	Fields []ZoomFieldSummary `yaml:"fields,omitempty"`
+	Color *ParaxialColor `yaml:"color,omitempty"`
+	// MinRimGap is the tightest axial air clearance between adjacent elements at
+	// their shared clear-aperture rim (mm), and MinRimGapSurface the pair's front
+	// surface. It is the mechanical gap a barrel has to leave; a zoom whose
+	// positions share one element needs it to stay positive at every position.
+	MinRimGap        float64            `yaml:"min_rim_gap,omitempty"`
+	MinRimGapSurface int                `yaml:"min_rim_gap_surface,omitempty"`
+	Fields           []ZoomFieldSummary `yaml:"fields,omitempty"`
 }
 
 // ZoomSummary is the report emitted by the `zoom` subcommand: one row per

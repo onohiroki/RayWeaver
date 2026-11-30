@@ -57,6 +57,12 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 		return evaluateBeamClearance(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd)
 	case types.MeasureVignettingFactor:
 		return evaluateVignettingFactor(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, numRays, apertureMargin, epd)
+	case types.MeasureRimGap:
+		backID := op.BackSurface
+		if backID == 0 {
+			backID = nextSurfaceID(surfaces, op.Surface)
+		}
+		return evaluateRimGap(surfaces, op.Surface, backID)
 	case types.MeasureBeamDiameter:
 		return evaluateBeamDiameter(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd)
 	default:
@@ -395,6 +401,57 @@ func prescribedPupilRadius(surfaces []types.Surface, gc *glass.Catalog, stopSurf
 		return r
 	}
 	return 0
+}
+
+// evaluateRimGap returns the axial clearance between two adjacent surfaces at
+// their shared clear-aperture rim:
+//
+//	t_front + sag(back, r) − sag(front, r),   r = min(d_front, d_back) / 2
+//
+// It is the mechanical air gap a barrel has to leave between two elements; the
+// vertex-to-vertex thickness says nothing about it when the surfaces are
+// strongly curved. A zoom whose positions share one piece of glass needs it:
+// the wide position sizes the diameters, and the cam can bring the tele
+// position's rims together while the vertex gap stays positive.
+func evaluateRimGap(surfaces []types.Surface, frontID, backID int) float64 {
+	var front, back *types.Surface
+	for i := range surfaces {
+		if surfaces[i].ID == frontID {
+			front = &surfaces[i]
+		}
+		if surfaces[i].ID == backID {
+			back = &surfaces[i]
+		}
+	}
+	if front == nil || back == nil {
+		return 0
+	}
+	d := math.Min(front.Diameter, back.Diameter)
+	if d <= 0 {
+		// One rim undeclared: the other is the only aperture the pair has.
+		d = math.Max(front.Diameter, back.Diameter)
+	}
+	if d <= 0 {
+		return 0
+	}
+	r := d / 2
+	return front.Thickness + rimSag(back, r) - rimSag(front, r)
+}
+
+// rimSag is the axial sag at radius r, clamped to the surface's own edge: a
+// surface whose curvature radius is smaller than the rim cannot reach it, and
+// the hemisphere is the largest sag it can have there (the conservative side
+// for a clearance).
+func rimSag(s *types.Surface, r float64) float64 {
+	if s.Curvature == 0 || r <= 0 {
+		return 0
+	}
+	R := 1 / s.Curvature
+	absR := math.Abs(R)
+	if r > absR {
+		r = absR
+	}
+	return R - math.Copysign(math.Sqrt(absR*absR-r*r), R)
 }
 
 func evaluateFNumber(surfaces []types.Surface, wavelength float64, gc *glass.Catalog, stopSurface int) float64 {

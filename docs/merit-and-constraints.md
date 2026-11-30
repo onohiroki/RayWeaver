@@ -886,10 +886,23 @@ reported with a warning rather than freezing the solve.
 | `beam_clearance` | `surfaceRadius − max beam extent` at the surface for the field | `surface`, `field` |
 | `vignetting_factor` | Surviving fraction of the full prescribed pupil grid (hex lattice, no declared ellipse, margin 1.0 — the same number `zoom` reports) | `field` |
 | `beam_diameter` | `2 × max beam extent` at the surface | `surface`, `field` |
+| `rim_gap` | Axial air clearance between two adjacent surfaces at the shared rim: `thickness + sag(back) − sag(front)` at `min(diameter)/2` | `surface`, `back_surface` |
 
 For `edge_thickness`, `back_surface` may be omitted; the rear surface then
 defaults to the next surface in system order (the surface the front's thickness
 is measured to).
+
+`rim_gap` is the **mechanical air gap between two elements** and takes the same
+default rear surface. It differs from `edge_thickness` (inside one element) and
+from the vertex thickness: with strongly curved surfaces the rims meet long
+before the vertices do, which is what makes a varifocal whose positions share
+one element (and therefore one clear aperture, the widest beam any position
+needs) unbuildable. The radius is clamped to each surface's own edge (`|R|`): a
+surface whose curvature radius is smaller than the rim cannot reach it, and the
+hemisphere is the conservative sag. A pair with one undeclared diameter uses the
+other one; with neither declared the measure is 0. The usual constraint is
+`{kind: inequality_lower, measure: rim_gap, surface: i, lower: 0.2}` on every
+internal air gap of every position.
 
 `beam_clearance` and `beam_diameter` measure the same envelope the optimizer's
 beam-clipping warning does (a dense grid of the field's prescribed pupil, with
