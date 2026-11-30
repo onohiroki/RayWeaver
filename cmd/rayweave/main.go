@@ -269,7 +269,7 @@ func main() {
 
 	// The commands that do not consume a pipeline document from stdin.
 	noStdin := subcommand == "query" ||
-		(subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select")
+		(subcommand == "seed" && (len(os.Args) == 2 || (len(os.Args) > 2 && os.Args[2] == "select")))
 	data, err := readStdin()
 	if err != nil {
 		// `query` can evaluate literal expressions / bindings without any

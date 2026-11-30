@@ -95,6 +95,7 @@ optimization:
     device: {mode: auto, allow_software: false, adapter: ""}
     workers: 10
     sweep: {chunks: 0, hours: 0, out: "", resume: true}
+    select: {n: 300, max_score: 0, confirm: keep}
     output: {save: "", log: "", cpuprofile: "", memprofile: ""}
 ```
 

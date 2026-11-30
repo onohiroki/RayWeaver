@@ -388,7 +388,7 @@ func seedUsage() {
           document to stdout
   sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml and
           campaign.log under --out
-  select  cluster a sweep's seeds and write the handover document (not yet)
+  select  cluster a sweep's seeds globally and write the handover document
 `)
 }
 
@@ -2926,7 +2926,10 @@ func runSeedSweep(data []byte, args []string) {
 		deadline = time.Now().Add(time.Duration(hours * float64(time.Hour)))
 	}
 
-	logPath := filepath.Join(out, "campaign.log")
+	logPath := opts.String("log")
+	if logPath == "" {
+		logPath = filepath.Join(out, "campaign.log")
+	}
 	sum := types.SeedSweepResult{ScrambleBase: scramble}
 	best := math.Inf(1)
 	for i := 1; chunks <= 0 || i <= chunks; i++ {
