@@ -1055,6 +1055,10 @@ func (c *seedContext) pass2Surfaces(opt *optimize.Optimizer, x []float64, solved
 			return nil, stopID, "cam:" + id
 		}
 		out[id] = res.Configs[0].Surfaces
+		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			pr := paraxial.Compute(types.System{Surfaces: out[id]}, c.wavelength, c.gc, c.objectHeight, nil)
+			errOut("seed-debug: pass2 cam %s efl=%.4f bfl=%.3f", id, pr.FocalLength, pr.SecondPrincipalFocus)
+		}
 	}
 	return out, stopID, ""
 }

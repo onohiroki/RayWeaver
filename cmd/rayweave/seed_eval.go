@@ -217,7 +217,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			cand: seed.Candidate{
 				X:             x,
 				Score:         dev.score,
-				Descriptor:    desc.Powers,
+				Descriptor:    ctx.fingerprintVector(desc.Powers, geo),
 				Pattern:       desc.Pattern,
 				ThroughputMin: dev.throughput,
 				MaxSpot:       dev.maxSpot,
@@ -398,7 +398,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		cand: seed.Candidate{
 			X:             x,
 			Score:         score,
-			Descriptor:    desc.Powers,
+			Descriptor:    ctx.fingerprintVector(desc.Powers, geo),
 			Pattern:       desc.Pattern,
 			ThroughputMin: throughputMin,
 			MaxSpot:       maxSpot,

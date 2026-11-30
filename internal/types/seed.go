@@ -57,6 +57,13 @@ type SeedConfig struct {
 	// zoom can hold the end that sets its field angle strict and let the other
 	// end miss. Values are relative, like EFLTolerance.
 	EFLToleranceByConfig map[string]float64 `yaml:"efl_tolerance_by_config,omitempty"`
+	// BackFocusByConfig gates a config's paraxial back focal distance to a
+	// range in mm. A zoom whose image plane is free (cam.hold_image_plane:
+	// false) solves only the EFL, so without a range a position can "focus"
+	// inside its last element and still pass; this is the gate that keeps every
+	// position a real camera layout. The pass-first config keeps its own focus
+	// repair and is normally not listed.
+	BackFocusByConfig map[string]SeedBackFocusRange `yaml:"back_focus_by_config,omitempty"`
 	// EPDTolerance is the relative entrance-pupil-diameter error a candidate
 	// may have.
 	EPDTolerance float64 `yaml:"epd_tolerance,omitempty"`
@@ -198,6 +205,12 @@ type SeedBackFocusConfig struct {
 }
 
 // SeedClusterConfig configures HDBSCAN over the wide-config element powers.
+// SeedBackFocusRange is one config's paraxial back-focal-distance window (mm).
+type SeedBackFocusRange struct {
+	Min float64 `yaml:"min"`
+	Max float64 `yaml:"max"`
+}
+
 type SeedClusterConfig struct {
 	// Enabled turns clustering on (default true). With clustering off the
 	// candidates are ranked by score only.
@@ -221,6 +234,12 @@ type SeedClusterConfig struct {
 	// Config selects the config whose element powers form the fingerprint; the
 	// default is the wide end (smallest |EFL| target).
 	Config string `yaml:"config,omitempty"`
+	// Fingerprint selects the clustering vector: "" is the config's normalized
+	// element powers; "wide_powers+gaps" appends the wide config's internal air
+	// gaps. A zoom shares its curvatures between positions, so the element
+	// powers alone cannot separate one zoom from another — the airspaces the cam
+	// solves can.
+	Fingerprint string `yaml:"fingerprint,omitempty"`
 }
 
 // SeedResult is the `seed_result` section appended by `rayweave seed`.

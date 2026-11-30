@@ -28,7 +28,9 @@ import (
 // position, exactly as the CPU does.
 const camWGSL = `
 const MAXS: u32 = 16u;
-const CAMN: u32 = 6u;
+// CAMN caps the cam airspaces one position may move (an eight-element lens
+// has seven internal gaps and the back focus).
+const CAMN: u32 = 8u;
 
 struct Params {
     n: u32,
@@ -51,16 +53,16 @@ struct Params {
 @group(0) @binding(3) var<storage, read_write> out: array<vec4<f32>>;
 
 var<private> L: array<vec4<f32>, 24>;
-var<private> CAM: array<u32, 6>;
-var<private> T: array<f32, 6>;
-var<private> T0: array<f32, 6>;
+var<private> CAM: array<u32, 8>;
+var<private> T: array<f32, 8>;
+var<private> T0: array<f32, 8>;
 var<private> dbgLam: f32 = 0.0;
 var<private> dbgTrace: f32 = 0.0;
 var<private> dbgAlpha: f32 = 0.0;
 var<private> dbgDmax: f32 = 0.0;
 
 fn thick(k: u32) -> f32 {
-    for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+    for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
         if (CAM[j] == k) {
             return T[j];
         }
@@ -139,7 +141,7 @@ fn residuals() -> vec2<f32> {
 fn objective(r: vec2<f32>) -> f32 {
     var sum = r.x * r.x + r.y * r.y;
     if (P.lambda != 0.0) {
-        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+        for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
             let d = T[j] - T0[j];
             sum = sum + P.lambda * P.lambda * d * d;
         }
@@ -147,20 +149,23 @@ fn objective(r: vec2<f32>) -> f32 {
     return sum;
 }
 
-// solve6 is Gaussian elimination with partial pivoting on A d = b.
-fn solve6(A: ptr<function, array<f32, 36>>, b: ptr<function, array<f32, 6>>, d: ptr<function, array<f32, 6>>) -> bool {
-    var M: array<f32, 42>;
-    for (var a: u32 = 0u; a < 6u; a = a + 1u) {
-        for (var c: u32 = 0u; c < 6u; c = c + 1u) {
-            M[a * 7u + c] = (*A)[a * 6u + c];
+// solveN is Gaussian elimination with partial pivoting on A d = b, for the
+// position's airspace count n = P.camN <= CAMN (row stride CAMN+1 in the
+// augmented matrix).
+fn solveN(A: ptr<function, array<f32, 64>>, b: ptr<function, array<f32, 8>>, d: ptr<function, array<f32, 8>>) -> bool {
+    let n = P.camN;
+    var M: array<f32, 81>;
+    for (var a: u32 = 0u; a < n; a = a + 1u) {
+        for (var c: u32 = 0u; c < n; c = c + 1u) {
+            M[a * 9u + c] = (*A)[a * 8u + c];
         }
-        M[a * 7u + 6u] = (*b)[a];
+        M[a * 9u + n] = (*b)[a];
     }
-    for (var col: u32 = 0u; col < 6u; col = col + 1u) {
+    for (var col: u32 = 0u; col < n; col = col + 1u) {
         var piv = col;
-        var best = abs(M[col * 7u + col]);
-        for (var r: u32 = col + 1u; r < 6u; r = r + 1u) {
-            let v = abs(M[r * 7u + col]);
+        var best = abs(M[col * 9u + col]);
+        for (var r: u32 = col + 1u; r < n; r = r + 1u) {
+            let v = abs(M[r * 9u + col]);
             if (v > best) {
                 best = v;
                 piv = r;
@@ -170,29 +175,29 @@ fn solve6(A: ptr<function, array<f32, 36>>, b: ptr<function, array<f32, 6>>, d: 
             return false;
         }
         if (piv != col) {
-            for (var c: u32 = 0u; c < 7u; c = c + 1u) {
-                let tmp = M[col * 7u + c];
-                M[col * 7u + c] = M[piv * 7u + c];
-                M[piv * 7u + c] = tmp;
+            for (var c: u32 = 0u; c <= n; c = c + 1u) {
+                let tmp = M[col * 9u + c];
+                M[col * 9u + c] = M[piv * 9u + c];
+                M[piv * 9u + c] = tmp;
             }
         }
-        let diag = M[col * 7u + col];
-        for (var r: u32 = col + 1u; r < 6u; r = r + 1u) {
-            let f = M[r * 7u + col] / diag;
+        let diag = M[col * 9u + col];
+        for (var r: u32 = col + 1u; r < n; r = r + 1u) {
+            let f = M[r * 9u + col] / diag;
             if (f == 0.0) {
                 continue;
             }
-            for (var c: u32 = col; c < 7u; c = c + 1u) {
-                M[r * 7u + c] = M[r * 7u + c] - f * M[col * 7u + c];
+            for (var c: u32 = col; c <= n; c = c + 1u) {
+                M[r * 9u + c] = M[r * 9u + c] - f * M[col * 9u + c];
             }
         }
     }
-    for (var i: i32 = 5; i >= 0; i = i - 1) {
-        var sum = M[u32(i) * 7u + 6u];
-        for (var c: u32 = u32(i) + 1u; c < 6u; c = c + 1u) {
-            sum = sum - M[u32(i) * 7u + c] * (*d)[c];
+    for (var i: i32 = i32(n) - 1; i >= 0; i = i - 1) {
+        var sum = M[u32(i) * 9u + n];
+        for (var c: u32 = u32(i) + 1u; c < n; c = c + 1u) {
+            sum = sum - M[u32(i) * 9u + c] * (*d)[c];
         }
-        (*d)[u32(i)] = sum / M[u32(i) * 7u + u32(i)];
+        (*d)[u32(i)] = sum / M[u32(i) * 9u + u32(i)];
     }
     return true;
 }
@@ -206,7 +211,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var k: u32 = 0u; k < P.s; k = k + 1u) {
         L[k] = surf[i * P.s + k];
     }
-    for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+    for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
         CAM[j] = camIdx[j];
         var t = L[CAM[j]].y;
         // The kernel never reports an airspace outside the bounds, so the
@@ -236,9 +241,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         iters = f32(it + 1u);
 
-        // Finite-difference Jacobian: 2 rows, 6 columns.
-        var J: array<f32, 12>;
-        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+        // Finite-difference Jacobian: 2 rows, P.camN columns.
+        var J: array<f32, 16>;
+        for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
             var h = P.h;
             var oneSided = false;
             if (P.minAir > 0.0 && T[j] - h < P.minAir) {
@@ -259,7 +264,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             T[j] = saved;
             let den = select(2.0 * h, h, oneSided);
             J[j] = (rp.x - rm.x) / den;
-            J[6u + j] = (rp.y - rm.y) / den;
+            J[8u + j] = (rp.y - rm.y) / den;
         }
 
         // Normal equations (J^T J + lambda^2 I) d = -(J^T r + lambda^2 (t - t0)),
@@ -271,46 +276,46 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // different step than the CPU's f64, so a trace-scaled diagonal term
         // (1e-6) keeps the solve well posed without biasing the residual — with
         // it the kernel converges on every layout the CPU solver does.
-        var A: array<f32, 36>;
-        var b: array<f32, 6>;
+        var A: array<f32, 64>;
+        var b: array<f32, 8>;
         var trace: f32 = 0.0;
-        for (var a: u32 = 0u; a < CAMN; a = a + 1u) {
-            for (var c: u32 = 0u; c < CAMN; c = c + 1u) {
-                A[a * 6u + c] = J[a] * J[c] + J[6u + a] * J[6u + c];
+        for (var a: u32 = 0u; a < P.camN; a = a + 1u) {
+            for (var c: u32 = 0u; c < P.camN; c = c + 1u) {
+                A[a * 8u + c] = J[a] * J[c] + J[8u + a] * J[8u + c];
             }
-            trace = trace + A[a * 6u + a];
-            A[a * 6u + a] = A[a * 6u + a] * (1.0 + mu) + 1e-6 * trace / 6.0;
-            b[a] = -(J[a] * r.x + J[6u + a] * r.y);
+            trace = trace + A[a * 8u + a];
+            A[a * 8u + a] = A[a * 8u + a] * (1.0 + mu) + 1e-6 * trace / f32(P.camN);
+            b[a] = -(J[a] * r.x + J[8u + a] * r.y);
         }
         // Active set: an airspace on a bound cannot move outward; hold it (its
         // row and column become the identity) and re-solve for the rest.
-        var fixed: array<bool, 6>;
+        var fixed: array<bool, 8>;
         var solved = false;
-        var d: array<f32, 6>;
+        var d: array<f32, 8>;
         for (var pass: u32 = 0u; pass < 12u; pass = pass + 1u) {
-            var Atry: array<f32, 36>;
-            var btry: array<f32, 6>;
-            for (var a: u32 = 0u; a < CAMN; a = a + 1u) {
-                for (var c: u32 = 0u; c < CAMN; c = c + 1u) {
-                    Atry[a * 6u + c] = A[a * 6u + c];
+            var Atry: array<f32, 64>;
+            var btry: array<f32, 8>;
+            for (var a: u32 = 0u; a < P.camN; a = a + 1u) {
+                for (var c: u32 = 0u; c < P.camN; c = c + 1u) {
+                    Atry[a * 8u + c] = A[a * 8u + c];
                 }
                 btry[a] = b[a];
             }
-            for (var a: u32 = 0u; a < CAMN; a = a + 1u) {
+            for (var a: u32 = 0u; a < P.camN; a = a + 1u) {
                 if (fixed[a]) {
-                    for (var c: u32 = 0u; c < CAMN; c = c + 1u) {
-                        Atry[a * 6u + c] = 0.0;
-                        Atry[c * 6u + a] = 0.0;
+                    for (var c: u32 = 0u; c < P.camN; c = c + 1u) {
+                        Atry[a * 8u + c] = 0.0;
+                        Atry[c * 8u + a] = 0.0;
                     }
-                    Atry[a * 6u + a] = 1.0;
+                    Atry[a * 8u + a] = 1.0;
                     btry[a] = 0.0;
                 }
             }
-            if (!solve6(&Atry, &btry, &d)) {
+            if (!solveN(&Atry, &btry, &d)) {
                 break;
             }
             var newly = false;
-            for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
                 if (fixed[j]) {
                     continue;
                 }
@@ -341,11 +346,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // bounds, then halve until the objective drops.
         var alpha: f32 = 1.0;
         var dmax: f32 = 0.0;
-        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+        for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
             dmax = max(dmax, abs(d[j]));
         }
         dbgDmax = dmax;
-        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+        for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
             if (d[j] == 0.0) {
                 continue;
             }
@@ -366,13 +371,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         let obj = objective(r);
         var accepted = false;
-        var base: array<f32, 6>;
-        for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+        var base: array<f32, 8>;
+        for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
             base[j] = T[j];
         }
         for (var try: u32 = 0u; try < 30u; try = try + 1u) {
-            var nt: array<f32, 6>;
-            for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            var nt: array<f32, 8>;
+            for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
                 var v = base[j] + alpha * d[j];
                 v = max(v, P.minAir);
                 let cp = capOf(j);
@@ -381,7 +386,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 nt[j] = v;
             }
-            for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
                 T[j] = nt[j];
             }
             let rn = residuals();
@@ -391,7 +396,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 accepted = true;
                 break;
             }
-            for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+            for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
                 T[j] = base[j];
             }
             alpha = alpha / 2.0;
@@ -419,7 +424,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var hitFloor: f32 = 0.0;
     var hitCeiling: f32 = 0.0;
-    for (var j: u32 = 0u; j < CAMN; j = j + 1u) {
+    for (var j: u32 = 0u; j < P.camN; j = j + 1u) {
         if (T[j] <= P.minAir + 1e-9) {
             hitFloor = 1.0;
         }
@@ -482,8 +487,12 @@ type CamResult struct {
 // meshCamMaxSurfaces is the kernel's surface cap (a fixed-size local array).
 const camMaxSurfaces = 24
 
+// camMaxAirspaces is the kernel's cap on the airspaces one position may move
+// (seven internal gaps plus the back focus on an eight-element lens).
+const camMaxAirspaces = 8
+
 // Cam solves a batch of positions on the device. Every system must carry the
-// same six cam airspaces and at most camMaxSurfaces surfaces.
+// same cam airspaces (at most camMaxAirspaces) and at most camMaxSurfaces surfaces.
 func (d *Device) Cam(systems []CamSystem, opts CamOptions) ([]CamResult, error) {
 	if d == nil || d.device == nil {
 		return nil, fmt.Errorf("cam: no GPU device (the CPU path has no kernel)")
@@ -510,8 +519,8 @@ func (d *Device) Cam(systems []CamSystem, opts CamOptions) ([]CamResult, error) 
 		return nil, fmt.Errorf("cam: %d surfaces, want 1..%d", s, camMaxSurfaces)
 	}
 	camCount := len(systems[0].Cam)
-	if camCount != 6 {
-		return nil, fmt.Errorf("cam: %d cam airspaces, want 6", camCount)
+	if camCount < 1 || camCount > camMaxAirspaces {
+		return nil, fmt.Errorf("cam: %d cam airspaces, want 1..%d", camCount, camMaxAirspaces)
 	}
 	for i := range systems {
 		if len(systems[i].Surfaces) != s || len(systems[i].Cam) != camCount {

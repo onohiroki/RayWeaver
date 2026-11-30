@@ -70,6 +70,8 @@ optimization:
     epd_tolerance: 0.05
     stop_margin: 1.0
     back_focus: {target: 0, tolerance: 0.05, kind: target}   # 0 = no BFD gate
+    back_focus_by_config:      # per-config BFD window (a zoom with a free plane)
+      tele: {min: 5, max: 100}
     paraxial_repair: {enabled: false, gap_surface: 0, iterations: 3}
     max_track: 350             # 0 disables the track gate
     min_gap: 0.05
@@ -96,6 +98,7 @@ optimization:
       allow_single_cluster: true
       whitening: true
       config: ""               # "" = the wide end (smallest |EFL|)
+      fingerprint: ""          # "" = powers; wide_powers+gaps adds the air gaps
 cam:
   surfaces: [4, 12, 14]        # the airspaces the cam repairs
   targets:
@@ -190,6 +193,14 @@ back focal distance** (`paraxial.SecondPrincipalFocus`, last surface vertex to
 the paraxial focus): `kind: target` checks `target ± tolerance·target` mm, and
 `kind: min` accepts any distance `>= target` (the mirrorless flange clearance).
 The image plane distance itself is the document's last airspace.
+
+`back_focus_by_config: {tele: {min: 5, max: 100}}` gates one config's BFD to a
+window (mm) independently of the others. A zoom whose image plane is free
+(`cam.hold_image_plane: false`) solves only the EFL, so a position can put its
+focus inside the last element and still pass the first-order gates; the window
+is what keeps every position a real camera layout. The pass-first config keeps
+its own focus repair (the image-plane airspace is set to the back focus) and is
+normally not listed. The rejection is `focus:<config>`.
 
 A prime lens has no cam, so a random draw almost never satisfies EFL, BFD and
 EPD at once. `paraxial_repair` (single active config) is the counterpart of the
@@ -293,7 +304,10 @@ cam:
 - **Pass 2** runs only for the samples that passed pass 1. It converts the
   virtual entrance pupil into a real plane stop (`stop.Materialize`, anchored in
   the named air gap), solves the cam **on that layout** for the remaining
-  configs (their airspaces are not variables), and gates and scores them. A
+  configs (their airspaces are not variables), and gates and scores them. The
+  device cam kernel solves at most six airspaces; a position that moves more is
+  cammed on the CPU in the prep batch, and the device gates then judge that
+  solved layout. A
   sample whose stop cannot be materialized is rejected (`stop:<config>`).
 - The first pass's config must **not** be a cam target: its airspaces are drawn,
   not solved. `close_curvature` defaults to the last surface that carries an
@@ -604,7 +618,9 @@ What that changes:
   later `chief` pass see the same bundle the seed scored. A surface sized this
   way is marked `auto_aperture` (the diameter is beam-derived, not a mechanical
   aperture), so `chief --clear-aperture` may re-size it and the seed's own grid
-  ignores it.
+  ignores it. A zoom's positions share one piece of glass, so each surface takes
+  the **largest beam any position needs**: one element has one clear aperture,
+  not one per position.
 
 ## Solution families
 
@@ -612,6 +628,14 @@ Two seeds are in the same family when their **wide-config element powers** are
 close. The wide config is the one with the smallest |EFL| target (the tightest
 first-order constraint); `cluster.config` overrides it, and a document without
 EFL targets falls back to the widest field, then to the first config.
+
+`cluster.fingerprint: wide_powers+gaps` appends the wide config's **internal air
+gaps** to the power vector (the default is the powers alone). A varifocal shares
+its curvatures between positions, so every position has the same element powers
+and the powers cannot separate one zoom from another; the airspace layout the
+cam solves can. Use it for a zoom whose positions differ only in their
+airspaces, and keep `whitening: true` so the millimetre gaps and the
+dimensionless powers contribute on the same scale.
 
 **The sign pattern is the first key.** The feasible set is split by the wide
 config's element-power pattern (e.g. `++--++`), and HDBSCAN runs inside each

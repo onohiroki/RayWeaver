@@ -88,13 +88,20 @@ type seedContext struct {
 	objectHeight  float64
 	pupilModel    *types.PupilModelConfig
 
-	maxTrack        float64
-	minGap          float64
-	maxGap          float64
-	minEdge         float64
-	minThroughput   float64
-	eflTol          float64
-	eflTolByConfig  map[string]float64
+	maxTrack       float64
+	minGap         float64
+	maxGap         float64
+	minEdge        float64
+	minThroughput  float64
+	eflTol         float64
+	eflTolByConfig map[string]float64
+	// bfdByConfig gates a config's back focal distance to a window (mm): a
+	// zoom with a free image plane solves only the EFL, so this is what keeps
+	// every position a real camera layout.
+	bfdByConfig map[string][2]float64
+	// fingerprintGaps appends the wide config's internal air gaps to the
+	// clustering vector.
+	fingerprintGaps bool
 	epdTol          float64
 	stopMargin      float64
 	coarseRays      int
@@ -490,6 +497,8 @@ func runSeed(data []byte) {
 		minThroughput:   sc.MinThroughput,
 		eflTol:          sc.EFLTolerance,
 		eflTolByConfig:  sc.EFLToleranceByConfig,
+		bfdByConfig:     seedBFDRanges(sc.BackFocusByConfig),
+		fingerprintGaps: sc.Cluster != nil && sc.Cluster.Fingerprint == "wide_powers+gaps",
 		epdTol:          sc.EPDTolerance,
 		stopMargin:      sc.StopMargin,
 		coarseRays:      sc.CoarseRays,
@@ -1470,6 +1479,45 @@ func (c *seedContext) eflToleranceFor(configID string) float64 {
 	return c.eflTol
 }
 
+// seedBFDRanges flattens the per-config back-focus windows for the gate.
+func seedBFDRanges(m map[string]types.SeedBackFocusRange) map[string][2]float64 {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string][2]float64, len(m))
+	for id, r := range m {
+		if r.Max > r.Min {
+			out[id] = [2]float64{r.Min, r.Max}
+		}
+	}
+	return out
+}
+
+// fingerprintVector is the descriptor the clustering sees: the wide element
+// powers, plus the wide config's internal air gaps when the fingerprint asks
+// for them. A zoom shares its curvatures between positions, so the powers alone
+// cannot separate one zoom from another; the airspace layout the cam solves can.
+func (c *seedContext) fingerprintVector(powers []float64, geo map[string][]types.Surface) []float64 {
+	if !c.fingerprintGaps || len(powers) == 0 || geo == nil {
+		return powers
+	}
+	s := geo[c.wideConfig]
+	if len(s) < 2 {
+		return powers
+	}
+	out := make([]float64, 0, len(powers)+8)
+	out = append(out, powers...)
+	for i := 0; i+1 < len(s); i++ {
+		// An internal air gap sits before a glass surface; the object-side air
+		// and the back focus are not part of the zoom's airspace signature.
+		if !s[i].Material.IsAir() || s[i+1].Material.IsAir() {
+			continue
+		}
+		out = append(out, s[i].Thickness)
+	}
+	return out
+}
+
 func (c *seedContext) stopSurfaceOf(configID string) int {
 	for i := range c.configs {
 		if c.configs[i].ID == configID {
@@ -1950,22 +1998,38 @@ func saveBeamPupil(ctx *seedContext, x []float64, stopID int) *types.PupilModelC
 	return ctx.pupilModelAt(x)
 }
 
+// sharedBeam folds the per-config beam envelopes into one keyed by surface,
+// taking the largest height any position needs.
+func sharedBeam(beam map[string]map[int]float64) map[int]float64 {
+	out := make(map[int]float64, len(beam))
+	for _, m := range beam {
+		for id, h := range m {
+			if h > out[id] {
+				out[id] = h
+			}
+		}
+	}
+	return out
+}
+
 // applySeedCandidate writes one candidate's prescription (with the cam solve
 // and the sized apertures) into the output document.
 func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
 	applySeedPupil(input, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	apertures := opt.FinalApertures(x)
-	var beam map[string]map[int]float64
+	beam := map[int]float64(nil)
 	if ctx.passFirst >= 0 {
-		beam = ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
+		// One physical element has one clear aperture: a zoom's positions share
+		// the glass, so every position gets the largest beam any of them needs.
+		beam = sharedBeam(ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID)))
 	}
 	for i := range input.Configs {
 		if s, ok := geo[input.Configs[i].ID]; ok {
 			if ctx.passFirst < 0 {
 				applyApertures(s, apertures[input.Configs[i].ID])
 			} else {
-				applyBeamDiameters(s, beam[input.Configs[i].ID], stopID)
+				applyBeamDiameters(s, beam, stopID)
 			}
 			input.Configs[i].Surfaces = s
 		}
@@ -1994,16 +2058,16 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	applySeedPupil(&clone, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	apertures := opt.FinalApertures(x)
-	var beam map[string]map[int]float64
+	beam := map[int]float64(nil)
 	if ctx.passFirst >= 0 {
-		beam = ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
+		beam = sharedBeam(ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID)))
 	}
 	for i := range clone.Configs {
 		if s, ok := geo[clone.Configs[i].ID]; ok {
 			if ctx.passFirst < 0 {
 				applyApertures(s, apertures[clone.Configs[i].ID])
 			} else {
-				applyBeamDiameters(s, beam[clone.Configs[i].ID], stopID)
+				applyBeamDiameters(s, beam, stopID)
 			}
 			clone.Configs[i].Surfaces = s
 		}

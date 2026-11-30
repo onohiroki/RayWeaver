@@ -148,6 +148,21 @@ func (c *seedContext) gateParaxial(cfgID string, pr types.ParaxialResult, virtua
 			}
 		}
 	}
+	if r, ok := c.bfdByConfig[cfgID]; ok {
+		bfd := pr.SecondPrincipalFocus
+		switch {
+		case math.IsNaN(bfd) || math.IsInf(bfd, 0):
+			set("focus:"+cfgID, 10)
+		case bfd < r[0] || bfd > r[1]:
+			// A free image plane leaves the focus to the cam's EFL solve; a
+			// position that focuses inside its last element is not a layout.
+			miss := r[0] - bfd
+			if bfd > r[1] {
+				miss = bfd - r[1]
+			}
+			set("focus:"+cfgID, ratioMiss(miss, math.Max(r[1]-r[0], 1)))
+		}
+	}
 	if t := c.epdTargets[cfgID]; t > 0 && !virtualPupil && pr.EntrancePupilDiameter > 0 {
 		if v := ratioMiss(math.Abs(pr.EntrancePupilDiameter-t), c.epdTol*t); v > 0 {
 			set("epd:"+cfgID, v)

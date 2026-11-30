@@ -380,7 +380,13 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 		}
 		// The cam is solved on the sample's own surfaces: inserting a stop
 		// shifts every index, so the cam surfaces are resolved by ID here.
-		if c.solveCam && c.target > 0 {
+		//
+		// The device kernel keeps a fixed direction set (its active-set Newton
+		// is written for a handful of airspaces), so a position that moves more
+		// than camKernelAirspaces is left to the CPU: prepareSamplePass2 has
+		// already solved it for the prep batch, and the gates below judge that
+		// layout.
+		if c.solveCam && c.target > 0 && len(c.camIDs) <= camKernelAirspaces {
 			withCam := make([]int, 0, len(in))
 			camIn := make([]seedgpu.CamSystem, 0, len(in))
 			camIdx := make([][]int, 0, len(in))
@@ -447,6 +453,11 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				errOut("seed-debug: paraxial kernel failed for %s: %v", c.id, err)
 			}
 			return verdicts
+		}
+		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			for k := 0; k < len(in) && k < 3; k++ {
+				errOut("seed-debug: par %s k=%d valid=%v efl=%.4f", c.id, k, parOut[k].Valid, parOut[k].EFL)
+			}
 		}
 		gopts := s.geo
 		gopts.PupilRadius = c.pupilR
@@ -675,6 +686,10 @@ func seedFieldDirection(field types.FieldDef, efl float64) [3]float64 {
 // the grid's edge rays outside the sized diameters, and `chief` then clips the
 // field the seed accepted (the seed itself never clips on a diameter).
 const beamRays = 256
+
+// camKernelAirspaces is how many airspaces the device cam kernel solves
+// reliably; a position that moves more is cammed on the CPU in the prep batch.
+const camKernelAirspaces = 6
 
 // beamDiameters measures the beam envelope on a finished layout: the chief grid
 // of every field is solved through the saved surfaces and traced without an
