@@ -24,16 +24,38 @@ func NewDescriptor(powers []float64) Descriptor {
 // element). Two layouts with different patterns sit in different first-order
 // valleys, which is a stronger distinction than any magnitude difference.
 func Pattern(powers []float64) string {
-	buf := make([]byte, len(powers))
+	return PatternWithStop(powers, -1)
+}
+
+// PatternWithStop is the family key of a document whose stop is physical: the
+// element-power sign pattern with an S marking the stop's gap. stopGap is the
+// number of elements in front of the stop (0 is a stop in front of the first
+// element, len(powers) one behind the last); a negative value means no stop and
+// inserts nothing. Two lenses with the same powers and a different stop gap are
+// different families: the stop position is part of the design, not a detail of
+// how the prescription is written down.
+func PatternWithStop(powers []float64, stopGap int) string {
+	buf := make([]byte, 0, len(powers)+1)
+	insert := func() {
+		if stopGap >= 0 && stopGap <= len(powers) {
+			buf = append(buf, 'S')
+		}
+	}
 	for i, p := range powers {
+		if i == stopGap {
+			insert()
+		}
 		switch {
 		case p > 1e-12:
-			buf[i] = '+'
+			buf = append(buf, '+')
 		case p < -1e-12:
-			buf[i] = '-'
+			buf = append(buf, '-')
 		default:
-			buf[i] = '0'
+			buf = append(buf, '0')
 		}
+	}
+	if stopGap == len(powers) {
+		insert()
 	}
 	return string(buf)
 }
