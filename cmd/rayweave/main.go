@@ -270,7 +270,7 @@ func main() {
 	case "zoom":
 		runZoom(data)
 	case "seed":
-		runSeed(data)
+		runSeedCommand(data)
 	case "tmm":
 		runTMM(data)
 	case "plot":

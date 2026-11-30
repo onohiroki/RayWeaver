@@ -1526,7 +1526,7 @@ Examples:
   rayweave focus mtf --frequencies 30,50,80 < lens.yaml | rayweave list focus --format csv
 `)
 	case "seed":
-		fmt.Print(`Usage: rayweave seed [options] < zoom.yaml
+		fmt.Print(`Usage: rayweave seed run [options] < zoom.yaml
 
 Samples the optimization variable box with a Sobol low-discrepancy sequence,
 repairs and gates every sample (cam, stop diameter, first-order targets, pupil
@@ -1617,8 +1617,18 @@ gate never reaches the next one, and ` + "`seed_result.rejected`" + ` records wh
 stopped it.
 
 Examples:
-  rayweave seed --samples 10000 --top-n 10 --verbose < zoom.yaml > seed.yaml
-  rayweave seed --samples 10000 --save seed < zoom.yaml > seed.yaml
+  rayweave seed run --samples 10000 --top-n 10 --verbose < zoom.yaml > seed.yaml
+  rayweave seed run --samples 10000 --save seed < zoom.yaml > seed.yaml
+
+Seed sweep (a chunk campaign; the settings above still apply):
+  rayweave seed sweep --chunks 200 --out campaign < zoom.yaml
+
+  --chunks N             chunks to run (0 = until --hours)
+  --hours H              wall-clock budget in hours (0 = no deadline)
+  --out DIR              directory for result-cN.yaml, cN-sM.yaml and
+                         campaign.log (required)
+  --resume true|false    skip a chunk whose result file is non-empty
+                         (default true)
 `)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml

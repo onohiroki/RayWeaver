@@ -6,12 +6,17 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"os/signal"
 	"path"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/hiroki/rayweaver/internal/cam"
@@ -201,10 +206,43 @@ type seedSampleResult struct {
 	violation float64
 }
 
-func runSeed(data []byte) {
-	fs := flag.NewFlagSet("seed", flag.ExitOnError)
+// runSeedCommand dispatches the seed sub-commands. A bare `rayweave seed` is a
+// usage error: the command's option surface is large enough that the task (one
+// draw, a chunk campaign, or a selection) has to be named.
+func runSeedCommand(data []byte) {
+	args := os.Args[2:]
+	if len(args) == 0 {
+		seedUsage()
+		os.Exit(2)
+	}
+	switch args[0] {
+	case "run":
+		runSeed(data, args[1:])
+	case "sweep":
+		runSeedSweep(data, args[1:])
+	case "select":
+		errExitf("Error: seed select is not implemented yet (see docs/seed-redesign.md)")
+	default:
+		seedUsage()
+		os.Exit(2)
+	}
+}
+
+func seedUsage() {
+	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|select [options] < system.yaml
+
+  run     draw once, repair and gate the samples, and write the augmented
+          document to stdout
+  sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml and
+          campaign.log under --out
+  select  cluster a sweep's seeds and write the handover document (not yet)
+`)
+}
+
+func runSeed(data []byte, args []string) {
+	fs := flag.NewFlagSet("seed run", flag.ExitOnError)
 	opts := clispec.Bind(clispec.Seed, fs)
-	if err := opts.Parse(os.Args[2:]); err != nil {
+	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
 	}
 
@@ -2483,4 +2521,179 @@ func reportSeed(res types.SeedResult) {
 // rejection.
 func seedConfirmKeepable(reason string) bool {
 	return strings.HasPrefix(reason, "throughput:") || strings.HasPrefix(reason, "rays:")
+}
+
+// runSeedSweep runs a chunk campaign: each chunk is one `seed run` over the same
+// document with its own Sobol digital shift, written to its own result and seed
+// files. It is the built-in form of the shell driver a campaign used to need:
+// --resume skips the chunks that already finished, so a harness restart loses
+// at most the chunk in flight, and a SIGTERM stops the loop after the current
+// chunk instead of killing it (the summary and every finished chunk survive).
+func runSeedSweep(data []byte, args []string) {
+	fs := flag.NewFlagSet("seed sweep", flag.ExitOnError)
+	opts := clispec.Bind(clispec.SeedSweep, fs)
+	if err := opts.Parse(args); err != nil {
+		errExitf("Error: %v", err)
+	}
+	out := opts.String("out")
+	chunks := opts.Int("chunks")
+	hours := opts.Float("hours")
+	// Resume is on unless the run says otherwise; `--resume=false` is the only
+	// way to redo a finished chunk.
+	resume := !opts.Set("resume") || opts.Bool("resume")
+	samples := opts.Int("samples")
+	topN := opts.Int("top-n")
+	device := opts.String("device")
+	workers := opts.Int("workers")
+	verbose := opts.Bool("verbose")
+	if out == "" {
+		errExitf("Error: seed sweep needs --out DIR")
+	}
+	if chunks <= 0 && hours <= 0 {
+		errExitf("Error: seed sweep needs --chunks N or --hours H")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		errExitf("Error: %v", err)
+	}
+	input := parseYAML[types.Input](data)
+	// The scramble base is a document setting as much as a flag: an unscrambled
+	// campaign is a valid choice (scramble 0), so "unset" cannot mean 0.
+	scramble := int64(1)
+	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Scramble != nil {
+		scramble = *input.Optimization.Seed.Scramble
+	}
+	if opts.Set("scramble") {
+		scramble = int64(opts.Int("scramble"))
+	}
+
+	stop := make(chan os.Signal, 2)
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+	var stopped atomic.Bool
+	go func() {
+		for range stop {
+			stopped.Store(true)
+		}
+	}()
+	deadline := time.Time{}
+	if hours > 0 {
+		deadline = time.Now().Add(time.Duration(hours * float64(time.Hour)))
+	}
+
+	logPath := filepath.Join(out, "campaign.log")
+	sum := types.SeedSweepResult{ScrambleBase: scramble}
+	best := math.Inf(1)
+	for i := 1; chunks <= 0 || i <= chunks; i++ {
+		if stopped.Load() {
+			errOut("seed sweep: stopping after chunk %d (signal)", i-1)
+			break
+		}
+		if !deadline.IsZero() && time.Now().After(deadline) {
+			break
+		}
+		resPath := filepath.Join(out, fmt.Sprintf("result-c%d.yaml", i))
+		if resume {
+			if fi, err := os.Stat(resPath); err == nil && fi.Size() > 0 {
+				sum.Skipped++
+				sum.Files = append(sum.Files, filepath.Base(resPath))
+				if st, err := readSweepChunk(resPath); err == nil {
+					addSweepStats(&sum, st, &best)
+				}
+				continue
+			}
+		}
+		chunkArgs := []string{
+			"--scramble", strconv.FormatInt(scramble+int64(i-1), 10),
+			"--save", filepath.Join(out, fmt.Sprintf("c%d-s", i)),
+		}
+		if samples > 0 {
+			chunkArgs = append(chunkArgs, "--samples", strconv.Itoa(samples))
+		}
+		if topN > 0 {
+			chunkArgs = append(chunkArgs, "--top-n", strconv.Itoa(topN))
+		}
+		if device != "" {
+			chunkArgs = append(chunkArgs, "--device", device)
+		}
+		if workers > 0 {
+			chunkArgs = append(chunkArgs, "--workers", strconv.Itoa(workers))
+		}
+		if verbose {
+			chunkArgs = append(chunkArgs, "--verbose")
+		}
+		if err := seedChunk(data, chunkArgs, resPath, logPath, i); err != nil {
+			errExitf("Error: chunk %d: %v", i, err)
+		}
+		sum.Chunks++
+		sum.Files = append(sum.Files, filepath.Base(resPath))
+		if st, err := readSweepChunk(resPath); err == nil {
+			addSweepStats(&sum, st, &best)
+		}
+	}
+	if !math.IsInf(best, 1) {
+		sum.BestScore = best
+	}
+	output := types.Output{Input: input, SeedSweepResult: &sum}
+	withOutputMetadata(&output.Input, "seed", subcmdArgs())
+	writeYAML(&output)
+}
+
+// seedChunk runs one chunk and points the seed's stdout and stderr at its
+// result file and the campaign log for the duration of the call.
+func seedChunk(data []byte, args []string, resultPath, logPath string, index int) error {
+	rf, err := os.Create(resultPath)
+	if err != nil {
+		return err
+	}
+	defer rf.Close()
+	lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer lf.Close()
+	fmt.Fprintf(lf, "\n=== chunk %d %s\n", index, time.Now().Format(time.RFC3339))
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = rf, lf
+	defer func() {
+		os.Stdout, os.Stderr = oldOut, oldErr
+	}()
+	runSeed(data, args)
+	return nil
+}
+
+// sweepChunkStats is one chunk's tally for the campaign summary.
+type sweepChunkStats struct {
+	sampled, feasible, families int
+	best                        float64
+}
+
+func readSweepChunk(path string) (sweepChunkStats, error) {
+	var st sweepChunkStats
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return st, err
+	}
+	var doc types.Output
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return st, err
+	}
+	r := doc.SeedResult
+	if r == nil {
+		return st, nil
+	}
+	st.sampled, st.feasible, st.families = r.Sampled, r.Feasible, len(r.Clusters)
+	for _, c := range r.Clusters {
+		if c.BestScore > 0 && (st.best == 0 || c.BestScore < st.best) {
+			st.best = c.BestScore
+		}
+	}
+	return st, nil
+}
+
+func addSweepStats(sum *types.SeedSweepResult, st sweepChunkStats, best *float64) {
+	sum.Samples += int64(st.sampled)
+	sum.Feasible += st.feasible
+	sum.Families += st.families
+	if st.best > 0 && st.best < *best {
+		*best = st.best
+	}
 }

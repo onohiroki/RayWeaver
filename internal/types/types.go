@@ -3181,6 +3181,7 @@ type Output struct {
 	Vignetting       *VignettingResult       `yaml:"vignetting_result,omitempty"`
 	ZoomSummary      *ZoomSummary            `yaml:"zoom_summary,omitempty"`
 	SeedResult       *SeedResult             `yaml:"seed_result,omitempty"`
+	SeedSweepResult  *SeedSweepResult        `yaml:"seed_sweep_result,omitempty"`
 	CamResult        *CamResult              `yaml:"cam_result,omitempty"`
 	AsphereResult    *AsphereCandidateResult `yaml:"asphere_candidate_result,omitempty"`
 	PsfResults       []PSFResult             `yaml:"psf_results,omitempty"`

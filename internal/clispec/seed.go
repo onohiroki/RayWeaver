@@ -153,3 +153,36 @@ func seedParaxialRepairBool(input *types.Input, o *Options) {
 	}
 	input.Optimization.Seed.ParaxialRepair.Enabled = v
 }
+
+// SeedSweep is the flag surface of `rayweave seed sweep`, the chunk campaign.
+// It runs `seed run` once per chunk with its own digital shift; the settings it
+// does not name come from the document, exactly as in `run`.
+var SeedSweep = Spec{Command: "seed-sweep", Flags: []Flag{
+	{Name: "chunks", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.sweep.chunks",
+		Help: "chunks to run (0 = until --hours)"},
+	{Name: "hours", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.sweep.hours",
+		Help: "wall-clock budget in hours (0 = no deadline)"},
+	{Name: "out", Kind: String, Role: RoleSetting, YAML: "optimization.seed.sweep.out",
+		Help: "directory for result-cN.yaml, cN-sM.yaml and campaign.log"},
+	{Name: "resume", Kind: Bool, Role: RoleSetting, YAML: "optimization.seed.sweep.resume",
+		Help: "skip a chunk whose result file is non-empty (default true)"},
+	// The overrides: a campaign normally changes only the chunk count and the
+	// digital shift, but a short test run wants a smaller draw, and the device
+	// and worker count are per-machine.
+	{Name: "samples", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.samples",
+		Help: "variable vectors to draw per chunk (default: the document's)"},
+	{Name: "top-n", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.top_n",
+		Help: "seeds to keep per chunk (default: the document's)"},
+	{Name: "scramble", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.scramble",
+		Help: "first chunk's digital shift; chunk i uses scramble + i - 1 (default 1)"},
+	{Name: "device", Kind: String, Role: RoleSetting, YAML: "optimization.seed.device",
+		Help: "evaluation device: auto | gpu | cpu | software"},
+	{Name: "workers", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.workers",
+		Help: "evaluation workers (default GOMAXPROCS)"},
+	{Name: "verbose", Kind: Bool, Role: RoleAction,
+		Help: "per-chunk summaries on stderr"},
+	{Name: "log", Kind: String, Role: RoleOutput,
+		Help: "campaign log file (default OUT/campaign.log)"},
+	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
+		Help: "AGF glass catalog directory"},
+}}

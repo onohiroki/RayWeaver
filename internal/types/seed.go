@@ -242,6 +242,22 @@ type SeedClusterConfig struct {
 	Fingerprint string `yaml:"fingerprint,omitempty"`
 }
 
+// SeedSweepResult summarises a `rayweave seed sweep`: how many chunks ran or
+// were skipped by the resume rule, how many samples and feasible candidates
+// they produced, and where the per-chunk files are. The effective scramble base
+// is recorded so a later extension of the campaign (more chunks) reproduces the
+// chunks that already exist.
+type SeedSweepResult struct {
+	Chunks       int      `yaml:"chunks"`
+	Skipped      int      `yaml:"skipped"`
+	Samples      int64    `yaml:"samples"`
+	Feasible     int      `yaml:"feasible"`
+	Families     int      `yaml:"families"`
+	BestScore    float64  `yaml:"best_score,omitempty"`
+	ScrambleBase int64    `yaml:"scramble_base"`
+	Files        []string `yaml:"files,omitempty"`
+}
+
 // SeedResult is the `seed_result` section appended by `rayweave seed`.
 type SeedResult struct {
 	Sampled            int             `yaml:"sampled"`

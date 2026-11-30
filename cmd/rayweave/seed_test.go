@@ -87,14 +87,14 @@ func runSeedForTest(t *testing.T, input string, extra ...string) types.Output {
 	}
 	os.Stdout = w
 	os.Stderr = ew
-	os.Args = append([]string{"rayweave", "seed"}, extra...)
+	os.Args = append([]string{"rayweave", "seed", "run"}, extra...)
 	func() {
 		defer func() {
 			os.Args = oldArgs
 			os.Stdout = oldStdout
 			os.Stderr = oldStderr
 		}()
-		runSeed([]byte(input))
+		runSeed([]byte(input), extra)
 		w.Close()
 		ew.Close()
 	}()
