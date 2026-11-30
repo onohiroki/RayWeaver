@@ -57,7 +57,7 @@ func runSeedSweepForTest(t *testing.T, input string, extra ...string) types.Outp
 // without losing the totals.
 func TestSeedSweep(t *testing.T) {
 	dir := t.TempDir()
-	args := []string{"--chunks", "2", "--samples", "32", "--top-n", "2", "--device", "cpu", "--out", dir}
+	args := []string{"--chunks", "2", "--draws", "32", "--keep", "2", "--device", "cpu", "--out", dir}
 	out := runSeedSweepForTest(t, seedSmokeYAML, args...)
 	sr := out.SeedSweepResult
 	if sr == nil {

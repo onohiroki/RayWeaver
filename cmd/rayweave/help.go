@@ -1528,107 +1528,127 @@ Examples:
 	case "seed":
 		fmt.Print(`Usage: rayweave seed run [options] < zoom.yaml
 
-Samples the optimization variable box with a Sobol low-discrepancy sequence,
-repairs and gates every sample (cam, stop diameter, first-order targets, pupil
-throughput), scores the survivors on the chief-grid spot, and groups them into
-solution families by the wide config's element paraxial powers with HDBSCAN.
-The kept seeds are diverse starts for ` + "`optimize`" + ` / ` + "`escape`" + `; the best one is
-also written into configs[].surfaces.
+Samples the optimization variable box of config 0 — the wide end — with a Sobol
+low-discrepancy sequence, repairs each draw into a usable first-order layout
+(cam airspaces, stop, optionally thicknesses), gates it on the first-order
+targets and total track, scores the survivors on a real-ray grid spot, and groups
+them into solution families (element powers, with the stop's gap, plus optionally
+the drawn config's air gaps). The kept seeds are diverse starts for ` + "`escape`" + ` / ` + "`pso`" + `;
+the best one is also written into configs[].surfaces.
+
+Document rules (enforced, not options):
+  configs[0] must be active and have the smallest |EFL| target — it is what the
+  samples draw;
+  every other active config must be a cam target, and the cam's efl must match
+  that config's efl constraint.
+
+CLI options are overrides of optimization.seed (a flag wins, and only the flags
+actually given are written back). Old flat keys are an error that names their
+replacement.
 
 Options:
-  --samples N            variable vectors to draw (default 1000)
-  --top-n N              seeds to keep (default 10)
-  --mode sobol|uniform|lhs   sampler (default sobol)
-  --space bounds|jitter  sampling box (default bounds)
+  --draws N              variable vectors to draw per stage (default 1000)
+  --keep N               seeds to keep (default 10)
+  --sampler sobol|uniform|lhs   sampler (default sobol)
+  --box bounds|jitter    sampling box (default bounds)
   --jitter F             jitter half-width as a fraction of the range
-                         (default 0.3; space jitter only)
+                         (default 0.3; box jitter only)
   --scramble N           Sobol digital-shift seed, not a random seed
                          (0 = unscrambled; default 1)
-  --coarse-rays N        pupil-grid rays for the gates and the score (default 16)
-  --rays grid|fan        score mode: grid (pupil grid) or fan (chief + upper/
+  --score grid|fan       score mode: grid (pupil grid) or fan (chief + upper/
                          lower marginal per field, scaled by fields[].pupil_fraction)
-  --back-focus MM        gate the paraxial back focal distance (last surface ->
-                         focus) to MM (0 = no gate)
-  --back-focus-tolerance R   relative back-focal tolerance (default 0.05)
-  --back-focus-kind K        target (default: |BFL-target| <= tolerance) or min
-                         (BFL >= target, the mirrorless flange clearance)
+  --grid-rays N          pupil-grid rays for the gates and the score (default 16)
+  --close-curvature N    surface whose curvature is solved from the drawn
+                         config's EFL (0 = the last active curvature variable)
+  --stop-materialize true|false
+                         convert the virtual entrance pupil into a real plane
+                         stop when the seed is saved (default true)
+  --stop-place MODE      pupil (solve the plane imaging the virtual pupil) |
+                         gap (put the iris at a fraction of the host gap)
+  --stop-anchor SIDE     where the stop sits in the other positions: rear
+                         (default) | front
+  --stop-surface N       surface whose following airspace hosts the stop
+                         (0 = search every gap)
+  --stop-fraction F      iris position within the host gap for --stop-place gap
+                         (default 0.5)
   --paraxial-repair true|false
                          solve a single-config lens's EFL/BFD after the draw
-                         (a global curvature scale + one airspace; default false)
+                         (default false; a group curvature solve + one airspace)
   --repair-gap N         surface whose thickness the paraxial repair adjusts
   --repair-iterations N  paraxial-repair rounds (default 3)
-  --min-throughput R     smallest surviving pupil fraction (default 0.9; 0 = no gate;
-                         a gate on the first pass when --pass-config is set)
-  --confirm-keep         keep a device-scored seed when the CPU confirmation
-                         misses a gate (the miss is recorded as cpu_reject)
-  --pass-config ID       evaluate and gate this config alone; the other positions
-                         are solved (stop + cam) only for its survivors
-  --close-curvature N    surface whose curvature is solved from the first pass's
-                         EFL (0 = the last active curvature variable)
-  --stop-anchor SIDE     where the materialized stop sits in the other positions:
-                         rear (default) | front
-  --stop-surface N       surface whose following airspace hosts the stop
-                         (0 = search every gap; name it for a per-sample convert)
-  --stop-place MODE      pupil (solve the plane imaging the virtual pupil) |
-                         gap (put the iris at a fraction of the host gap; the
-                         entrance pupil may then lie inside the lens)
-  --stop-fraction F      iris position within the host gap for stop-place gap
-                         (default 0.5)
+  --thickness-repair     grow active element thickness variables to meet the
+                         edge floor
   --efl-tolerance R      relative EFL error a sample may have (default 0.01)
   --epd-tolerance R      relative EPD error a sample may have (default 0.05)
   --stop-margin F        multiply the EPD-repaired stop diameter (default 1.0)
+  --min-throughput R     smallest surviving pupil fraction (default 0.9; 0 = no
+                         gate)
   --max-track MM         reject a candidate above this total track (0 = off)
   --min-gap MM           smallest airspace a cam solve may leave (default 0.05)
   --max-gap MM           largest internal airspace a sample may carry (0 = no
                          ceiling; the back focus is exempt)
+  --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
+  --back-focus MM        gate the paraxial back focal distance (last surface ->
+                         focus) to MM (0 = no gate)
+  --back-focus-tolerance R   relative back-focal tolerance (default 0.05)
+  --back-focus-kind K        target (default) or min (BFL >= target)
+  --confirm keep|drop    keep (default) a device-scored seed whose CPU
+                         confirmation misses a gate, or drop it
+  --cluster true|false   group the seeds into families (default true)
+  --min-size N           smallest family (default: max(5, 2% of feasible))
+  --min-samples N        HDBSCAN neighbourhood size (default: min-size)
+  --cluster-epsilon F    HDBSCAN cluster_selection_epsilon: merge a family whose
+                         separation is below F (default 0 = no merge)
+  --allow-single true|false   one family when the set is a single dense group
+                         (default true)
+  --whitening true|false normalise each power dimension by its spread
+                         (default true)
+  --fingerprint NAME     clustering vector: "" (element powers) or
+                         wide_powers+gaps (adds the drawn config's air gaps)
+  --max-points N         feasible candidates that are clustered/stored
+                         (default 20000; the best by score are kept)
   --device MODE          evaluation device: auto (hardware GPU, else CPU) |
                          gpu | cpu | software (SPIR-V interpreter, debug)
   --allow-software       let --device auto use the interpreter when no
                          hardware adapter exists (off by default)
   --gpu-adapter NAME     pin the adapter by index or by a name/vendor substring
   --gpu-list             list the WebGPU adapters and exit
-  --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
-  --thickness-repair     grow active element thickness variables to meet the
-                         edge floor
-  --max-points N         feasible candidates that are clustered/stored
-                         (default 20000; the best by score are kept)
-  --cluster true|false   group the seeds into families (default true)
-  --min-cluster-size N   smallest family (default: max(5, 2% of feasible))
-  --min-samples N        HDBSCAN neighbourhood size (default: min-cluster-size)
-  --cluster-epsilon F    HDBSCAN cluster_selection_epsilon: merge a family whose
-                         separation is below F (default 0 = no merge)
-  --allow-single-cluster true|false   one family when the set is a single dense
-                         group (default true)
-  --whitening true|false normalise each power dimension by its spread
-                         (default true)
-  --cluster-config ID    config whose element powers form the fingerprint
-                         (default: the wide end, i.e. the smallest |EFL|)
   --workers N            evaluation workers (default GOMAXPROCS)
-  --save FILE            save every kept seed to FILE0.yaml, FILE1.yaml, ...
+  --save PREFIX          save every kept seed to PREFIX0.yaml, PREFIX1.yaml, ...
   --verbose              print a search summary to stderr
+  --log FILE             write the progress stream to FILE
   --glass-dir DIR        AGF glass catalog directory
   --cpuprofile FILE      write a CPU profile (pprof) for the sampling loop
                          and the clustering
   --memprofile FILE      write a heap profile (pprof)
 
-YAML settings live under optimization.seed (and optimization.seed.cluster).
-The sampler draws the declared optimization variables; a sample that fails a
-gate never reaches the next one, and ` + "`seed_result.rejected`" + ` records what
-stopped it.
-
 Examples:
-  rayweave seed run --samples 10000 --top-n 10 --verbose < zoom.yaml > seed.yaml
-  rayweave seed run --samples 10000 --save seed < zoom.yaml > seed.yaml
+  rayweave seed run --draws 10000 --keep 10 --verbose < zoom.yaml > seed.yaml
+  rayweave seed run --draws 10000 --save seed < zoom.yaml > seed.yaml
 
-Seed sweep (a chunk campaign; the settings above still apply):
-  rayweave seed sweep --chunks 200 --out campaign < zoom.yaml
+Usage: rayweave seed sweep --chunks N --out DIR [options] < zoom.yaml
+
+Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digital shift
+(chunk i uses scramble + i - 1), and writes result-cN.yaml, cN-sM.yaml and
+campaign.log under DIR. Stdout is a seed_sweep_result summary. SIGTERM stops
+after the chunk in flight, and a chunk whose result file is non-empty is skipped
+(--resume).
 
   --chunks N             chunks to run (0 = until --hours)
   --hours H              wall-clock budget in hours (0 = no deadline)
-  --out DIR              directory for result-cN.yaml, cN-sM.yaml and
-                         campaign.log (required)
+  --out DIR              directory for the result, seed and log files (required)
   --resume true|false    skip a chunk whose result file is non-empty
                          (default true)
+  --draws N              draws per chunk (default: the document's)
+  --keep N               seeds per chunk (default: the document's)
+  --scramble N           first chunk's digital shift (default 1)
+  --device MODE --workers N --verbose --log FILE --glass-dir DIR
+
+Usage: rayweave seed select <campaign directory>
+
+Not implemented yet; docs/seed-redesign.md specifies it (global families, a
+score cap, a chief confirmation, and a handover document that escape/pso read
+for multi-start).
 `)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml

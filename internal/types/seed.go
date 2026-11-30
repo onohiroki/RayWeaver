@@ -4,144 +4,92 @@ package types
 // initial-solution search (the optimization.seed YAML section). Every field is
 // optional; CLI flags override the YAML value and the effective value is
 // written back into this section.
+//
+// The groups mirror the task: how the box is drawn (Draws, Sampler, Box,
+// Score), how a draw is made usable (Repair), what it must satisfy (Gates),
+// how the search narrows (Cascade) and groups (Cluster), and where the output
+// goes. There is no staged-evaluation selector: config 0 is the drawn config
+// and every other active config is a cam target, always (see
+// docs/seed-redesign.md).
 type SeedConfig struct {
-	// Samples is the number of variable vectors to draw.
-	Samples int `yaml:"samples,omitempty"`
-	// TopN is the number of diverse seeds to keep.
-	TopN int `yaml:"top_n,omitempty"`
-	// Mode selects the sampler: "sobol" (default), "uniform" or "lhs".
-	Mode string `yaml:"mode,omitempty"`
-	// Space is the sampling box: "bounds" (default) or "jitter".
-	Space string `yaml:"space,omitempty"`
-	// Jitter is the half-width as a fraction of the variable range when Space
-	// is "jitter" (default 0.3).
+	// Draws is the number of variable vectors to draw per stage.
+	Draws int `yaml:"draws,omitempty"`
+	// Keep is the number of diverse seeds to keep.
+	Keep int `yaml:"keep,omitempty"`
+	// Sampler selects the sequence: "sobol" (default), "uniform" or "lhs".
+	Sampler string `yaml:"sampler,omitempty"`
+	// Box is the sampling box: "bounds" (default) or "jitter".
+	Box string `yaml:"box,omitempty"`
+	// Jitter is the half-width as a fraction of the variable range when Box is
+	// "jitter" (default 0.3).
 	Jitter float64 `yaml:"jitter,omitempty"`
 	// Scramble selects the Sobol digital shift. It is not a random-number
 	// seed: the same value reproduces the same points, and 0 leaves the
 	// sequence unscrambled (the first point is the box corner).
 	Scramble *int64 `yaml:"scramble,omitempty"`
-	// CoarseRays is the pupil-grid ray count used for the throughput gate and
-	// the spot score (grid mode).
-	CoarseRays int `yaml:"coarse_rays,omitempty"`
-	// Rays selects the score: "grid" (default) traces the pupil grid;
-	// "fan" traces the chief ray plus the upper/lower marginal ray per field
-	// (3 rays per field, scaled by fields[].pupil_fraction).
-	Rays string `yaml:"rays,omitempty"`
-	// BackFocus gates the paraxial back focal distance (last surface to the
-	// paraxial focus). Target is in mm; Tolerance is relative (default 0.05).
-	BackFocus *SeedBackFocusConfig `yaml:"back_focus,omitempty"`
-	// ParaxialRepair solves the first-order targets of a single-config lens
-	// after the draw: a global curvature scale for EFL and one airspace for the
-	// back focal distance. It is the prime-lens counterpart of the cam repair.
-	ParaxialRepair *SeedParaxialRepairConfig `yaml:"paraxial_repair,omitempty"`
-	// MinThroughput rejects a candidate when any field of the first pass keeps
-	// less than this fraction of its prescribed pupil (0 disables the gate).
-	// With Pass unset the fraction is reported on every candidate instead, so
-	// a single-config search is never vetoed by an aperture it could size.
-	MinThroughput float64 `yaml:"min_throughput,omitempty"`
-	// ConfirmKeep keeps a device-scored candidate even when the CPU
-	// confirmation misses one of its gates, recording the missed gate in
-	// cpu_reject. The two grids disagree at the pupil edge (the device aims the
-	// chief at the declared image height, the CPU solves it), and a campaign
-	// whose handover is a set of *starts* should not lose every seed to that
-	// difference. The reported metrics are still the CPU's when it passes.
-	ConfirmKeep bool `yaml:"confirm_keep,omitempty"`
-	// Pass splits the evaluation of a multi-config document into two passes:
-	// the named config is drawn, repaired and gated alone, and the remaining
-	// configs are solved from its layout only for the samples that pass. Nil
-	// evaluates every config for every sample, as before.
-	Pass *SeedPassConfig `yaml:"pass,omitempty"`
-	// EFLTolerance is the relative EFL error a candidate may have.
-	EFLTolerance float64 `yaml:"efl_tolerance,omitempty"`
-	// EFLToleranceByConfig overrides EFLTolerance for the named configs, so a
-	// zoom can hold the end that sets its field angle strict and let the other
-	// end miss. Values are relative, like EFLTolerance.
-	EFLToleranceByConfig map[string]float64 `yaml:"efl_tolerance_by_config,omitempty"`
-	// BackFocusByConfig gates a config's paraxial back focal distance to a
-	// range in mm. A zoom whose image plane is free (cam.hold_image_plane:
-	// false) solves only the EFL, so without a range a position can "focus"
-	// inside its last element and still pass; this is the gate that keeps every
-	// position a real camera layout. The pass-first config keeps its own focus
-	// repair and is normally not listed.
-	BackFocusByConfig map[string]SeedBackFocusRange `yaml:"back_focus_by_config,omitempty"`
-	// EPDTolerance is the relative entrance-pupil-diameter error a candidate
-	// may have.
-	EPDTolerance float64 `yaml:"epd_tolerance,omitempty"`
-	// StopMargin multiplies the EPD-repaired stop diameter (>1 opens the stop
-	// at the cost of a slower f/#).
-	StopMargin float64 `yaml:"stop_margin,omitempty"`
-	// MaxTrack rejects a candidate whose total track exceeds this many mm
-	// (0 = no track gate).
-	MaxTrack float64 `yaml:"max_track,omitempty"`
-	// MinGap rejects a sample whose cam closed an airspace below this value.
-	MinGap float64 `yaml:"min_gap,omitempty"`
-	// MaxGap rejects a sample with an internal airspace above this value
-	// (0 = no ceiling). The back focal distance is exempt: it is where a
-	// position focuses. A huge internal gap is a degenerate layout the cam
-	// reaches when it has no ceiling, and such a layout cannot form the field.
-	MaxGap float64 `yaml:"max_gap,omitempty"`
-	// MinEdge is the geometric glass-edge floor of the gate (0 = 0.1 mm).
-	MinEdge float64 `yaml:"min_edge,omitempty"`
-	// RayGateConfigs restricts the real-ray gate (field imaging and
-	// throughput) to the named configs; the others are gated on their first
-	// order only. Empty gates every config.
-	RayGateConfigs []string `yaml:"ray_gate_configs,omitempty"`
-	// ThicknessRepair grows active element thickness variables until every
-	// edge meets MinEdge. It needs the thickness variables of the element
-	// front surfaces.
-	ThicknessRepair bool `yaml:"thickness_repair,omitempty"`
-	// Device selects where a sample is evaluated: "auto" (hardware GPU when
-	// one exists, else the CPU path), "gpu" (hardware required), "cpu", or
-	// "software" (the SPIR-V interpreter, a debug aid).
-	Device string `yaml:"device,omitempty"`
-	// AllowSoftware lets "auto" land on the software backend when no hardware
-	// adapter exists. Off by default: the interpreter is slower than the CPU
-	// path and is not the reference implementation.
-	AllowSoftware bool `yaml:"allow_software,omitempty"`
-	// GPUAdapter pins the adapter by index or by a substring of its name or
-	// vendor, so a hybrid machine can be told to use the discrete GPU instead
-	// of whichever adapter the driver prefers.
-	GPUAdapter string `yaml:"gpu_adapter,omitempty"`
+	// Score ranks the feasible candidates on a real-ray spot.
+	Score *SeedScoreConfig `yaml:"score,omitempty"`
+	// Repair turns a draw into a usable first-order layout.
+	Repair *SeedRepairConfig `yaml:"repair,omitempty"`
+	// Gates are the conditions a candidate must meet.
+	Gates *SeedGatesConfig `yaml:"gates,omitempty"`
 	// Cascade turns the search into a sequence of draws: each stage keeps the
 	// closest samples by gate violation and resamples around them, so a wide
 	// box that is empty under the full gates can still find the pocket where
 	// they are met. Nil is a single global draw.
 	Cascade *SeedCascadeConfig `yaml:"cascade,omitempty"`
-	// MaxPoints caps the feasible set that is clustered and stored (the best
-	// candidates by score are kept).
-	MaxPoints int `yaml:"max_points,omitempty"`
-	// Cluster configures the family detection (nil = enabled with defaults).
+	// Cluster configures the family detection.
 	Cluster *SeedClusterConfig `yaml:"cluster,omitempty"`
+	// Confirm is "keep" (default) or "drop": what to do when the CPU
+	// confirmation misses a gate on a device-scored candidate.
+	Confirm string `yaml:"confirm,omitempty"`
+	// Device selects where a sample is evaluated.
+	Device *SeedDeviceConfig `yaml:"device,omitempty"`
 	// Workers is the evaluation worker count (0 = GOMAXPROCS).
 	Workers int `yaml:"workers,omitempty"`
+	// Sweep configures `seed sweep` (ignored by `seed run`).
+	Sweep *SeedSweepConfig `yaml:"sweep,omitempty"`
+	// Output names the files a run writes.
+	Output *SeedOutputConfig `yaml:"output,omitempty"`
 }
 
-// SeedPassConfig configures the two-pass evaluation of `rayweave seed`.
-//
-// Pass 1 draws and gates First alone; pass 2 solves the remaining configs from
-// that layout (the cam moves only their airspaces) and gates them. It is the
-// hierarchical form a zoom needs: the wide end decides the shape, and the other
-// positions are derived, not sampled.
-type SeedPassConfig struct {
-	// First is the config evaluated and gated alone (required). It must not be
-	// a cam target: its airspaces are sampled, not solved.
-	First string `yaml:"first,omitempty"`
-	// CloseCurvature is the surface ID whose curvature is solved from the
-	// paraxial EFL of First, so every sample reaches the target focal length
+// SeedScoreConfig selects the spot score of a feasible candidate.
+type SeedScoreConfig struct {
+	// Mode is "grid" (default: trace the pupil grid) or "fan" (the chief ray
+	// plus the upper/lower marginal ray per field, scaled by
+	// fields[].pupil_fraction).
+	Mode string `yaml:"mode,omitempty"`
+	// GridRays is the pupil-grid ray count for the score (and the throughput
+	// measurement) in grid mode (default 16).
+	GridRays int `yaml:"grid_rays,omitempty"`
+}
+
+// SeedRepairConfig is what happens to a draw before it is gated.
+type SeedRepairConfig struct {
+	// CloseCurvature is the surface ID whose curvature is solved from the drawn
+	// config's paraxial EFL, so every sample reaches its target focal length
 	// instead of being rejected for a random one. 0 selects the last surface
 	// that carries an active curvature variable.
 	CloseCurvature int `yaml:"close_curvature,omitempty"`
-	// Stop materializes the virtual entrance pupil as a real plane stop before
-	// pass 2 solves the remaining configs (nil = on when First declares one).
-	Stop *SeedPassStopConfig `yaml:"stop,omitempty"`
+	// Stop materializes a virtual entrance pupil as a real plane stop (nil =
+	// on when the drawn config declares one).
+	Stop *SeedStopConfig `yaml:"stop,omitempty"`
+	// Paraxial solves a single-config lens's first-order targets after the
+	// draw: a group curvature solve for the EFL and one airspace for the back
+	// focal distance. It is the prime-lens counterpart of the cam.
+	Paraxial *SeedParaxialRepairConfig `yaml:"paraxial,omitempty"`
+	// Thickness grows active element thickness variables until every edge meets
+	// the gate's floor. It needs the thickness variables of the element front
+	// surfaces.
+	Thickness bool `yaml:"thickness,omitempty"`
 }
 
-// SeedPassStopConfig configures the virtual-pupil to plane-stop conversion of
-// the second pass.
-type SeedPassStopConfig struct {
-	// Materialize converts the first pass's virtual entrance pupil into a real
-	// plane stop (default true). The stop is one physical plane, so every
-	// position delivers the first pass's entrance-pupil diameter.
+// SeedStopConfig configures the virtual-pupil to plane-stop conversion that the
+// save path performs (the same solver as `rayweave stop`).
+type SeedStopConfig struct {
+	// Materialize converts the drawn config's virtual entrance pupil into a
+	// real plane stop (default true). The stop is one physical plane, so every
+	// position delivers the drawn position's entrance-pupil diameter.
 	Materialize *bool `yaml:"materialize,omitempty"`
 	// Anchor places the stop in the other positions: "rear" (default) keeps
 	// its distance to the surface behind it, "front" the distance to the one
@@ -161,6 +109,67 @@ type SeedPassStopConfig struct {
 	Fraction float64 `yaml:"fraction,omitempty"`
 }
 
+// SeedGatesConfig is the set of conditions a sample must meet.
+type SeedGatesConfig struct {
+	// EFL is the relative focal-length error a candidate may have.
+	EFL *SeedEFLGate `yaml:"efl,omitempty"`
+	// EPD is the relative entrance-pupil-diameter error, and the margin that
+	// opens the repaired stop.
+	EPD *SeedEPDGate `yaml:"epd,omitempty"`
+	// Throughput is the smallest surviving pupil fraction every field must
+	// keep (the gate of the drawn config).
+	Throughput *SeedMinGate `yaml:"throughput,omitempty"`
+	// Track rejects a candidate above this total track (0 = no gate).
+	Track *SeedMaxGate `yaml:"track,omitempty"`
+	// Gap bounds the internal airspaces (0 max = no ceiling; the back focal
+	// distance is exempt from the ceiling).
+	Gap *SeedRangeGate `yaml:"gap,omitempty"`
+	// Edge is the geometric glass-edge floor.
+	Edge *SeedMinGate `yaml:"edge,omitempty"`
+	// BackFocus gates the drawn config's paraxial back focal distance.
+	BackFocus *SeedBackFocusConfig `yaml:"back_focus,omitempty"`
+	// BackFocusByConfig gates another config's back focal distance to a range
+	// in mm. A zoom whose image plane is free (cam.hold_image_plane: false)
+	// solves only the EFL, so without a range a position can "focus" inside
+	// its last element and still pass; this is the gate that keeps every
+	// position a real camera layout.
+	BackFocusByConfig map[string]SeedBackFocusRange `yaml:"back_focus_by_config,omitempty"`
+	// RayConfigs restricts the real-ray gate (field imaging and throughput) to
+	// the named configs; the others are gated on their first order only. Empty
+	// gates every config.
+	RayConfigs []string `yaml:"ray_configs,omitempty"`
+}
+
+// SeedEFLGate is the relative EFL gate, with per-config overrides so a zoom can
+// hold the end that sets its field angle strict and let the other end miss.
+type SeedEFLGate struct {
+	Tolerance float64            `yaml:"tolerance,omitempty"`
+	ByConfig  map[string]float64 `yaml:"by_config,omitempty"`
+}
+
+// SeedEPDGate is the relative entrance-pupil-diameter gate and the stop margin
+// (>1 opens the repaired stop at the cost of a slower f/#).
+type SeedEPDGate struct {
+	Tolerance  float64 `yaml:"tolerance,omitempty"`
+	StopMargin float64 `yaml:"stop_margin,omitempty"`
+}
+
+// SeedMinGate is a lower bound.
+type SeedMinGate struct {
+	Min float64 `yaml:"min,omitempty"`
+}
+
+// SeedMaxGate is an upper bound (0 means no gate).
+type SeedMaxGate struct {
+	Max float64 `yaml:"max,omitempty"`
+}
+
+// SeedRangeGate is a lower and an upper bound (0 max means no ceiling).
+type SeedRangeGate struct {
+	Min float64 `yaml:"min,omitempty"`
+	Max float64 `yaml:"max,omitempty"`
+}
+
 // SeedCascadeConfig configures the staged search of `rayweave seed`.
 type SeedCascadeConfig struct {
 	// Stages is the number of draws (default 2). The first is the global box.
@@ -169,14 +178,19 @@ type SeedCascadeConfig struct {
 	Keep int `yaml:"keep,omitempty"`
 	// Shrink multiplies the box half-width per stage (default 0.5).
 	Shrink float64 `yaml:"shrink,omitempty"`
-	// PolishTop turns on the local gate descent for that many kept points
-	// (0 disables it).
-	PolishTop int `yaml:"polish_top,omitempty"`
-	// PolishIters is the number of descent rounds (default 8).
-	PolishIters int `yaml:"polish_iters,omitempty"`
-	// PolishStep is the trial step as a fraction of each variable's range
-	// (default 0.03).
-	PolishStep float64 `yaml:"polish_step,omitempty"`
+	// Polish turns on the local gate descent around the kept points.
+	Polish *SeedPolishConfig `yaml:"polish,omitempty"`
+}
+
+// SeedPolishConfig is the local gate descent of the cascade.
+type SeedPolishConfig struct {
+	// Top is how many kept points are polished (0 disables it).
+	Top int `yaml:"top,omitempty"`
+	// Iters is the number of descent rounds (default 8).
+	Iters int `yaml:"iters,omitempty"`
+	// Step is the trial step as a fraction of each variable's range (default
+	// 0.03).
+	Step float64 `yaml:"step,omitempty"`
 }
 
 // SeedParaxialRepairConfig solves a single-config lens's first-order targets
@@ -204,42 +218,82 @@ type SeedBackFocusConfig struct {
 	Kind string `yaml:"kind,omitempty"`
 }
 
-// SeedClusterConfig configures HDBSCAN over the wide-config element powers.
 // SeedBackFocusRange is one config's paraxial back-focal-distance window (mm).
 type SeedBackFocusRange struct {
 	Min float64 `yaml:"min"`
 	Max float64 `yaml:"max"`
 }
 
+// SeedClusterConfig configures HDBSCAN over the drawn config's descriptor.
 type SeedClusterConfig struct {
 	// Enabled turns clustering on (default true). With clustering off the
 	// candidates are ranked by score only.
 	Enabled *bool `yaml:"enabled,omitempty"`
-	// MinClusterSize is the smallest group that counts as a family (default:
+	// MinSize is the smallest group that counts as a family (default:
 	// max(5, 2% of the feasible set)).
-	MinClusterSize int `yaml:"min_cluster_size,omitempty"`
+	MinSize int `yaml:"min_size,omitempty"`
 	// MinSamples is the neighbourhood size for the core distance (default:
-	// MinClusterSize).
+	// MinSize).
 	MinSamples int `yaml:"min_samples,omitempty"`
 	// Epsilon follows HDBSCAN's cluster_selection_epsilon: a family whose
 	// separation from its parent level is below epsilon is merged upward
 	// (0 = no merge).
 	Epsilon float64 `yaml:"epsilon,omitempty"`
-	// AllowSingleCluster returns one family when the feasible set is a single
-	// dense group (default true).
-	AllowSingleCluster *bool `yaml:"allow_single_cluster,omitempty"`
+	// AllowSingle returns one family when the feasible set is a single dense
+	// group (default true).
+	AllowSingle *bool `yaml:"allow_single,omitempty"`
 	// Whitening normalises every power dimension by its spread across the
 	// feasible set (default true).
 	Whitening *bool `yaml:"whitening,omitempty"`
-	// Config selects the config whose element powers form the fingerprint; the
-	// default is the wide end (smallest |EFL| target).
-	Config string `yaml:"config,omitempty"`
 	// Fingerprint selects the clustering vector: "" is the config's normalized
-	// element powers; "wide_powers+gaps" appends the wide config's internal air
-	// gaps. A zoom shares its curvatures between positions, so the element
-	// powers alone cannot separate one zoom from another — the airspaces the cam
-	// solves can.
+	// element powers; "wide_powers+gaps" appends the drawn config's internal
+	// air gaps. A zoom shares its curvatures between positions, so the element
+	// powers alone cannot separate one zoom from another — the airspaces the
+	// cam solves can.
 	Fingerprint string `yaml:"fingerprint,omitempty"`
+	// MaxPoints caps the feasible set that is clustered and stored (the best
+	// candidates by score are kept, default 20000).
+	MaxPoints int `yaml:"max_points,omitempty"`
+}
+
+// SeedDeviceConfig selects where a sample is evaluated.
+type SeedDeviceConfig struct {
+	// Mode is "auto" (hardware GPU when one exists, else the CPU path),
+	// "gpu" (hardware required), "cpu", or "software" (the SPIR-V
+	// interpreter, a debug aid).
+	Mode string `yaml:"mode,omitempty"`
+	// AllowSoftware lets "auto" land on the software backend when no hardware
+	// adapter exists. Off by default: the interpreter is slower than the CPU
+	// path and is not the reference implementation.
+	AllowSoftware bool `yaml:"allow_software,omitempty"`
+	// Adapter pins the adapter by index or by a substring of its name or
+	// vendor, so a hybrid machine can be told to use the discrete GPU instead
+	// of whichever adapter the driver prefers.
+	Adapter string `yaml:"adapter,omitempty"`
+}
+
+// SeedSweepConfig configures `rayweave seed sweep`.
+type SeedSweepConfig struct {
+	// Chunks is how many chunks the campaign runs (0 = until Hours).
+	Chunks int `yaml:"chunks,omitempty"`
+	// Hours is the wall-clock budget in hours (0 = no deadline).
+	Hours float64 `yaml:"hours,omitempty"`
+	// Out is the directory for result-cN.yaml, cN-sM.yaml and campaign.log.
+	Out string `yaml:"out,omitempty"`
+	// Resume skips a chunk whose result file is non-empty (default true).
+	Resume *bool `yaml:"resume,omitempty"`
+}
+
+// SeedOutputConfig names the files a run writes.
+type SeedOutputConfig struct {
+	// Save is the prefix of the kept seeds (PREFIX0.yaml, PREFIX1.yaml, ...).
+	Save string `yaml:"save,omitempty"`
+	// Log is the verbose JSONL progress file.
+	Log string `yaml:"log,omitempty"`
+	// CPUProfile and MemProfile are pprof outputs covering the sampling loop
+	// and the clustering.
+	CPUProfile string `yaml:"cpuprofile,omitempty"`
+	MemProfile string `yaml:"memprofile,omitempty"`
 }
 
 // SeedSweepResult summarises a `rayweave seed sweep`: how many chunks ran or
@@ -290,15 +344,16 @@ type SeedFunnel struct {
 	FirstPass int `yaml:"first_pass,omitempty"`
 }
 
-// SeedParams records the effective settings of a run.
+// SeedParams records the effective settings of a run, in the vocabulary of the
+// input schema, so a reader can compare the document with what was used.
 type SeedParams struct {
-	Space              string  `yaml:"space"`
-	Mode               string  `yaml:"mode"`
-	Samples            int     `yaml:"samples"`
-	TopN               int     `yaml:"top_n"`
+	Sampler            string  `yaml:"sampler"`
+	Box                string  `yaml:"box"`
+	Draws              int     `yaml:"draws"`
+	Keep               int     `yaml:"keep"`
 	Scramble           int64   `yaml:"scramble"`
-	CoarseRays         int     `yaml:"coarse_rays"`
-	Rays               string  `yaml:"rays"`
+	ScoreMode          string  `yaml:"score_mode"`
+	GridRays           int     `yaml:"grid_rays"`
 	BackFocusTarget    float64 `yaml:"back_focus_target,omitempty"`
 	BackFocusTolerance float64 `yaml:"back_focus_tolerance,omitempty"`
 	BackFocusKind      string  `yaml:"back_focus_kind,omitempty"`
@@ -306,19 +361,24 @@ type SeedParams struct {
 	RepairGapSurface   int     `yaml:"repair_gap_surface,omitempty"`
 	RepairIterations   int     `yaml:"repair_iterations,omitempty"`
 	MinThroughput      float64 `yaml:"min_throughput"`
-	// MinThroughputGate reports whether the fraction was a gate (a staged first
-	// pass) or only a reported measurement, so a reader can tell the two apart.
-	MinThroughputGate bool    `yaml:"min_throughput_gate"`
-	ConfirmKeep       bool    `yaml:"confirm_keep,omitempty"`
-	PassConfig        string  `yaml:"pass_config,omitempty"`
-	CloseCurvature    int     `yaml:"close_curvature,omitempty"`
-	StopAnchor        string  `yaml:"stop_anchor,omitempty"`
-	EFLTolerance      float64 `yaml:"efl_tolerance"`
+	// MinThroughputGate reports whether the fraction was a gate or only a
+	// reported measurement, so a reader can tell the two apart.
+	MinThroughputGate bool   `yaml:"min_throughput_gate"`
+	Confirm           string `yaml:"confirm"`
+	// DrawConfig is the config the samples are drawn for (config 0, the wide
+	// end); every other active config is a cam target.
+	DrawConfig       string  `yaml:"draw_config"`
+	CloseCurvature   int     `yaml:"close_curvature,omitempty"`
+	StopMaterialized bool    `yaml:"stop_materialized"`
+	StopPlace        string  `yaml:"stop_place,omitempty"`
+	StopAnchor       string  `yaml:"stop_anchor,omitempty"`
+	StopSurface      int     `yaml:"stop_surface,omitempty"`
+	EFLTolerance     float64 `yaml:"efl_tolerance"`
 	// EFLToleranceByConfig holds the per-config overrides actually used.
 	EFLToleranceByConfig map[string]float64 `yaml:"efl_tolerance_by_config,omitempty"`
 	EPDTolerance         float64            `yaml:"epd_tolerance"`
 	StopMargin           float64            `yaml:"stop_margin"`
-	MaxTrack             float64            `yaml:"max_track"`
+	MaxTrack             float64            `yaml:"max_track,omitempty"`
 	MinGap               float64            `yaml:"min_gap"`
 	MaxGap               float64            `yaml:"max_gap,omitempty"`
 	MinEdge              float64            `yaml:"min_edge"`
@@ -328,12 +388,12 @@ type SeedParams struct {
 	ThicknessRepair      bool               `yaml:"thickness_repair"`
 	MaxPoints            int                `yaml:"max_points"`
 	Cluster              bool               `yaml:"cluster"`
+	ClusterFingerprint   string             `yaml:"cluster_fingerprint,omitempty"`
 	MinClusterSize       int                `yaml:"min_cluster_size"`
 	MinSamples           int                `yaml:"min_samples"`
 	ClusterEpsilon       float64            `yaml:"cluster_epsilon,omitempty"`
 	AllowSingleCluster   bool               `yaml:"allow_single_cluster"`
 	Whitening            bool               `yaml:"whitening"`
-	ClusterConfig        string             `yaml:"cluster_config"`
 	Workers              int                `yaml:"workers"`
 }
 

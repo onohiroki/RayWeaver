@@ -31,7 +31,7 @@ system → ray bundle → quantities
 | [contrast.md](contrast.md) | _optimization reference_ | contrast optimization: geometric MTF, wavefront-shift and diffraction (Huygens) MTF merit kinds |
 | [escape.md](escape.md) | `rayweave escape` | escape-function global optimization |
 | [pso.md](pso.md) | `rayweave pso` | particle-swarm global optimization (same cycle and output as `escape`, no bumps) |
-| [seed.md](seed.md) | `rayweave seed` | Sobol-sampled initial solutions, gated and clustered into solution families by wide-config element power |
+| [seed.md](seed.md) | `rayweave seed run\|sweep` | Sampled initial solutions of the wide config, gated and clustered into solution families by element power; chunked campaigns with resume |
 | [asphere.md](asphere.md) | `rayweave asphere` | rank candidate surfaces for asphere introduction and estimate initial coefficients |
 | [psf.md](psf.md) | `rayweave psf` | point-spread function on the flat image plane via direct vector Huygens integration |
 | [focus.md](focus.md) | `rayweave focus` | image-plane comparison of MTF/PSF across focus conventions |

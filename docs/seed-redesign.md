@@ -1,8 +1,13 @@
-# `seed` redesign — target design (not yet implemented)
+# `seed` redesign — target design
 
-This document is the **specification** for the next `seed` revision, not a
-description of the current command. The current manual is
-[seed.md](seed.md); the method write-up of the varifocal workflow is
+This document is the **specification** of the `seed` revision. It is partially
+implemented: the sub-command split (`run` / `sweep` / a stub `select`), the
+grouped schema with the legacy-key errors, the enforced wide-first/cam document
+rules, and the `S` marker in the family pattern are in the code. Not yet
+implemented: the save path (long-position gaps as variables, `cam_solve` off,
+the physical stop materialized after the cam) and `seed select` with the
+multi-start handover. The current manual is [seed.md](seed.md); the method
+write-up of the varifocal workflow is
 [methods/varifocal-seed.md](methods/varifocal-seed.md). When the code lands,
 this file is merged into `seed.md` and removed.
 

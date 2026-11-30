@@ -183,27 +183,31 @@ seed's field gate would trade seeds for that agreement.
 ## A campaign recipe
 
 ```sh
-rayweave seed --samples 500000 --scramble "$n" --space bounds \
-    --device gpu --confirm-keep --top-n 20 --save "c$n-s" \
-    < zoom-35-70.yaml > "result-c$n.yaml"
+rayweave seed sweep --chunks 200 --draws 500000 --scramble 1 \
+    --device gpu --keep 20 --out campaign < zoom-35-70.yaml
 ```
 
 - One chunk per scramble; a chunk is a **re-draw over the whole box**, not a
   partition of it, and it is the unit of resume, save and clustering.
+- The campaign that produced the numbers here predates `seed sweep` and used a
+  shell loop with the old flat flags (`--samples`, `--top-n`, `--confirm-keep`);
+  the equivalent is the command above.
 - `cascade.stages: 2` spends half the samples globally and half around the best
   near-misses.
-- `confirm_keep` keeps a device-scored seed whose CPU confirmation misses a
+- `confirm: keep` keeps a device-scored seed whose CPU confirmation misses a
   gate (the two grids disagree at the pupil edge); the miss is recorded in
   `candidates[].cpu_reject`.
-- `efl_tolerance_by_config` holds the short end strict and lets the long end
-  miss; `back_focus_by_config` keeps the free-plane long position a real camera
-  layout; `max_gap`/`cam.max_airspace` set how far the groups may separate.
+- `gates.efl.by_config` holds the short end strict and lets the long end miss;
+  `gates.back_focus_by_config` keeps the free-plane long position a real camera
+  layout; `gates.gap.max`/`cam.max_airspace` set how far the groups may
+  separate.
 
 ## Open issues
 
-The next `seed` revision (sub-commands, the enforced wide-first rule, the stop
-marker in the family pattern, the handover document) is specified in
-[../seed-redesign.md](../seed-redesign.md).
+The `seed` revision is specified in [../seed-redesign.md](../seed-redesign.md):
+the sub-command split, the enforced wide-first rule and the grouped schema are
+implemented; the save path (physical stop, long-position gaps as variables) and
+the `select` handover document are not.
 
 - **Handover and DLS.** The conversion from a seed to an optimisation document
   (long-position gaps as variables, `rim_gap ≥ 0.2` on both positions, EFL

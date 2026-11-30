@@ -866,39 +866,47 @@ optimization:
           max: 100
           active: true
     seed:
-        samples: 100000
-        top_n: 20
-        mode: sobol
-        space: bounds
+        draws: 100000
+        keep: 20
+        sampler: sobol
+        box: bounds
         scramble: 1
-        coarse_rays: 32
-        rays: grid
-        min_throughput: 0.9
-        pass:
-            first: wide
+        score:
+            mode: grid
+            grid_rays: 32
+        repair:
             close_curvature: 0
             stop:
                 materialize: true
                 anchor: rear
                 surface: 8
-        efl_tolerance: 0.01
-        epd_tolerance: 0.05
-        max_track: 200
-        min_gap: 0.2
-        max_gap: 20
-        min_edge: 0.5
-        thickness_repair: false
+            thickness: false
+        gates:
+            efl:
+                tolerance: 0.01
+            epd:
+                tolerance: 0.05
+            throughput:
+                min: 0.9
+            track:
+                max: 200
+            gap:
+                min: 0.2
+                max: 20
+            edge:
+                min: 0.5
         cascade:
             stages: 2
             keep: 300
             shrink: 0.5
-            polish_top: 40
-            polish_iters: 6
-        max_points: 20000
+            polish:
+                top: 40
+                iters: 6
         cluster:
             enabled: true
             whitening: true
-            config: wide
+            fingerprint: ""
+            max_points: 20000
         workers: 10
     cam_solve: true
 chief:

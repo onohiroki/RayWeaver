@@ -29,6 +29,9 @@ var currentCmd string
 // every later warning.
 var warnSinksRouted bool
 
+// errLogWriter, when set, receives a copy of every errOut line (--log).
+var errLogWriter io.Writer
+
 // errOut writes a tagged line to stderr. The tag identifies the subcommand
 // that produced the message, which is essential when commands are piped
 // (e.g. "rayweave chief | rayweave trace | rayweave plot").
@@ -37,7 +40,13 @@ func errOut(format string, args ...any) {
 	if currentCmd != "" {
 		prefix = "rayweave[" + currentCmd + "]"
 	}
-	fmt.Fprintf(os.Stderr, prefix+": "+format+"\n", args...)
+	line := prefix + ": " + format + "\n"
+	fmt.Fprintf(os.Stderr, line, args...)
+	// A command that keeps a log ($--log) gets the same stream there, so the
+	// file does not depend on how the caller captured stderr.
+	if errLogWriter != nil {
+		fmt.Fprintf(errLogWriter, line, args...)
+	}
 }
 
 // errExitf reports a fatal error through errOut and exits with status 1. It is

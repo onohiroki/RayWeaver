@@ -197,12 +197,14 @@ func seedCascadeFrom(sc types.SeedConfig) seedCascade {
 	if c.shrink <= 0 {
 		c.shrink = 0.5
 	}
-	c.polishTop = sc.Cascade.PolishTop
-	c.polishIters = sc.Cascade.PolishIters
+	if p := sc.Cascade.Polish; p != nil {
+		c.polishTop = p.Top
+		c.polishIters = p.Iters
+		c.polishStep = p.Step
+	}
 	if c.polishTop > 0 && c.polishIters <= 0 {
 		c.polishIters = 8
 	}
-	c.polishStep = sc.Cascade.PolishStep
 	if c.polishStep <= 0 {
 		c.polishStep = 0.03
 	}

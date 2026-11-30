@@ -40,18 +40,6 @@ configs:
       - {id: 1, type: sphere, radius: 60, thickness: 5, material: N-BK7, diameter: 24}
       - {id: 2, type: sphere, radius: -200, thickness: 4, material: N-BK7, diameter: 22}
       - {id: 3, type: sphere, radius: 0, thickness: 40, material: AIR, diameter: 22}
-  - id: tele
-    active: true
-    weight: 1
-    fields:
-      - {id: 0, angle_deg: 0, weight: 1}
-      - {id: 1, angle_deg: 4, weight: 1}
-    wavelengths:
-      - {id: 0, value: 0.00058756, weight: 1}
-    surfaces:
-      - {id: 1, type: sphere, radius: 90, thickness: 5, material: N-BK7, diameter: 24}
-      - {id: 2, type: sphere, radius: -260, thickness: 4, material: N-BK7, diameter: 22}
-      - {id: 3, type: sphere, radius: 0, thickness: 70, material: AIR, diameter: 22}
 optimization:
   shared_variables:
     - name: s1_curvature
@@ -60,14 +48,12 @@ optimization:
       active: true
       bindings:
         - {config: wide, id: 1, param: curvature}
-        - {config: tele, id: 1, param: curvature}
     - name: s2_curvature
       min: -0.012
       max: -0.003
       active: true
       bindings:
         - {config: wide, id: 2, param: curvature}
-        - {config: tele, id: 2, param: curvature}
 `
 
 // runSeedForTest runs the command with the given extra flags and returns the
@@ -111,7 +97,7 @@ func runSeedForTest(t *testing.T, input string, extra ...string) types.Output {
 }
 
 func TestSeedEndToEnd(t *testing.T) {
-	out := runSeedForTest(t, seedSmokeYAML, "--samples", "32", "--top-n", "4", "--min-throughput", "0.5", "--coarse-rays", "8")
+	out := runSeedForTest(t, seedSmokeYAML, "--draws", "32", "--keep", "4", "--min-throughput", "0.5", "--grid-rays", "8")
 	res := out.SeedResult
 	if res == nil {
 		t.Fatal("no seed_result section")
@@ -128,8 +114,8 @@ func TestSeedEndToEnd(t *testing.T) {
 	if len(res.Clusters) != 1 {
 		t.Fatalf("clusters = %d, want 1", len(res.Clusters))
 	}
-	if res.Params.Mode != "sobol" || res.Params.Scramble != 1 {
-		t.Fatalf("params mode/scramble = %q/%d, want sobol/1", res.Params.Mode, res.Params.Scramble)
+	if res.Params.Sampler != "sobol" || res.Params.Scramble != 1 {
+		t.Fatalf("params mode/scramble = %q/%d, want sobol/1", res.Params.Sampler, res.Params.Scramble)
 	}
 	if res.Params.MinClusterSize < 2 || res.Params.MinSamples < 2 {
 		t.Fatalf("resolved cluster sizes not reported: %d/%d", res.Params.MinClusterSize, res.Params.MinSamples)
@@ -147,7 +133,7 @@ func TestSeedEndToEnd(t *testing.T) {
 		t.Fatalf("candidate variables = %d, want 2", len(res.Candidates[0].Variables))
 	}
 	// The best candidate's prescription is written back into the document.
-	if len(out.Configs) != 2 || len(out.Configs[0].Surfaces) != 3 {
+	if len(out.Configs) != 1 || len(out.Configs[0].Surfaces) != 3 {
 		t.Fatalf("configs were not written back: %+v", out.Configs)
 	}
 }
@@ -188,7 +174,7 @@ optimization:
 `
 
 func TestSeedWritesBackTheSampledPupil(t *testing.T) {
-	out := runSeedForTest(t, seedPupilSmokeYAML, "--samples", "16", "--top-n", "2", "--coarse-rays", "8")
+	out := runSeedForTest(t, seedPupilSmokeYAML, "--draws", "16", "--keep", "2", "--grid-rays", "8")
 	res := out.SeedResult
 	if res == nil || len(res.Candidates) == 0 {
 		t.Fatal("no kept candidate")
@@ -211,8 +197,8 @@ func TestSeedWritesBackTheSampledPupil(t *testing.T) {
 }
 
 func TestSeedDeterministicAcrossWorkers(t *testing.T) {
-	a := runSeedForTest(t, seedSmokeYAML, "--samples", "48", "--top-n", "5", "--min-throughput", "0.5", "--workers", "1")
-	b := runSeedForTest(t, seedSmokeYAML, "--samples", "48", "--top-n", "5", "--min-throughput", "0.5", "--workers", "5")
+	a := runSeedForTest(t, seedSmokeYAML, "--draws", "48", "--keep", "5", "--min-throughput", "0.5", "--workers", "1")
+	b := runSeedForTest(t, seedSmokeYAML, "--draws", "48", "--keep", "5", "--min-throughput", "0.5", "--workers", "5")
 	if a.SeedResult == nil || b.SeedResult == nil {
 		t.Fatal("missing seed_result")
 	}
@@ -224,8 +210,8 @@ func TestSeedDeterministicAcrossWorkers(t *testing.T) {
 }
 
 func TestSeedUniformMode(t *testing.T) {
-	out := runSeedForTest(t, seedSmokeYAML, "--samples", "24", "--top-n", "3", "--min-throughput", "0.5", "--mode", "uniform")
-	if out.SeedResult == nil || out.SeedResult.Params.Mode != "uniform" {
+	out := runSeedForTest(t, seedSmokeYAML, "--draws", "24", "--keep", "3", "--min-throughput", "0.5", "--sampler", "uniform")
+	if out.SeedResult == nil || out.SeedResult.Params.Sampler != "uniform" {
 		t.Fatalf("uniform mode did not run: %+v", out.SeedResult)
 	}
 	if out.SeedResult.Feasible != 24 {
@@ -234,14 +220,14 @@ func TestSeedUniformMode(t *testing.T) {
 }
 
 func TestSeedFanMode(t *testing.T) {
-	out := runSeedForTest(t, seedSmokeYAML, "--samples", "24", "--top-n", "3",
-		"--rays", "fan", "--min-throughput", "0.5", "--coarse-rays", "8")
+	out := runSeedForTest(t, seedSmokeYAML, "--draws", "24", "--keep", "3",
+		"--score", "fan", "--min-throughput", "0.5", "--grid-rays", "8")
 	res := out.SeedResult
 	if res == nil {
 		t.Fatal("no seed_result section")
 	}
-	if res.Params.Rays != "fan" {
-		t.Fatalf("rays = %q, want fan", res.Params.Rays)
+	if res.Params.ScoreMode != "fan" {
+		t.Fatalf("rays = %q, want fan", res.Params.ScoreMode)
 	}
 	if res.Feasible != 24 {
 		t.Fatalf("feasible = %d, want 24 (the smoke document has no first-order target)", res.Feasible)
@@ -252,10 +238,10 @@ func TestSeedFanMode(t *testing.T) {
 }
 
 func TestSeedFanDeterministicAcrossWorkers(t *testing.T) {
-	a := runSeedForTest(t, seedSmokeYAML, "--samples", "16", "--top-n", "3",
-		"--rays", "fan", "--min-throughput", "0.5", "--coarse-rays", "8", "--workers", "1")
-	b := runSeedForTest(t, seedSmokeYAML, "--samples", "16", "--top-n", "3",
-		"--rays", "fan", "--min-throughput", "0.5", "--coarse-rays", "8", "--workers", "4")
+	a := runSeedForTest(t, seedSmokeYAML, "--draws", "16", "--keep", "3",
+		"--score", "fan", "--min-throughput", "0.5", "--grid-rays", "8", "--workers", "1")
+	b := runSeedForTest(t, seedSmokeYAML, "--draws", "16", "--keep", "3",
+		"--score", "fan", "--min-throughput", "0.5", "--grid-rays", "8", "--workers", "4")
 	if a.SeedResult == nil || b.SeedResult == nil {
 		t.Fatal("missing seed_result")
 	}
@@ -270,7 +256,7 @@ func TestSeedResolveFanBackFocusRepair(t *testing.T) {
 	input := types.Input{Optimization: &types.OptimizationConfig{}}
 	o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
 	if err := o.Parse([]string{
-		"--rays", "fan",
+		"--score", "fan",
 		"--back-focus", "20",
 		"--back-focus-tolerance", "0.1",
 		"--paraxial-repair", "true",
@@ -280,29 +266,30 @@ func TestSeedResolveFanBackFocusRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := resolveSeedConfig(&input, o)
-	if sc.Rays != "fan" {
-		t.Fatalf("rays = %q, want fan", sc.Rays)
+	if sc.Score.Mode != "fan" {
+		t.Fatalf("rays = %q, want fan", sc.Score.Mode)
 	}
-	if sc.BackFocus == nil || sc.BackFocus.Target != 20 || sc.BackFocus.Tolerance != 0.1 {
-		t.Fatalf("back focus = %+v, want target 20 tolerance 0.1", sc.BackFocus)
+	if sc.Gates.BackFocus == nil || sc.Gates.BackFocus.Target != 20 || sc.Gates.BackFocus.Tolerance != 0.1 {
+		t.Fatalf("back focus = %+v, want target 20 tolerance 0.1", sc.Gates.BackFocus)
 	}
-	if sc.ParaxialRepair == nil || !sc.ParaxialRepair.Enabled ||
-		sc.ParaxialRepair.GapSurface != 5 || sc.ParaxialRepair.Iterations != 4 {
-		t.Fatalf("paraxial repair = %+v, want enabled gap 5 iterations 4", sc.ParaxialRepair)
+	if sc.Repair.Paraxial == nil || !sc.Repair.Paraxial.Enabled ||
+		sc.Repair.Paraxial.GapSurface != 5 || sc.Repair.Paraxial.Iterations != 4 {
+		t.Fatalf("paraxial repair = %+v, want enabled gap 5 iterations 4", sc.Repair.Paraxial)
 	}
 	if err := validateSeedConfig(sc); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
 }
 
-func TestSeedValidateRejectsUnknownRays(t *testing.T) {
-	sc := types.SeedConfig{
-		Samples: 1, TopN: 1, Mode: "sobol", Space: "bounds", CoarseRays: 1,
-		Rays: "bad", MinThroughput: 0.9, MaxPoints: 1,
-		Cluster: &types.SeedClusterConfig{},
+func TestSeedValidateRejectsUnknownScore(t *testing.T) {
+	input := types.Input{Optimization: &types.OptimizationConfig{}}
+	o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
+	if err := o.Parse([]string{"--score", "bad"}); err != nil {
+		t.Fatal(err)
 	}
+	sc := resolveSeedConfig(&input, o)
 	if err := validateSeedConfig(sc); err == nil {
-		t.Fatal("unknown --rays was accepted")
+		t.Fatal("unknown --score was accepted")
 	}
 }
 
@@ -332,8 +319,8 @@ func TestSeedResolveBackFocusMin(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := resolveSeedConfig(&input, o)
-	if sc.BackFocus == nil || sc.BackFocus.Kind != "min" || sc.BackFocus.Target != 20 {
-		t.Fatalf("back focus = %+v, want kind min target 20", sc.BackFocus)
+	if sc.Gates.BackFocus == nil || sc.Gates.BackFocus.Kind != "min" || sc.Gates.BackFocus.Target != 20 {
+		t.Fatalf("back focus = %+v, want kind min target 20", sc.Gates.BackFocus)
 	}
 	if err := validateSeedConfig(sc); err != nil {
 		t.Fatalf("validate: %v", err)
@@ -374,7 +361,7 @@ func TestSeedResolveDefaults(t *testing.T) {
 	o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
 	_ = o.Parse(nil)
 	sc := resolveSeedConfig(&input, o)
-	if sc.Mode != "sobol" || sc.Space != "bounds" || sc.Samples != 1000 || sc.TopN != 10 {
+	if sc.Sampler != "sobol" || sc.Box != "bounds" || sc.Draws != 1000 || sc.Keep != 10 {
 		t.Fatalf("unexpected defaults: %+v", sc)
 	}
 	if sc.Scramble == nil || *sc.Scramble != 1 {
@@ -383,7 +370,7 @@ func TestSeedResolveDefaults(t *testing.T) {
 	if sc.Cluster == nil || sc.Cluster.Enabled == nil || !*sc.Cluster.Enabled {
 		t.Fatal("clustering is not enabled by default")
 	}
-	if sc.Cluster.AllowSingleCluster == nil || !*sc.Cluster.AllowSingleCluster {
+	if sc.Cluster.AllowSingle == nil || !*sc.Cluster.AllowSingle {
 		t.Fatal("allow_single_cluster is not enabled by default")
 	}
 	if sc.Cluster.Whitening == nil || !*sc.Cluster.Whitening {
@@ -393,14 +380,14 @@ func TestSeedResolveDefaults(t *testing.T) {
 
 func TestSeedResolveCLIWins(t *testing.T) {
 	input := types.Input{Optimization: &types.OptimizationConfig{Seed: &types.SeedConfig{
-		Samples: 7, TopN: 2, Mode: "uniform",
+		Draws: 7, Keep: 2, Sampler: "uniform",
 	}}}
 	o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
-	if err := o.Parse([]string{"--samples", "99", "--cluster", "false", "--scramble", "0"}); err != nil {
+	if err := o.Parse([]string{"--draws", "99", "--cluster", "false", "--scramble", "0"}); err != nil {
 		t.Fatal(err)
 	}
 	sc := resolveSeedConfig(&input, o)
-	if sc.Samples != 99 || sc.Mode != "uniform" || sc.TopN != 2 {
+	if sc.Draws != 99 || sc.Sampler != "uniform" || sc.Keep != 2 {
 		t.Fatalf("CLI did not win: %+v", sc)
 	}
 	if sc.Cluster.Enabled == nil || *sc.Cluster.Enabled {

@@ -206,6 +206,158 @@ type seedSampleResult struct {
 	violation float64
 }
 
+// seedKeyTree is the optimization.seed schema this command owns. A key that is
+// not in it is an error rather than a silent no-op: the section was regrouped
+// (docs/seed-redesign.md), and a document written for the old flat layout must
+// say so instead of running with half of its settings dropped.
+var seedKeyTree = map[string]any{
+	"draws": nil, "keep": nil, "sampler": nil, "box": nil, "jitter": nil,
+	"scramble": nil, "confirm": nil, "workers": nil,
+	"score": map[string]any{"mode": nil, "grid_rays": nil},
+	"repair": map[string]any{
+		"close_curvature": nil,
+		"stop": map[string]any{
+			"materialize": nil, "place": nil, "anchor": nil, "surface": nil,
+			"fraction": nil,
+		},
+		"paraxial":  map[string]any{"enabled": nil, "gap_surface": nil, "iterations": nil},
+		"thickness": nil,
+	},
+	"gates": map[string]any{
+		"efl":                  map[string]any{"tolerance": nil, "by_config": nil},
+		"epd":                  map[string]any{"tolerance": nil, "stop_margin": nil},
+		"throughput":           map[string]any{"min": nil},
+		"track":                map[string]any{"max": nil},
+		"gap":                  map[string]any{"min": nil, "max": nil},
+		"edge":                 map[string]any{"min": nil},
+		"back_focus":           map[string]any{"target": nil, "tolerance": nil, "kind": nil},
+		"back_focus_by_config": nil,
+		"ray_configs":          nil,
+	},
+	"cascade": map[string]any{
+		"stages": nil, "keep": nil, "shrink": nil,
+		"polish": map[string]any{"top": nil, "iters": nil, "step": nil},
+	},
+	"cluster": map[string]any{
+		"enabled": nil, "min_size": nil, "min_samples": nil, "epsilon": nil,
+		"allow_single": nil, "whitening": nil, "fingerprint": nil, "max_points": nil,
+	},
+	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil},
+	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil},
+	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
+}
+
+// seedLegacyKeys names the keys of the previous flat schema, with the tail of
+// the message that replaces them, so a document that still uses one is told
+// what to write instead of "unknown key".
+var seedLegacyKeys = map[string]string{
+	"samples":                 "use optimization.seed.draws",
+	"top_n":                   "use optimization.seed.keep",
+	"mode":                    "use optimization.seed.sampler",
+	"space":                   "use optimization.seed.box",
+	"coarse_rays":             "use optimization.seed.score.grid_rays",
+	"rays":                    "use optimization.seed.score.mode",
+	"back_focus":              "use optimization.seed.gates.back_focus",
+	"paraxial_repair":         "use optimization.seed.repair.paraxial",
+	"min_throughput":          "use optimization.seed.gates.throughput.min",
+	"confirm_keep":            "use optimization.seed.confirm (keep|drop)",
+	"pass":                    "nothing: config 0 is the drawn config and every other position is a cam target",
+	"efl_tolerance":           "use optimization.seed.gates.efl.tolerance",
+	"efl_tolerance_by_config": "use optimization.seed.gates.efl.by_config",
+	"epd_tolerance":           "use optimization.seed.gates.epd.tolerance",
+	"stop_margin":             "use optimization.seed.gates.epd.stop_margin",
+	"max_track":               "use optimization.seed.gates.track.max",
+	"min_gap":                 "use optimization.seed.gates.gap.min",
+	"max_gap":                 "use optimization.seed.gates.gap.max",
+	"min_edge":                "use optimization.seed.gates.edge.min",
+	"thickness_repair":        "use optimization.seed.repair.thickness",
+	"ray_gate_configs":        "use optimization.seed.gates.ray_configs",
+	"device":                  "use optimization.seed.device.mode",
+	"allow_software":          "use optimization.seed.device.allow_software",
+	"gpu_adapter":             "use optimization.seed.device.adapter",
+	"max_points":              "use optimization.seed.cluster.max_points",
+}
+
+// seedLegacyNestedKeys is the same table for the keys inside a group.
+var seedLegacyNestedKeys = map[string]map[string]string{
+	"cluster": {
+		"min_cluster_size":     "use optimization.seed.cluster.min_size",
+		"allow_single_cluster": "use optimization.seed.cluster.allow_single",
+		"config":               "nothing: config 0 is the drawn config",
+	},
+	"cascade": {
+		"polish_top":   "use optimization.seed.cascade.polish.top",
+		"polish_iters": "use optimization.seed.cascade.polish.iters",
+		"polish_step":  "use optimization.seed.cascade.polish.step",
+	},
+}
+
+// validateSeedKeys rejects an optimization.seed section that this command does
+// not own. Other commands keep parsing the document (their sections are
+// unchanged), so this is a seed-local check, not a global KnownFields.
+func validateSeedKeys(data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil // the real parser reports the syntax error with a better message
+	}
+	opt, _ := doc["optimization"].(map[string]any)
+	seed, ok := opt["seed"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	return walkSeedKeys("optimization.seed", seed, seedKeyTree, seedLegacyKeys, seedLegacyNestedKeys)
+}
+
+func walkSeedKeys(prefix string, m map[string]any, tree map[string]any, legacy map[string]string, nested map[string]map[string]string) error {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		v, allowed := tree[k]
+		path := prefix + "." + k
+		if !allowed {
+			if repl, gone := legacy[k]; gone {
+				return fmt.Errorf("%s is gone: %s", path, repl)
+			}
+			if parent := lastDot(prefix); parent != "" {
+				if repl, gone := nested[parent][k]; gone {
+					return fmt.Errorf("%s is gone: %s", path, repl)
+				}
+			}
+			return fmt.Errorf("%s is not a seed setting (see docs/seed-redesign.md)", path)
+		}
+		sub, isTree := v.(map[string]any)
+		child, isMap := m[k].(map[string]any)
+		if isTree && !isMap && m[k] != nil {
+			// A scalar where a group now lives is the old flat spelling.
+			if repl, gone := legacy[k]; gone {
+				return fmt.Errorf("%s is gone: %s", path, repl)
+			}
+			return fmt.Errorf("%s must be a mapping", path)
+		}
+		if isTree && isMap {
+			if err := walkSeedKeys(path, child, sub, legacy, nested); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func lastDot(s string) string {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] == '.' {
+			return s[i+1:]
+		}
+	}
+	return ""
+}
+
 // runSeedCommand dispatches the seed sub-commands. A bare `rayweave seed` is a
 // usage error: the command's option surface is large enough that the task (one
 // draw, a chunk campaign, or a selection) has to be named.
@@ -272,6 +424,9 @@ func runSeed(data []byte, args []string) {
 		debug.SetGCPercent(400)
 	}
 
+	if err := validateSeedKeys(data); err != nil {
+		errExitf("Error: %v", err)
+	}
 	input := parseYAML[types.Input](data)
 	if input.Optimization == nil {
 		errExitf("Error: 'optimization' is required (declare shared_variables or variables)")
@@ -284,6 +439,17 @@ func runSeed(data []byte, args []string) {
 	stopCPU := startCPUProfile(opts.String("cpuprofile"))
 	defer writeMemGorProfiles(opts.String("memprofile"), "")
 	defer stopCPU()
+	// --log keeps a copy of the progress stream beside the stderr one, so a
+	// campaign chunk's log does not depend on how its stderr was captured.
+	if logPath := opts.String("log"); logPath != "" {
+		lf, err := os.Create(logPath)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		defer lf.Close()
+		errLogWriter = lf
+		defer func() { errLogWriter = nil }()
+	}
 	sc := resolveSeedConfig(&input, opts)
 	if err := validateSeedConfig(sc); err != nil {
 		errExitf("Error: %v", err)
@@ -292,12 +458,12 @@ func runSeed(data []byte, args []string) {
 	// cannot be honoured is an error; `auto` reports what it found. Until the
 	// compute kernel exists, a device that is not the CPU path is reported and
 	// the run stays on the CPU, so the document records what actually ran.
-	dev, err := seedgpu.OpenWith(seedgpu.Options{Mode: sc.Device, AllowSoftware: sc.AllowSoftware, Adapter: sc.GPUAdapter})
+	dev, err := seedgpu.OpenWith(seedgpu.Options{Mode: sc.Device.Mode, AllowSoftware: sc.Device.AllowSoftware, Adapter: sc.Device.Adapter})
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
 	defer dev.Close()
-	sc.Device = dev.Kind
+	sc.Device.Mode = dev.Kind
 	if opts.Bool("verbose") && dev.CPU() && dev.Reason != "requested" {
 		errOut("seed: device cpu (%s)", dev.Reason)
 	}
@@ -322,7 +488,7 @@ func runSeed(data []byte, args []string) {
 		configsCopy := make([]optimize.ConfigInput, len(configs))
 		copy(configsCopy, configs)
 		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc,
-			tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.apertureMargin, sc.CoarseRays,
+			tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.apertureMargin, sc.Score.GridRays,
 			input.Optimization.MuConMax, jacobianWorkers, nil, hull, hullMargin, hullWeight,
 			input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping,
 			input.Optimization.RegionActive)
@@ -371,7 +537,7 @@ func runSeed(data []byte, args []string) {
 	if len(active) == 0 {
 		errExitf("Error: every optimization variable is pinned (Min == Max)")
 	}
-	if sc.Mode == "sobol" && len(bounds) > seed.SobolMaxDim {
+	if sc.Sampler == "sobol" && len(bounds) > seed.SobolMaxDim {
 		errExitf("Error: Sobol supports %d dimensions; the document has %d active variables (use --mode uniform)", seed.SobolMaxDim, len(bounds))
 	}
 
@@ -385,6 +551,7 @@ func runSeed(data []byte, args []string) {
 			}
 		}
 	}
+	eflConstraints := make(map[string]float64)
 	epdTargets := make(map[string]float64)
 	for i := range input.Configs {
 		id := input.Configs[i].ID
@@ -395,8 +562,11 @@ func runSeed(data []byte, args []string) {
 		for _, c := range constraints {
 			switch string(c.Measure) {
 			case "efl":
-				if _, ok := eflTargets[id]; !ok && c.Target > 0 {
-					eflTargets[id] = c.Target
+				if c.Target > 0 {
+					eflConstraints[id] = c.Target
+					if _, ok := eflTargets[id]; !ok {
+						eflTargets[id] = c.Target
+					}
 				}
 			case "entrance_pupil_diameter":
 				if c.Target > 0 {
@@ -423,7 +593,7 @@ func runSeed(data []byte, args []string) {
 	repairGap, repairIters := -1, 0
 	repairGapMin, repairGapMax := 0.0, 0.0
 	repairEFL, repairBFL := 0.0, 0.0
-	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
+	if sc.Repair.Paraxial != nil && sc.Repair.Paraxial.Enabled {
 		if len(configs) != 1 {
 			errExitf("Error: optimization.seed.paraxial_repair needs a single active config (got %d)", len(configs))
 		}
@@ -433,7 +603,7 @@ func runSeed(data []byte, args []string) {
 			}
 		}
 		for _, i := range active {
-			if vars[i].Param == "thickness" && vars[i].SurfaceID == sc.ParaxialRepair.GapSurface {
+			if vars[i].Param == "thickness" && vars[i].SurfaceID == sc.Repair.Paraxial.GapSurface {
 				repairGap = i
 				repairGapMin, repairGapMax = vars[i].Min, vars[i].Max
 				break
@@ -443,19 +613,19 @@ func runSeed(data []byte, args []string) {
 			errExitf("Error: optimization.seed.paraxial_repair needs active curvature variables")
 		}
 		if repairGap < 0 {
-			errExitf("Error: optimization.seed.paraxial_repair.gap_surface %d has no active thickness variable", sc.ParaxialRepair.GapSurface)
+			errExitf("Error: optimization.seed.paraxial_repair.gap_surface %d has no active thickness variable", sc.Repair.Paraxial.GapSurface)
 		}
 		repairEFL = eflTargets[configs[0].ID]
 		if repairEFL <= 0 {
 			errExitf("Error: optimization.seed.paraxial_repair needs an EFL target")
 		}
-		if sc.BackFocus != nil {
-			repairBFL = sc.BackFocus.Target
+		if sc.Gates.BackFocus != nil {
+			repairBFL = sc.Gates.BackFocus.Target
 		}
 		if repairBFL <= 0 {
 			errExitf("Error: optimization.seed.paraxial_repair needs optimization.seed.back_focus.target")
 		}
-		repairIters = sc.ParaxialRepair.Iterations
+		repairIters = sc.Repair.Paraxial.Iterations
 		if repairIters <= 0 {
 			repairIters = 3
 		}
@@ -476,11 +646,11 @@ func runSeed(data []byte, args []string) {
 		}
 	}
 
-	wideConfig, err := chooseWideConfig(configs, eflTargets, sc.Cluster.Config)
+	wideConfig, err := seedDrawConfig(&input, configs, eflTargets, eflConstraints, seedCamTargetEFLs(&input))
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
-	for _, id := range sc.RayGateConfigs {
+	for _, id := range sc.Gates.RayConfigs {
 		found := false
 		for ci := range configs {
 			if configs[ci].ID == id {
@@ -498,10 +668,10 @@ func runSeed(data []byte, args []string) {
 		objectHeight = input.Paraxial.ObjectHeight
 	}
 	backFocus, backFocusTol, backFocusMin := 0.0, 0.0, false
-	if sc.BackFocus != nil {
-		backFocus = sc.BackFocus.Target
-		backFocusTol = sc.BackFocus.Tolerance
-		backFocusMin = sc.BackFocus.Kind == "min"
+	if sc.Gates.BackFocus != nil {
+		backFocus = sc.Gates.BackFocus.Target
+		backFocusTol = sc.Gates.BackFocus.Tolerance
+		backFocusMin = sc.Gates.BackFocus.Kind == "min"
 	}
 	fieldWeights := make([][]float64, len(configs))
 	for ci := range configs {
@@ -526,21 +696,21 @@ func runSeed(data []byte, args []string) {
 		refSurface:      chiefRefSurface(input),
 		objectHeight:    objectHeight,
 		pupilModel:      pupilModelForConfig(input),
-		maxTrack:        sc.MaxTrack,
-		minGap:          sc.MinGap,
-		maxGap:          sc.MaxGap,
-		minEdge:         sc.MinEdge,
-		thicknessRepair: sc.ThicknessRepair,
-		edgeVars:        seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.ThicknessRepair),
-		minThroughput:   sc.MinThroughput,
-		eflTol:          sc.EFLTolerance,
-		eflTolByConfig:  sc.EFLToleranceByConfig,
-		bfdByConfig:     seedBFDRanges(sc.BackFocusByConfig),
+		maxTrack:        sc.Gates.Track.Max,
+		minGap:          sc.Gates.Gap.Min,
+		maxGap:          sc.Gates.Gap.Max,
+		minEdge:         sc.Gates.Edge.Min,
+		thicknessRepair: sc.Repair.Thickness,
+		edgeVars:        seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.Repair.Thickness),
+		minThroughput:   sc.Gates.Throughput.Min,
+		eflTol:          sc.Gates.EFL.Tolerance,
+		eflTolByConfig:  sc.Gates.EFL.ByConfig,
+		bfdByConfig:     seedBFDRanges(sc.Gates.BackFocusByConfig),
 		fingerprintGaps: sc.Cluster != nil && sc.Cluster.Fingerprint == "wide_powers+gaps",
-		epdTol:          sc.EPDTolerance,
-		stopMargin:      sc.StopMargin,
-		coarseRays:      sc.CoarseRays,
-		rays:            sc.Rays,
+		epdTol:          sc.Gates.EPD.Tolerance,
+		stopMargin:      sc.Gates.EPD.StopMargin,
+		coarseRays:      sc.Score.GridRays,
+		rays:            sc.Score.Mode,
 		backFocus:       backFocus,
 		backFocusTol:    backFocusTol,
 		backFocusMin:    backFocusMin,
@@ -548,7 +718,7 @@ func runSeed(data []byte, args []string) {
 		initial:         initial,
 		active:          active,
 		pupilVar:        seedPupilVarIndex(input.Optimization, vars),
-		rayGate:         seedRayGate(sc.RayGateConfigs, configs),
+		rayGate:         seedRayGate(sc.Gates.RayConfigs, configs),
 		paraxialRepair:  repairGap >= 0,
 		repairCurv:      repairCurv,
 		repairGap:       repairGap,
@@ -579,7 +749,7 @@ func runSeed(data []byte, args []string) {
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
-		sc.Device = seedgpu.ModeCPU
+		sc.Device.Mode = seedgpu.ModeCPU
 		errOut("seed: stop.place gap evaluates on the CPU path (the device grid cannot start inside the lens)")
 	}
 	// The paraxial EFL's branch is part of the lens: a refracting system must
@@ -629,15 +799,15 @@ func runSeed(data []byte, args []string) {
 	}
 
 	var sobolSampler *seed.SobolSampler
-	if sc.Mode == "sobol" {
-		sobolSampler, err = seed.NewSobolSampler(bounds, seedSubset(initial, active), sc.Space, sc.Jitter, uint64(*sc.Scramble))
+	if sc.Sampler == "sobol" {
+		sobolSampler, err = seed.NewSobolSampler(bounds, seedSubset(initial, active), sc.Box, sc.Jitter, uint64(*sc.Scramble))
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
 	}
 	rng := rand.New(rand.NewSource(*sc.Scramble))
 
-	pool := seed.NewPool(sc.MaxPoints)
+	pool := seed.NewPool(sc.Cluster.MaxPoints)
 	rejected := make(map[string]int)
 	funnel := types.SeedFunnel{}
 	evaluated, feasible := 0, 0
@@ -947,9 +1117,9 @@ func runSeed(data []byte, args []string) {
 	// Stage 1 is the global draw; each later stage redraws the box around the
 	// kept near-misses, so the search follows the samples toward the pocket
 	// where the gates are met instead of sampling the whole box again.
-	stageSamples := sc.Samples
+	stageSamples := sc.Draws
 	if cs.stages > 1 {
-		stageSamples = sc.Samples / cs.stages
+		stageSamples = sc.Draws / cs.stages
 		if stageSamples < 1 {
 			stageSamples = 1
 		}
@@ -984,12 +1154,12 @@ func runSeed(data []byte, args []string) {
 	}
 	drawGlobal := func(n int) [][]float64 {
 		batch := make([][]float64, n)
-		if sc.Mode == "sobol" {
+		if sc.Sampler == "sobol" {
 			for i := range batch {
 				batch[i] = sobolSampler.Next()
 			}
 		} else {
-			batch = seed.Sample(rng, bounds, seedSubset(initial, active), n, sc.Mode, sc.Space, sc.Jitter)
+			batch = seed.Sample(rng, bounds, seedSubset(initial, active), n, sc.Sampler, sc.Box, sc.Jitter)
 		}
 		return batch
 	}
@@ -1007,7 +1177,7 @@ func runSeed(data []byte, args []string) {
 		// whole range: the first draw already narrowed the box (jitter), so a
 		// factor of the full range would be wider than the draw it refines.
 		base := sc.Jitter
-		if sc.Space != "jitter" {
+		if sc.Box != "jitter" {
 			base = 0.5
 		}
 		half := base * math.Pow(cs.shrink, float64(stage-1))
@@ -1094,10 +1264,10 @@ func runSeed(data []byte, args []string) {
 		scales = seed.Scales(descriptors)
 	}
 	clusterCfg := cluster.Config{
-		MinClusterSize:     sc.Cluster.MinClusterSize,
+		MinClusterSize:     sc.Cluster.MinSize,
 		MinSamples:         sc.Cluster.MinSamples,
 		Epsilon:            sc.Cluster.Epsilon,
-		AllowSingleCluster: sc.Cluster.AllowSingleCluster != nil && *sc.Cluster.AllowSingleCluster,
+		AllowSingleCluster: sc.Cluster.AllowSingle != nil && *sc.Cluster.AllowSingle,
 	}
 	if clusterCfg.MinClusterSize <= 0 {
 		clusterCfg.MinClusterSize = int(math.Ceil(0.02 * float64(len(items))))
@@ -1112,7 +1282,7 @@ func runSeed(data []byte, args []string) {
 		clusterCfg.MinSamples = clusterCfg.MinClusterSize
 	}
 	// Report the resolved sizes, not the "0 = auto" request.
-	sc.Cluster.MinClusterSize = clusterCfg.MinClusterSize
+	sc.Cluster.MinSize = clusterCfg.MinClusterSize
 	sc.Cluster.MinSamples = clusterCfg.MinSamples
 
 	labels := make([]int, len(items))
@@ -1143,9 +1313,9 @@ func runSeed(data []byte, args []string) {
 
 	var kept []seed.Candidate
 	if clusterEnabled && len(clusterResult.Sizes) > 0 {
-		kept = seed.SelectByCluster(items, labels, sc.TopN)
+		kept = seed.SelectByCluster(items, labels, sc.Keep)
 	} else {
-		kept = seed.SelectByScore(items, sc.TopN)
+		kept = seed.SelectByScore(items, sc.Keep)
 	}
 
 	position := make(map[int]int, len(items))
@@ -1278,7 +1448,7 @@ func runSeed(data []byte, args []string) {
 	}
 
 	res := types.SeedResult{
-		Sampled:            sc.Samples,
+		Sampled:            sc.Draws,
 		Evaluated:          evaluated,
 		Feasible:           feasible,
 		Kept:               len(kept),
@@ -1287,7 +1457,7 @@ func runSeed(data []byte, args []string) {
 		CandidateCount:     len(items),
 		Funnel:             funnel,
 		Rejected:           rejected,
-		Params:             seedParams(sc, wideConfig, workers),
+		Params:             seedParams(sc, wideConfig, workers, ctx.passFirst >= 0),
 		Clusters:           outClusters,
 		Noise:              noise,
 		Candidates:         outCandidates,
@@ -1904,39 +2074,72 @@ func seedStopVariableIndices(oc *types.OptimizationConfig, vars []dls.VariableIn
 	return out
 }
 
-// chooseWideConfig picks the config whose element powers form the family
-// fingerprint: an explicit choice, else the shortest focal length (the wide
-// end), else the widest field, else the first config.
-func chooseWideConfig(configs []optimize.ConfigInput, eflTargets map[string]float64, explicit string) (string, error) {
-	if explicit != "" {
-		for i := range configs {
-			if configs[i].ID == explicit {
-				return explicit, nil
-			}
+// seedDrawConfig enforces the document rules of a seed run and returns the
+// drawn config: config 0, the wide end. There is no "which config is drawn"
+// option — sampling is only meaningful on the short position, because every
+// other position is derived from it by the cam.
+//
+//  1. config 0 is active and has the smallest |EFL| target among the active
+//     configs (a tie is allowed);
+//  2. with two or more active configs, every other config is a cam target
+//     whose EFL agrees with its own efl constraint, and config 0 is not a cam
+//     target (its airspaces are sampled, not solved).
+func seedDrawConfig(input *types.Input, configs []optimize.ConfigInput, eflTargets, eflConstraints, camTargets map[string]float64) (string, error) {
+	if len(configs) == 0 {
+		return "", fmt.Errorf("no active config found")
+	}
+	draw := configs[0].ID
+	if len(input.Configs) > 0 {
+		c0 := input.Configs[0]
+		if !c0.Active {
+			return "", fmt.Errorf("configs[0] (%q) must be active: seed draws config 0 and derives every other position with the cam", c0.ID)
 		}
-		return "", fmt.Errorf("optimization.seed.cluster.config %q is not an active config", explicit)
-	}
-	best, bestEFL := "", math.Inf(1)
-	for i := range configs {
-		if t := eflTargets[configs[i].ID]; t > 0 && math.Abs(t) < bestEFL {
-			best, bestEFL = configs[i].ID, math.Abs(t)
-		}
-	}
-	if best != "" {
-		return best, nil
-	}
-	best, bestAngle := "", -1.0
-	for i := range configs {
-		for _, f := range configs[i].Fields {
-			if a := math.Abs(f.AngleDeg); a > bestAngle {
-				bestAngle, best = a, configs[i].ID
-			}
+		if c0.ID != draw {
+			return "", fmt.Errorf("configs[0] (%q) is not the first active config %q", c0.ID, draw)
 		}
 	}
-	if best != "" {
-		return best, nil
+	if len(configs) < 2 {
+		return draw, nil
 	}
-	return configs[0].ID, nil
+	drawEFL := eflTargets[draw]
+	if drawEFL <= 0 {
+		return "", fmt.Errorf("configs[0] (%q) needs an EFL target (an efl constraint) so the closing curvature has a focal length to reach", draw)
+	}
+	for i := 1; i < len(configs); i++ {
+		if t := eflTargets[configs[i].ID]; t > 0 && math.Abs(t) < math.Abs(drawEFL) {
+			return "", fmt.Errorf("configs[0] (%q, |EFL| %.4g mm) must be the wide end: %q has a shorter |EFL| (%.4g mm)",
+				draw, math.Abs(drawEFL), configs[i].ID, math.Abs(t))
+		}
+	}
+	if _, ok := camTargets[draw]; ok {
+		return "", fmt.Errorf("cam.targets must not name the drawn config %q: its airspaces are sampled, not solved", draw)
+	}
+	for i := 1; i < len(configs); i++ {
+		id := configs[i].ID
+		cam := camTargets[id]
+		if cam <= 0 {
+			return "", fmt.Errorf("config %q is not the drawn config, so it must be a cam target (cam.targets with an efl)", id)
+		}
+		if t := eflConstraints[id]; t > 0 && math.Abs(t-cam) > 1e-6*math.Abs(t) {
+			return "", fmt.Errorf("config %q: cam.targets efl %.6g mm disagrees with its efl constraint %.6g mm", id, cam, t)
+		}
+	}
+	return draw, nil
+}
+
+// seedCamTargetEFLs reads the cam targeting from the document without the full
+// cam setup, so the document rules can be checked before any solve.
+func seedCamTargetEFLs(input *types.Input) map[string]float64 {
+	out := make(map[string]float64)
+	if input.Cam == nil {
+		return out
+	}
+	for _, t := range input.Cam.Targets {
+		if t.EFL > 0 {
+			out[t.Config] = t.EFL
+		}
+	}
+	return out
 }
 
 // buildSeedCandidate materialises one kept seed: its metrics, variable values,
@@ -2125,70 +2328,108 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 }
 
 // resolveSeedConfig applies the CLI overrides (CLI wins) and returns the
-// effective settings. Built-in defaults stay out of the document: only the
-// flags actually given are written back by opts.WriteBack.
+// effective settings. Every group is filled, so the search reads the settings
+// without nil checks; built-in defaults stay out of the document, because only
+// the flags actually given are written back by opts.WriteBack.
 func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig {
 	sc := types.SeedConfig{}
 	if input.Optimization != nil && input.Optimization.Seed != nil {
 		sc = *input.Optimization.Seed
 	}
-	cc := types.SeedClusterConfig{}
-	if sc.Cluster != nil {
-		cc = *sc.Cluster
-	}
-	if cc.Enabled == nil {
-		v := true
-		cc.Enabled = &v
-	}
-	if o.Set("cluster") {
-		v, _, err := o.BoolString("cluster")
-		if err != nil {
-			errExitf("Error: %v", err)
-		}
-		cc.Enabled = &v
-	}
-	if cc.AllowSingleCluster == nil {
-		v := true
-		cc.AllowSingleCluster = &v
-	}
-	if o.Set("allow-single-cluster") {
-		v, _, err := o.BoolString("allow-single-cluster")
-		if err != nil {
-			errExitf("Error: %v", err)
-		}
-		cc.AllowSingleCluster = &v
-	}
-	if cc.Whitening == nil {
-		v := true
-		cc.Whitening = &v
-	}
-	if o.Set("whitening") {
-		v, _, err := o.BoolString("whitening")
-		if err != nil {
-			errExitf("Error: %v", err)
-		}
-		cc.Whitening = &v
-	}
-	sc.Cluster = &cc
 
-	sc.Samples = seedInt(o, "samples", sc.Samples, 1000)
-	sc.TopN = seedInt(o, "top-n", sc.TopN, 10)
-	sc.Mode = seedString(o, "mode", sc.Mode, "sobol")
-	sc.Space = seedString(o, "space", sc.Space, "bounds")
-	sc.Jitter = seedFloat(o, "jitter", sc.Jitter, 0.3)
-	if o.Set("scramble") {
-		v := int64(o.Int("scramble"))
-		sc.Scramble = &v
+	score := types.SeedScoreConfig{}
+	if sc.Score != nil {
+		score = *sc.Score
 	}
-	if sc.Scramble == nil {
-		v := int64(1)
-		sc.Scramble = &v
+	score.Mode = seedString(o, "score", score.Mode, "grid")
+	score.GridRays = seedInt(o, "grid-rays", score.GridRays, 16)
+	sc.Score = &score
+
+	repair := types.SeedRepairConfig{}
+	if sc.Repair != nil {
+		repair = *sc.Repair
 	}
-	sc.CoarseRays = seedInt(o, "coarse-rays", sc.CoarseRays, 16)
-	sc.Rays = seedString(o, "rays", sc.Rays, "grid")
+	repair.CloseCurvature = seedInt(o, "close-curvature", repair.CloseCurvature, 0)
+	stopCfg := types.SeedStopConfig{}
+	if repair.Stop != nil {
+		stopCfg = *repair.Stop
+	}
+	if o.Set("stop-materialize") {
+		v, _, err := o.BoolString("stop-materialize")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		stopCfg.Materialize = &v
+	}
+	stopCfg.Place = seedString(o, "stop-place", stopCfg.Place, "pupil")
+	stopCfg.Anchor = seedString(o, "stop-anchor", stopCfg.Anchor, "rear")
+	stopCfg.Surface = seedInt(o, "stop-surface", stopCfg.Surface, 0)
+	stopCfg.Fraction = seedFloat(o, "stop-fraction", stopCfg.Fraction, 0.5)
+	repair.Stop = &stopCfg
+	pr := types.SeedParaxialRepairConfig{}
+	if repair.Paraxial != nil {
+		pr = *repair.Paraxial
+	}
+	if o.Set("paraxial-repair") {
+		v, _, err := o.BoolString("paraxial-repair")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		pr.Enabled = v
+	}
+	pr.GapSurface = seedInt(o, "repair-gap", pr.GapSurface, 0)
+	pr.Iterations = seedInt(o, "repair-iterations", pr.Iterations, 3)
+	repair.Paraxial = &pr
+	if o.Set("thickness-repair") {
+		repair.Thickness = o.Bool("thickness-repair")
+	}
+	sc.Repair = &repair
+
+	gates := types.SeedGatesConfig{}
+	if sc.Gates != nil {
+		gates = *sc.Gates
+	}
+	efl := types.SeedEFLGate{}
+	if gates.EFL != nil {
+		efl = *gates.EFL
+	}
+	efl.Tolerance = seedFloat(o, "efl-tolerance", efl.Tolerance, 0.01)
+	gates.EFL = &efl
+	epd := types.SeedEPDGate{}
+	if gates.EPD != nil {
+		epd = *gates.EPD
+	}
+	epd.Tolerance = seedFloat(o, "epd-tolerance", epd.Tolerance, 0.05)
+	epd.StopMargin = seedFloat(o, "stop-margin", epd.StopMargin, 1.0)
+	gates.EPD = &epd
+	throughput := types.SeedMinGate{}
+	if gates.Throughput != nil {
+		throughput = *gates.Throughput
+	}
+	throughput.Min = seedFloat(o, "min-throughput", throughput.Min, 0.9)
+	gates.Throughput = &throughput
+	track := types.SeedMaxGate{}
+	if gates.Track != nil {
+		track = *gates.Track
+	}
+	track.Max = seedFloat(o, "max-track", track.Max, 0)
+	gates.Track = &track
+	gap := types.SeedRangeGate{}
+	if gates.Gap != nil {
+		gap = *gates.Gap
+	}
+	gap.Min = seedFloat(o, "min-gap", gap.Min, 0.05)
+	gap.Max = seedFloat(o, "max-gap", gap.Max, 0)
+	gates.Gap = &gap
+	edge := types.SeedMinGate{}
+	if gates.Edge != nil {
+		edge = *gates.Edge
+	}
+	edge.Min = seedFloat(o, "min-edge", edge.Min, 0.1)
+	gates.Edge = &edge
 	bfTarget, bfTol, bfKind := 0.0, 0.0, ""
-	if sc.BackFocus != nil {
-		bfTarget, bfTol, bfKind = sc.BackFocus.Target, sc.BackFocus.Tolerance, sc.BackFocus.Kind
+	if gates.BackFocus != nil {
+		bfTarget, bfTol, bfKind = gates.BackFocus.Target, gates.BackFocus.Tolerance, gates.BackFocus.Kind
 	}
 	if o.Set("back-focus") {
 		bfTarget = o.Float("back-focus")
@@ -2206,84 +2447,103 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 		if bfTol <= 0 {
 			bfTol = 0.05
 		}
-		sc.BackFocus = &types.SeedBackFocusConfig{Target: bfTarget, Tolerance: bfTol, Kind: bfKind}
+		gates.BackFocus = &types.SeedBackFocusConfig{Target: bfTarget, Tolerance: bfTol, Kind: bfKind}
 	} else {
-		sc.BackFocus = nil
+		gates.BackFocus = nil
 	}
-	pr := types.SeedParaxialRepairConfig{}
-	if sc.ParaxialRepair != nil {
-		pr = *sc.ParaxialRepair
+	sc.Gates = &gates
+
+	sc.Draws = seedInt(o, "draws", sc.Draws, 1000)
+	sc.Keep = seedInt(o, "keep", sc.Keep, 10)
+	sc.Sampler = seedString(o, "sampler", sc.Sampler, "sobol")
+	sc.Box = seedString(o, "box", sc.Box, "bounds")
+	sc.Jitter = seedFloat(o, "jitter", sc.Jitter, 0.3)
+	if o.Set("scramble") {
+		v := int64(o.Int("scramble"))
+		sc.Scramble = &v
 	}
-	if o.Set("paraxial-repair") {
-		v, _, err := o.BoolString("paraxial-repair")
+	if sc.Scramble == nil {
+		v := int64(1)
+		sc.Scramble = &v
+	}
+	sc.Confirm = seedString(o, "confirm", sc.Confirm, "keep")
+
+	cc := types.SeedClusterConfig{}
+	if sc.Cluster != nil {
+		cc = *sc.Cluster
+	}
+	if cc.Enabled == nil {
+		v := true
+		cc.Enabled = &v
+	}
+	if o.Set("cluster") {
+		v, _, err := o.BoolString("cluster")
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
-		pr.Enabled = v
+		cc.Enabled = &v
 	}
-	if o.Set("repair-gap") {
-		pr.GapSurface = o.Int("repair-gap")
+	if cc.AllowSingle == nil {
+		v := true
+		cc.AllowSingle = &v
 	}
-	if o.Set("repair-iterations") {
-		pr.Iterations = o.Int("repair-iterations")
-	}
-	if pr.Enabled || pr.GapSurface > 0 || pr.Iterations > 0 {
-		sc.ParaxialRepair = &pr
-	} else {
-		sc.ParaxialRepair = nil
-	}
-	sc.MinThroughput = seedFloat(o, "min-throughput", sc.MinThroughput, 0.9)
-	if o.Set("confirm-keep") {
-		sc.ConfirmKeep = o.Bool("confirm-keep")
-	}
-	// The two-pass options override the YAML section field by field, so a flag
-	// can turn a declared pass into one with a different first config without
-	// dropping the rest of the section.
-	if sc.Pass != nil || o.Set("pass-config") || o.Set("close-curvature") || o.Set("stop-anchor") {
-		pc := types.SeedPassConfig{}
-		if sc.Pass != nil {
-			pc = *sc.Pass
+	if o.Set("allow-single") {
+		v, _, err := o.BoolString("allow-single")
+		if err != nil {
+			errExitf("Error: %v", err)
 		}
-		if c := pc.Stop; c != nil {
-			cp := *c
-			pc.Stop = &cp
-		}
-		if o.Set("pass-config") {
-			pc.First = o.String("pass-config")
-		}
-		if o.Set("close-curvature") {
-			pc.CloseCurvature = o.Int("close-curvature")
-		}
-		if o.Set("stop-anchor") {
-			if pc.Stop == nil {
-				pc.Stop = &types.SeedPassStopConfig{}
-			}
-			pc.Stop.Anchor = o.String("stop-anchor")
-		}
-		sc.Pass = &pc
+		cc.AllowSingle = &v
 	}
-	sc.EFLTolerance = seedFloat(o, "efl-tolerance", sc.EFLTolerance, 0.01)
-	sc.EPDTolerance = seedFloat(o, "epd-tolerance", sc.EPDTolerance, 0.05)
-	sc.StopMargin = seedFloat(o, "stop-margin", sc.StopMargin, 1.0)
-	sc.MaxTrack = seedFloat(o, "max-track", sc.MaxTrack, 0)
-	sc.MinGap = seedFloat(o, "min-gap", sc.MinGap, 0.05)
-	sc.MaxGap = seedFloat(o, "max-gap", sc.MaxGap, 0)
-	sc.Device = seedString(o, "device", sc.Device, "")
-	sc.GPUAdapter = seedString(o, "gpu-adapter", sc.GPUAdapter, "")
-	if o.Set("allow-software") {
-		sc.AllowSoftware = o.Bool("allow-software")
+	if cc.Whitening == nil {
+		v := true
+		cc.Whitening = &v
 	}
-	sc.MinEdge = seedFloat(o, "min-edge", sc.MinEdge, 0.1)
-	if o.Set("thickness-repair") {
-		sc.ThicknessRepair = o.Bool("thickness-repair")
+	if o.Set("whitening") {
+		v, _, err := o.BoolString("whitening")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		cc.Whitening = &v
 	}
-	sc.MaxPoints = seedInt(o, "max-points", sc.MaxPoints, 20000)
-	sc.Workers = seedInt(o, "workers", sc.Workers, 0)
-
-	cc.MinClusterSize = seedInt(o, "min-cluster-size", cc.MinClusterSize, 0)
+	cc.MinSize = seedInt(o, "min-size", cc.MinSize, 0)
 	cc.MinSamples = seedInt(o, "min-samples", cc.MinSamples, 0)
 	cc.Epsilon = seedFloat(o, "cluster-epsilon", cc.Epsilon, 0)
-	cc.Config = seedString(o, "cluster-config", cc.Config, "")
+	cc.Fingerprint = seedString(o, "fingerprint", cc.Fingerprint, "")
+	cc.MaxPoints = seedInt(o, "max-points", cc.MaxPoints, 20000)
+	sc.Cluster = &cc
+
+	dev := types.SeedDeviceConfig{}
+	if sc.Device != nil {
+		dev = *sc.Device
+	}
+	dev.Mode = seedString(o, "device", dev.Mode, "")
+	dev.Adapter = seedString(o, "gpu-adapter", dev.Adapter, "")
+	if o.Set("allow-software") {
+		dev.AllowSoftware = o.Bool("allow-software")
+	}
+	sc.Device = &dev
+
+	sw := types.SeedSweepConfig{}
+	if sc.Sweep != nil {
+		sw = *sc.Sweep
+	}
+	if sw.Resume == nil {
+		v := true
+		sw.Resume = &v
+	}
+	sc.Sweep = &sw
+
+	out := types.SeedOutputConfig{}
+	if sc.Output != nil {
+		out = *sc.Output
+	}
+	out.Save = seedString(o, "save", out.Save, "")
+	out.Log = seedString(o, "log", out.Log, "")
+	out.CPUProfile = seedString(o, "cpuprofile", out.CPUProfile, "")
+	out.MemProfile = seedString(o, "memprofile", out.MemProfile, "")
+	sc.Output = &out
+
+	sc.Workers = seedInt(o, "workers", sc.Workers, 0)
 	return sc
 }
 
@@ -2318,156 +2578,203 @@ func seedString(o *clispec.Options, name, value, def string) string {
 }
 
 func validateSeedConfig(sc types.SeedConfig) error {
-	if sc.Samples <= 0 {
-		return fmt.Errorf("--samples must be positive (got %d)", sc.Samples)
+	if sc.Draws <= 0 {
+		return fmt.Errorf("optimization.seed.draws must be positive (got %d)", sc.Draws)
 	}
-	if sc.TopN <= 0 {
-		return fmt.Errorf("--top-n must be positive (got %d)", sc.TopN)
+	if sc.Keep <= 0 {
+		return fmt.Errorf("optimization.seed.keep must be positive (got %d)", sc.Keep)
 	}
-	switch sc.Mode {
+	switch sc.Sampler {
 	case "sobol", "uniform", "lhs":
 	default:
-		return fmt.Errorf("--mode must be sobol, uniform or lhs (got %q)", sc.Mode)
+		return fmt.Errorf("optimization.seed.sampler must be sobol, uniform or lhs (got %q)", sc.Sampler)
 	}
-	switch sc.Space {
+	switch sc.Box {
 	case "bounds", "jitter":
 	default:
-		return fmt.Errorf("--space must be bounds or jitter (got %q)", sc.Space)
+		return fmt.Errorf("optimization.seed.box must be bounds or jitter (got %q)", sc.Box)
 	}
 	if sc.Jitter < 0 {
-		return fmt.Errorf("--jitter must not be negative (got %v)", sc.Jitter)
+		return fmt.Errorf("optimization.seed.jitter must not be negative (got %v)", sc.Jitter)
 	}
-	if sc.CoarseRays <= 0 {
-		return fmt.Errorf("--coarse-rays must be positive (got %d)", sc.CoarseRays)
+	switch sc.Confirm {
+	case "keep", "drop":
+	default:
+		return fmt.Errorf("optimization.seed.confirm must be keep or drop (got %q)", sc.Confirm)
 	}
-	switch sc.Rays {
+	if sc.Score.GridRays <= 0 {
+		return fmt.Errorf("optimization.seed.score.grid_rays must be positive (got %d)", sc.Score.GridRays)
+	}
+	switch sc.Score.Mode {
 	case "grid", "fan":
 	default:
-		return fmt.Errorf("--rays must be grid or fan (got %q)", sc.Rays)
+		return fmt.Errorf("optimization.seed.score.mode must be grid or fan (got %q)", sc.Score.Mode)
 	}
-	if sc.BackFocus != nil {
-		if sc.BackFocus.Target <= 0 {
-			return fmt.Errorf("--back-focus must be positive (got %v)", sc.BackFocus.Target)
+	if pr := sc.Repair.Paraxial; pr != nil && pr.Enabled {
+		if pr.GapSurface <= 0 {
+			return fmt.Errorf("optimization.seed.repair.paraxial.gap_surface must name a surface (got %d)", pr.GapSurface)
 		}
-		if sc.BackFocus.Tolerance < 0 {
-			return fmt.Errorf("--back-focus-tolerance must not be negative (got %v)", sc.BackFocus.Tolerance)
+		if pr.Iterations < 0 {
+			return fmt.Errorf("optimization.seed.repair.paraxial.iterations must not be negative (got %d)", pr.Iterations)
 		}
-		switch sc.BackFocus.Kind {
-		case "", "target", "min":
+	}
+	if sc.Repair.CloseCurvature < 0 {
+		return fmt.Errorf("optimization.seed.repair.close_curvature must not be negative (got %d)", sc.Repair.CloseCurvature)
+	}
+	if stopCfg := sc.Repair.Stop; stopCfg != nil {
+		if stopCfg.Surface < 0 {
+			return fmt.Errorf("optimization.seed.repair.stop.surface must not be negative (got %d)", stopCfg.Surface)
+		}
+		switch stopCfg.Anchor {
+		case "rear", "front":
 		default:
-			return fmt.Errorf("--back-focus-kind must be target or min (got %q)", sc.BackFocus.Kind)
+			return fmt.Errorf("optimization.seed.repair.stop.anchor must be rear or front (got %q)", stopCfg.Anchor)
+		}
+		switch stopCfg.Place {
+		case "pupil", "gap":
+		default:
+			return fmt.Errorf("optimization.seed.repair.stop.place must be pupil or gap (got %q)", stopCfg.Place)
+		}
+		if stopCfg.Place == "gap" && stopCfg.Surface <= 0 {
+			return fmt.Errorf("optimization.seed.repair.stop.place gap needs repair.stop.surface (the host air gap)")
 		}
 	}
-	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
-		if sc.ParaxialRepair.GapSurface <= 0 {
-			return fmt.Errorf("--repair-gap must name a surface (got %d)", sc.ParaxialRepair.GapSurface)
-		}
-		if sc.ParaxialRepair.Iterations < 0 {
-			return fmt.Errorf("--repair-iterations must not be negative (got %d)", sc.ParaxialRepair.Iterations)
-		}
+	g := sc.Gates
+	if g == nil || g.EFL == nil || g.EPD == nil || g.Throughput == nil || g.Track == nil || g.Gap == nil || g.Edge == nil {
+		return fmt.Errorf("optimization.seed.gates is incomplete (this is a bug: resolve the config first)")
 	}
-	if sc.MinThroughput < 0 || sc.MinThroughput > 1 {
-		return fmt.Errorf("--min-throughput must be in [0,1] (got %v)", sc.MinThroughput)
+	if g.EFL.Tolerance < 0 || g.EPD.Tolerance < 0 {
+		return fmt.Errorf("optimization.seed.gates efl/epd tolerance must not be negative")
 	}
-	if sc.Pass != nil {
-		if sc.Pass.CloseCurvature < 0 {
-			return fmt.Errorf("optimization.seed.pass.close_curvature must not be negative (got %d)", sc.Pass.CloseCurvature)
-		}
-		if sc.Pass.Stop != nil {
-			if sc.Pass.Stop.Surface < 0 {
-				return fmt.Errorf("optimization.seed.pass.stop.surface must not be negative (got %d)", sc.Pass.Stop.Surface)
-			}
-			switch sc.Pass.Stop.Anchor {
-			case "", "rear", "front":
-			default:
-				return fmt.Errorf("optimization.seed.pass.stop.anchor must be rear or front (got %q)", sc.Pass.Stop.Anchor)
-			}
-		}
-	}
-	if sc.EFLTolerance < 0 || sc.EPDTolerance < 0 {
-		return fmt.Errorf("tolerances must not be negative")
-	}
-	for id, tol := range sc.EFLToleranceByConfig {
+	for id, tol := range g.EFL.ByConfig {
 		if tol < 0 {
-			return fmt.Errorf("efl_tolerance_by_config[%s] must not be negative (got %v)", id, tol)
+			return fmt.Errorf("optimization.seed.gates.efl.by_config %q must not be negative (got %v)", id, tol)
 		}
 	}
-	if sc.StopMargin <= 0 {
-		return fmt.Errorf("--stop-margin must be positive (got %v)", sc.StopMargin)
+	if g.EPD.StopMargin <= 0 {
+		return fmt.Errorf("optimization.seed.gates.epd.stop_margin must be positive (got %v)", g.EPD.StopMargin)
 	}
-	if sc.MaxTrack < 0 {
-		return fmt.Errorf("--max-track must not be negative (got %v)", sc.MaxTrack)
+	if g.Throughput.Min < 0 || g.Throughput.Min > 1 {
+		return fmt.Errorf("optimization.seed.gates.throughput.min must be in [0,1] (got %v)", g.Throughput.Min)
 	}
-	if sc.MinGap < 0 || sc.MinEdge < 0 {
-		return fmt.Errorf("gaps and edges must not be negative")
+	if g.Track.Max < 0 {
+		return fmt.Errorf("optimization.seed.gates.track.max must not be negative (got %v)", g.Track.Max)
 	}
-	if sc.MaxPoints <= 0 {
-		return fmt.Errorf("--max-points must be positive (got %d)", sc.MaxPoints)
+	if g.Gap.Min < 0 || g.Edge.Min < 0 || g.Gap.Max < 0 {
+		return fmt.Errorf("optimization.seed.gates gap/edge bounds must not be negative")
 	}
-	if sc.Cluster == nil {
-		return fmt.Errorf("optimization.seed.cluster is missing")
+	if g.Gap.Max > 0 && g.Gap.Max < g.Gap.Min {
+		return fmt.Errorf("optimization.seed.gates.gap.max (%v) is below gap.min (%v)", g.Gap.Max, g.Gap.Min)
 	}
-	if sc.Cluster.MinClusterSize < 0 || sc.Cluster.MinSamples < 0 {
-		return fmt.Errorf("cluster sizes must not be negative")
+	for id, r := range g.BackFocusByConfig {
+		if r.Min < 0 || r.Max < r.Min {
+			return fmt.Errorf("optimization.seed.gates.back_focus_by_config %q: need 0 <= min <= max (got %v..%v)", id, r.Min, r.Max)
+		}
 	}
-	if sc.Cluster.Epsilon < 0 {
-		return fmt.Errorf("--cluster-epsilon must not be negative (got %v)", sc.Cluster.Epsilon)
+	if bf := g.BackFocus; bf != nil {
+		if bf.Target <= 0 {
+			return fmt.Errorf("optimization.seed.gates.back_focus.target must be positive (got %v)", bf.Target)
+		}
+		if bf.Tolerance < 0 {
+			return fmt.Errorf("optimization.seed.gates.back_focus.tolerance must not be negative (got %v)", bf.Tolerance)
+		}
+		switch bf.Kind {
+		case "target", "min":
+		default:
+			return fmt.Errorf("optimization.seed.gates.back_focus.kind must be target or min (got %q)", bf.Kind)
+		}
+	}
+	cc := sc.Cluster
+	if cc == nil || cc.Enabled == nil || cc.AllowSingle == nil || cc.Whitening == nil {
+		return fmt.Errorf("optimization.seed.cluster is incomplete (this is a bug: resolve the config first)")
+	}
+	if cc.MinSize < 0 || cc.MinSamples < 0 {
+		return fmt.Errorf("optimization.seed.cluster min_size/min_samples must not be negative")
+	}
+	if cc.Epsilon < 0 {
+		return fmt.Errorf("optimization.seed.cluster.epsilon must not be negative (got %v)", cc.Epsilon)
+	}
+	if cc.MaxPoints <= 0 {
+		return fmt.Errorf("optimization.seed.cluster.max_points must be positive (got %d)", cc.MaxPoints)
+	}
+	switch cc.Fingerprint {
+	case "", "wide_powers+gaps":
+	default:
+		return fmt.Errorf("optimization.seed.cluster.fingerprint must be \"\" or wide_powers+gaps (got %q)", cc.Fingerprint)
+	}
+	if sc.Device == nil {
+		return fmt.Errorf("optimization.seed.device is incomplete (this is a bug: resolve the config first)")
+	}
+	if sc.Sweep != nil {
+		if sc.Sweep.Hours < 0 {
+			return fmt.Errorf("optimization.seed.sweep.hours must not be negative (got %v)", sc.Sweep.Hours)
+		}
+		if sc.Sweep.Chunks < 0 {
+			return fmt.Errorf("optimization.seed.sweep.chunks must not be negative (got %d)", sc.Sweep.Chunks)
+		}
+	}
+	if sc.Workers < 0 {
+		return fmt.Errorf("optimization.seed.workers must not be negative (got %d)", sc.Workers)
 	}
 	return nil
 }
 
-func seedParams(sc types.SeedConfig, wideConfig string, workers int) types.SeedParams {
+func seedParams(sc types.SeedConfig, drawConfig string, workers int, cam bool) types.SeedParams {
 	p := types.SeedParams{
-		Space:                sc.Space,
-		Mode:                 sc.Mode,
-		Samples:              sc.Samples,
-		TopN:                 sc.TopN,
-		CoarseRays:           sc.CoarseRays,
-		MinThroughput:        sc.MinThroughput,
-		ConfirmKeep:          sc.ConfirmKeep,
-		EFLTolerance:         sc.EFLTolerance,
-		EFLToleranceByConfig: sc.EFLToleranceByConfig,
-		EPDTolerance:         sc.EPDTolerance,
-		StopMargin:           sc.StopMargin,
-		MaxTrack:             sc.MaxTrack,
-		MinGap:               sc.MinGap,
-		MaxGap:               sc.MaxGap,
-		MinEdge:              sc.MinEdge,
-		RayGateConfigs:       sc.RayGateConfigs,
-		Device:               sc.Device,
-		ThicknessRepair:      sc.ThicknessRepair,
-		MaxPoints:            sc.MaxPoints,
-		ClusterConfig:        wideConfig,
+		Sampler:              sc.Sampler,
+		Box:                  sc.Box,
+		Draws:                sc.Draws,
+		Keep:                 sc.Keep,
+		ScoreMode:            sc.Score.Mode,
+		GridRays:             sc.Score.GridRays,
+		MinThroughput:        sc.Gates.Throughput.Min,
+		Confirm:              sc.Confirm,
+		DrawConfig:           drawConfig,
+		EFLTolerance:         sc.Gates.EFL.Tolerance,
+		EFLToleranceByConfig: sc.Gates.EFL.ByConfig,
+		EPDTolerance:         sc.Gates.EPD.Tolerance,
+		StopMargin:           sc.Gates.EPD.StopMargin,
+		MaxTrack:             sc.Gates.Track.Max,
+		MinGap:               sc.Gates.Gap.Min,
+		MaxGap:               sc.Gates.Gap.Max,
+		MinEdge:              sc.Gates.Edge.Min,
+		RayGateConfigs:       sc.Gates.RayConfigs,
+		Device:               sc.Device.Mode,
+		Adapter:              sc.Device.Adapter,
+		ThicknessRepair:      sc.Repair.Thickness,
+		MaxPoints:            sc.Cluster.MaxPoints,
 		Workers:              workers,
 	}
-	p.Rays = sc.Rays
-	if sc.BackFocus != nil {
-		p.BackFocusTarget = sc.BackFocus.Target
-		p.BackFocusTolerance = sc.BackFocus.Tolerance
-		p.BackFocusKind = sc.BackFocus.Kind
+	if sc.Gates.BackFocus != nil {
+		p.BackFocusTarget = sc.Gates.BackFocus.Target
+		p.BackFocusTolerance = sc.Gates.BackFocus.Tolerance
+		p.BackFocusKind = sc.Gates.BackFocus.Kind
 	}
-	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
+	if pr := sc.Repair.Paraxial; pr != nil && pr.Enabled {
 		p.ParaxialRepair = true
-		p.RepairGapSurface = sc.ParaxialRepair.GapSurface
-		p.RepairIterations = sc.ParaxialRepair.Iterations
+		p.RepairGapSurface = pr.GapSurface
+		p.RepairIterations = pr.Iterations
 	}
 	if sc.Scramble != nil {
 		p.Scramble = *sc.Scramble
 	}
-	if sc.Pass != nil {
-		p.PassConfig = sc.Pass.First
-		p.CloseCurvature = sc.Pass.CloseCurvature
-		p.MinThroughputGate = sc.MinThroughput > 0
-		if sc.Pass.Stop != nil {
-			p.StopAnchor = sc.Pass.Stop.Anchor
+	if cam {
+		p.CloseCurvature = sc.Repair.CloseCurvature
+		p.MinThroughputGate = sc.Gates.Throughput.Min > 0
+		if sc.Repair.Stop != nil {
+			p.StopPlace = sc.Repair.Stop.Place
+			p.StopAnchor = sc.Repair.Stop.Anchor
+			p.StopSurface = sc.Repair.Stop.Surface
+			p.StopMaterialized = sc.Repair.Stop.Materialize == nil || *sc.Repair.Stop.Materialize
 		}
 	}
 	if sc.Cluster != nil {
 		p.Cluster = sc.Cluster.Enabled == nil || *sc.Cluster.Enabled
-		p.MinClusterSize = sc.Cluster.MinClusterSize
+		p.ClusterFingerprint = sc.Cluster.Fingerprint
+		p.MinClusterSize = sc.Cluster.MinSize
 		p.MinSamples = sc.Cluster.MinSamples
 		p.ClusterEpsilon = sc.Cluster.Epsilon
-		p.AllowSingleCluster = sc.Cluster.AllowSingleCluster != nil && *sc.Cluster.AllowSingleCluster
+		p.AllowSingleCluster = sc.Cluster.AllowSingle != nil && *sc.Cluster.AllowSingle
 		p.Whitening = sc.Cluster.Whitening != nil && *sc.Cluster.Whitening
 	}
 	return p
@@ -2540,9 +2847,16 @@ func runSeedSweep(data []byte, args []string) {
 	hours := opts.Float("hours")
 	// Resume is on unless the run says otherwise; `--resume=false` is the only
 	// way to redo a finished chunk.
-	resume := !opts.Set("resume") || opts.Bool("resume")
-	samples := opts.Int("samples")
-	topN := opts.Int("top-n")
+	resume := true
+	if opts.Set("resume") {
+		v, _, err := opts.BoolString("resume")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		resume = v
+	}
+	draws := opts.Int("draws")
+	keep := opts.Int("keep")
 	device := opts.String("device")
 	workers := opts.Int("workers")
 	verbose := opts.Bool("verbose")
@@ -2556,6 +2870,7 @@ func runSeedSweep(data []byte, args []string) {
 		errExitf("Error: %v", err)
 	}
 	input := parseYAML[types.Input](data)
+	opts.WriteBack(&input)
 	// The scramble base is a document setting as much as a flag: an unscrambled
 	// campaign is a valid choice (scramble 0), so "unset" cannot mean 0.
 	scramble := int64(1)
@@ -2605,11 +2920,11 @@ func runSeedSweep(data []byte, args []string) {
 			"--scramble", strconv.FormatInt(scramble+int64(i-1), 10),
 			"--save", filepath.Join(out, fmt.Sprintf("c%d-s", i)),
 		}
-		if samples > 0 {
-			chunkArgs = append(chunkArgs, "--samples", strconv.Itoa(samples))
+		if draws > 0 {
+			chunkArgs = append(chunkArgs, "--draws", strconv.Itoa(draws))
 		}
-		if topN > 0 {
-			chunkArgs = append(chunkArgs, "--top-n", strconv.Itoa(topN))
+		if keep > 0 {
+			chunkArgs = append(chunkArgs, "--keep", strconv.Itoa(keep))
 		}
 		if device != "" {
 			chunkArgs = append(chunkArgs, "--device", device)

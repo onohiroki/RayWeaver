@@ -26,38 +26,25 @@ import (
 
 // resolveSeedPass fills the staged-evaluation fields of the context and
 // validates the request against the resolved configs and variables. It is a
-// no-op when optimization.seed.pass is absent.
+// no-op for a single-config document: the drawn config is always configs[0],
+// and with two or more configs the other positions are always derived by the
+// cam (docs/seed-redesign.md).
 func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize.ConfigInput, vars []dls.VariableInfo, gc *glass.Catalog, ctx *seedContext) error {
 	ctx.passFirst = -1
 	ctx.closeCurv = -1
-	ctx.confirmKeep = sc.ConfirmKeep
-	if sc.Pass == nil {
+	ctx.confirmKeep = sc.Confirm != "drop"
+	if len(configs) < 2 {
 		return nil
 	}
-	if sc.Pass.First == "" {
-		return fmt.Errorf("optimization.seed.pass.first is required (the config the first pass evaluates)")
-	}
-	if len(configs) < 1 {
-		return fmt.Errorf("optimization.seed.pass needs an active config")
-	}
-	first := -1
-	for i := range configs {
-		if configs[i].ID == sc.Pass.First {
-			first = i
-			break
-		}
-	}
-	if first < 0 {
-		return fmt.Errorf("optimization.seed.pass.first %q is not an active config", sc.Pass.First)
-	}
+	first := 0
 	ctx.passFirst = first
 	for i := range configs {
 		if i != first {
 			ctx.passRest = append(ctx.passRest, i)
 		}
 	}
-	if sc.Rays != "grid" {
-		return fmt.Errorf("optimization.seed.pass needs rays: grid (got %q: a 3-ray fan cannot measure a pupil fraction)", sc.Rays)
+	if sc.Score.Mode != "grid" {
+		return fmt.Errorf("a multi-config seed needs score.mode: grid (got %q: a 3-ray fan cannot measure a pupil fraction)", sc.Score.Mode)
 	}
 	// The first pass owns its own airspaces, so the cam must not solve them:
 	// its EFL comes from the closing curvature, and its layout from the draw.
@@ -72,19 +59,19 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 		ctx.camConfigs[id] = true
 	}
 	if ctx.camConfigs[configs[first].ID] {
-		return fmt.Errorf("optimization.seed.pass.first %q is a cam target; the first pass's airspaces are sampled, not solved (drop it from cam.targets)", configs[first].ID)
+		return fmt.Errorf("configs[0] %q is a cam target; its airspaces are sampled, not solved (drop it from cam.targets)", configs[first].ID)
 	}
 	if ctx.eflTargets[configs[first].ID] <= 0 {
-		return fmt.Errorf("optimization.seed.pass.first %q needs an EFL target (an efl constraint) so the closing curvature has something to solve", configs[first].ID)
+		return fmt.Errorf("configs[0] %q needs an EFL target (an efl constraint) so the closing curvature has something to solve", configs[first].ID)
 	}
-	if sc.ParaxialRepair != nil && sc.ParaxialRepair.Enabled {
-		return fmt.Errorf("optimization.seed.pass and paraxial_repair both own the first order; use one")
+	if sc.Repair.Paraxial != nil && sc.Repair.Paraxial.Enabled {
+		return fmt.Errorf("a multi-config seed and repair.paraxial both own the first order; use one")
 	}
-	ctx.throughputGate = sc.MinThroughput > 0
+	ctx.throughputGate = sc.Gates.Throughput.Min > 0
 
-	stopCfg := types.SeedPassStopConfig{}
-	if sc.Pass.Stop != nil {
-		stopCfg = *sc.Pass.Stop
+	stopCfg := types.SeedStopConfig{}
+	if sc.Repair.Stop != nil {
+		stopCfg = *sc.Repair.Stop
 	}
 	ctx.stopAnchor = stop.Anchor(stopCfg.Anchor)
 	ctx.stopHost = stopCfg.Surface
@@ -100,7 +87,7 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 			ctx.stopFraction = 0.5
 		}
 	default:
-		return fmt.Errorf("optimization.seed.pass.stop.place must be pupil or gap (got %q)", stopCfg.Place)
+		return fmt.Errorf("optimization.seed.repair.stop.place must be pupil or gap (got %q)", stopCfg.Place)
 	}
 	if ctx.stopAnchor == "" {
 		ctx.stopAnchor = stop.Rear
@@ -110,10 +97,10 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 	if fp != nil && pm.Mode == "virtual_entrance_pupil" && fp.Diameter > 0 {
 		ctx.stopEnabled = stopCfg.Materialize == nil || *stopCfg.Materialize
 	} else if stopCfg.Materialize != nil && *stopCfg.Materialize {
-		return fmt.Errorf("optimization.seed.pass.stop.materialize needs a virtual entrance pupil on %q", configs[first].ID)
+		return fmt.Errorf("optimization.seed.repair.stop.materialize needs a virtual entrance pupil on %q", configs[first].ID)
 	}
 	if ctx.stopEnabled && input.Chief != nil && input.Chief.StopSurface != 0 {
-		return fmt.Errorf("optimization.seed.pass.stop.materialize needs chief.stop_surface unset (the document already has a physical stop)")
+		return fmt.Errorf("optimization.seed.repair.stop.materialize needs chief.stop_surface unset (the document already has a physical stop)")
 	}
 
 	// The EFL repair. An explicit close_curvature solves that one surface; the
@@ -122,12 +109,12 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 	// curvature scale is only a valid control for a thin lens: on a thick,
 	// widely spaced layout the EFL is not monotone in the scale (it folds
 	// through a near-afocal layout), so the scale walked away from the target.
-	ctx.closeExplicit = sc.Pass.CloseCurvature > 0
+	ctx.closeExplicit = sc.Repair.CloseCurvature > 0
 	if ctx.closeExplicit {
-		closeSurface := sc.Pass.CloseCurvature
+		closeSurface := sc.Repair.CloseCurvature
 		name, lo, hi, ok := seedCurvatureVariable(input.Optimization, closeSurface)
 		if !ok || hi <= lo {
-			return fmt.Errorf("optimization.seed.pass.close_curvature %d has no active curvature variable", closeSurface)
+			return fmt.Errorf("optimization.seed.repair.close_curvature %d has no active curvature variable", closeSurface)
 		}
 		for i := range vars {
 			if vars[i].Name == name && vars[i].Param == "curvature" && vars[i].Max > vars[i].Min {
@@ -136,7 +123,7 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 			}
 		}
 		if ctx.closeCurv < 0 {
-			return fmt.Errorf("optimization.seed.pass.close_curvature: surface %d's curvature variable %q is pinned", closeSurface, name)
+			return fmt.Errorf("optimization.seed.repair.close_curvature: surface %d's curvature variable %q is pinned", closeSurface, name)
 		}
 		ctx.closeMin, ctx.closeMax = vars[ctx.closeCurv].Min, vars[ctx.closeCurv].Max
 	}
