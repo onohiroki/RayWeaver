@@ -301,6 +301,10 @@ cam:
   inflate a whole element to its bound and change the first order. A campaign
   that samples thicknesses and lets the apertures be sized later should leave it
   off and gate the edge instead.
+A worked varifocal campaign — one prescription, two positions, airspace-only
+focal change — is described in
+[methods/varifocal-seed.md](methods/varifocal-seed.md).
+
 - **Pass 2** runs only for the samples that passed pass 1. It converts the
   virtual entrance pupil into a real plane stop (`stop.Materialize`, anchored in
   the named air gap), solves the cam **on that layout** for the remaining

@@ -175,6 +175,7 @@ everywhere, add it to the document that owns the topic, not to this file.
 | DLS internals, determinism, adaptive damping, active-set region method | [methods/dls-optimization.md](docs/methods/dls-optimization.md), [methods/region-active.md](docs/methods/region-active.md) |
 | Escape-function global optimization, save/stream/signals | [docs/escape.md](docs/escape.md), [methods/escape-function.md](docs/methods/escape-function.md) |
 | Sobol initial-solution search, element-power families, HDBSCAN | [docs/seed.md](docs/seed.md) |
+| Varifocal (zoom) seeding from one prescription | [methods/varifocal-seed.md](docs/methods/varifocal-seed.md) |
 | Particle-swarm optimization | [docs/pso.md](docs/pso.md), [methods/pso.md](docs/methods/pso.md) |
 | Feasibility continuation, total merit, node solve | [methods/feasibility-continuation.md](docs/methods/feasibility-continuation.md) |
 | Glass dispersion and the real-glass hull | [methods/glass-dispersion.md](docs/methods/glass-dispersion.md) |
