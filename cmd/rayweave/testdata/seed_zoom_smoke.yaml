@@ -1,0 +1,106 @@
+glass_catalog:
+  entries:
+    - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}
+chief:
+  reference_surface: 5
+  reference_wavelength: 0.00058756
+  num_rays: 8
+  grid_type: polar
+  pupil_model: {mode: virtual_entrance_pupil, axial_position: -10, diameter: 8}
+  fields:
+    - {angle: 0, weight: 1}
+    - {angle: 4, weight: 1}
+configs:
+  - id: wide
+    active: true
+    weight: 1
+    fields:
+      - {id: 0, angle_deg: 0, weight: 1}
+      - {id: 1, angle_deg: 4, weight: 1}
+    wavelengths:
+      - {id: 0, value: 0.00058756, weight: 1}
+    constraints:
+      - {id: "", kind: equality, measure: efl, target: 100, weight: 1000, active: true}
+    surfaces:
+      - {id: 1, type: sphere, radius: 60, thickness: 5, material: N-BK7, diameter: 24}
+      - {id: 2, type: sphere, radius: -200, thickness: 6, material: AIR, diameter: 22}
+      - {id: 3, type: sphere, radius: -120, thickness: 4, material: N-BK7, diameter: 22}
+      - {id: 4, type: sphere, radius: 0, thickness: 40, material: AIR, diameter: 22}
+      - {id: 5, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 22}
+  - id: tele
+    active: true
+    weight: 1
+    fields:
+      - {id: 0, angle_deg: 0, weight: 1}
+      - {id: 1, angle_deg: 4, weight: 1}
+    wavelengths:
+      - {id: 0, value: 0.00058756, weight: 1}
+    constraints:
+      - {id: "", kind: equality, measure: efl, target: 100, weight: 1000, active: true}
+    surfaces:
+      - {id: 1, type: sphere, radius: 60, thickness: 5, material: N-BK7, diameter: 24}
+      - {id: 2, type: sphere, radius: -200, thickness: 6, material: AIR, diameter: 22}
+      - {id: 3, type: sphere, radius: -120, thickness: 4, material: N-BK7, diameter: 22}
+      - {id: 4, type: sphere, radius: 0, thickness: 40, material: AIR, diameter: 22}
+      - {id: 5, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 22}
+cam:
+  surfaces: [2, 4]
+  image_plane: 5
+  hold_image_plane: true
+  min_airspace: 5
+  targets:
+    - {config: tele, efl: 100}
+optimization:
+  shared_variables:
+    - name: s1_curvature
+      min: 0.008
+      max: 0.022
+      active: true
+      bindings:
+        - {config: wide, id: 1, param: curvature}
+        - {config: tele, id: 1, param: curvature}
+    - name: s3_curvature
+      min: -0.012
+      max: -0.003
+      active: true
+      bindings:
+        - {config: wide, id: 3, param: curvature}
+        - {config: tele, id: 3, param: curvature}
+    - name: gap
+      min: 0.2
+      max: 20
+      active: true
+      bindings:
+        - {config: wide, id: 2, param: thickness}
+        - {config: tele, id: 2, param: thickness}
+  local_variables:
+    - name: w_bfd
+      config: wide
+      target: {type: surface, id: 4, param: thickness}
+      min: 5
+      max: 100
+      active: true
+  seed:
+    draws: 64
+    keep: 4
+    sampler: sobol
+    box: bounds
+    scramble: 1
+    score: {mode: grid, grid_rays: 16}
+    repair:
+      close_curvature: 0
+      stop:
+        materialize: true
+        place: pupil
+        anchor: rear
+        surface: 2
+    gates:
+      efl: {tolerance: 0.02}
+      epd: {tolerance: 0.05}
+      throughput: {min: 0.9}
+      gap: {min: 0.2, max: 100}
+      edge: {min: 0.5}
+    cascade: {stages: 1, keep: 20}
+    cluster: {enabled: true, min_size: 2}
+    device: {mode: cpu}
+    workers: 2

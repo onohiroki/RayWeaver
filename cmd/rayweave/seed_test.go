@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
@@ -149,8 +150,7 @@ chief:
   reference_wavelength: 0.00058756
   num_rays: 8
   grid_type: polar
-  stop_surface: 2
-  pupil_model: {mode: virtual_entrance_pupil, axial_position: 0, diameter: 8}
+  pupil_model: {mode: virtual_entrance_pupil, axial_position: -20, diameter: 8}
   fields:
     - {angle: 0, weight: 1}
     - {angle: 4, weight: 1}
@@ -170,17 +170,18 @@ configs:
 optimization:
   variables:
     - {name: s1_curvature, target: {type: surface, id: 1, param: curvature}, min: 0.008, max: 0.022, active: true}
-    - {name: ep, target: {type: pupil_model, param: axial_position}, min: -5, max: 5, active: true}
+    - {name: ep, target: {type: pupil_model, param: axial_position}, min: -30, max: -10, active: true}
 `
 
-func TestSeedWritesBackTheSampledPupil(t *testing.T) {
+// TestSeedMaterializesTheSampledStop pins the handover of a virtual pupil: the
+// sampled plane is what the seed scored, and the document it writes carries a
+// real stop that delivers the same beam — the pupil model is gone, so the next
+// stage cannot describe a second aperture.
+func TestSeedMaterializesTheSampledStop(t *testing.T) {
 	out := runSeedForTest(t, seedPupilSmokeYAML, "--draws", "16", "--keep", "2", "--grid-rays", "8")
 	res := out.SeedResult
 	if res == nil || len(res.Candidates) == 0 {
 		t.Fatal("no kept candidate")
-	}
-	if out.Chief == nil || out.Chief.PupilModel == nil {
-		t.Fatal("output lost the pupil model")
 	}
 	want := math.NaN()
 	for _, v := range res.Candidates[0].Variables {
@@ -191,8 +192,38 @@ func TestSeedWritesBackTheSampledPupil(t *testing.T) {
 	if math.IsNaN(want) {
 		t.Fatal("best candidate does not report the pupil variable")
 	}
-	if got := out.Chief.PupilModel.AxialPosition; got != want {
-		t.Fatalf("written-back pupil = %v, want the sampled %v", got, want)
+	if out.Chief == nil {
+		t.Fatal("output lost the chief block")
+	}
+	if out.Chief.PupilModel != nil {
+		t.Fatalf("saved seed kept the virtual pupil: %+v", out.Chief.PupilModel)
+	}
+	if out.Chief.StopSurface <= 0 {
+		t.Fatal("saved seed has no physical stop")
+	}
+	if res.Candidates[0].StopSurface != out.Chief.StopSurface {
+		t.Fatalf("reported stop %d, written stop %d", res.Candidates[0].StopSurface, out.Chief.StopSurface)
+	}
+	// The stop is a real surface in an air gap (this pupil images in front of
+	// the lens, so it becomes the first surface).
+	surfaces := out.Configs[0].Surfaces
+	at := -1
+	for i := range surfaces {
+		if surfaces[i].ID == out.Chief.StopSurface {
+			at = i
+		}
+	}
+	if at < 0 {
+		t.Fatalf("stop surface %d is not in the prescription", out.Chief.StopSurface)
+	}
+	if !surfaces[at].Material.IsAir() {
+		t.Fatalf("stop surface %d is not in air: %+v", out.Chief.StopSurface, surfaces[at].Material)
+	}
+	// The family key carries the stop's gap: a front stop marks the pattern's
+	// start.
+	pattern := res.Candidates[0].PowerPattern
+	if !strings.ContainsRune(pattern, 'S') {
+		t.Fatalf("power pattern %q does not mark the stop", pattern)
 	}
 }
 
@@ -483,5 +514,58 @@ func TestSolvedCamApply(t *testing.T) {
 	sc.apply("tele", surfaces)
 	if surfaces[3].Thickness != 1.5 {
 		t.Fatalf("apply for an unknown config changed the surfaces")
+	}
+}
+
+// TestSeedZoomHandover is the end-to-end contract of the save path on a zoom:
+// the saved document carries the long position's cam airspaces as its own
+// variables, the wide gap only for the wide end, a physical stop, and no cam to
+// re-solve.
+func TestSeedZoomHandover(t *testing.T) {
+	data, err := os.ReadFile("testdata/seed_zoom_smoke.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runSeedForTest(t, string(data))
+	if out.SeedResult == nil || out.SeedResult.Kept == 0 {
+		t.Fatalf("no seed kept: %+v", out.SeedResult)
+	}
+	if out.Cam != nil {
+		t.Fatal("the saved seed still carries cam:")
+	}
+	if out.Optimization == nil || out.Optimization.CamSolve {
+		t.Fatal("the saved seed still has optimization.cam_solve")
+	}
+	if out.Chief == nil || out.Chief.StopSurface <= 0 || out.Chief.PupilModel != nil {
+		t.Fatalf("the saved seed has no physical stop: %+v", out.Chief)
+	}
+	local := func(cfg string, surface int) *types.LocalVariableDef {
+		for i := range out.Optimization.LocalVariables {
+			lv := &out.Optimization.LocalVariables[i]
+			if lv.Config == cfg && lv.Target.Type == "surface" && lv.Target.ID == surface && lv.Target.Param == "thickness" {
+				return lv
+			}
+		}
+		return nil
+	}
+	tele := local("tele", 2)
+	if tele == nil || tele.Min != 0.2 {
+		t.Fatalf("the long position's airspace is not a variable: %+v", tele)
+	}
+	if bfd := local("tele", 4); bfd == nil {
+		t.Fatal("the long position's back-focus airspace is not a variable")
+	}
+	if wide := local("wide", 2); wide == nil {
+		t.Fatal("the wide airspace was not split into its own variable")
+	}
+	// The cam's answer is the saved surface thickness.
+	teleThickness := 0.0
+	for _, s := range out.Configs[1].Surfaces {
+		if s.ID == 2 {
+			teleThickness = s.Thickness
+		}
+	}
+	if teleThickness < tele.Min || teleThickness > tele.Max {
+		t.Fatalf("tele gap %v is outside its variable box %v..%v", teleThickness, tele.Min, tele.Max)
 	}
 }

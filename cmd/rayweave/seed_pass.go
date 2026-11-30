@@ -24,6 +24,50 @@ import (
 // shape, and the other positions are derived from it instead of being sampled
 // as extra dimensions.
 
+// resolveSeedStop resolves the virtual-pupil to plane-stop conversion. It runs
+// for a single-config document too: the saved lens carries a real iris either
+// way, so the stage after the seed sees a physical stop rather than a virtual
+// entrance pupil.
+func resolveSeedStop(sc types.SeedConfig, input *types.Input, configs []optimize.ConfigInput, ctx *seedContext) error {
+	if len(configs) == 0 {
+		return nil
+	}
+	stopCfg := types.SeedStopConfig{}
+	if sc.Repair.Stop != nil {
+		stopCfg = *sc.Repair.Stop
+	}
+	ctx.stopAnchor = stop.Anchor(stopCfg.Anchor)
+	ctx.stopHost = stopCfg.Surface
+	switch stopCfg.Place {
+	case "", "pupil":
+	case "gap":
+		ctx.stopGap = true
+		if ctx.stopHost <= 0 {
+			return fmt.Errorf("optimization.seed.repair.stop.place gap needs repair.stop.surface (the host air gap)")
+		}
+		ctx.stopFraction = stopCfg.Fraction
+		if ctx.stopFraction <= 0 || ctx.stopFraction >= 1 {
+			ctx.stopFraction = 0.5
+		}
+	default:
+		return fmt.Errorf("optimization.seed.repair.stop.place must be pupil or gap (got %q)", stopCfg.Place)
+	}
+	if ctx.stopAnchor == "" {
+		ctx.stopAnchor = stop.Rear
+	}
+	pm := ctx.pupilModelAt(ctx.initial)
+	fp := pm.For(configs[0].ID)
+	if fp != nil && pm.Mode == "virtual_entrance_pupil" && fp.Diameter > 0 {
+		ctx.stopEnabled = stopCfg.Materialize == nil || *stopCfg.Materialize
+	} else if stopCfg.Materialize != nil && *stopCfg.Materialize {
+		return fmt.Errorf("optimization.seed.repair.stop.materialize needs a virtual entrance pupil on %q", configs[0].ID)
+	}
+	if ctx.stopEnabled && input.Chief != nil && input.Chief.StopSurface != 0 {
+		return fmt.Errorf("optimization.seed.repair.stop.materialize needs chief.stop_surface unset (the document already has a physical stop)")
+	}
+	return nil
+}
+
 // resolveSeedPass fills the staged-evaluation fields of the context and
 // validates the request against the resolved configs and variables. It is a
 // no-op for a single-config document: the drawn config is always configs[0],
@@ -33,6 +77,9 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 	ctx.passFirst = -1
 	ctx.closeCurv = -1
 	ctx.confirmKeep = sc.Confirm != "drop"
+	if err := resolveSeedStop(sc, input, configs, ctx); err != nil {
+		return err
+	}
 	if len(configs) < 2 {
 		return nil
 	}
@@ -68,40 +115,6 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 		return fmt.Errorf("a multi-config seed and repair.paraxial both own the first order; use one")
 	}
 	ctx.throughputGate = sc.Gates.Throughput.Min > 0
-
-	stopCfg := types.SeedStopConfig{}
-	if sc.Repair.Stop != nil {
-		stopCfg = *sc.Repair.Stop
-	}
-	ctx.stopAnchor = stop.Anchor(stopCfg.Anchor)
-	ctx.stopHost = stopCfg.Surface
-	switch stopCfg.Place {
-	case "", "pupil":
-	case "gap":
-		ctx.stopGap = true
-		if ctx.stopHost <= 0 {
-			return fmt.Errorf("optimization.seed.pass.stop.place gap needs stop.surface (the host air gap)")
-		}
-		ctx.stopFraction = stopCfg.Fraction
-		if ctx.stopFraction <= 0 || ctx.stopFraction >= 1 {
-			ctx.stopFraction = 0.5
-		}
-	default:
-		return fmt.Errorf("optimization.seed.repair.stop.place must be pupil or gap (got %q)", stopCfg.Place)
-	}
-	if ctx.stopAnchor == "" {
-		ctx.stopAnchor = stop.Rear
-	}
-	pm := ctx.pupilModelAt(ctx.initial)
-	fp := pm.For(configs[first].ID)
-	if fp != nil && pm.Mode == "virtual_entrance_pupil" && fp.Diameter > 0 {
-		ctx.stopEnabled = stopCfg.Materialize == nil || *stopCfg.Materialize
-	} else if stopCfg.Materialize != nil && *stopCfg.Materialize {
-		return fmt.Errorf("optimization.seed.repair.stop.materialize needs a virtual entrance pupil on %q", configs[first].ID)
-	}
-	if ctx.stopEnabled && input.Chief != nil && input.Chief.StopSurface != 0 {
-		return fmt.Errorf("optimization.seed.repair.stop.materialize needs chief.stop_surface unset (the document already has a physical stop)")
-	}
 
 	// The EFL repair. An explicit close_curvature solves that one surface; the
 	// default (0) runs a small damped least squares on the last group's
@@ -145,12 +158,12 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 		}
 	}
 	if at <= 0 {
-		return fmt.Errorf("optimization.seed.pass: chief.reference_surface %d is not a surface of %q (the focus needs the image plane)", imagePlane, firstCfg.ID)
+		return fmt.Errorf("seed: chief.reference_surface %d is not a surface of %q (the focus needs the image plane)", imagePlane, firstCfg.ID)
 	}
 	ctx.focusSurface = firstCfg.Surfaces[at-1].ID
 	name, fmin, fmax, ok := seedThicknessVariable(input.Optimization, firstCfg.ID, ctx.focusSurface)
 	if !ok || fmax <= fmin {
-		return fmt.Errorf("optimization.seed.pass: the image-plane airspace (surface %d of %q) has no active thickness variable; the wide focus cannot be repaired", ctx.focusSurface, firstCfg.ID)
+		return fmt.Errorf("seed: the image-plane airspace of configs[0] (surface %d of %q) has no active thickness variable; the wide focus cannot be repaired", ctx.focusSurface, firstCfg.ID)
 	}
 	for i := range vars {
 		if vars[i].Name == name && vars[i].Param == "thickness" && vars[i].Max > vars[i].Min {
@@ -159,7 +172,7 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 		}
 	}
 	if ctx.focusVar < 0 {
-		return fmt.Errorf("optimization.seed.pass: the image-plane airspace variable %q is pinned", name)
+		return fmt.Errorf("seed: the image-plane airspace of configs[0] variable %q is pinned", name)
 	}
 	ctx.focusMin, ctx.focusMax = vars[ctx.focusVar].Min, vars[ctx.focusVar].Max
 	ctx.bfdTarget = ctx.initial[ctx.focusVar]
@@ -184,7 +197,7 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 					sid = seedVariableSurface(input.Optimization, vars[i].Name, firstCfg.ID, 0)
 				}
 				if sid <= 0 {
-					return fmt.Errorf("optimization.seed.pass: curvature variable %q has no surface in %q", vars[i].Name, firstCfg.ID)
+					return fmt.Errorf("seed: curvature variable %q has no surface in %q", vars[i].Name, firstCfg.ID)
 				}
 				ctx.repairVars = append(ctx.repairVars, i)
 				ctx.repairSurface = append(ctx.repairSurface, sid)
@@ -193,7 +206,7 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 			}
 		}
 		if len(ctx.repairVars) == 0 {
-			return fmt.Errorf("optimization.seed.pass: no active curvature variable to solve the first pass's EFL (declare one)")
+			return fmt.Errorf("seed: no active curvature variable to solve the first pass's EFL (declare one)")
 		}
 	}
 	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
@@ -952,7 +965,13 @@ func (c *seedContext) solveClosingCurvature(opt *optimize.Optimizer, x []float64
 // The inserted plane has zero power and the seed never clips on a diameter, so
 // the first pass's traced rays are unchanged: only the document gains a stop.
 func (c *seedContext) materializePassStop(geo map[string][]types.Surface, pm *types.PupilModelConfig) (int, error) {
-	first := c.configs[c.passFirst].ID
+	return c.materializeStop(geo, pm, c.passFirst)
+}
+
+// materializeStop is the same conversion with an explicit reference config, so
+// a single-config seed can place its stop too.
+func (c *seedContext) materializeStop(geo map[string][]types.Surface, pm *types.PupilModelConfig, ref int) (int, error) {
+	first := c.configs[ref].ID
 	per := pm.For(first)
 	if per == nil || per.Diameter <= 0 {
 		return 0, fmt.Errorf("no virtual entrance pupil for %s", first)
@@ -969,7 +988,7 @@ func (c *seedContext) materializePassStop(geo map[string][]types.Surface, pm *ty
 	out, rep, err := stop.Materialize(stop.Request{
 		ConfigIDs:  ids,
 		Surfaces:   surfaces,
-		Reference:  c.passFirst,
+		Reference:  ref,
 		EPZ:        per.AxialPosition,
 		EPD:        per.Diameter,
 		Anchor:     c.stopAnchor,
@@ -980,10 +999,10 @@ func (c *seedContext) materializePassStop(geo map[string][]types.Surface, pm *ty
 	if err != nil {
 		return 0, err
 	}
-	ref := rep.Configs[c.passFirst]
-	if math.Abs(ref.EPZErrorMM) > 1e-3 || math.Abs(ref.EPDErrorMM) > 1e-3*per.Diameter {
+	repRef := rep.Configs[ref]
+	if math.Abs(repRef.EPZErrorMM) > 1e-3 || math.Abs(repRef.EPDErrorMM) > 1e-3*per.Diameter {
 		return 0, fmt.Errorf("the plane stop does not deliver the virtual pupil (Z error %.3g mm, diameter error %.3g mm)",
-			ref.EPZErrorMM, ref.EPDErrorMM)
+			repRef.EPZErrorMM, repRef.EPDErrorMM)
 	}
 	for i := range c.configs {
 		geo[c.configs[i].ID] = out[i]
@@ -991,10 +1010,17 @@ func (c *seedContext) materializePassStop(geo map[string][]types.Surface, pm *ty
 	return rep.StopID, nil
 }
 
-// pass2Surfaces builds the second pass's geometry: the sampled layout with the
-// virtual pupil materialized as a plane stop, then the cam solved on that
-// layout for the configs the cam owns. The first pass's config is returned
-// untouched apart from the inserted stop.
+// pass2Surfaces builds the second pass's geometry: the virtual pupil
+// materialized as a plane stop, then the cam solved on that layout for the
+// configs the cam owns. The first pass's config is returned untouched apart
+// from the inserted stop.
+//
+// The stop comes first because the conversion shifts the document frame (a
+// front stop becomes the new first surface), and the cam targets the image
+// plane's Z: solving the cam before the shift would aim it 10 mm off the plane
+// the stop's frame declares. The cost is that the cam may then move the front
+// group the stop was solved through, so a long position's pupil delivery is not
+// re-verified here (docs/seed-redesign.md records it as the open issue).
 //
 // A device cam solution, when the screen supplied one, is applied instead of
 // solving again: the CPU must judge the lens the device scored.

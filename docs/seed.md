@@ -121,11 +121,41 @@ this section, so the check is local to the command rather than a global
      meets the gate's floor (`repair.thickness`);
    - **paraxial** (single config only) — a group curvature solve for the EFL and
      one airspace for the back focal distance (`repair.paraxial`).
-3. **Gates** — `gates.*`: EFL (per config), entrance-pupil diameter, throughput,
+3. **Stop** — a virtual entrance pupil becomes a real plane stop on the sampled
+   layout, and the cam then solves the remaining positions on that answer
+   (`repair.stop`). The stop is materialized first because it shifts the document
+   frame (a front stop becomes the new first surface), and the cam targets the
+   image plane's Z; the stop the pass gates is the stop the save writes.
+4. **Gates** — `gates.*`: EFL (per config), entrance-pupil diameter, throughput,
    total track, airspace bounds, glass edge, back focal distance (per config),
    and the real-ray gate (`gates.ray_configs` restricts it).
-4. **Score** — the pupil-grid spot RMS (or the 3-ray fan with
+5. **Score** — the pupil-grid spot RMS (or the 3-ray fan with
    `score.mode: fan`).
+
+## What the saved seed contains
+
+A seed is handed to `optimize` / `escape` / `pso`, so the document it writes is
+already the next stage's input:
+
+- **The long positions' airspaces are variables.** Every cam surface of every
+  non-zero config becomes a local `thickness` variable of that config, at the
+  cam's value, with the seed's airspace bounds (`gates.gap.min` to
+  `cam.max_airspace`, or `gates.gap.max` when the cam has no ceiling). A
+  back-focal airspace takes the camera window from `gates.back_focus_by_config`
+  when it is declared.
+- **The wide gaps stay the wide end's.** A variable that bound an airspace to
+  both positions is split: the drawn config keeps its own copy at the sampled
+  value and the declared bounds, the long positions get their copies at the cam's
+  values. Element thicknesses stay shared — one piece of glass has one thickness.
+- **The cam is gone.** `cam:` is dropped and `optimization.cam_solve` is off, so
+  a following `optimize` cannot re-solve over the airspaces the seed chose.
+- **The stop is physical.** When the drawn config declares a virtual entrance
+  pupil, the save converts it with the same solver as `rayweave stop`:
+  `chief.stop_surface` names a surface inside an air gap, the pupil model is
+  removed, and the stop is the one the second pass gated. A sample whose pupil
+  cannot be placed in an air gap is rejected (`stop:<config>`).
+- **One clear aperture per element**, marked `auto_aperture`, the largest beam
+  any position needs.
 
 ## Families: the element-power pattern
 
@@ -137,11 +167,13 @@ key when a form alone does not separate lenses:
 - `cluster.fingerprint: wide_powers+gaps` appends the drawn config's internal air
   gaps, because a zoom shares its curvatures between positions and only the
   airspaces the cam solves tell one zoom from another.
-- A physical stop is part of the design: `seed.PatternWithStop` inserts an `S`
-  at the stop's gap, so two otherwise identical prescriptions whose iris sits in
-  a different airspace are different families. The save path starts using it when
-  the saved seed carries the materialized stop (see
-  [seed-redesign.md](seed-redesign.md)).
+- A physical stop is part of the design: the pattern carries an `S` at the
+  stop's gap (`--S++++-+` for a stop between elements 2 and 3), so two otherwise
+  identical prescriptions whose iris sits in a different airspace are different
+  families. The marker is the element count in front of the gated stop
+  (`paraxial.ElementCountBefore`); a front stop puts `S` first, a rear stop last.
+  A document whose stop is not materialized (no virtual pupil, no physical stop)
+  has no `S`.
 
 Inside each pattern group, HDBSCAN (`cluster.*`) splits the group; a family is
 reported with its size, best member, centre, spread and stability.

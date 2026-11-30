@@ -2165,6 +2165,17 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 		})
 	}
 	geo, _, stopID := ctx.candidateSurfaces(opt, cand.X, cam)
+	// The saved stop can differ from the one the pass gated (a single-config
+	// seed materializes it only here), so the reported pattern is recomputed
+	// from the geometry that is actually written.
+	if len(m.ElementPowers) == 0 {
+		if s := geo[ctx.wideConfig]; len(s) > 0 {
+			m.ElementPowers = paraxial.ElementPowers(s, ctx.wavelength, ctx.gc)
+		}
+	}
+	if ctx.wideConfig != "" {
+		m.PowerPattern = seed.PatternWithStop(m.ElementPowers, ctx.stopPatternGap(geo, stopID))
+	}
 	for ci := range input.Configs {
 		cfg := input.Configs[ci]
 		surfaces := geo[cfg.ID]
@@ -2202,7 +2213,7 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 			})
 		}
 		m.Track = append(m.Track, types.SeedMetric{Config: cfg.ID, Value: pr.TotalTrack})
-		if cfg.ID == ctx.wideConfig {
+		if cfg.ID == ctx.wideConfig && len(m.ElementPowers) == 0 {
 			m.ElementPowers = paraxial.ElementPowers(surfaces, ctx.wavelength, ctx.gc)
 		}
 	}
@@ -2276,6 +2287,7 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 		}
 	}
 	applySeedStop(input, stopID)
+	seedHandover(input, ctx, geo)
 	if len(glasses) > 0 && input.GlassCatalog != nil {
 		input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, glasses...)
 	}
@@ -2314,6 +2326,15 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		}
 	}
 	applySeedStop(&clone, stopID)
+	// The handover rewrites the variable set; it must not touch the caller's
+	// document (the stdout candidate is built from it).
+	if clone.Optimization != nil {
+		o := *clone.Optimization
+		o.SharedVariables = append([]types.SharedVariable{}, clone.Optimization.SharedVariables...)
+		o.LocalVariables = append([]types.LocalVariableDef{}, clone.Optimization.LocalVariables...)
+		clone.Optimization = &o
+	}
+	seedHandover(&clone, ctx, geo)
 	if len(glasses) > 0 && clone.GlassCatalog != nil {
 		clone.GlassCatalog.Entries = append(clone.GlassCatalog.Entries, glasses...)
 	}

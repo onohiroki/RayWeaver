@@ -44,6 +44,36 @@ func elementGroups(surfaces []types.Surface) [][]int {
 	return groups
 }
 
+// ElementCountBefore returns how many lens elements sit in front of surface
+// surfaceID, using the same grouping as ElementPowers: one group per glass
+// medium (a cemented pair counts twice, the cement being the back surface of
+// one and the front of the other), a mirror one, an air gap none. The seed uses
+// it to place the iris in the element-power pattern (in front of the first
+// element, between two, behind the last). It returns -1 when surfaceID is not
+// in the list.
+func ElementCountBefore(surfaces []types.Surface, surfaceID int) int {
+	at := -1
+	for i := range surfaces {
+		if surfaces[i].ID == surfaceID {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return -1
+	}
+	n := 0
+	for _, g := range elementGroups(surfaces) {
+		// An element group includes the surface that closes the glass, and a
+		// stop inserted in the air gap sits before that closing surface, so the
+		// element starts in front of the stop.
+		if g[0] < at {
+			n++
+		}
+	}
+	return n
+}
+
 // ElementPowers returns the thin-lens power of every lens element in system
 // order: the sum of the surface powers of the surfaces bounding each element
 // (for a refractive element in air this reduces to (n-1)(c1-c2); a mirror is a

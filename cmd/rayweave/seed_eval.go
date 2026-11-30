@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/optimize"
@@ -135,6 +136,10 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		}
 	}
 
+	if !ctx.singleConfigStop(geo, x) {
+		return seedSampleResult{stage: 2, reason: "stop:" + ctx.configs[0].ID, violation: 5}
+	}
+
 	type cfgEval struct {
 		cfg       *optimize.ConfigInput
 		surfaces  []types.Surface
@@ -212,7 +217,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	// re-measured on the CPU once the pool is ranked, so this shortcut never
 	// reaches the report unconfirmed.
 	if dev != nil {
-		desc := seed.NewDescriptor(powersOf())
+		desc := seed.NewDescriptorWithStop(powersOf(), ctx.stopPatternGap(geo, stopID))
 		return seedSampleResult{
 			cand: seed.Candidate{
 				X:             x,
@@ -377,7 +382,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	if math.IsNaN(score) || math.IsInf(score, 0) {
 		return seedSampleResult{stage: 3, reason: "numerical", violation: 10}
 	}
-	desc := seed.NewDescriptor(powers)
+	desc := seed.NewDescriptorWithStop(powers, ctx.stopPatternGap(geo, stopID))
 	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && ctx.passFirst >= 0 {
 		id := ctx.configs[ctx.passFirst].ID
 		if geo, _ := opt.FinalConfigs(x); len(geo[id]) > 0 {
@@ -455,6 +460,15 @@ func (c *seedContext) candidateSurfaces(opt *optimize.Optimizer, x []float64, ca
 			cam.apply(id, geo[id])
 		}
 	}
+	if c.stopEnabled && c.passFirst < 0 {
+		// A single-config seed still hands over a real iris: the virtual pupil
+		// is the same specification, and the stage after the seed should not
+		// need `stop` to see a physical stop. The conversion is the same solver,
+		// so the delivered beam is unchanged.
+		if id, err := c.materializeStop(geo, c.pupilModelAt(x), 0); err == nil {
+			return geo, glasses, id
+		}
+	}
 	return geo, glasses, 0
 }
 
@@ -502,6 +516,8 @@ func seedGridSurfaces(surfaces []types.Surface, stop int) []types.Surface {
 
 // mergeSeedPasses folds a second pass into the first. A sample that failed
 // either pass keeps that pass's verdict; a survivor carries the summed score.
+// The family pattern comes from the second pass when it has one: only that pass
+// sees the materialized stop, so only it knows where the iris sits.
 func mergeSeedPasses(r1, r2 seedSampleResult) seedSampleResult {
 	if r1.stage < 4 {
 		return r1
@@ -513,7 +529,46 @@ func mergeSeedPasses(r1, r2 seedSampleResult) seedSampleResult {
 	r1.cand.Score = score
 	r1.cand.ThroughputMin = throughput
 	r1.cand.MaxSpot = maxSpot
+	if r2.cand.Pattern != "" && strings.ContainsRune(r2.cand.Pattern, 'S') {
+		r1.cand.Pattern = r2.cand.Pattern
+	}
 	return r1
+}
+
+// singleConfigStop is the stop materialization the save will perform. A
+// single-config seed scores with the virtual pupil (the same beam by
+// construction), but the document it writes carries a real stop; a sample whose
+// pupil cannot be made physical — no air gap, the pupil inside the glass — must
+// be rejected here rather than saved as a pupil the next stage cannot use.
+func (c *seedContext) singleConfigStop(geo map[string][]types.Surface, x []float64) bool {
+	if !c.stopEnabled || c.passFirst >= 0 {
+		return true
+	}
+	probe := make(map[string][]types.Surface, len(geo))
+	for id, s := range geo {
+		probe[id] = append([]types.Surface{}, s...)
+	}
+	_, err := c.materializeStop(probe, c.pupilModelAt(x), 0)
+	return err == nil
+}
+
+// stopPatternGap is the number of elements in front of the stop — where
+// PatternWithStop inserts the S — or -1 when this pass has no stop. The
+// materialized stop is the authority; before it exists (the first pass draws
+// the lens without it), a named host surface gives the same answer, because the
+// stop is inserted in the gap after that surface and no element changes.
+func (c *seedContext) stopPatternGap(geo map[string][]types.Surface, stopID int) int {
+	if c.wideConfig == "" {
+		return -1
+	}
+	surfaces := geo[c.wideConfig]
+	if stopID > 0 {
+		return paraxial.ElementCountBefore(surfaces, stopID)
+	}
+	if c.stopEnabled && c.stopHost > 0 {
+		return paraxial.ElementCountBefore(surfaces, c.stopHost)
+	}
+	return -1
 }
 
 // evaluateFullSeed runs every pass of one sample on the CPU and folds the

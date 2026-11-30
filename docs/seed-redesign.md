@@ -1,12 +1,23 @@
 # `seed` redesign — target design
 
-This document is the **specification** of the `seed` revision. It is partially
-implemented: the sub-command split (`run` / `sweep` / a stub `select`), the
-grouped schema with the legacy-key errors, the enforced wide-first/cam document
-rules, and the `S` marker in the family pattern are in the code. Not yet
-implemented: the save path (long-position gaps as variables, `cam_solve` off,
-the physical stop materialized after the cam) and `seed select` with the
-multi-start handover. The current manual is [seed.md](seed.md); the method
+This document is the **specification** of the `seed` revision. Implemented: the
+sub-command split (`run` / `sweep` / a stub `select`), the grouped schema with
+the legacy-key errors, the enforced wide-first/cam document rules, the `S` marker
+in the family pattern, and the save path (long-position gaps as variables, split
+wide gaps, `cam_solve` off, the physical stop). Not implemented: `seed select`
+with the multi-start handover.
+
+Two implementation notes that differ from the text below:
+
+- The stop is materialized **before** the cam, not after. The conversion shifts
+  the document frame (a front stop becomes the new first surface), and the cam
+  targets the image plane's Z, so solving the cam first would aim it off the
+  plane the stop's frame declares. The stop is still the one the second pass
+  gates and the one saved.
+- Because the cam may move the front group the stop was solved through, a long
+  position's pupil delivery is not re-verified after the cam. The campaign's
+  tele pupil was off by that amount; re-checking it (or re-solving the stop on
+  the cam's answer with the frame handled) is an open issue. The current manual is [seed.md](seed.md); the method
 write-up of the varifocal workflow is
 [methods/varifocal-seed.md](methods/varifocal-seed.md). When the code lands,
 this file is merged into `seed.md` and removed.

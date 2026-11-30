@@ -17,7 +17,13 @@ type Descriptor struct {
 
 // NewDescriptor builds the fingerprint of an element-power vector.
 func NewDescriptor(powers []float64) Descriptor {
-	return Descriptor{Powers: NormalizedPowers(powers), Pattern: Pattern(powers)}
+	return NewDescriptorWithStop(powers, -1)
+}
+
+// NewDescriptorWithStop builds the fingerprint with the stop's gap in the
+// pattern (stopGap as in PatternWithStop; negative = no physical stop).
+func NewDescriptorWithStop(powers []float64, stopGap int) Descriptor {
+	return Descriptor{Powers: NormalizedPowers(powers), Pattern: PatternWithStop(powers, stopGap)}
 }
 
 // Pattern returns the sign pattern of a power vector ("+" / "-" / "0" per
