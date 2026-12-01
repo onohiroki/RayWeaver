@@ -883,7 +883,9 @@ func runSeed(data []byte, args []string) {
 					}
 					cfgs := pass1Cfg
 					if stage2 {
-						cfgs = ctx.passRest
+						cfgs = make([]int, 0, len(ctx.passRest)+1)
+						cfgs = append(cfgs, ctx.passFirst)
+						cfgs = append(cfgs, ctx.passRest...)
 					}
 					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d, screen != nil)
 					r.cand.Index = base + i

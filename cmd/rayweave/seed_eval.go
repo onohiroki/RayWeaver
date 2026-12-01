@@ -142,6 +142,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 
 	type cfgEval struct {
 		cfg       *optimize.ConfigInput
+		ci        int
 		surfaces  []types.Surface
 		sys       types.System
 		fields    []types.FieldDef
@@ -178,6 +179,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		}
 		e := cfgEval{
 			cfg:      cfg,
+			ci:       ci,
 			surfaces: surfaces,
 			sys:      sys,
 			fields:   fieldDefsFromItems(cfg.Fields),
@@ -359,9 +361,13 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			if g := ctx.gateThroughput(e.cfg.ID, badField, badRatio); g.failed() {
 				return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 			}
-			score += fieldScore
-			if fieldMax > maxSpot {
-				maxSpot = fieldMax
+			// Pass 2 re-judges wide on the physical stop; gate only, no
+			// double-counting of the pass-1 score.
+			if !(stage2 && e.ci == ctx.passFirst) {
+				score += fieldScore
+				if fieldMax > maxSpot {
+					maxSpot = fieldMax
+				}
 			}
 			if e.deferEPD {
 				chiefRays := make([]types.ChiefRayResult, 0, len(results))
@@ -587,7 +593,13 @@ func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedC
 	if ctx.passFirst < 0 || r.stage < 4 {
 		return r
 	}
-	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, ctx.passRest, true, nil, false)
+	// Re-evaluate the wide (passFirst) on the physical stop too: a stop that
+	// fits the virtual pupil can clip the wide corner once materialized. Its
+	// gates count, its score does not (pass 1 already scored it).
+	pass2Cfgs := make([]int, 0, len(ctx.passRest)+1)
+	pass2Cfgs = append(pass2Cfgs, ctx.passFirst)
+	pass2Cfgs = append(pass2Cfgs, ctx.passRest...)
+	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, pass2Cfgs, true, nil, false)
 	return mergeSeedPasses(r, r2)
 }
 

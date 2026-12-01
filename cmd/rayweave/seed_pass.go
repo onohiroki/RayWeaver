@@ -1010,17 +1010,11 @@ func (c *seedContext) materializeStop(geo map[string][]types.Surface, pm *types.
 	return rep.StopID, nil
 }
 
-// pass2Surfaces builds the second pass's geometry: the virtual pupil
-// materialized as a plane stop, then the cam solved on that layout for the
-// configs the cam owns. The first pass's config is returned untouched apart
-// from the inserted stop.
-//
-// The stop comes first because the conversion shifts the document frame (a
-// front stop becomes the new first surface), and the cam targets the image
-// plane's Z: solving the cam before the shift would aim it 10 mm off the plane
-// the stop's frame declares. The cost is that the cam may then move the front
-// group the stop was solved through, so a long position's pupil delivery is not
-// re-verified here (docs/seed-redesign.md records it as the open issue).
+// pass2Surfaces builds the second pass's geometry: materialize the virtual
+// pupil as a plane stop, then solve the cam on that layout. Materializing first
+// keeps the image-plane frame correct even when the stop lands at the front.
+// After cam, a stop that no longer fits inside its host gap in any config is
+// rejected (the seed stage owns that fit check).
 //
 // A device cam solution, when the screen supplied one, is applied instead of
 // solving again: the CPU must judge the lens the device scored.
@@ -1071,6 +1065,25 @@ func (c *seedContext) pass2Surfaces(opt *optimize.Optimizer, x []float64, solved
 		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 			pr := paraxial.Compute(types.System{Surfaces: out[id]}, c.wavelength, c.gc, c.objectHeight, nil)
 			errOut("seed-debug: pass2 cam %s efl=%.4f bfl=%.3f", id, pr.FocalLength, pr.SecondPrincipalFocus)
+		}
+	}
+	// Cam moves airspaces; a rigid stop must still lie inside its host gap in
+	// every config.
+	if stopID > 0 {
+		for _, cfg := range c.configs {
+			sl := out[cfg.ID]
+			for i, ss := range sl {
+				if ss.ID != stopID {
+					continue
+				}
+				if i > 0 && sl[i-1].Thickness < -1e-9 {
+					return nil, stopID, "stop_fit:" + cfg.ID
+				}
+				if ss.Thickness < -1e-9 {
+					return nil, stopID, "stop_fit:" + cfg.ID
+				}
+				break
+			}
 		}
 	}
 	return out, stopID, ""
