@@ -154,7 +154,10 @@ already the next stage's input:
   pupil, the save converts it with the same solver as `rayweave stop`:
   `chief.stop_surface` names a surface inside an air gap, the pupil model is
   removed, and the stop is the one the second pass gated. A sample whose pupil
-  cannot be placed in an air gap is rejected (`stop:<config>`).
+  cannot be placed in an air gap is rejected (`stop:<config>`). The stop splits
+  its host air gap, so a gap variable on that surface controls the piece before
+  the iris; the `rim_gap` constraint measures the element clearance across the
+  stop (see [merit-and-constraints.md](merit-and-constraints.md)).
 - **One clear aperture per element**, marked `auto_aperture`, the largest beam
   any position needs.
 
@@ -353,7 +356,14 @@ rayweave seed select --dir campaign --n 300 --max-score 5000 \
 - `--confirm` runs the chief solver over every active config of each start, which
   is what `chief --all-configs` reports as an error. `keep` (default) records a
   failure in `selection.csv` and keeps the start; `drop` drops it and takes the
-  next start in family order.
+  next start in family order. The candidate pool the confirmation walks is
+  twenty times the quota (bounded by the candidate count), because a start the
+  chief solver rejects is not a start the DLS can use.
+- A start whose own prescription puts a variable slightly outside the handover
+  document's box — a materialized stop splits its host air gap, so the piece on
+  the element's side can be thinner than the seed's airspace floor — is clamped
+  into the box rather than dropped. The listed value is what `escape` / `pso`
+  start from.
 - The selected files and `selection.csv` (`rank,file,score,family,pattern,chief`)
   go to `--out` (default `DIR/selected`).
 

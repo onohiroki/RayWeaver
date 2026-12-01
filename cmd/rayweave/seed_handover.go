@@ -80,10 +80,38 @@ func seedHandover(input *types.Input, ctx *seedContext, geo map[string][]types.S
 		}
 	}
 
+	// A gap that a materialized stop splits no longer has the seed's airspace
+	// floor on its element side: the screened piece (the gap from the element to
+	// the iris) can be thinner than min_gap, and the real clearance is measured
+	// across the stop by the rim_gap constraint. Widen that box so the handover
+	// describes the lens it actually saved.
+	seedWidenSplitGaps(opt, geo)
+
 	// The cam has delivered its answer; re-solving it would overwrite the
 	// airspaces the seed just wrote.
 	opt.CamSolve = false
 	input.Cam = nil
+}
+
+// seedWidenSplitGaps lowers the floor of a thickness variable whose gap is
+// split by a plane stop to 0.
+func seedWidenSplitGaps(opt *types.OptimizationConfig, geo map[string][]types.Surface) {
+	for i := range opt.LocalVariables {
+		lv := &opt.LocalVariables[i]
+		if lv.Target.Type != "surface" || lv.Target.Param != "thickness" {
+			continue
+		}
+		surfaces := geo[lv.Config]
+		for j := range surfaces {
+			if surfaces[j].ID != lv.Target.ID || j+1 >= len(surfaces) {
+				continue
+			}
+			if surfaces[j+1].Role == "stop" && surfaces[j+1].Material.IsAir() {
+				lv.Min = math.Min(lv.Min, 0)
+			}
+			break
+		}
+	}
 }
 
 const (

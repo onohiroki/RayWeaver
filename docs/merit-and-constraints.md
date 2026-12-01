@@ -893,7 +893,10 @@ defaults to the next surface in system order (the surface the front's thickness
 is measured to).
 
 `rim_gap` is the **mechanical air gap between two elements** and takes the same
-default rear surface. It differs from `edge_thickness` (inside one element) and
+default rear surface. A materialized plane stop inside the gap is not a
+mechanical surface: the default rear surface looks past it and the measure adds
+its thickness, so the clearance is the element-to-element gap, not the piece on
+one side of the iris. It differs from `edge_thickness` (inside one element) and
 from the vertex thickness: with strongly curved surfaces the rims meet long
 before the vertices do, which is what makes a varifocal whose positions share
 one element (and therefore one clear aperture, the widest beam any position

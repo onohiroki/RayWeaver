@@ -142,7 +142,10 @@ func runSeedSelect(args []string) {
 		clusterCfg.MinSamples = clusterCfg.MinClusterSize
 	}
 	res := clusterByPattern(items, clusterCfg, scaled)
-	kept := seed.SelectByCluster(items, res.Labels, min(len(items), selectCfg.N*10))
+	// The confirmation drops starts (a lens whose fields do not resolve is not
+	// a start the DLS can use), so the pool it walks is much larger than the
+	// quota: every candidate in family order when that is affordable.
+	kept := seed.SelectByCluster(items, res.Labels, min(len(items), selectCfg.N*20))
 	if verbose {
 		errOut("seed select: %d candidates, %d families, selecting %d", len(items), len(res.Sizes), selectCfg.N)
 	}
@@ -190,6 +193,13 @@ func runSeedSelect(args []string) {
 	}
 
 	// The starts, in selection order: family of the candidate and its values.
+	// The handover's box is the rank-1 document's; a start whose prescription
+	// puts a variable slightly outside it (a materialized stop splits its host
+	// gap, so the piece on the element's side can be thinner than the seed's
+	// airspace floor) is clamped into the box rather than dropped: it is a
+	// start, and the DLS moves it.
+	base := loadDoc(picked[0])
+	boxes := seedVariableBoxes(base.Optimization)
 	labelOf := make(map[int]int, len(items))
 	for i, l := range res.Labels {
 		labelOf[i] = l
@@ -204,7 +214,7 @@ func runSeedSelect(args []string) {
 		if err != nil {
 			errExitf("Error: %s: %v", candidates[i].file, err)
 		}
-		states := seedStartStates(doc, x)
+		states := seedClampStates(seedStartStates(doc, x), boxes)
 		name := filepath.Base(candidates[i].file)
 		if err := copySeedFile(candidates[i].file, filepath.Join(outDir, name)); err != nil {
 			errExitf("Error: %v", err)
@@ -423,6 +433,47 @@ func seedStartStates(input *types.Input, x []float64) []types.GlobalVarState {
 	return buildMultiVarStates(oc, x)
 }
 
+// seedVariableBoxes maps every active variable name to its (min, max).
+func seedVariableBoxes(opt *types.OptimizationConfig) map[string][2]float64 {
+	out := make(map[string][2]float64)
+	if opt == nil {
+		return out
+	}
+	for _, sv := range opt.SharedVariables {
+		if sv.Active {
+			out[sv.Name] = [2]float64{sv.Min, sv.Max}
+		}
+	}
+	for _, lv := range opt.LocalVariables {
+		if lv.Active {
+			out[lv.Name] = [2]float64{lv.Min, lv.Max}
+		}
+	}
+	for _, v := range opt.Variables {
+		if v.Active {
+			out[v.Name] = [2]float64{v.Min, v.Max}
+		}
+	}
+	return out
+}
+
+// seedClampStates brings each value into the handover's box.
+func seedClampStates(states []types.GlobalVarState, boxes map[string][2]float64) []types.GlobalVarState {
+	for i := range states {
+		box, ok := boxes[states[i].Name]
+		if !ok {
+			continue
+		}
+		if states[i].After < box[0] {
+			states[i].After = box[0]
+		}
+		if states[i].After > box[1] {
+			states[i].After = box[1]
+		}
+	}
+	return states
+}
+
 func copySeedFile(src, dst string) error {
 	if filepath.Clean(src) == filepath.Clean(dst) {
 		return nil
@@ -489,7 +540,13 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 	}
 	for i := 0; i+1 < len(input.Configs[0].Surfaces); i++ {
 		s := input.Configs[0].Surfaces[i]
-		if !s.Material.IsAir() || input.Configs[0].Surfaces[i+1].Material.IsAir() || s.ID == stop {
+		// A materialized stop is a plane inside an air gap, not an element: look
+		// past it for the next glass, or the gap it splits is left unconstrained.
+		next := i + 1
+		for next < len(input.Configs[0].Surfaces) && input.Configs[0].Surfaces[next].Role == "stop" {
+			next++
+		}
+		if next >= len(input.Configs[0].Surfaces) || !s.Material.IsAir() || input.Configs[0].Surfaces[next].Material.IsAir() || s.ID == stop {
 			continue
 		}
 		if existing[s.ID] {

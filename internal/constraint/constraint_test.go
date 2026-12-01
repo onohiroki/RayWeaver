@@ -331,3 +331,25 @@ func TestVignettingFactorUsesThePrescribedPupil(t *testing.T) {
 		t.Errorf("vignetting_factor is %v with and without the stop: the stop does not select the pupil", prescribed)
 	}
 }
+
+// TestRimGapAcrossStopPlane pins the handover case: a materialized stop is a
+// plane inside an air gap, so the elements' clearance is measured across it
+// rather than from the split piece on one side.
+func TestRimGapAcrossStopPlane(t *testing.T) {
+	air := types.Material{}
+	glass := types.Material{ND: 1.5168}
+	surfaces := []types.Surface{
+		{ID: 1, Material: glass, Curvature: 1.0 / 50, Thickness: 4, Diameter: 20},
+		{ID: 2, Material: air, Thickness: 0.4, Diameter: 20},
+		{ID: 3, Material: air, Thickness: 10.0, Diameter: 8, Role: "stop"},
+		{ID: 4, Material: glass, Curvature: -1.0 / 60, Thickness: 3, Diameter: 20},
+	}
+	op := types.ConstraintOperand{Kind: types.ConstraintInequalityLower, Measure: types.MeasureRimGap, Surface: 2, Lower: 0.2}
+	got := Evaluate(op, surfaces, 0, nil, 0, 0, 3, 0, 0)
+	noStop := []types.Surface{surfaces[0],
+		{ID: 2, Material: air, Thickness: 10.4, Diameter: 20}, surfaces[3]}
+	want := Evaluate(op, noStop, 0, nil, 0, 0, 0, 0, 0)
+	if math.Abs(got-want) > 1e-9 {
+		t.Fatalf("rim gap across the stop = %v, want %v", got, want)
+	}
+}

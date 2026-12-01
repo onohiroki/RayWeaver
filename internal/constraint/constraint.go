@@ -58,11 +58,11 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 	case types.MeasureVignettingFactor:
 		return evaluateVignettingFactor(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, numRays, apertureMargin, epd)
 	case types.MeasureRimGap:
-		backID := op.BackSurface
-		if backID == 0 {
-			backID = nextSurfaceID(surfaces, op.Surface)
+		if op.BackSurface != 0 {
+			return evaluateRimGap(surfaces, op.Surface, op.BackSurface)
 		}
-		return evaluateRimGap(surfaces, op.Surface, backID)
+		backID, acrossStop := nextMechanicalSurface(surfaces, op.Surface)
+		return evaluateRimGap(surfaces, op.Surface, backID) + acrossStop
 	case types.MeasureBeamDiameter:
 		return evaluateBeamDiameter(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd)
 	default:
@@ -413,6 +413,34 @@ func prescribedPupilRadius(surfaces []types.Surface, gc *glass.Catalog, stopSurf
 // strongly curved. A zoom whose positions share one piece of glass needs it:
 // the wide position sizes the diameters, and the cam can bring the tele
 // position's rims together while the vertex gap stays positive.
+// nextMechanicalSurface returns the ID of the surface after id and the summed
+// thickness of any plane stops between them. A materialized stop is a zero-power
+// air plane, not a mechanical surface: the clearance between two elements is
+// measured across it, or the gap on the element's side of the stop would be
+// mistaken for the whole gap (and a seed's handover would ask the DLS to open
+// the wrong airspace).
+func nextMechanicalSurface(surfaces []types.Surface, id int) (int, float64) {
+	at := -1
+	for i := range surfaces {
+		if surfaces[i].ID == id {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return 0, 0
+	}
+	across := 0.0
+	for i := at + 1; i < len(surfaces); i++ {
+		if surfaces[i].Role == "stop" && surfaces[i].Material.IsAir() && surfaces[i].Curvature == 0 {
+			across += surfaces[i].Thickness
+			continue
+		}
+		return surfaces[i].ID, across
+	}
+	return 0, across
+}
+
 func evaluateRimGap(surfaces []types.Surface, frontID, backID int) float64 {
 	var front, back *types.Surface
 	for i := range surfaces {
