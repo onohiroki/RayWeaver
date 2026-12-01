@@ -83,20 +83,24 @@ func TestSeedSelect(t *testing.T) {
 	if out.Chief == nil || out.Chief.StopSurface <= 0 || out.Chief.PupilModel != nil {
 		t.Fatalf("the handover document has no physical stop: %+v", out.Chief)
 	}
-	rim := 0
-	for _, c := range out.Optimization.Constraints {
-		if c.Measure == types.MeasureRimGap {
-			rim++
-			if c.Kind != types.ConstraintInequalityLower || c.Lower != 0.2 {
-				t.Fatalf("rim_gap constraint %+v, want inequality_lower 0.2", c)
-			}
-			if c.Surface == out.Chief.StopSurface {
-				t.Fatal("the stop plane was given a rim gap")
+	// The rim floor lives in every position's own list: a config that declares
+	// its own constraints (the EFL) replaces the document-wide ones.
+	for ci := range out.Configs {
+		rim := 0
+		for _, c := range out.Configs[ci].Constraints {
+			if c.Measure == types.MeasureRimGap {
+				rim++
+				if c.Kind != types.ConstraintInequalityLower || c.Lower != 0.2 || c.Weight != 1000 {
+					t.Fatalf("config %s rim_gap constraint %+v, want inequality_lower 0.2 weight 1000", out.Configs[ci].ID, c)
+				}
+				if c.Surface == out.Chief.StopSurface {
+					t.Fatalf("config %s: the stop plane was given a rim gap", out.Configs[ci].ID)
+				}
 			}
 		}
-	}
-	if rim == 0 {
-		t.Fatal("no rim_gap constraints on the handover document")
+		if rim == 0 {
+			t.Fatalf("config %s has no rim_gap constraints", out.Configs[ci].ID)
+		}
 	}
 
 	// Every start names a file that exists in --out and carries the document's

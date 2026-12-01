@@ -561,31 +561,25 @@ func writeSeedSelectionCSV(path string, starts []types.SeedStart, failures map[i
 
 // seedHandoverConstraints appends a rim_gap floor to every internal air gap of
 // the document, so the DLS keeps the mechanical clearance the seed's shape needs
-// at every position. It is idempotent: an air gap that already carries the
-// constraint is left alone.
+// at every position. It is idempotent, and it writes the constraint into each
+// position's own list: a config that declares its own constraints replaces the
+// document-wide ones, so a global rim list would never reach it.
 func seedHandoverConstraints(input *types.Input, floor float64) {
 	if input.Optimization == nil || len(input.Configs) == 0 {
 		return
 	}
 	oc := input.Optimization
-	existing := make(map[int]bool)
-	for _, c := range oc.Constraints {
-		if c.Measure == types.MeasureRimGap {
-			existing[c.Surface] = true
-		}
-	}
-	// Every config shares one prescription, so the air gaps of config 0 are the
-	// air gaps of the document; the constraint is global and is evaluated per
-	// position by surface id. The physical stop is a plane, not an element: it
-	// has no rim to keep clear.
 	stop := 0
 	if input.Chief != nil {
 		stop = input.Chief.StopSurface
 	}
+	// Every config shares one prescription, so the air gaps of config 0 are the
+	// air gaps of the document. A materialized stop is a plane inside an air
+	// gap, not an element: look past it for the next glass, or the gap it
+	// splits is left unconstrained.
+	var gaps []int
 	for i := 0; i+1 < len(input.Configs[0].Surfaces); i++ {
 		s := input.Configs[0].Surfaces[i]
-		// A materialized stop is a plane inside an air gap, not an element: look
-		// past it for the next glass, or the gap it splits is left unconstrained.
 		next := i + 1
 		for next < len(input.Configs[0].Surfaces) && input.Configs[0].Surfaces[next].Role == "stop" {
 			next++
@@ -593,19 +587,40 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 		if next >= len(input.Configs[0].Surfaces) || !s.Material.IsAir() || input.Configs[0].Surfaces[next].Material.IsAir() || s.ID == stop {
 			continue
 		}
-		if existing[s.ID] {
-			continue
+		gaps = append(gaps, s.ID)
+	}
+	if len(gaps) == 0 {
+		return
+	}
+	for ci := range input.Configs {
+		cfg := &input.Configs[ci]
+		base := cfg.Constraints
+		if len(base) == 0 {
+			base = oc.Constraints
 		}
-		oc.Constraints = append(oc.Constraints, types.ConstraintOperand{
-			Kind:    types.ConstraintInequalityLower,
-			Measure: types.MeasureRimGap,
-			Surface: s.ID,
-			Lower:   floor,
-			// The EFL constraints carry 1000; the clearance has to hold against
-			// the spot merit, so it gets the same weight.
-			Weight: 1000,
-			Active: true,
-		})
-		existing[s.ID] = true
+		list := append([]types.ConstraintOperand{}, base...)
+		existing := make(map[int]bool)
+		for _, c := range list {
+			if c.Measure == types.MeasureRimGap {
+				existing[c.Surface] = true
+			}
+		}
+		for _, id := range gaps {
+			if existing[id] {
+				continue
+			}
+			list = append(list, types.ConstraintOperand{
+				Kind:    types.ConstraintInequalityLower,
+				Measure: types.MeasureRimGap,
+				Surface: id,
+				Lower:   floor,
+				// The EFL constraints carry 1000; the clearance has to hold
+				// against the spot merit, so it gets the same weight.
+				Weight: 1000,
+				Active: true,
+			})
+			existing[id] = true
+		}
+		cfg.Constraints = list
 	}
 }
