@@ -1638,8 +1638,65 @@ func runEscapeExtract(data []byte, index int, command string) {
 		errExitf("Error: local minimum %d has no surface data", index)
 	}
 
+	applyMinimumPupil(&output, min)
+
 	withOutputMetadata(&output.Input, command, subcmdArgs())
 	writeYAML(&output)
+}
+
+// applyMinimumPupil restores the virtual pupil a stored minimum was evaluated
+// with. A minimum's configs carry its surfaces, but the pupil model lives on
+// the document -- one shared plane and per-config diameters -- so without this
+// every extracted minimum would come out with the best solution's pupil and all
+// of them would show the same stop position.
+func applyMinimumPupil(output *types.Output, min types.GlobalMinimum) {
+	if output.Chief == nil {
+		return
+	}
+	pm := output.Chief.PupilModel
+	model := func() *types.PupilModelConfig {
+		if pm == nil {
+			pm = &types.PupilModelConfig{Mode: "virtual_entrance_pupil"}
+			output.Chief.PupilModel = pm
+		}
+		return pm
+	}
+	for _, v := range min.Variables {
+		switch minimumPupilParam(v) {
+		case "axial_position":
+			model().AxialPosition = v.After
+		case "diameter":
+			m := model()
+			if v.Config == "" {
+				m.Diameter = v.After
+				continue
+			}
+			if m.DiameterByConfig == nil {
+				m.DiameterByConfig = make(map[string]float64, 1)
+			}
+			m.DiameterByConfig[v.Config] = v.After
+		}
+	}
+}
+
+// minimumPupilParam classifies a stored minimum's variable as a pupil-model
+// parameter. The document spells the target `axial_position` / `diameter`
+// (the param a `type: pupil_model` target declares), while the optimizer's
+// vector names the same variables `pupil_model_axial_position` /
+// `pupil_model_diameter`; a stored state can carry either. A surface
+// `diameter` is told apart by its surface id, because a pupil target's id is 0.
+func minimumPupilParam(v types.GlobalVarState) string {
+	switch v.Param {
+	case "pupil_model_axial_position", "axial_position":
+		return "axial_position"
+	case "pupil_model_diameter":
+		return "diameter"
+	case "diameter":
+		if v.Surf == 0 {
+			return "diameter"
+		}
+	}
+	return ""
 }
 
 // parseEscapeExtractFlags parses `--index N` for the extract subcommand.
