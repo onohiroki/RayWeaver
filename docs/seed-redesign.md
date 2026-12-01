@@ -15,23 +15,14 @@ Two implementation notes that differ from the text below:
   targets the image plane's Z, so solving the cam first would aim it off the
   plane the stop's frame declares. The stop is still the one the second pass
   gates and the one saved.
-- Because the cam may move the front group the stop was solved through, a long
-  position's pupil delivery is not re-verified after the cam. The campaign's
-  tele pupil was off by that amount; re-checking it (or re-solving the stop on
-  the cam's answer with the frame handled) is an open issue.
-- A materialized stop is not the handover's representation: `select` converts it
-  back to the entrance pupil (a zoom's pupil is one specification, and one stop
-  plane delivers a different entrance pupil at each focal length). The stop
-  remains in the saved seeds, where the second pass gates with it.
-- A materialized stop sharply lowers the `chief` yield: on the 35–70 mm
-  campaign (pupil position drawn over [-10, 100] mm) only a few percent of the
-  otherwise feasible samples form their height-defined fields with the stop in
-  place, while the same prescriptions do with the virtual pupil. The seed's own
-  gate sees the lens *before* the stop splits the geometry, so the saved stop
-  adds a rejection the screen did not predict. `select --confirm drop` walks a
-  large pool for that reason; the deeper fix is to gate the stopped lens in the
-  seed itself (the wide's pass-2 evaluation) or to teach the chief solver the
-  stop's pupil directly. The current manual is [seed.md](seed.md); the method
+- The stop is now kept rigid through the handover (no virtual pupil restore, no
+  free `ep`): its rear offset is constant, the diameter is a shared variable,
+  and the wide `entrance_pupil_diameter` is the only pupil constraint. The seed
+  stage gates the physical stop in pass 2 (wide throughput on the materialized
+  iris) and rejects a stop that no longer fits its host gap after cam.
+- `materialize-then-cam` is used for frame correctness (a front stop shifts the
+  frame); a post-cam fit check rejects a stop pushed out of its host gap. The
+  current manual is [seed.md](seed.md); the method
 write-up of the varifocal workflow is
 [methods/varifocal-seed.md](methods/varifocal-seed.md). When the code lands,
 this file is merged into `seed.md` and removed.

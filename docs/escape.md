@@ -57,11 +57,10 @@ Sub-commands:
 - `escape extract --index N` — extract local minimum N as a clean lens YAML.
   `N` is a position in the document's `minima` list, and the improved entry for
   that position (`minima_improvements`, when present) is applied, so the
-  extracted lens is that minimum's final version. The minimum's virtual entrance
-  pupil travels with it: its `pupil_model` variables are written into
-  `chief.pupil_model`. The pupil model lives on the document, not in a config's
-  surfaces, so without that every extracted solution would carry the best
-  solution's pupil — and therefore the same stop position.
+  extracted lens is that minimum's final version. The minimum's pupil travels
+  with it: `pupil_model` variables are written into `chief.pupil_model`, and a
+  materialized `stop_surface` is restored, so an extracted solution keeps the
+  pupil it was found at.
 
 ### Diagnostics
 

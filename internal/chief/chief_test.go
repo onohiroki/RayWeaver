@@ -1054,17 +1054,9 @@ func chiefRayForDefinition(t *testing.T, sys types.System, gc *glass.Catalog, fd
 	return res[0]
 }
 
-// chiefRayAtZ returns where the chief ray crosses the plane z.
-func chiefRayAtZ(r Result, z float64) types.Vec3 {
-	o := r.ChiefRay.Initial.Origin
-	d := r.ChiefRay.Initial.Direction
-	t := (z - o.Z) / d.Z
-	return types.Vec3{X: o.X + d.X*t, Y: o.Y + d.Y*t, Z: z}
-}
-
 // chiefRayAtSurface returns where the traced chief ray actually crosses the
-// given surface. The ray bends inside the lens, so chiefRayAtZ (an object-space
-// straight line) is only valid in front of the first surface.
+// given surface. The ray bends inside the lens, so an object-space straight
+// line to z is only valid in front of the first surface.
 func chiefRayAtSurface(t *testing.T, sys types.System, gc *glass.Catalog, r Result, surfaceID int) types.Vec3 {
 	t.Helper()
 	tr := ray.NewEngine(gc, nil).TraceRay(r.ChiefRay, sys.Surfaces, false)

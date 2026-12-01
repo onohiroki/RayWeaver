@@ -60,7 +60,7 @@ optimization:
     repair:
       close_curvature: 0    # 0 = the last active curvature of config 0
       stop:
-        materialize: true   # a virtual pupil becomes a real stop at save
+        materialize: true   # materialize the virtual pupil as a rigid physical stop
         place: pupil        # pupil | gap
         anchor: rear        # rear | front
         surface: 0          # 0 = search every air gap
@@ -150,23 +150,20 @@ already the next stage's input:
   values. Element thicknesses stay shared — one piece of glass has one thickness.
 - **The cam is gone.** `cam:` is dropped and `optimization.cam_solve` is off, so
   a following `optimize` cannot re-solve over the airspaces the seed chose.
-- **The stop is physical.** When the drawn config declares a virtual entrance
-  pupil, the save converts it with the same solver as `rayweave stop`:
-  `chief.stop_surface` names a surface inside an air gap, the pupil model is
-  removed, and the stop is the one the second pass gated. A sample whose pupil
-  cannot be placed in an air gap is rejected (`stop:<config>`). The stop splits
-  its host air gap, so a gap variable on that surface controls the piece before
-  the iris; the `rim_gap` constraint measures the element clearance across the
-  stop (see [merit-and-constraints.md](merit-and-constraints.md)).
-
-  `seed select` undoes this for the handover. A zoom's pupil is a
-  **specification** — one plane and one diameter for every position — and a
-  single physical stop images through the wide's front group, so it delivers a
-  different entrance pupil at the long position (the campaign's tele came out at
-  f/6.3 instead of the stop's f/8 EPD). The handover removes the stop, restores
-  the air gap it split, declares the delivered entrance pupil as
-  `chief.pupil_model`, and gives the pupil position back as a variable (its
-  campaign box, `[-10, 100]` mm), so `escape` / `pso` search it again.
+- **The stop is physical and rigid.** When the drawn config declares a virtual
+  entrance pupil, the seed converts it with the same solver as `rayweave stop`:
+  `chief.stop_surface` names a plane inside an air gap and the pupil model is
+  removed. The stop is one piece of hardware: its rear offset is constant in
+  every config, its diameter is one shared variable bound across configs, and the
+  front air gap carries the position freedom. The handover keeps that stop (it
+  does **not** restore a virtual pupil or a free `ep` variable): the pupil
+  position is a consequence of the geometry the seed chose, so `escape`/`pso`
+  cannot search unreachable pupils. The wide position gets an
+  `entrance_pupil_diameter = 8.75` equality constraint (weight 1000); the tele
+  F-number is free. A sample whose pupil cannot be placed in an air gap in every
+  config is rejected (`stop:<config>` / `stop_fit:<config>`). The `rim_gap`
+  constraint measures the element clearance across the stop (see
+  [merit-and-constraints.md](merit-and-constraints.md)).
 - **One clear aperture per element**, marked `auto_aperture`, the largest beam
   any position needs.
 
@@ -304,8 +301,8 @@ If **no** candidate passes every gate, `kept` is 0, `candidates` is empty,
 is the input unchanged.
 
 `--save PREFIX` writes every kept seed to `PREFIX0.yaml`, `PREFIX1.yaml`, … and
-records the file in `seed_result.candidates[].file`. `--log FILE` keeps a copy of
-the progress stream.
+records the file in `seed_result.candidates[].file`. `--log FILE` writes a JSONL
+copy of the progress stream.
 
 ## `seed sweep`
 
@@ -317,18 +314,19 @@ rayweave seed sweep --chunks 200 --draws 500000 --keep 20 --out campaign \
     --device gpu < zoom.yaml > campaign-summary.yaml
 ```
 
-- Chunk `i` runs `seed run` with `scramble + i − 1` and writes
-  `result-cN.yaml` and `cN-sM.yaml` under `--out`; the chunk's progress goes to
-  `campaign.log`.
-- `--resume` (default on) skips a chunk whose `result-cN.yaml` is non-empty, so
+- Chunk `i` runs `seed run` with `scramble + i − 1` and writes `cN-sM.yaml`
+  seeds, appends to `campaign.jsonl`, and keeps a single aggregate
+  `sweep_result.yaml` under `--out`.
+- `--resume` (default on) skips a chunk already recorded as a `chunk` event in
+  `campaign.jsonl` (legacy `result-cN.yaml` files are also recognised), so
   extending a campaign from N to 2N chunks keeps the first N unchanged.
-- SIGTERM stops the loop after the chunk in flight; the finished chunks and the
-  summary survive.
+- SIGTERM stops the loop after the chunk in flight; finished chunks, the log and
+  `sweep_result.yaml` survive.
 - `--hours H` stops starting new chunks after the budget; `--chunks 0` means
   "until the budget".
 - Settings the flags do not name come from the document, as in `run`.
 
-stdout is a summary:
+stderr and the log are JSONL events (`chunk`, `seed`, `sweep`). stdout is a summary:
 
 ```yaml
 seed_sweep_result:
@@ -339,7 +337,7 @@ seed_sweep_result:
   families: 1832
   best_score: 12.16
   scramble_base: 1
-  files: [result-c1.yaml, result-c2.yaml, ...]
+  files: [chunk-1, chunk-2, ...]
 ```
 
 ## `seed select`
@@ -353,9 +351,10 @@ rayweave seed select --dir campaign --n 300 --max-score 5000 \
     --confirm drop > handover.yaml
 ```
 
-- It reads every `result-cN.yaml` in chunk order, takes the kept candidates
-  (their scores, element powers, wide gaps and patterns) and resolves each saved
-  file against the campaign directory.
+- It reads `sweep_result.yaml` (or `campaign.jsonl` seed events, or legacy
+  `result-cN.yaml`) in order, takes the kept candidates (their scores, element
+  powers, wide gaps and patterns) and resolves each saved file against the
+  campaign directory.
 - `--max-score` drops the seeds above the cap before the family round-robin.
 - The **global family pass** is the seed's own rule applied once: the power
   pattern (with the stop's `S`) groups the candidates and HDBSCAN splits each
@@ -369,18 +368,17 @@ rayweave seed select --dir campaign --n 300 --max-score 5000 \
   twenty times the quota (bounded by the candidate count), because a start the
   chief solver rejects is not a start the DLS can use.
 - A start whose own prescription puts a variable slightly outside the handover
-  document's box — a materialized stop splits its host air gap, so the piece on
-  the element's side can be thinner than the seed's airspace floor — is clamped
-  into the box rather than dropped. The listed value is what `escape` / `pso`
-  start from.
+  document's box is clamped into the box rather than dropped. The listed value
+  is what `escape` / `pso` start from.
 - The selected files and `selection.csv` (`rank,file,score,family,pattern,chief`)
   go to `--out` (default `DIR/selected`).
 
 stdout is the **handover document**: the rank-1 seed's prescription with
 
+- the physical stop kept rigid, a shared `stop_diameter` variable and a wide
+  `entrance_pupil_diameter = 8.75` equality constraint (tele F-number free);
 - a `rim_gap >= 0.2` constraint (`inequality_lower`) on every internal air gap
-  (the stop plane is excluded — it has no rim), appended to
-  `optimization.constraints` and applied to every position by surface id;
+  (the stop plane is excluded — it has no rim), applied to every position;
 - the EFL constraints as they are;
 - no `cam:` / `cam_solve` (the long positions' gaps are variables, see above);
 - `seed_selection_result`:
