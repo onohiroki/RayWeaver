@@ -19,6 +19,10 @@ Two implementation notes that differ from the text below:
   position's pupil delivery is not re-verified after the cam. The campaign's
   tele pupil was off by that amount; re-checking it (or re-solving the stop on
   the cam's answer with the frame handled) is an open issue.
+- A materialized stop is not the handover's representation: `select` converts it
+  back to the entrance pupil (a zoom's pupil is one specification, and one stop
+  plane delivers a different entrance pupil at each focal length). The stop
+  remains in the saved seeds, where the second pass gates with it.
 - A materialized stop sharply lowers the `chief` yield: on the 35–70 mm
   campaign (pupil position drawn over [-10, 100] mm) only a few percent of the
   otherwise feasible samples form their height-defined fields with the stop in

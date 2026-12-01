@@ -158,6 +158,15 @@ already the next stage's input:
   its host air gap, so a gap variable on that surface controls the piece before
   the iris; the `rim_gap` constraint measures the element clearance across the
   stop (see [merit-and-constraints.md](merit-and-constraints.md)).
+
+  `seed select` undoes this for the handover. A zoom's pupil is a
+  **specification** — one plane and one diameter for every position — and a
+  single physical stop images through the wide's front group, so it delivers a
+  different entrance pupil at the long position (the campaign's tele came out at
+  f/6.3 instead of the stop's f/8 EPD). The handover removes the stop, restores
+  the air gap it split, declares the delivered entrance pupil as
+  `chief.pupil_model`, and gives the pupil position back as a variable (its
+  campaign box, `[-10, 100]` mm), so `escape` / `pso` search it again.
 - **One clear aperture per element**, marked `auto_aperture`, the largest beam
   any position needs.
 

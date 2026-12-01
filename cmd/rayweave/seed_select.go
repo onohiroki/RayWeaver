@@ -166,6 +166,20 @@ func runSeedSelect(args []string) {
 		return doc
 	}
 	gc, _ := openGlass(loadDoc(0), opts.String("glass-dir"))
+	wl := types.DefaultWavelength
+	if in := loadDoc(0); in.Chief != nil && in.Chief.ReferenceWavelength > 0 {
+		wl = in.Chief.ReferenceWavelength
+	}
+	// The handover's representation is the entrance pupil, not a physical stop:
+	// a zoom's pupil is one specification for every position, and a single stop
+	// plane delivers different entrance pupils at two focal lengths. The
+	// confirmation and the starts are judged on that representation.
+	restore := func(doc *types.Input) *types.Input {
+		cp := cloneSeedDocument(doc)
+		seedRestoreVirtualPupil(cp, gc, wl)
+		seedEnsurePupilVariable(cp.Optimization, cp.Configs[0].ID)
+		return cp
+	}
 	failures := make(map[int]string)
 	var picked []int
 	for _, cand := range kept {
@@ -173,7 +187,7 @@ func runSeedSelect(args []string) {
 			break
 		}
 		i := cand.Index
-		doc := loadDoc(i)
+		doc := restore(loadDoc(i))
 		if err := seedConfirmStart(doc, gc); err != nil {
 			failures[i] = err.Error()
 			if selectCfg.Confirm == "drop" {
@@ -198,7 +212,7 @@ func runSeedSelect(args []string) {
 	// gap, so the piece on the element's side can be thinner than the seed's
 	// airspace floor) is clamped into the box rather than dropped: it is a
 	// start, and the DLS moves it.
-	base := loadDoc(picked[0])
+	base := restore(loadDoc(picked[0]))
 	boxes := seedVariableBoxes(base.Optimization)
 	labelOf := make(map[int]int, len(items))
 	for i, l := range res.Labels {
@@ -210,6 +224,11 @@ func runSeedSelect(args []string) {
 	}
 	for rank, i := range picked {
 		doc := loadDoc(i)
+		if i != picked[0] {
+			doc = restore(doc)
+		} else {
+			doc = base
+		}
 		x, err := seedDocumentVector(doc, gc)
 		if err != nil {
 			errExitf("Error: %s: %v", candidates[i].file, err)
@@ -236,7 +255,7 @@ func runSeedSelect(args []string) {
 
 	// The handover document is the rank-1 prescription with what the next
 	// stage needs and without what would fight it.
-	doc := loadDoc(picked[0])
+	doc := base
 	seedHandoverConstraints(doc, 0.2)
 	output := types.Output{Input: *doc, SeedSelection: &types.SeedSelectionResult{
 		Count:       len(starts),
@@ -474,6 +493,31 @@ func seedClampStates(states []types.GlobalVarState, boxes map[string][2]float64)
 	return states
 }
 
+// cloneSeedDocument copies the sections the handover rewrites (surfaces, the
+// variable set, the chief block), so restoring one start cannot mutate another.
+func cloneSeedDocument(in *types.Input) *types.Input {
+	out := *in
+	out.Configs = append([]types.Config{}, in.Configs...)
+	for i := range out.Configs {
+		out.Configs[i].Surfaces = append([]types.Surface{}, in.Configs[i].Surfaces...)
+	}
+	if in.Chief != nil {
+		c := *in.Chief
+		out.Chief = &c
+	}
+	if in.Optimization != nil {
+		o := *in.Optimization
+		o.LocalVariables = append([]types.LocalVariableDef{}, in.Optimization.LocalVariables...)
+		o.SharedVariables = append([]types.SharedVariable{}, in.Optimization.SharedVariables...)
+		for i := range o.SharedVariables {
+			o.SharedVariables[i].Bindings = append([]types.SharedVariableBinding{}, in.Optimization.SharedVariables[i].Bindings...)
+		}
+		o.Constraints = append([]types.ConstraintOperand{}, in.Optimization.Constraints...)
+		out.Optimization = &o
+	}
+	return &out
+}
+
 func copySeedFile(src, dst string) error {
 	if filepath.Clean(src) == filepath.Clean(dst) {
 		return nil
@@ -557,8 +601,10 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 			Measure: types.MeasureRimGap,
 			Surface: s.ID,
 			Lower:   floor,
-			Weight:  1,
-			Active:  true,
+			// The EFL constraints carry 1000; the clearance has to hold against
+			// the spot merit, so it gets the same weight.
+			Weight: 1000,
+			Active: true,
 		})
 		existing[s.ID] = true
 	}

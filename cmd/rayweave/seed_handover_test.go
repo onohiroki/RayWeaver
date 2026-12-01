@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/optimize"
@@ -144,5 +145,53 @@ func TestSeedHandoverWidensExistingBounds(t *testing.T) {
 	}
 	if lv.Min > 0.2 || lv.Max < 20 {
 		t.Fatalf("bounds not widened to the handover box: %+v", lv)
+	}
+}
+
+// TestSeedRemoveStopSurface pins the handover conversion's geometry: the stop
+// plane goes away and the air gap it split returns to the surface in front of
+// it, so the elements keep their spacing.
+func TestSeedRemoveStopSurface(t *testing.T) {
+	air := types.Material{}
+	bk7 := types.Material{ND: 1.5168}
+	surfaces := []types.Surface{
+		{ID: 1, Material: bk7, Curvature: 1.0 / 60, Thickness: 5, Diameter: 24},
+		{ID: 2, Material: air, Thickness: 0.4, Diameter: 22},
+		{ID: 3, Material: air, Thickness: 10, Diameter: 8, Role: "stop"},
+		{ID: 4, Material: bk7, Curvature: -1.0 / 200, Thickness: 4, Diameter: 22},
+		{ID: 5, Material: air, Diameter: 22},
+	}
+	out := removeStopSurface(surfaces, 3)
+	if len(out) != 4 {
+		t.Fatalf("surfaces after removal: %d, want 4", len(out))
+	}
+	if out[1].ID != 2 || math.Abs(out[1].Thickness-10.4) > 1e-12 {
+		t.Fatalf("gap after the stop was not restored: %+v", out[1])
+	}
+	if out[2].ID != 4 {
+		t.Fatalf("next element moved: %+v", out[2])
+	}
+}
+
+// TestSeedEnsurePupilVariable gives the handover back the pupil position.
+func TestSeedEnsurePupilVariable(t *testing.T) {
+	opt := &types.OptimizationConfig{
+		LocalVariables: []types.LocalVariableDef{
+			{Name: "w_a2", Config: "wide", Target: types.VariableTarget{Type: "surface", ID: 2, Param: "thickness"}, Min: 0.2, Max: 20, Active: true},
+		},
+	}
+	seedEnsurePupilVariable(opt, "wide")
+	seedEnsurePupilVariable(opt, "wide") // idempotent
+	n := 0
+	for _, lv := range opt.LocalVariables {
+		if lv.Target.Type == "pupil_model" && lv.Target.Param == "axial_position" {
+			n++
+			if lv.Name != "ep" || lv.Config != "wide" || lv.Min != -10 || lv.Max != 100 {
+				t.Fatalf("pupil variable %+v", lv)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("pupil variables: %d, want 1", n)
 	}
 }

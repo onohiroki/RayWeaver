@@ -61,7 +61,18 @@ func resolveSeedStarts(sel *types.SeedSelectionResult, model dls.Model, limit in
 				return nil, fmt.Errorf("start %d (%s): the document has no variable %q", si+1, s.File, st.Name)
 			}
 			v := vars[i]
-			if st.Param != v.Param {
+			// A pupil variable is reported by its document target
+			// (axial_position / diameter) and named by the model's vector
+			// (pupil_model_axial_position / pupil_model_diameter): both spell
+			// the same variable.
+			param := st.Param
+			switch {
+			case v.Param == "pupil_model_axial_position" && param == "axial_position":
+				param = v.Param
+			case v.Param == "pupil_model_diameter" && param == "diameter":
+				param = v.Param
+			}
+			if param != v.Param {
 				return nil, fmt.Errorf("start %d (%s): variable %q is a %s here, not %s", si+1, s.File, st.Name, v.Param, st.Param)
 			}
 			if st.Surf != 0 && v.SurfaceID != 0 && st.Surf != v.SurfaceID {

@@ -5,6 +5,10 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/hiroki/rayweaver/internal/chief"
+	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -91,6 +95,112 @@ func seedHandover(input *types.Input, ctx *seedContext, geo map[string][]types.S
 	// airspaces the seed just wrote.
 	opt.CamSolve = false
 	input.Cam = nil
+}
+
+// seedRestoreVirtualPupil replaces a materialized plane stop with the entrance
+// pupil it delivers. A zoom's pupil is a specification — one plane and one
+// diameter for every position — and a single physical stop cannot deliver the
+// same entrance pupil at two focal lengths (it images through the wide's front
+// group, not the tele's). The saved stop is therefore undone for the handover:
+// its thickness goes back into the air gap in front of it, and
+// chief.pupil_model carries the entrance pupil the stop was solved for.
+//
+// It returns the delivered entrance-pupil Z.
+func seedRestoreVirtualPupil(input *types.Input, gc *glass.Catalog, wl float64) (float64, bool) {
+	if input == nil || input.Chief == nil || input.Chief.StopSurface <= 0 || len(input.Configs) == 0 {
+		return 0, false
+	}
+	stop := input.Chief.StopSurface
+	wide := input.Configs[0].Surfaces
+	surfaces := append([]types.Surface{}, wide...)
+	surface.Precompute(surfaces)
+	pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: stop}, wl, gc, 0, nil)
+	epz, ok := chief.StopEntrancePupilZ(surfaces, stop, wl, gc)
+	if !ok || pr.EntrancePupilDiameter <= 0 {
+		return 0, false
+	}
+	for ci := range input.Configs {
+		input.Configs[ci].Surfaces = removeStopSurface(input.Configs[ci].Surfaces, stop)
+	}
+	input.Chief.StopSurface = 0
+	input.Chief.PupilModel = &types.PupilModelConfig{
+		Mode:          "virtual_entrance_pupil",
+		AxialPosition: epz,
+		Diameter:      pr.EntrancePupilDiameter,
+	}
+	seedDropStopVariables(input.Optimization, stop)
+	return epz, true
+}
+
+// removeStopSurface deletes the stop plane from one config's surface list and
+// returns the air gap it split to the surface in front of it.
+func removeStopSurface(surfaces []types.Surface, stopID int) []types.Surface {
+	out := make([]types.Surface, 0, len(surfaces))
+	for i := range surfaces {
+		if surfaces[i].ID != stopID {
+			out = append(out, surfaces[i])
+			continue
+		}
+		if n := len(out); n > 0 {
+			out[n-1].Thickness += surfaces[i].Thickness
+		}
+	}
+	return out
+}
+
+// seedDropStopVariables removes variables that targeted the stop plane.
+func seedDropStopVariables(opt *types.OptimizationConfig, stopID int) {
+	if opt == nil {
+		return
+	}
+	local := opt.LocalVariables[:0]
+	for _, lv := range opt.LocalVariables {
+		if lv.Target.Type == "surface" && lv.Target.ID == stopID {
+			continue
+		}
+		local = append(local, lv)
+	}
+	opt.LocalVariables = local
+	shared := opt.SharedVariables[:0]
+	for _, sv := range opt.SharedVariables {
+		keep := sv.Bindings[:0]
+		for _, b := range sv.Bindings {
+			if b.ID == stopID {
+				continue
+			}
+			keep = append(keep, b)
+		}
+		if len(keep) == 0 {
+			continue
+		}
+		sv.Bindings = keep
+		shared = append(shared, sv)
+	}
+	opt.SharedVariables = shared
+}
+
+// seedEnsurePupilVariable gives the handover back the pupil position as design
+// freedom: the seed's saved document dropped it when the stop was materialized,
+// and the campaign searched it over [-10, 100] mm.
+func seedEnsurePupilVariable(opt *types.OptimizationConfig, wide string) {
+	if opt == nil {
+		return
+	}
+	for i := range opt.LocalVariables {
+		lv := &opt.LocalVariables[i]
+		if lv.Target.Type == "pupil_model" && lv.Target.Param == "axial_position" {
+			return
+		}
+	}
+	name := seedFreeName(seedVariableNames(opt), "ep")
+	opt.LocalVariables = append(opt.LocalVariables, types.LocalVariableDef{
+		Name:   name,
+		Config: wide,
+		Target: types.VariableTarget{Type: "pupil_model", ID: 0, Param: "axial_position"},
+		Min:    -10,
+		Max:    100,
+		Active: true,
+	})
 }
 
 // seedWidenSplitGaps lowers the floor of a thickness variable whose gap is
