@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"encoding/csv"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"math"
@@ -166,18 +168,15 @@ func runSeedSelect(args []string) {
 		return doc
 	}
 	gc, _ := openGlass(loadDoc(0), opts.String("glass-dir"))
-	wl := types.DefaultWavelength
-	if in := loadDoc(0); in.Chief != nil && in.Chief.ReferenceWavelength > 0 {
-		wl = in.Chief.ReferenceWavelength
-	}
-	// The handover's representation is the entrance pupil, not a physical stop:
-	// a zoom's pupil is one specification for every position, and a single stop
-	// plane delivers different entrance pupils at two focal lengths. The
-	// confirmation and the starts are judged on that representation.
-	restore := func(doc *types.Input) *types.Input {
+	// The handover keeps the seed's physical stop: one plane, one diameter for
+	// every position, rear-anchored in the solved host gap. The pupil position
+	// is a property of the geometry (seed decides it), not a free ep variable;
+	// the DLS may not search unreachable pupils. The stop diameter is one
+	// shared variable (a real iris) and the wide EPD is the only pupil
+	// constraint — the tele F-number is free.
+	prepare := func(doc *types.Input) *types.Input {
 		cp := cloneSeedDocument(doc)
-		seedRestoreVirtualPupil(cp, gc, wl)
-		seedEnsurePupilVariable(cp.Optimization, cp.Configs[0].ID)
+		seedHandoverStop(cp)
 		return cp
 	}
 	failures := make(map[int]string)
@@ -187,7 +186,7 @@ func runSeedSelect(args []string) {
 			break
 		}
 		i := cand.Index
-		doc := restore(loadDoc(i))
+		doc := prepare(loadDoc(i))
 		if err := seedConfirmStart(doc, gc); err != nil {
 			failures[i] = err.Error()
 			if selectCfg.Confirm == "drop" {
@@ -206,13 +205,10 @@ func runSeedSelect(args []string) {
 		errOut("seed select: only %d starts selected (asked %d)", len(picked), selectCfg.N)
 	}
 
-	// The starts, in selection order: family of the candidate and its values.
-	// The handover's box is the rank-1 document's; a start whose prescription
-	// puts a variable slightly outside it (a materialized stop splits its host
-	// gap, so the piece on the element's side can be thinner than the seed's
-	// airspace floor) is clamped into the box rather than dropped: it is a
-	// start, and the DLS moves it.
-	base := restore(loadDoc(picked[0]))
+	// The starts, in selection order. The handover's box is the rank-1
+	// document's; a value slightly outside it is clamped in rather than
+	// dropped: it is a start, and the DLS moves it.
+	base := prepare(loadDoc(picked[0]))
 	boxes := seedVariableBoxes(base.Optimization)
 	labelOf := make(map[int]int, len(items))
 	for i, l := range res.Labels {
@@ -225,7 +221,7 @@ func runSeedSelect(args []string) {
 	for rank, i := range picked {
 		doc := loadDoc(i)
 		if i != picked[0] {
-			doc = restore(doc)
+			doc = prepare(doc)
 		} else {
 			doc = base
 		}
@@ -269,9 +265,74 @@ func runSeedSelect(args []string) {
 
 var seedResultChunk = regexp.MustCompile(`^result-c(\d+)\.yaml$`)
 
-// readSeedCampaign reads every result-cN.yaml of a campaign in chunk order and
-// resolves the saved seed files relative to the campaign directory.
+// readSeedCampaign reads a sweep's candidates. Preferred: sweep_result.yaml.
+// Fallbacks: campaign.jsonl seed events, then legacy result-cN.yaml files.
 func readSeedCampaign(dir string) ([]seedCampaignCandidate, error) {
+	if cands, err := readSeedCampaignSweepResult(filepath.Join(dir, "sweep_result.yaml"), dir); err == nil && len(cands) > 0 {
+		return cands, nil
+	}
+	if cands, err := readSeedCampaignJSONL(filepath.Join(dir, "campaign.jsonl"), dir); err == nil && len(cands) > 0 {
+		return cands, nil
+	}
+	return readSeedCampaignLegacy(dir)
+}
+
+func readSeedCampaignSweepResult(path, dir string) ([]seedCampaignCandidate, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc types.Output
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	if doc.SeedResult == nil {
+		return nil, nil
+	}
+	return seedCandidatesFromResult(doc.SeedResult.Candidates, dir, path, 0), nil
+}
+
+func readSeedCampaignJSONL(path, dir string) ([]seedCampaignCandidate, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []seedCampaignCandidate
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		var ev struct {
+			Event         string    `json:"event"`
+			Chunk         int       `json:"chunk"`
+			File          string    `json:"file"`
+			Score         float64   `json:"score"`
+			Pattern       string    `json:"pattern"`
+			ElementPowers []float64 `json:"element_powers"`
+			WideGaps      []float64 `json:"wide_gaps"`
+			SampleIndex   int       `json:"sample_index"`
+		}
+		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Event != "seed" || ev.File == "" {
+			continue
+		}
+		file := ev.File
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(dir, file)
+		}
+		if seen[file] {
+			continue
+		}
+		if _, err := os.Stat(file); err != nil {
+			continue
+		}
+		seen[file] = true
+		out = append(out, seedCampaignCandidate{file: file, score: ev.Score, pattern: ev.Pattern, index: ev.SampleIndex, chunk: ev.Chunk, powers: ev.ElementPowers, gaps: ev.WideGaps})
+	}
+	return out, nil
+}
+
+func readSeedCampaignLegacy(dir string) ([]seedCampaignCandidate, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -293,7 +354,7 @@ func readSeedCampaign(dir string) ([]seedCampaignCandidate, error) {
 		chunks = append(chunks, chunk{n: n, file: filepath.Join(dir, e.Name())})
 	}
 	if len(chunks) == 0 {
-		return nil, fmt.Errorf("%s has no result-cN.yaml file", dir)
+		return nil, fmt.Errorf("%s has no sweep_result.yaml, campaign.jsonl, or result-cN.yaml", dir)
 	}
 	sort.Slice(chunks, func(i, j int) bool { return chunks[i].n < chunks[j].n })
 	var out []seedCampaignCandidate
@@ -325,18 +386,33 @@ func readSeedCampaign(dir string) ([]seedCampaignCandidate, error) {
 				continue
 			}
 			seen[file] = true
-			out = append(out, seedCampaignCandidate{
-				file:    file,
-				score:   c.Score,
-				pattern: c.PowerPattern,
-				index:   c.SampleIndex,
-				chunk:   ch.n,
-				powers:  c.ElementPowers,
-				gaps:    c.WideGaps,
-			})
+			out = append(out, seedCampaignCandidate{file: file, score: c.Score, pattern: c.PowerPattern, index: c.SampleIndex, chunk: ch.n, powers: c.ElementPowers, gaps: c.WideGaps})
 		}
 	}
 	return out, nil
+}
+
+func seedCandidatesFromResult(cands []types.SeedCandidate, dir, src string, chunk int) []seedCampaignCandidate {
+	out := make([]seedCampaignCandidate, 0, len(cands))
+	seen := map[string]bool{}
+	for _, c := range cands {
+		if c.File == "" {
+			continue
+		}
+		file := c.File
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(dir, file)
+		}
+		if _, err := os.Stat(file); err != nil {
+			continue
+		}
+		if seen[file] {
+			continue
+		}
+		seen[file] = true
+		out = append(out, seedCampaignCandidate{file: file, score: c.Score, pattern: c.PowerPattern, index: c.SampleIndex, chunk: chunk, powers: c.ElementPowers, gaps: c.WideGaps})
+	}
+	return out
 }
 
 func descriptorsOf(items []seed.Candidate) [][]float64 {
@@ -589,9 +665,6 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 		}
 		gaps = append(gaps, s.ID)
 	}
-	if len(gaps) == 0 {
-		return
-	}
 	for ci := range input.Configs {
 		cfg := &input.Configs[ci]
 		base := cfg.Constraints
@@ -599,14 +672,18 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 			base = oc.Constraints
 		}
 		list := append([]types.ConstraintOperand{}, base...)
-		existing := make(map[int]bool)
+		existingRim := make(map[int]bool)
+		hasEPD := false
 		for _, c := range list {
 			if c.Measure == types.MeasureRimGap {
-				existing[c.Surface] = true
+				existingRim[c.Surface] = true
+			}
+			if c.Measure == types.MeasureEntrancePupilDiameter {
+				hasEPD = true
 			}
 		}
 		for _, id := range gaps {
-			if existing[id] {
+			if existingRim[id] {
 				continue
 			}
 			list = append(list, types.ConstraintOperand{
@@ -614,12 +691,20 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 				Measure: types.MeasureRimGap,
 				Surface: id,
 				Lower:   floor,
-				// The EFL constraints carry 1000; the clearance has to hold
-				// against the spot merit, so it gets the same weight.
-				Weight: 1000,
-				Active: true,
+				Weight:  1000,
+				Active:  true,
 			})
-			existing[id] = true
+		}
+		// The wide position's entrance pupil is the spec; tele's F-number is
+		// free (a brighter tele is welcome), so no tele EPD constraint.
+		if ci == 0 && !hasEPD {
+			list = append(list, types.ConstraintOperand{
+				Kind:    types.ConstraintEquality,
+				Measure: types.MeasureEntrancePupilDiameter,
+				Target:  8.75,
+				Weight:  1000,
+				Active:  true,
+			})
 		}
 		cfg.Constraints = list
 	}

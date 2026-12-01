@@ -1637,16 +1637,15 @@ Examples:
 Usage: rayweave seed sweep --chunks N --out DIR [options] < zoom.yaml
 
 Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digital shift
-(chunk i uses scramble + i - 1), and writes result-cN.yaml, cN-sM.yaml and
-campaign.log under DIR. Stdout is a seed_sweep_result summary. SIGTERM stops
-after the chunk in flight, and a chunk whose result file is non-empty is skipped
-(--resume).
+(chunk i uses scramble + i - 1), and writes cN-sM.yaml, campaign.jsonl and a
+single sweep_result.yaml under DIR. Stdout is a seed_sweep_result summary.
+SIGTERM stops after the chunk in flight; --resume (default true) skips chunks
+already recorded in campaign.jsonl (legacy result-cN.yaml is also recognised).
 
   --chunks N             chunks to run (0 = until --hours)
   --hours H              wall-clock budget in hours (0 = no deadline)
   --out DIR              directory for the result, seed and log files (required)
-  --resume true|false    skip a chunk whose result file is non-empty
-                         (default true)
+  --resume true|false    skip a chunk already recorded (default true)
   --draws N              draws per chunk (default: the document's)
   --keep N               seeds per chunk (default: the document's)
   --scramble N           first chunk's digital shift (default 1)
@@ -1654,11 +1653,12 @@ after the chunk in flight, and a chunk whose result file is non-empty is skipped
 
 Usage: rayweave seed select --dir DIR [options]
 
-Reads a sweep's campaign directory (result-cN.yaml and the saved seeds),
-clusters every kept seed globally (the power pattern first, HDBSCAN inside each
-group), and writes the starts the next stage consumes: the selected seed files
-and selection.csv under --out, and a handover document on stdout (the rank-1
-prescription with rim_gap >= 0.2 constraints, no cam, and a
+Reads a sweep's campaign directory (sweep_result.yaml, campaign.jsonl, or legacy
+result-cN.yaml, plus the saved seeds), clusters every kept seed globally (the
+power pattern first, HDBSCAN inside each group), and writes the starts the next
+stage consumes: the selected seed files and selection.csv under --out, and a
+handover document on stdout (the rank-1 prescription with a rigid physical stop,
+wide EPD = 8.75 constraint, rim_gap >= 0.2 constraints, no cam, and a
 seed_selection_result.seeds[] list that escape/pso read for multi-start).
 
   --dir DIR              campaign directory (required)

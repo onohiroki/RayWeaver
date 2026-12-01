@@ -139,15 +139,20 @@ The chief ray is defined by `chief.chief_ray_definition` (`--chief-ray`), with
   pupil model, `entrance_pupil_centre` and `vignetting_centre` have no
   entrance-pupil Z to aim at yet, so they are rejected (`ValidateRayDefinition`,
   exit 1) rather than silently downgraded.
-- **`entrance_pupil_centre` (with a stop or a virtual pupil):** the ray through
-  the entrance-pupil centre `(0, 0, z_EP)` — the object-space chief ray of a
-  prescribed pupil, taken analytically (no search and no dependence on the
-  trace).
+- **`entrance_pupil_centre` (with a stop or a virtual pupil):** the object-space
+  chief ray of a prescribed pupil. For a **virtual pupil model** it is taken
+  analytically through `(0, 0, z_EP)`. For a **physical stop** the ray is solved
+  to the stop centre itself (`searchOriginForTarget` / `solveOriginForTarget` on
+  the stop surface): the stop, not its paraxial image, is the pupil, and pupil
+  aberration displaces the image from the real aperture so the analytic
+  entrance-pupil aim walks a wide field off the stop.
 - **`vignetting_centre` (the default when the pupil is prescribed):** the ray
   through the centre of the field's vignetting ellipse
-  (`fields[].vignetting` decenter·R in the pupil plane). Without a vignetting
-  specification the decenter is zero, so this coincides with
-  `entrance_pupil_centre` and the default only differs for a field the document
+  (`fields[].vignetting` decenter·R, scaled by the stop radius for a physical
+  stop). For a physical stop it is solved to that point on the stop surface;
+  without a vignetting specification the decenter is zero, so this coincides
+  with `entrance_pupil_centre` and the default only differs for a field the
+  document
   marks as vignetted.
 - **`pass_through`:** the ray that passes through a given coordinate on a given
   surface (`--pass-through N` or YAML `pass_through`). The origin (angle case)

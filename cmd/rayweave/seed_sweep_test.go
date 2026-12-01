@@ -72,7 +72,7 @@ func TestSeedSweep(t *testing.T) {
 	if sr.ScrambleBase != 1 {
 		t.Fatalf("scramble base = %d, want 1", sr.ScrambleBase)
 	}
-	for _, name := range []string{"result-c1.yaml", "result-c2.yaml", "campaign.log"} {
+	for _, name := range []string{"sweep_result.yaml", "campaign.jsonl"} {
 		fi, err := os.Stat(filepath.Join(dir, name))
 		if err != nil || fi.Size() == 0 {
 			t.Fatalf("%s missing or empty: %v", name, err)

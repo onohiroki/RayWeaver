@@ -157,8 +157,8 @@ func TestEffectiveVignettingForClippedField(t *testing.T) {
 	vig := &types.VignettingDef{
 		DecenterX:    0.25,
 		DecenterY:    -0.15,
-		CompressionX: 0.65, // (1−c)^2 ≈ 12% of the pupil area: below the 25%
-		CompressionY: 0.65, // survival threshold, so the clipped path runs
+		CompressionX: 0.8, // (1−c)^2 = 4% of the pupil area: below the 25%
+		CompressionY: 0.8, // survival threshold, so the clipped path runs
 		Tangent:      math.Tan(20 * math.Pi / 180),
 	}
 	fields := []types.FieldDef{
@@ -195,7 +195,8 @@ func TestEffectiveVignettingForClippedField(t *testing.T) {
 	// recomputed exactly as computeChiefRayAngleGrid does.
 	cr := clipped.ChiefRay
 	gcpt := raymath.WavefrontGridCenter(
-		types.Vec3{Z: clipped.EntrancePupil.Center.Z}, cr.Initial.Direction, cr.Initial.Origin.Z)
+		types.Vec3{X: clipped.EntrancePupil.Center.X, Y: clipped.EntrancePupil.Center.Y, Z: clipped.EntrancePupil.Center.Z},
+		cr.Initial.Direction, cr.Initial.Origin.Z)
 	inside := 0
 	for i := range clipped.GridPoints {
 		gp := clipped.GridPoints[i]
@@ -211,8 +212,8 @@ func TestEffectiveVignettingForClippedField(t *testing.T) {
 	}
 
 	// The statistics grid is the remapped one: it carries the whole grid's
-	// sample count concentrated in the effective pupil, not the ~12% of rays
-	// the clipped full grid kept.
+	// sample count concentrated in the effective pupil, not the few rays the
+	// clipped full grid kept.
 	if clipped.SpotStats == nil {
 		t.Fatal("clipped field produced no spot statistics")
 	}

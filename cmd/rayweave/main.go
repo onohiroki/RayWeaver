@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"runtime/pprof"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
@@ -32,30 +35,72 @@ var warnSinksRouted bool
 // errLogWriter, when set, receives a copy of every errOut line (--log).
 var errLogWriter io.Writer
 
+// stderrJSONL makes errOut/errExitf emit JSONL records instead of tagged text.
+// Seed sets it so both stderr and --log are machine-readable.
+var stderrJSONL bool
+
+var logMu sync.Mutex
+
+func logNow() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+// emitLogEvent writes one JSONL event to stderr and, if --log is open, to the
+// log file. It is the structured form seed uses for chunk/run/sweep records.
+func emitLogEvent(ev map[string]any) {
+	if _, ok := ev["ts"]; !ok {
+		ev["ts"] = logNow()
+	}
+	if _, ok := ev["cmd"]; !ok && currentCmd != "" {
+		ev["cmd"] = currentCmd
+	}
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	b = append(b, '\n')
+	logMu.Lock()
+	defer logMu.Unlock()
+	os.Stderr.Write(b)
+	if errLogWriter != nil {
+		errLogWriter.Write(b)
+	}
+}
+
 // errOut writes a tagged line to stderr. The tag identifies the subcommand
 // that produced the message, which is essential when commands are piped
 // (e.g. "rayweave chief | rayweave trace | rayweave plot").
 func errOut(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if stderrJSONL {
+		ev := map[string]any{"level": "info", "msg": msg}
+		if currentCmd != "" {
+			ev["cmd"] = currentCmd
+		}
+		emitLogEvent(ev)
+		return
+	}
 	prefix := "rayweave"
 	if currentCmd != "" {
 		prefix = "rayweave[" + currentCmd + "]"
 	}
-	line := prefix + ": " + format + "\n"
-	fmt.Fprintf(os.Stderr, line, args...)
+	line := prefix + ": " + msg + "\n"
+	logMu.Lock()
+	defer logMu.Unlock()
+	fmt.Fprint(os.Stderr, line)
 	// A command that keeps a log ($--log) gets the same stream there, so the
 	// file does not depend on how the caller captured stderr.
 	if errLogWriter != nil {
-		fmt.Fprintf(errLogWriter, line, args...)
+		fmt.Fprint(errLogWriter, line)
 	}
 }
 
-// errExitf reports a fatal error through errOut and exits with status 1. It is
-// the single-call form of the `errOut(...); os.Exit(1)` pair that every
-// command used to spell out, so a fatal error is one statement and the tag /
-// exit policy lives in one place. The message keeps its own "Error:" prefix
-// where the docs show one (e.g. `rayweave[zoom]: Error: ...`).
+// errExitf reports a fatal error and exits with status 1.
 func errExitf(format string, args ...any) {
-	errOut(format, args...)
+	msg := fmt.Sprintf(format, args...)
+	if stderrJSONL {
+		emitLogEvent(map[string]any{"level": "error", "msg": msg})
+		os.Exit(1)
+	}
+	errOut("%s", msg)
 	os.Exit(1)
 }
 

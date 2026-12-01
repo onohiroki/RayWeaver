@@ -120,8 +120,8 @@ over it.
 | Definition | The chief ray passes through |
 |---|---|
 | `centroid` | the intensity-weighted centroid of the surviving pupil grid at the reference surface (root-solved origin; robust during optimisation, where the stop may be ill-defined) |
-| `entrance_pupil_centre` | the entrance-pupil centre `(0, 0, z_EP)` — the textbook object-space chief ray of a prescribed pupil (analytic, no search) |
-| `vignetting_centre` | the centre of the field's vignetting ellipse (`fields[].vignetting` decenter); without a vignetting specification it coincides with `entrance_pupil_centre` |
+| `entrance_pupil_centre` | the entrance-pupil centre `(0, 0, z_EP)` — the textbook object-space chief ray of a prescribed pupil. With a physical stop the ray is solved to the **stop centre** itself (the stop, not its paraxial image, is the pupil); the paraxial entrance-pupil point is used only as the analytic construction for a virtual pupil model. |
+| `vignetting_centre` | the centre of the field's vignetting ellipse (`fields[].vignetting` decenter), solved to the **stop centre** for a physical stop; without a vignetting specification it coincides with `entrance_pupil_centre` |
 
 The default depends on whether the document **prescribes the pupil**:
 

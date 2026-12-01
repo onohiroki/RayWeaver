@@ -211,6 +211,41 @@ func resolveRayDefinition(stopSurface int, pupilModel *types.PupilModelConfig, r
 	return RayDefinitionVignettingCentre
 }
 
+// physicalStopChiefTarget returns the pass-through target that makes a field's
+// chief ray pass through the physical stop itself: the stop's vertex on the
+// axis, moved to the field's vignetting-ellipse centre under the
+// vignetting_centre definition. A stop inside the lens has a paraxial image
+// (the entrance pupil) that pupil aberration displaces from the stop's own
+// plane, so aiming at the paraxial pupil point sends the chief ray off the real
+// aperture as the field grows — a 32° wide field missed the stop centre by tens
+// of millimetres on the 35–70 mm zoom. The stop is the definition, so the chief
+// ray is solved to it. The vignetting decenter is a fraction of the stop's own
+// clear radius (the pupil-plane fraction maps through the same magnification
+// that maps the radius).
+func physicalStopChiefTarget(system types.System, apertureRadius float64, vig *types.VignettingDef, rayDefinition string) *types.PassThroughTarget {
+	if system.StopSurface <= 0 {
+		return nil
+	}
+	stopRadius := 0.0
+	for i := range system.Surfaces {
+		if system.Surfaces[i].ID == system.StopSurface {
+			stopRadius = system.Surfaces[i].Diameter / 2
+			break
+		}
+	}
+	if stopRadius <= 0 {
+		// No clear aperture on the stop surface: the paraxial entrance-pupil
+		// radius is the only scale available, and it is exact for the
+		// vignetting fraction when the stop carries no diameter.
+		stopRadius = apertureRadius
+	}
+	pt := &types.PassThroughTarget{Surface: system.StopSurface}
+	if rayDefinition == RayDefinitionVignettingCentre && vig != nil && !vig.IsZero() {
+		pt.Coordinate = types.Vec3{X: vig.DecenterX * stopRadius, Y: vig.DecenterY * stopRadius}
+	}
+	return pt
+}
+
 func DetermineChiefRaysGrid(
 	system types.System,
 	fields []types.FieldDef,
@@ -581,7 +616,7 @@ func probePupilZ(
 	// The centroid chief ray: the ray from the launch plane that passes through
 	// the spot centroid on the reference surface (same construction as the
 	// normal chief ray, but for the probe field).
-	originY := searchOriginForTarget(rayDir.Y, rayDir, zStart, refSurfaceID, cy,
+	originY := searchOriginForTarget(rayDir.Y, rayDir, types.Vec3{Z: zStart}, zStart, refSurfaceID, cy,
 		path, wavelength, pol, engine, system.Surfaces, seedZ, false,
 		func(sr types.SurfaceResult) float64 { return sr.Position.Y })
 	origin := types.Vec3{X: 0, Y: originY, Z: zStart}
@@ -638,20 +673,45 @@ func traceFields(
 			pupilZ = pupilZs[fi]
 		}
 
+		// A physical stop prescribes the pupil, so the field's chief ray is the
+		// one through the stop itself (moved to the vignetting ellipse centre),
+		// not the ray through the paraxial entrance-pupil point. The two differ
+		// by pupil aberration: an in-lens stop's paraxial image is displaced
+		// from the stop, so aiming at it walks the bundle off the real aperture
+		// and reports the wide fields as far less reachable than they are. An
+		// explicit pass_through still wins, and the centroid definition keeps
+		// its centroid aim.
+		fieldPassThrough := passThrough
+		derivedStopTarget := false
+		if fieldPassThrough == nil && system.StopSurface > 0 && rayDefinition != RayDefinitionCentroid {
+			fieldPassThrough = physicalStopChiefTarget(system, apertureRadius, fd.Vignetting, rayDefinition)
+			derivedStopTarget = true
+		}
+		// vignetting_centre already moved the chief ray to the ellipse centre,
+		// so the clip is re-referenced to that centre: applying the decenter a
+		// second time would offset the ellipse from the ray it belongs to.
+		fieldVig := fd.Vignetting
+		if derivedStopTarget && rayDefinition == RayDefinitionVignettingCentre &&
+			fieldVig != nil && !fieldVig.IsZero() {
+			v := *fieldVig
+			v.DecenterX, v.DecenterY = 0, 0
+			fieldVig = &v
+		}
+
 		var result Result
 		switch {
 		case math.Abs(fd.ImageHeight) > 1e-12:
 			solution := searchAngleForImageHeight(system, engine, fd.ImageHeight,
-				dx, dy, refSurfaceID, numRays, apertureRadius, pol, wavelength, gridType, passThrough,
-				fd.Vignetting, pupilZ, rayDefinition, numRings, numSpokes)
+				dx, dy, refSurfaceID, numRays, apertureRadius, pol, wavelength, gridType, fieldPassThrough,
+				fieldVig, pupilZ, rayDefinition, numRings, numSpokes)
 			angle := solution.AngleDeg
 			thetaRad := raymath.DegToRad(angle)
-			if passThrough != nil && passThrough.Surface > 0 {
+			if fieldPassThrough != nil && fieldPassThrough.Surface > 0 {
 				result = computeChiefRayAngleGridWithPassThrough(system, engine, path, thetaRad, dx, dy,
-					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, passThrough, pupilZ, fd.Vignetting, numRings, numSpokes)
+					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, fieldPassThrough, pupilZ, fieldVig, numRings, numSpokes)
 			} else {
 				result = computeChiefRayAngleGrid(system, engine, path, thetaRad, dx, dy,
-					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, pupilZ, fd.Vignetting, rayDefinition, numRings, numSpokes)
+					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, pupilZ, fieldVig, rayDefinition, numRings, numSpokes)
 			}
 			result.FieldAngle = angle
 			result.FieldSolution = solution
@@ -661,12 +721,12 @@ func traceFields(
 			if objectZ == 0 {
 				objectZ = -1000.0
 			}
-			if passThrough != nil && passThrough.Surface > 0 {
+			if fieldPassThrough != nil && fieldPassThrough.Surface > 0 {
 				result = computeChiefRayHeightGridWithPassThrough(system, engine, path, fd.Height, dx, dy,
-					objectZ, refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, passThrough, fd.Vignetting, numRings, numSpokes)
+					objectZ, refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, fieldPassThrough, fieldVig, numRings, numSpokes)
 			} else {
 				result = computeChiefRayHeightGrid(system, engine, path, fd.Height, dx, dy,
-					objectZ, refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, pupilZ, fd.Vignetting, rayDefinition, numRings, numSpokes)
+					objectZ, refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, pupilZ, fieldVig, rayDefinition, numRings, numSpokes)
 			}
 			result.FieldHeight = fd.Height
 			// A finite-conjugate height needs no angle inversion, so the field
@@ -675,12 +735,12 @@ func traceFields(
 
 		default:
 			thetaRad := raymath.DegToRad(fd.Angle)
-			if passThrough != nil && passThrough.Surface > 0 {
+			if fieldPassThrough != nil && fieldPassThrough.Surface > 0 {
 				result = computeChiefRayAngleGridWithPassThrough(system, engine, path, thetaRad, dx, dy,
-					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, passThrough, pupilZ, fd.Vignetting, numRings, numSpokes)
+					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, fieldPassThrough, pupilZ, fieldVig, numRings, numSpokes)
 			} else {
 				result = computeChiefRayAngleGrid(system, engine, path, thetaRad, dx, dy,
-					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, pupilZ, fd.Vignetting, rayDefinition, numRings, numSpokes)
+					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, pupilZ, fieldVig, rayDefinition, numRings, numSpokes)
 			}
 			result.FieldAngle = fd.Angle
 			result.FieldSolution = FieldSolution{AngleDeg: fd.Angle, Resolved: true}
@@ -1127,12 +1187,12 @@ func computeChiefRayAngleGrid(
 	case RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
 		origin = raymath.WavefrontGridCenter(chiefRayAim(rayDefinition, pupilZ, apertureRadius, vig), rayDir, zStart)
 	default:
-		originY := searchOriginForTarget(rayDir.Y, rayDir, zStart, refSurfaceID, cy,
+		originY := searchOriginForTarget(rayDir.Y, rayDir, types.Vec3{Z: zStart}, zStart, refSurfaceID, cy,
 			path, wavelength, pol, engine, system.Surfaces, pupilZ, false,
 			func(sr types.SurfaceResult) float64 { return sr.Position.Y })
 		originX := 0.0
 		if math.Abs(rayDir.X) > 1e-12 {
-			originX = searchOriginForTarget(rayDir.X, rayDir, zStart, refSurfaceID, cx,
+			originX = searchOriginForTarget(rayDir.X, rayDir, types.Vec3{Z: zStart}, zStart, refSurfaceID, cx,
 				path, wavelength, pol, engine, system.Surfaces, pupilZ, true,
 				func(sr types.SurfaceResult) float64 { return sr.Position.X })
 		}
@@ -1562,17 +1622,8 @@ func computeChiefRayAngleGridWithPassThrough(
 			Z: cosT,
 		}.Normalize()
 
-		originY := searchOriginForTarget(rayDir.Y, rayDir, zStart, pt.Surface, ptCoord.Y,
-			path, wavelength, pol, engine, system.Surfaces, pupilZ, false,
-			func(sr types.SurfaceResult) float64 { return sr.Position.Y })
-
-		originX := 0.0
-		if math.Abs(rayDir.X) > 1e-12 || math.Abs(ptCoord.X) > 1e-12 {
-			originX = searchOriginForTarget(rayDir.X, rayDir, zStart, pt.Surface, ptCoord.X,
-				path, wavelength, pol, engine, system.Surfaces, pupilZ, true,
-				func(sr types.SurfaceResult) float64 { return sr.Position.X })
-		}
-		origin = types.Vec3{X: originX, Y: originY, Z: zStart}
+		origin = solveOriginForTarget(rayDir, zStart, pt.Surface, ptCoord.X, ptCoord.Y,
+			path, wavelength, pol, engine, system.Surfaces, pupilZ)
 	}
 
 	t := (pupilZ - origin.Z) / rayDir.Z
@@ -1718,10 +1769,14 @@ func computeChiefRayHeightGrid(
 
 // searchOriginForTarget finds the initial origin component (X or Y) on the
 // zStart plane such that the ray passes through targetVal at the target
-// surface after refraction.
+// surface after refraction. base carries the origin's other components: a
+// rotationally symmetric system couples the two axes through the surface sag,
+// so solving X and Y independently (each with the other at zero) leaves the
+// ray off a two-dimensional target.
 func searchOriginForTarget(
 	dirComp float64,
 	rayDir types.Vec3,
+	base types.Vec3,
 	zStart float64, targetID int, targetVal float64, path []int,
 	wavelength float64, pol types.JonesVector,
 	engine *ray.Engine, surfaces []types.Surface,
@@ -1729,7 +1784,11 @@ func searchOriginForTarget(
 	isX bool, getPos func(types.SurfaceResult) float64,
 ) float64 {
 	if math.Abs(dirComp) < 1e-12 {
-		return 0
+		// The ray does not move along this component, so its value at every
+		// downstream plane is its launch value: to land on the target, launch
+		// on it. (Returning 0 here silently ignored a pass-through target with
+		// a transverse offset on a meridional ray.)
+		return targetVal
 	}
 
 	// Geometric estimate of the origin component on the zStart plane whose ray
@@ -1743,7 +1802,8 @@ func searchOriginForTarget(
 	}
 
 	makeRay := func(originComp float64) types.Ray {
-		orig := types.Vec3{X: 0, Y: 0, Z: zStart}
+		orig := base
+		orig.Z = zStart
 		if isX {
 			orig.X = originComp
 		} else {
@@ -1872,6 +1932,43 @@ func searchOriginForTarget(
 	}
 
 	return bestV
+}
+
+// solveOriginForTarget finds the launch-plane origin whose ray passes through
+// (targetX, targetY) at the target surface. The axes are solved alternately
+// against the full current origin: a rotationally symmetric surface couples
+// them through the sag, so solving each with the other at zero leaves the ray
+// short of a two-dimensional target (measured 0.2 mm on a 50 mm pupil).
+func solveOriginForTarget(
+	rayDir types.Vec3, zStart float64, targetID int, targetX, targetY float64,
+	path []int, wavelength float64, pol types.JonesVector,
+	engine *ray.Engine, surfaces []types.Surface, pupilZ float64,
+) types.Vec3 {
+	solveX := math.Abs(rayDir.X) > 1e-12 || math.Abs(targetX) > 1e-12
+	origin := types.Vec3{Z: zStart}
+	origin.Y = searchOriginForTarget(rayDir.Y, rayDir, origin, zStart, targetID, targetY,
+		path, wavelength, pol, engine, surfaces, pupilZ, false,
+		func(sr types.SurfaceResult) float64 { return sr.Position.Y })
+	if solveX {
+		origin.X = searchOriginForTarget(rayDir.X, rayDir, origin, zStart, targetID, targetX,
+			path, wavelength, pol, engine, surfaces, pupilZ, true,
+			func(sr types.SurfaceResult) float64 { return sr.Position.X })
+	}
+	for iter := 0; iter < 3; iter++ {
+		prevY := origin.Y
+		origin.Y = searchOriginForTarget(rayDir.Y, rayDir, origin, zStart, targetID, targetY,
+			path, wavelength, pol, engine, surfaces, pupilZ, false,
+			func(sr types.SurfaceResult) float64 { return sr.Position.Y })
+		if solveX {
+			origin.X = searchOriginForTarget(rayDir.X, rayDir, origin, zStart, targetID, targetX,
+				path, wavelength, pol, engine, surfaces, pupilZ, true,
+				func(sr types.SurfaceResult) float64 { return sr.Position.X })
+		}
+		if math.Abs(origin.Y-prevY) < 1e-9 {
+			break
+		}
+	}
+	return origin
 }
 
 func binarySearchOrigin(lo, hi, targetVal, valLo, valHi float64, trace func(float64) (float64, bool, bool)) float64 {
@@ -2787,11 +2884,11 @@ func ImageHeightTol(targetMag float64) float64 {
 	return math.Max(1e-6, 0.01*targetMag)
 }
 
-// imageHeightForAnglePT returns the Y position at the reference surface for a
-// ray at the given field angle, using pass_through to ensure the ray passes
-// through the stop center.  This is more accurate than the paraxial pupil
-// approximation used by imageHeightForAngle when the entrance pupil differs
-// from the physical stop.
+// imageHeightForAnglePT returns the image height (projected onto the field
+// direction) at the reference surface for a ray at the given field angle, using
+// pass_through to ensure the ray passes through the stop center. This is more
+// accurate than the paraxial pupil approximation used by imageHeightForAngle
+// when the entrance pupil differs from the physical stop.
 func imageHeightForAnglePT(
 	system types.System,
 	engine *ray.Engine,
@@ -2817,18 +2914,8 @@ func imageHeightForAnglePT(
 	} else {
 		rayDir = types.Vec3{X: math.Sin(thetaRad) * dx, Y: math.Sin(thetaRad) * dy, Z: math.Cos(thetaRad)}.Normalize()
 
-		originY := searchOriginForTarget(rayDir.Y, rayDir, zStart, pt.Surface, pt.Coordinate.Y,
-			path, wavelength, pol, engine, system.Surfaces, pupilZ, false,
-			func(sr types.SurfaceResult) float64 { return sr.Position.Y })
-
-		originX := 0.0
-		if math.Abs(rayDir.X) > 1e-12 || math.Abs(pt.Coordinate.X) > 1e-12 {
-			originX = searchOriginForTarget(rayDir.X, rayDir, zStart, pt.Surface, pt.Coordinate.X,
-				path, wavelength, pol, engine, system.Surfaces, pupilZ, true,
-				func(sr types.SurfaceResult) float64 { return sr.Position.X })
-		}
-
-		origin = types.Vec3{X: originX, Y: originY, Z: zStart}
+		origin = solveOriginForTarget(rayDir, zStart, pt.Surface, pt.Coordinate.X, pt.Coordinate.Y,
+			path, wavelength, pol, engine, system.Surfaces, pupilZ)
 	}
 
 	// Trace Lenient like the actual chief ray: a steep field may graze a surface
@@ -2849,7 +2936,10 @@ func imageHeightForAnglePT(
 			if math.IsNaN(sr.Position.Y) || math.IsInf(sr.Position.Y, 0) {
 				return 0, false
 			}
-			return sr.Position.Y, true
+			if math.IsNaN(sr.Position.X) || math.IsInf(sr.Position.X, 0) {
+				return 0, false
+			}
+			return sr.Position.X*dx + sr.Position.Y*dy, true
 		}
 	}
 	return 0, false
