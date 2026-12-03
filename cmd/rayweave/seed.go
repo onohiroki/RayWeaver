@@ -3068,6 +3068,14 @@ func seedChunkCapture(data []byte, args []string) (types.Output, error) {
 		return types.Output{}, err
 	}
 	os.Stdout = w
+
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = io.Copy(&buf, r)
+	}()
+
 	runErr := func() (e error) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -3077,10 +3085,10 @@ func seedChunkCapture(data []byte, args []string) (types.Output, error) {
 		runSeed(data, args)
 		return nil
 	}()
+
 	w.Close()
 	os.Stdout = oldOut
-	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
+	<-done
 	r.Close()
 	if runErr != nil {
 		return types.Output{}, runErr
