@@ -120,8 +120,12 @@ this section, so the check is local to the command rather than a global
      EFL, with the image plane either held or solved;
    - **thickness** — active element thickness variables grow until every edge
      meets the gate's floor (`repair.thickness`);
-   - **paraxial** (single config only) — a group curvature solve for the EFL and
-     one airspace for the back focal distance (`repair.paraxial`).
+   - **paraxial** (single config only) — adjust one curvature for the EFL
+     target and set `repair.paraxial.gap_surface` thickness to the paraxial
+     back focal distance, so the paraxial focus coincides with the image
+     plane. Samples whose paraxial focus would form in front of the image
+     plane, or cannot be placed on the image plane within the gap bounds, are
+     rejected (`repair.paraxial`).
 3. **Stop** — a virtual entrance pupil becomes a real plane stop on the sampled
    layout, and the cam then solves the remaining positions on that answer
    (`repair.stop`). The stop is materialized first because it shifts the document

@@ -174,6 +174,30 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); g.failed() {
 			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}
+		// Paraxial repair places the image plane on the paraxial focus by setting
+		// the repair gap thickness to BFD. Reject if the focus is in front of the
+		// image plane (BFD < gap) or the two do not match within tolerance.
+		if ctx.paraxialRepair && ctx.repairGapSurface > 0 && cfg.ID == ctx.configID {
+			gapT := 0.0
+			for _, s := range surfaces {
+				if s.ID == ctx.repairGapSurface {
+					gapT = s.Thickness
+					break
+				}
+			}
+			bfd := pr.SecondPrincipalFocus
+			if gapT > 0 {
+				if math.IsNaN(bfd) || math.IsInf(bfd, 0) || bfd <= 0.2 {
+					return seedSampleResult{stage: 1, reason: "focus:" + cfg.ID, violation: 10}
+				}
+				if bfd < gapT-1e-3 {
+					return seedSampleResult{stage: 1, reason: "focus_front:" + cfg.ID, violation: floorMiss(gapT-bfd, math.Max(gapT, 1))}
+				}
+				if math.Abs(bfd-gapT) > math.Max(0.05, 1e-3*gapT) {
+					return seedSampleResult{stage: 1, reason: "focus_mismatch:" + cfg.ID, violation: ratioMiss(math.Abs(bfd-gapT), math.Max(0.05, 1e-3*gapT))}
+				}
+			}
+		}
 		if g := ctx.gateIntermediateImage(cfg.ID, surfaces, pr.MarginalHeights); g.failed() {
 			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}

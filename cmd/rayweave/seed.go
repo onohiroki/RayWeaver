@@ -133,18 +133,21 @@ type seedContext struct {
 	pupilVar int
 	rayGate  map[string]bool
 
-	thicknessRepair bool
-	edgeVars        []seedEdgeVar
-	paraxialRepair  bool
-	repairCurv      []int
-	repairGap       int
-	repairGapMin    float64
-	repairGapMax    float64
-	repairIters     int
-	repairEFL       float64
-	repairBFL       float64
-	configID        string
-	repairBFDMin    bool
+	thicknessRepair  bool
+	edgeVars         []seedEdgeVar
+	paraxialRepair   bool
+	repairCurv       []int
+	repairCurvMin    []float64
+	repairCurvMax    []float64
+	repairGap        int
+	repairGapSurface int
+	repairGapMin     float64
+	repairGapMax     float64
+	repairIters      int
+	repairEFL        float64
+	repairBFL        float64
+	configID         string
+	repairBFDMin     bool
 
 	// The staged evaluation (optimization.seed.pass). passFirst is the index of
 	// the first-pass config in configs (-1 = no pass), passRest the remaining
@@ -593,34 +596,52 @@ func runSeed(data []byte, args []string) {
 	}
 	stopVars := seedStopVariableIndices(input.Optimization, vars, stopSurface, soleConfig)
 
-	// Prime-lens paraxial repair: a global curvature scale for EFL and one
-	// airspace for the back focal distance. It is the single-config counterpart
-	// of the cam repair (a zoom's cam solves its first order).
+	// Prime-lens paraxial repair: solve one surface's curvature for the EFL
+	// target and set that same surface's airspace thickness to the paraxial
+	// back focal distance so the image plane lands on the paraxial focus. The
+	// two unknowns are the curvature and thickness of repair.paraxial.gap_surface.
 	var repairCurv []int
-	repairGap, repairIters := -1, 0
+	var repairCurvMin, repairCurvMax []float64
+	repairGap, repairGapSurfaceID, repairIters := -1, 0, 0
 	repairGapMin, repairGapMax := 0.0, 0.0
 	repairEFL, repairBFL := 0.0, 0.0
 	if sc.Repair.Paraxial != nil && sc.Repair.Paraxial.Enabled {
 		if len(configs) != 1 {
 			errExitf("Error: optimization.seed.paraxial_repair needs a single active config (got %d)", len(configs))
 		}
+		repairGapSurfaceID = sc.Repair.Paraxial.GapSurface
 		for _, i := range active {
-			if vars[i].Param == "curvature" {
-				repairCurv = append(repairCurv, i)
-			}
-		}
-		for _, i := range active {
-			if vars[i].Param == "thickness" && vars[i].SurfaceID == sc.Repair.Paraxial.GapSurface {
+			if vars[i].Param == "thickness" && vars[i].SurfaceID == repairGapSurfaceID {
 				repairGap = i
 				repairGapMin, repairGapMax = vars[i].Min, vars[i].Max
 				break
 			}
 		}
+		if repairGap < 0 {
+			errExitf("Error: optimization.seed.paraxial_repair.gap_surface %d has no active thickness variable", repairGapSurfaceID)
+		}
+		pickCurv := func(i int) {
+			repairCurv = []int{i}
+			repairCurvMin = []float64{vars[i].Min}
+			repairCurvMax = []float64{vars[i].Max}
+		}
+		for _, i := range active {
+			if vars[i].Param == "curvature" && vars[i].SurfaceID == repairGapSurfaceID {
+				pickCurv(i)
+				break
+			}
+		}
+		if len(repairCurv) == 0 {
+			for j := len(active) - 1; j >= 0; j-- {
+				i := active[j]
+				if vars[i].Param == "curvature" {
+					pickCurv(i)
+					break
+				}
+			}
+		}
 		if len(repairCurv) == 0 {
 			errExitf("Error: optimization.seed.paraxial_repair needs active curvature variables")
-		}
-		if repairGap < 0 {
-			errExitf("Error: optimization.seed.paraxial_repair.gap_surface %d has no active thickness variable", sc.Repair.Paraxial.GapSurface)
 		}
 		repairEFL = eflTargets[configs[0].ID]
 		if repairEFL <= 0 {
@@ -687,55 +708,58 @@ func runSeed(data []byte, args []string) {
 		}
 	}
 	ctx := &seedContext{
-		configs:         configs,
-		eflTargets:      eflTargets,
-		epdTargets:      epdTargets,
-		stopVars:        stopVars,
-		edgeSurfaces:    edgeSurfaces,
-		wideConfig:      wideConfig,
-		wavelength:      effectiveReferenceWavelength(input.Chief),
-		gc:              gc,
-		pol:             polarization(input),
-		gridType:        input.Chief.GridType,
-		numRings:        input.Chief.NumRings,
-		numSpokes:       input.Chief.NumSpokes,
-		rayDefinition:   chiefRayDefinition(input),
-		refSurface:      chiefRefSurface(input),
-		objectHeight:    objectHeight,
-		pupilModel:      pupilModelForConfig(input),
-		maxTrack:        sc.Gates.Track.Max,
-		minGap:          sc.Gates.Gap.Min,
-		maxGap:          sc.Gates.Gap.Max,
-		minEdge:         sc.Gates.Edge.Min,
-		thicknessRepair: sc.Repair.Thickness,
-		edgeVars:        seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.Repair.Thickness),
-		minThroughput:   sc.Gates.Throughput.Min,
-		eflTol:          sc.Gates.EFL.Tolerance,
-		eflTolByConfig:  sc.Gates.EFL.ByConfig,
-		bfdByConfig:     seedBFDRanges(sc.Gates.BackFocusByConfig),
-		fingerprintGaps: sc.Cluster != nil && sc.Cluster.Fingerprint == "wide_powers+gaps",
-		epdTol:          sc.Gates.EPD.Tolerance,
-		stopMargin:      sc.Gates.EPD.StopMargin,
-		coarseRays:      sc.Score.GridRays,
-		rays:            sc.Score.Mode,
-		backFocus:       backFocus,
-		backFocusTol:    backFocusTol,
-		backFocusMin:    backFocusMin,
-		fieldWeights:    fieldWeights,
-		initial:         initial,
-		active:          active,
-		pupilVar:        seedPupilVarIndex(input.Optimization, vars),
-		rayGate:         seedRayGate(sc.Gates.RayConfigs, configs),
-		paraxialRepair:  repairGap >= 0,
-		repairCurv:      repairCurv,
-		repairGap:       repairGap,
-		repairGapMin:    repairGapMin,
-		repairGapMax:    repairGapMax,
-		repairIters:     repairIters,
-		repairEFL:       repairEFL,
-		repairBFL:       repairBFL,
-		configID:        configs[0].ID,
-		repairBFDMin:    backFocusMin,
+		configs:          configs,
+		eflTargets:       eflTargets,
+		epdTargets:       epdTargets,
+		stopVars:         stopVars,
+		edgeSurfaces:     edgeSurfaces,
+		wideConfig:       wideConfig,
+		wavelength:       effectiveReferenceWavelength(input.Chief),
+		gc:               gc,
+		pol:              polarization(input),
+		gridType:         input.Chief.GridType,
+		numRings:         input.Chief.NumRings,
+		numSpokes:        input.Chief.NumSpokes,
+		rayDefinition:    chiefRayDefinition(input),
+		refSurface:       chiefRefSurface(input),
+		objectHeight:     objectHeight,
+		pupilModel:       pupilModelForConfig(input),
+		maxTrack:         sc.Gates.Track.Max,
+		minGap:           sc.Gates.Gap.Min,
+		maxGap:           sc.Gates.Gap.Max,
+		minEdge:          sc.Gates.Edge.Min,
+		thicknessRepair:  sc.Repair.Thickness,
+		edgeVars:         seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.Repair.Thickness),
+		minThroughput:    sc.Gates.Throughput.Min,
+		eflTol:           sc.Gates.EFL.Tolerance,
+		eflTolByConfig:   sc.Gates.EFL.ByConfig,
+		bfdByConfig:      seedBFDRanges(sc.Gates.BackFocusByConfig),
+		fingerprintGaps:  sc.Cluster != nil && sc.Cluster.Fingerprint == "wide_powers+gaps",
+		epdTol:           sc.Gates.EPD.Tolerance,
+		stopMargin:       sc.Gates.EPD.StopMargin,
+		coarseRays:       sc.Score.GridRays,
+		rays:             sc.Score.Mode,
+		backFocus:        backFocus,
+		backFocusTol:     backFocusTol,
+		backFocusMin:     backFocusMin,
+		fieldWeights:     fieldWeights,
+		initial:          initial,
+		active:           active,
+		pupilVar:         seedPupilVarIndex(input.Optimization, vars),
+		rayGate:          seedRayGate(sc.Gates.RayConfigs, configs),
+		paraxialRepair:   repairGap >= 0,
+		repairCurv:       repairCurv,
+		repairCurvMin:    repairCurvMin,
+		repairCurvMax:    repairCurvMax,
+		repairGap:        repairGap,
+		repairGapSurface: repairGapSurfaceID,
+		repairGapMin:     repairGapMin,
+		repairGapMax:     repairGapMax,
+		repairIters:      repairIters,
+		repairEFL:        repairEFL,
+		repairBFL:        repairBFL,
+		configID:         configs[0].ID,
+		repairBFDMin:     backFocusMin,
 	}
 	for ci := range configs {
 		for si := range configs[ci].Surfaces {
@@ -1750,29 +1774,35 @@ func (c *seedContext) stopSurfaceOf(configID string) int {
 	return 0
 }
 
-// repairParaxial solves the single config's EFL and back focal distance by
-// scaling all active curvatures and moving one airspace. The sampled sign
-// pattern and relative element powers are preserved (a global curvature scale
-// leaves the normalised descriptor unchanged), so this is a first-order
-// construction, not an optimisation: it only puts the sample on the EFL/BFD
-// targets so the gates can judge the layout.
-//
-// The two solves are decoupled (alternating 1D secants) rather than a 2x2
-// Newton: the finite-difference Jacobian of a nearly afocal layout is easily
-// singular, while each 1D problem is monotone in practice.
+// repairParaxial solves the single config's EFL and places the image plane on
+// the paraxial focus. It adjusts the curvature variable on repair.paraxial's
+// gap_surface to hit the EFL target, then sets that same surface's thickness to
+// the paraxial back focal distance (SecondPrincipalFocus) so the image plane
+// coincides with the paraxial focus. For an image-plane airspace, BFD is
+// independent of that thickness, so the two steps are decoupled; a few outer
+// iterations cover the general case.
 func (c *seedContext) repairParaxial(opt *optimize.Optimizer, x []float64) {
-	base := make([]float64, len(c.repairCurv))
-	for k, i := range c.repairCurv {
-		base[k] = x[i]
+	if len(c.repairCurv) == 0 || c.repairGap < 0 {
+		return
 	}
-	s := 1.0
+	curvIdx := c.repairCurv[0]
+	curv0 := x[curvIdx]
+	curvMin, curvMax := -math.MaxFloat64, math.MaxFloat64
+	if len(c.repairCurvMin) > 0 {
+		curvMin, curvMax = c.repairCurvMin[0], c.repairCurvMax[0]
+	}
+	clampCurv := func(v float64) float64 {
+		if v < curvMin {
+			return curvMin
+		}
+		if v > curvMax {
+			return curvMax
+		}
+		return v
+	}
+	curv := clampCurv(curv0)
 	g := x[c.repairGap]
 
-	setCurv := func(s float64) {
-		for k, i := range c.repairCurv {
-			x[i] = base[k] * s
-		}
-	}
 	evaluate := func() (efl, bfl float64, ok bool) {
 		geo, _ := opt.FinalConfigs(x)
 		surfaces := geo[c.configID]
@@ -1788,8 +1818,6 @@ func (c *seedContext) repairParaxial(opt *optimize.Optimizer, x []float64) {
 		return pr.FocalLength, pr.SecondPrincipalFocus, true
 	}
 
-	// secant runs one 1D solve on f, moving the variable from v0 towards the
-	// root and returning the last value.
 	secant := func(f func(float64) (float64, bool), v0, step, target, tol float64) float64 {
 		v1 := v0 + step
 		f0, ok0 := f(v0)
@@ -1798,7 +1826,7 @@ func (c *seedContext) repairParaxial(opt *optimize.Optimizer, x []float64) {
 			return v0
 		}
 		r0, r1 := f0-target, f1-target
-		for k := 0; k < 4; k++ {
+		for k := 0; k < 6; k++ {
 			if math.Abs(r1) < tol {
 				break
 			}
@@ -1812,7 +1840,7 @@ func (c *seedContext) repairParaxial(opt *optimize.Optimizer, x []float64) {
 				break
 			}
 			v0, v1 = v1, v2
-			r0, r1 = r1, 0
+			r0 = r1
 			fv, ok := f(v1)
 			if !ok {
 				return v1
@@ -1823,61 +1851,49 @@ func (c *seedContext) repairParaxial(opt *optimize.Optimizer, x []float64) {
 	}
 
 	for outer := 0; outer < c.repairIters; outer++ {
-		// EFL: scale all curvatures.
-		setCurv(s)
+		x[curvIdx] = curv
 		x[c.repairGap] = g
-		efl0, _, ok := evaluate()
+		efl0, bfl0, ok := evaluate()
 		if !ok {
 			break
 		}
-		if math.Abs((efl0-c.repairEFL)/c.repairEFL) > 1e-4 {
-			s = secant(func(v float64) (float64, bool) {
-				setCurv(v)
+		if c.repairEFL != 0 && math.Abs((efl0-c.repairEFL)/c.repairEFL) > 1e-4 {
+			step := curv * 1e-3
+			if math.Abs(step) < 1e-6 {
+				step = 1e-4
+			}
+			curv = clampCurv(secant(func(v float64) (float64, bool) {
+				x[curvIdx] = clampCurv(v)
 				efl, _, ok := evaluate()
 				return efl, ok
-			}, s, s*1e-3, c.repairEFL, 1e-4*c.repairEFL)
-			if s < 0.1 {
-				s = 0.1
-			}
-			if s > 10 {
-				s = 10
+			}, curv, step, c.repairEFL, 1e-4*math.Abs(c.repairEFL)))
+			x[curvIdx] = curv
+			_, bfl0, ok = evaluate()
+			if !ok {
+				break
 			}
 		}
-		// BFD: move the airspace (for a minimum BFD, only when it is below
-		// the floor; a longer back focus is left to the sample).
-		setCurv(s)
+		// Place the image plane on the paraxial focus.
+		g = bfl0
+		if g < c.repairGapMin {
+			g = c.repairGapMin
+		}
+		if g > c.repairGapMax {
+			g = c.repairGapMax
+		}
 		x[c.repairGap] = g
-		_, bfl0, ok := evaluate()
+
+		efl1, bfl1, ok := evaluate()
 		if !ok {
 			break
 		}
-		needBFD := !(c.repairBFDMin && bfl0 >= c.repairBFL)
-		if needBFD && math.Abs(bfl0-c.repairBFL) > 1e-3 {
-			step := 1e-3 * (c.repairGapMax - c.repairGapMin)
-			if step <= 0 {
-				step = 1e-3
-			}
-			g = secant(func(v float64) (float64, bool) {
-				x[c.repairGap] = v
-				_, bfl, ok := evaluate()
-				return bfl, ok
-			}, g, step, c.repairBFL, 1e-3)
-			if g < c.repairGapMin {
-				g = c.repairGapMin
-			}
-			if g > c.repairGapMax {
-				g = c.repairGapMax
-			}
-		}
-		// Converged on both?
-		setCurv(s)
-		x[c.repairGap] = g
-		efl0, bfl0, ok = evaluate()
-		if ok && math.Abs((efl0-c.repairEFL)/c.repairEFL) < 1e-4 && math.Abs(bfl0-c.repairBFL) < 1e-3 {
+		eflOK := c.repairEFL == 0 || math.Abs((efl1-c.repairEFL)/c.repairEFL) < 1e-4
+		bfdOK := math.Abs(bfl1-g) < 1e-3
+		if eflOK && bfdOK {
 			break
 		}
 	}
-	setCurv(s)
+	x[curvIdx] = curv
 	x[c.repairGap] = g
 }
 

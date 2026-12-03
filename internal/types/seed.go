@@ -197,13 +197,20 @@ type SeedPolishConfig struct {
 
 // SeedParaxialRepairConfig solves a single-config lens's first-order targets
 // after the draw, so a prime lens is not rejected by random EFL/BFD misses.
+// It adjusts one curvature variable to hit the EFL target and sets the
+// gap_surface airspace thickness to the paraxial back focal distance so the
+// paraxial focus coincides with the image plane. Samples whose paraxial focus
+// would form in front of the image plane, or cannot be placed on the image
+// plane within the gap bounds, are rejected.
 type SeedParaxialRepairConfig struct {
 	// Enabled turns the repair on.
 	Enabled bool `yaml:"enabled,omitempty"`
-	// GapSurface is the surface whose thickness variable is adjusted for the
-	// back focal distance (required).
+	// GapSurface is the image-plane airspace whose thickness is set to the
+	// paraxial back focal distance. Its curvature variable, when present, is
+	// adjusted for the EFL target; otherwise the last active curvature
+	// variable is used. Required.
 	GapSurface int `yaml:"gap_surface,omitempty"`
-	// Iterations is the Newton budget (default 6).
+	// Iterations is the secant/Newton budget (default 3).
 	Iterations int `yaml:"iterations,omitempty"`
 }
 
