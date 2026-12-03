@@ -94,7 +94,7 @@ optimization:
     confirm: keep           # keep | drop
     device: {mode: auto, allow_software: false, adapter: ""}
     workers: 10
-    sweep: {chunks: 0, hours: 0, out: "", resume: true}
+    sweep: {chunks: 0, hours: 0, out: "", resume: true, chunk_start: 1}
     select: {n: 300, max_score: 0, confirm: keep}
     output: {save: "", log: "", cpuprofile: "", memprofile: ""}
 ```
@@ -320,7 +320,8 @@ rayweave seed sweep --chunks 200 --draws 500000 --keep 20 --out campaign \
 
 - Chunk `i` runs `seed run` with `scramble + i − 1` and writes `cN-sM.yaml`
   seeds, appends to `campaign.jsonl`, and keeps a single aggregate
-  `sweep_result.yaml` under `--out`.
+  `sweep_result.yaml` under `--out`. Here `i` is the **global** chunk number: a
+  run that starts at `chunk_start` numbers its chunks from there (see below).
 - `--resume` (default on) skips a chunk already recorded as a `chunk` event in
   `campaign.jsonl` (legacy `result-cN.yaml` files are also recognised), so
   extending a campaign from N to 2N chunks keeps the first N unchanged.
@@ -329,6 +330,35 @@ rayweave seed sweep --chunks 200 --draws 500000 --keep 20 --out campaign \
 - `--hours H` stops starting new chunks after the budget; `--chunks 0` means
   "until the budget".
 - Settings the flags do not name come from the document, as in `run`.
+- `--chunk-start N` (or `sweep.chunk_start`) is the first global chunk number of
+  the run; the digital shift is `scramble + N − 1`, so the chunk a given global
+  number names is always the same sample block. Chunks that already exist in
+  `--out` are still skipped by `--resume`.
+- `--append N` runs N chunks after the highest completed chunk recorded in
+  `--out` (read from `campaign.jsonl` — or the `--log FILE` given — or the legacy
+  `result-cN.yaml` files), and needs no `--chunks`. This extends a finished
+  campaign in place, and `sweep_result.yaml` keeps the union of the chunks it did
+  not run.
+- `--node-index` / `--node-count` shard a campaign: with `--chunks M` a node runs
+  the contiguous range `node-index*M+1 … (node-index+1)*M` (0-based; an explicit
+  `--chunk-start` wins). Each node writes its own `--out` directory, and
+  `select --dirs` aggregates them afterwards.
+
+**Non-overlap** rests entirely on disjoint global chunk ranges: chunk `i` always
+uses `scramble + i − 1`, so two runs sample the same points exactly when their
+global ranges overlap. Appending and sharding keep the ranges disjoint by
+construction; nothing else has to be coordinated.
+
+A distributed campaign — one directory per node, aggregated after the fact:
+
+```sh
+rayweave seed sweep --chunks 50 --chunk-start 1  --out campA < lens.yaml
+rayweave seed sweep --chunks 50 --chunk-start 51 --out campB < lens.yaml
+rayweave seed select --dirs campA --dirs campB --n 300 > handover.yaml
+```
+
+`--node-index` / `--node-count` is the same split without computing the start by
+hand (`--chunk-start` is only for unequal or resumed ranges).
 
 stderr and the log are JSONL events (`chunk`, `seed`, `sweep`). stdout is a summary:
 
@@ -359,6 +389,11 @@ rayweave seed select --dir campaign --n 300 --max-score 5000 \
   `result-cN.yaml`) in order, takes the kept candidates (their scores, element
   powers, wide gaps and patterns) and resolves each saved file against the
   campaign directory.
+- `--dirs DIR` (repeatable) aggregates several campaign directories in the order
+  given — the nodes of a sharded campaign. It overrides `--dir`. A directory
+  that cannot be read is skipped while another one can; the run fails only when
+  none can be read, and a seed file reached twice is counted once. The default
+  `--out` is `DIR/selected` of the first directory.
 - `--max-score` drops the seeds above the cap before the family round-robin.
 - The **global family pass** is the seed's own rule applied once: the power
   pattern (with the stop's `S`) groups the candidates and HDBSCAN splits each

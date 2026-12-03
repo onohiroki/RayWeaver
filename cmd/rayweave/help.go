@@ -1641,17 +1641,28 @@ Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digi
 single sweep_result.yaml under DIR. Stdout is a seed_sweep_result summary.
 SIGTERM stops after the chunk in flight; --resume (default true) skips chunks
 already recorded in campaign.jsonl (legacy result-cN.yaml is also recognised).
+--append N, --chunk-start N and --node-index/--node-count extend or shard a
+campaign: the global chunk number fixes the shift, so disjoint ranges never
+sample the same point twice.
 
   --chunks N             chunks to run (0 = until --hours)
   --hours H              wall-clock budget in hours (0 = no deadline)
   --out DIR              directory for the result, seed and log files (required)
   --resume true|false    skip a chunk already recorded (default true)
+  --chunk-start N        first global chunk number (default 1) and the digital
+                         shift it implies; for appending or sharding
+  --append N             run N additional chunks after the last completed chunk
+                         recorded in --out (no --chunks needed)
+  --node-index N         shard index (0-based) when splitting a campaign
+  --node-count N         number of shards; with --chunks M a node runs chunks
+                         node-index*M+1 .. (node-index+1)*M
   --draws N              draws per chunk (default: the document's)
   --keep N               seeds per chunk (default: the document's)
   --scramble N           first chunk's digital shift (default 1)
   --device MODE --workers N --verbose --log FILE --glass-dir DIR
 
 Usage: rayweave seed select --dir DIR [options]
+       rayweave seed select --dirs DIR --dirs DIR ... [options]
 
 Reads a sweep's campaign directory (sweep_result.yaml, campaign.jsonl, or legacy
 result-cN.yaml, plus the saved seeds), clusters every kept seed globally (the
@@ -1660,8 +1671,12 @@ stage consumes: the selected seed files and selection.csv under --out, and a
 handover document on stdout (the rank-1 prescription with a rigid physical stop,
 wide EPD = 8.75 constraint, rim_gap >= 0.2 constraints, no cam, and a
 seed_selection_result.seeds[] list that escape/pso read for multi-start).
+--dirs aggregates several campaign directories (a sharded campaign's nodes),
+in the order given.
 
-  --dir DIR              campaign directory (required)
+  --dir DIR              campaign directory (required unless --dirs is given)
+  --dirs DIR             campaign directory to aggregate; repeat the flag for
+                         several (overrides --dir)
   --out DIR              selected seeds and selection.csv (default DIR/selected)
   --n N                  starts to select (default 300)
   --max-score F          drop seeds above this score before the family

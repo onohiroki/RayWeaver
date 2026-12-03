@@ -291,6 +291,12 @@ type SeedSweepConfig struct {
 	Out string `yaml:"out,omitempty"`
 	// Resume skips a chunk whose result file is non-empty (default true).
 	Resume *bool `yaml:"resume,omitempty"`
+	// ChunkStart is the first global chunk number this run covers (default
+	// 1). A later run appends to a campaign by starting at the last completed
+	// chunk plus one, and a node of a sharded campaign starts at
+	// node_index*chunks + 1; either way the global number fixes the digital
+	// shift, so disjoint ranges never sample the same point twice.
+	ChunkStart int `yaml:"chunk_start,omitempty"`
 }
 
 // SeedSelectConfig configures `rayweave seed select`.

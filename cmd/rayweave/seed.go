@@ -251,7 +251,7 @@ var seedKeyTree = map[string]any{
 	},
 	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil},
 	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
-	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil},
+	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
 }
 
@@ -2768,6 +2768,9 @@ func validateSeedConfig(sc types.SeedConfig) error {
 		if sc.Sweep.Chunks < 0 {
 			return fmt.Errorf("optimization.seed.sweep.chunks must not be negative (got %d)", sc.Sweep.Chunks)
 		}
+		if sc.Sweep.ChunkStart < 0 {
+			return fmt.Errorf("optimization.seed.sweep.chunk_start must not be negative (got %d)", sc.Sweep.ChunkStart)
+		}
 	}
 	if sc.Workers < 0 {
 		return fmt.Errorf("optimization.seed.workers must not be negative (got %d)", sc.Workers)
@@ -2913,9 +2916,6 @@ func runSeedSweep(data []byte, args []string) {
 	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
 	}
-	out := opts.String("out")
-	chunks := opts.Int("chunks")
-	hours := opts.Float("hours")
 	resume := true
 	if opts.Set("resume") {
 		v, _, err := opts.BoolString("resume")
@@ -2929,17 +2929,89 @@ func runSeedSweep(data []byte, args []string) {
 	device := opts.String("device")
 	workers := opts.Int("workers")
 	verbose := opts.Bool("verbose")
+	appendN := opts.Int("append")
+	nodeIndex := opts.Int("node-index")
+	nodeCount := opts.Int("node-count")
+
+	// The settings the flags do not name come from the document, exactly as in
+	// `run`: a campaign document may carry chunks, hours, out and chunk_start.
+	input := parseYAML[types.Input](data)
+	opts.WriteBack(&input)
+	out := opts.String("out")
+	chunks := opts.Int("chunks")
+	hours := opts.Float("hours")
+	chunkStart := opts.Int("chunk-start")
+	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Sweep != nil {
+		sweep := input.Optimization.Seed.Sweep
+		if !opts.Set("out") {
+			out = sweep.Out
+		}
+		if !opts.Set("chunks") {
+			chunks = sweep.Chunks
+		}
+		if !opts.Set("hours") {
+			hours = sweep.Hours
+		}
+		if !opts.Set("chunk-start") {
+			chunkStart = sweep.ChunkStart
+		}
+	}
+	if appendN < 0 {
+		errExitf("Error: --append must not be negative (got %d)", appendN)
+	}
+	if nodeIndex < 0 || nodeCount < 0 {
+		errExitf("Error: --node-index and --node-count must not be negative (got %d/%d)", nodeIndex, nodeCount)
+	}
+	if nodeIndex > 0 && nodeCount == 0 {
+		errExitf("Error: --node-index needs --node-count (the number of shards)")
+	}
+	if nodeCount > 0 && nodeIndex >= nodeCount {
+		errExitf("Error: --node-index %d is outside --node-count %d", nodeIndex, nodeCount)
+	}
+	if nodeCount > 1 && !opts.Set("chunk-start") && chunks <= 0 {
+		errExitf("Error: --node-count needs --chunks N (the shard size) or --chunk-start N")
+	}
 	if out == "" {
 		errExitf("Error: seed sweep needs --out DIR")
 	}
+	logPath := opts.String("log")
+	if logPath == "" {
+		logPath = filepath.Join(out, "campaign.jsonl")
+	}
+	// The global chunk number is the campaign's identity of a chunk: it fixes
+	// the digital shift, the saved seed prefix and the log event, so two runs
+	// that cover disjoint ranges never sample the same point twice.
+	switch {
+	case appendN > 0:
+		// Appending continues the campaign --out already holds: the first new
+		// chunk follows the highest completed one, and the existing chunks are
+		// left untouched.
+		done := readSweepDoneJSONL(logPath)
+		if len(done) == 0 {
+			done = readSweepDoneLegacy(out)
+		}
+		last := 0
+		for n := range done {
+			if n > last {
+				last = n
+			}
+		}
+		chunkStart = last + 1
+		chunks = appendN
+	case nodeCount > 1 && !opts.Set("chunk-start") && chunks > 0:
+		// A shard owns a contiguous range of the campaign; the ranges are
+		// disjoint by construction, so no node repeats another's samples.
+		chunkStart = nodeIndex*chunks + 1
+	}
+	if chunkStart <= 0 {
+		chunkStart = 1
+	}
 	if chunks <= 0 && hours <= 0 {
-		errExitf("Error: seed sweep needs --chunks N or --hours H")
+		errExitf("Error: seed sweep needs --chunks N, --hours H or --append N")
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		errExitf("Error: %v", err)
 	}
-	input := parseYAML[types.Input](data)
-	opts.WriteBack(&input)
 	scramble := int64(1)
 	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Scramble != nil {
 		scramble = *input.Optimization.Seed.Scramble
@@ -2961,10 +3033,6 @@ func runSeedSweep(data []byte, args []string) {
 		deadline = time.Now().Add(time.Duration(hours * float64(time.Hour)))
 	}
 
-	logPath := opts.String("log")
-	if logPath == "" {
-		logPath = filepath.Join(out, "campaign.jsonl")
-	}
 	lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		errExitf("Error: %v", err)
@@ -2984,7 +3052,15 @@ func runSeedSweep(data []byte, args []string) {
 			doneChunks = readSweepDoneLegacy(out)
 		}
 	}
-	var allCandidates []types.SeedCandidate
+	// A resumed or appended run rewrites the campaign's aggregate, but the
+	// chunks it skips are not in this process's memory: the candidates they
+	// recorded are reloaded, or the aggregate would shrink to the chunks the
+	// last run executed and `select` would silently choose from that subset.
+	allCandidates := readSweepAggregateCandidates(out, logPath)
+	seenCandidates := make(map[string]bool, len(allCandidates))
+	for _, c := range allCandidates {
+		seenCandidates[c.File] = true
+	}
 
 	writeSweep := func() {
 		if !math.IsInf(best, 1) {
@@ -2998,24 +3074,28 @@ func runSeedSweep(data []byte, args []string) {
 	}
 
 	for i := 1; chunks <= 0 || i <= chunks; i++ {
+		// global is the chunk's number in the whole campaign, which is what
+		// fixes its digital shift and its saved filenames.
+		global := chunkStart + i - 1
 		if stopped.Load() {
-			emitLogEvent(map[string]any{"event": "sweep", "level": "info", "msg": fmt.Sprintf("stopping after chunk %d (signal)", i-1), "stopped_at_chunk": i - 1})
+			prev := global - 1
+			emitLogEvent(map[string]any{"event": "sweep", "level": "info", "msg": fmt.Sprintf("stopping after chunk %d (signal)", prev), "stopped_at_chunk": prev})
 			break
 		}
 		if !deadline.IsZero() && time.Now().After(deadline) {
 			break
 		}
-		if doneChunks[i] {
+		if doneChunks[global] {
 			sum.Skipped++
-			sum.Files = append(sum.Files, fmt.Sprintf("chunk-%d", i))
-			if st, ok := readSweepChunkStatsFromJSONL(logPath, i); ok {
+			sum.Files = append(sum.Files, fmt.Sprintf("chunk-%d", global))
+			if st, ok := readSweepChunkStatsFromJSONL(logPath, global); ok {
 				addSweepStats(&sum, st, &best)
 			}
 			continue
 		}
 		chunkArgs := []string{
-			"--scramble", strconv.FormatInt(scramble+int64(i-1), 10),
-			"--save", filepath.Join(out, fmt.Sprintf("c%d-s", i)),
+			"--scramble", strconv.FormatInt(scramble+int64(global-1), 10),
+			"--save", filepath.Join(out, fmt.Sprintf("c%d-s", global)),
 		}
 		if draws > 0 {
 			chunkArgs = append(chunkArgs, "--draws", strconv.Itoa(draws))
@@ -3035,11 +3115,11 @@ func runSeedSweep(data []byte, args []string) {
 		t0 := time.Now()
 		doc, err := seedChunkCapture(data, chunkArgs)
 		if err != nil {
-			emitLogEvent(map[string]any{"event": "chunk", "level": "error", "chunk": i, "msg": err.Error()})
-			errExitf("Error: chunk %d: %v", i, err)
+			emitLogEvent(map[string]any{"event": "chunk", "level": "error", "chunk": global, "msg": err.Error()})
+			errExitf("Error: chunk %d: %v", global, err)
 		}
 		sum.Chunks++
-		sum.Files = append(sum.Files, fmt.Sprintf("chunk-%d", i))
+		sum.Files = append(sum.Files, fmt.Sprintf("chunk-%d", global))
 		st := sweepChunkStats{}
 		if doc.SeedResult != nil {
 			r := doc.SeedResult
@@ -3049,21 +3129,27 @@ func runSeedSweep(data []byte, args []string) {
 					st.best = c.BestScore
 				}
 			}
-			// Keep lightweight candidates in the aggregate result.
+			// Keep lightweight candidates in the aggregate result. A chunk that
+			// is re-run (--resume false) names its files again, so a file
+			// already in the aggregate replaces nothing.
 			for _, c := range r.Candidates {
 				lc := c
 				lc.Variables = nil
+				if seenCandidates[lc.File] {
+					continue
+				}
+				seenCandidates[lc.File] = true
 				allCandidates = append(allCandidates, lc)
 			}
 			emitLogEvent(map[string]any{
-				"event": "chunk", "chunk": i, "scramble": scramble + int64(i-1),
+				"event": "chunk", "chunk": global, "scramble": scramble + int64(global-1),
 				"draws": st.sampled, "evaluated": r.Evaluated, "feasible": r.Feasible, "kept": r.Kept,
 				"funnel": r.Funnel, "rejected": r.Rejected,
 				"clusters": len(r.Clusters), "noise": r.Noise, "best_score": st.best,
 				"elapsed_ms": time.Since(t0).Milliseconds(),
 			})
 			for _, c := range r.Candidates {
-				emitLogEvent(map[string]any{"event": "seed", "chunk": i, "file": c.File, "score": c.Score, "pattern": c.PowerPattern, "element_powers": c.ElementPowers, "wide_gaps": c.WideGaps, "stop_surface": c.StopSurface, "cluster": c.Cluster, "sample_index": c.SampleIndex})
+				emitLogEvent(map[string]any{"event": "seed", "chunk": global, "file": c.File, "score": c.Score, "pattern": c.PowerPattern, "element_powers": c.ElementPowers, "wide_gaps": c.WideGaps, "stop_surface": c.StopSurface, "cluster": c.Cluster, "sample_index": c.SampleIndex})
 			}
 		}
 		addSweepStats(&sum, st, &best)
@@ -3181,6 +3267,53 @@ func readSweepDoneLegacy(out string) map[int]bool {
 		}
 	}
 	return done
+}
+
+// readSweepAggregateCandidates reloads the candidates a campaign already
+// recorded, so appending to it extends the aggregate instead of replacing it.
+// The aggregate document is preferred because it keeps every field; a campaign
+// whose aggregate was never written is rebuilt from the campaign log, whose
+// `file` is the path the chunk was saved with.
+func readSweepAggregateCandidates(out, logPath string) []types.SeedCandidate {
+	if data, err := os.ReadFile(filepath.Join(out, "sweep_result.yaml")); err == nil {
+		var doc types.Output
+		if yaml.Unmarshal(data, &doc) == nil && doc.SeedResult != nil && len(doc.SeedResult.Candidates) > 0 {
+			return doc.SeedResult.Candidates
+		}
+	}
+	f, err := os.Open(logPath)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var cands []types.SeedCandidate
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		var ev struct {
+			Event         string    `json:"event"`
+			File          string    `json:"file"`
+			Score         float64   `json:"score"`
+			Pattern       string    `json:"pattern"`
+			ElementPowers []float64 `json:"element_powers"`
+			WideGaps      []float64 `json:"wide_gaps"`
+			SampleIndex   int       `json:"sample_index"`
+		}
+		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Event != "seed" || ev.File == "" || seen[ev.File] {
+			continue
+		}
+		seen[ev.File] = true
+		cands = append(cands, types.SeedCandidate{
+			File:          ev.File,
+			Score:         ev.Score,
+			PowerPattern:  ev.Pattern,
+			ElementPowers: ev.ElementPowers,
+			WideGaps:      ev.WideGaps,
+			SampleIndex:   ev.SampleIndex,
+		})
+	}
+	return cands
 }
 
 // sweepChunkStats is one chunk's tally for the campaign summary.

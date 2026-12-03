@@ -174,6 +174,83 @@ func TestSeedSelectMaxScore(t *testing.T) {
 	}
 }
 
+// TestSeedSelectDirs aggregates two campaign directories, which is what a
+// sharded campaign needs: each node writes its own directory and the selection
+// is made once over both.
+func TestSeedSelectDirs(t *testing.T) {
+	data, err := os.ReadFile("testdata/seed_zoom_smoke.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := t.TempDir(), t.TempDir()
+	runSeedSweepForTest(t, string(data), "--chunks", "1", "--out", a)
+	runSeedSweepForTest(t, string(data), "--chunks", "1", "--chunk-start", "2", "--out", b)
+
+	candsA, err := readSeedCampaign(a)
+	if err != nil || len(candsA) == 0 {
+		t.Fatalf("campaign A: %d candidates, err %v", len(candsA), err)
+	}
+	candsB, err := readSeedCampaign(b)
+	if err != nil || len(candsB) == 0 {
+		t.Fatalf("campaign B: %d candidates, err %v", len(candsB), err)
+	}
+	merged, err := readSeedCampaigns([]string{a, b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(merged) != len(candsA)+len(candsB) {
+		t.Fatalf("merged %d candidates, want %d + %d", len(merged), len(candsA), len(candsB))
+	}
+	// The same directory twice is one campaign, not two.
+	if merged, err := readSeedCampaigns([]string{a, a}); err != nil || len(merged) != len(candsA) {
+		t.Fatalf("duplicate directory: %d candidates, err %v, want %d", len(merged), err, len(candsA))
+	}
+	// One readable directory is enough; all of them failing is an error.
+	if merged, err := readSeedCampaigns([]string{a, t.TempDir()}); err != nil || len(merged) != len(candsA) {
+		t.Fatalf("one bad directory: %d candidates, err %v", len(merged), err)
+	}
+	if _, err := readSeedCampaigns([]string{t.TempDir()}); err == nil {
+		t.Fatal("a directory that is not a campaign was accepted")
+	}
+
+	out := runSeedSelectForTest(t, "--dirs", a, "--dirs", b, "--n", "4")
+	sel := out.SeedSelection
+	if sel == nil || sel.Count == 0 {
+		t.Fatalf("no selection: %+v", sel)
+	}
+	for _, s := range sel.Seeds {
+		if _, err := os.Stat(filepath.Join(a, "selected", s.File)); err != nil {
+			t.Fatalf("start file %s is missing from the default out dir: %v", s.File, err)
+		}
+	}
+}
+
+// TestSeedCampaignFileResolution pins how a recorded seed path is found again:
+// a sweep with a relative --out records "campA/c1-s0.yaml", while the file sits
+// in the campaign directory the document belongs to.
+func TestSeedCampaignFileResolution(t *testing.T) {
+	root := t.TempDir()
+	camp := filepath.Join(root, "campA")
+	if err := os.MkdirAll(camp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(camp, "c1-s0.yaml")
+	if err := os.WriteFile(want, []byte("seed: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolveSeedCampaignFile(camp, filepath.Join("campA", "c1-s0.yaml"))
+	if err != nil || got != want {
+		t.Fatalf("resolved %q (err %v), want %q", got, err, want)
+	}
+	// An absolute path is taken as recorded.
+	if got, err := resolveSeedCampaignFile(camp, want); err != nil || got != want {
+		t.Fatalf("absolute %q (err %v), want %q", got, err, want)
+	}
+	if _, err := resolveSeedCampaignFile(camp, "missing.yaml"); err == nil {
+		t.Fatal("a missing seed file was accepted")
+	}
+}
+
 // TestSeedSelectionFeedsMultiStart closes the loop: the select handover parses
 // as a pipeline document, escape's reader finds its starts, and they map onto
 // the document's own variable vector.

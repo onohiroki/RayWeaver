@@ -196,6 +196,14 @@ var SeedSweep = Spec{Command: "seed-sweep", Flags: []Flag{
 	{Name: "resume", Kind: BoolString, Role: RoleSetting,
 		Apply: seedResumeBool,
 		Help:  "skip a chunk whose result file is non-empty (default true; true|false)"},
+	{Name: "chunk-start", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.sweep.chunk_start",
+		Help: "first global chunk number (default 1; for appending or sharding a campaign)"},
+	{Name: "append", Kind: Int, Role: RoleAction,
+		Help: "run N additional chunks after the last completed chunk in --out"},
+	{Name: "node-index", Kind: Int, Role: RoleAction,
+		Help: "shard index (0-based) when splitting a campaign across nodes"},
+	{Name: "node-count", Kind: Int, Role: RoleAction,
+		Help: "number of shards; with --chunks N a node starts at node-index*N+1"},
 	// The overrides: a campaign normally changes only the chunk count and the
 	// digital shift, but a short test run wants a smaller draw, and the device
 	// and worker count are per-machine.
@@ -235,6 +243,8 @@ func seedResumeBool(input *types.Input, o *Options) {
 var SeedSelect = Spec{Command: "seed-select", Flags: []Flag{
 	{Name: "dir", Kind: String, Role: RoleSelector,
 		Help: "campaign directory (result-cN.yaml and the saved seeds)"},
+	{Name: "dirs", Kind: StringList, Role: RoleSelector, Repeat: true,
+		Help: "campaign directories to aggregate (repeatable; overrides --dir)"},
 	{Name: "out", Kind: String, Role: RoleOutput,
 		Help: "directory for the selected seeds and selection.csv (default DIR/selected)"},
 	{Name: "n", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.select.n",
