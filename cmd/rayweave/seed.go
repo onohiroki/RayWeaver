@@ -37,6 +37,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/seed"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/stop"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -1621,6 +1622,7 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 		} else if pm != nil {
 			pupil = pm.For(cfg.ID)
 		}
+		surface.Precompute(surfaces)
 		results := chief.DetermineChiefRaysGridMode(
 			types.System{Surfaces: surfaces, StopSurface: stop}, []types.FieldDef{fields[outer]},
 			ctx.refSurface, beamRays, ctx.gc, ctx.pol, ctx.wavelength, false,
