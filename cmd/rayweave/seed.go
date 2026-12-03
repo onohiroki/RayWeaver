@@ -1377,6 +1377,21 @@ func runSeed(data []byte, args []string) {
 		}
 		kept, cpuReject = confirmKeptSeeds(ctx, kept, camOf, newOpt, newCam)
 	}
+	// The saved document carries a materialized stop and sized apertures, not the
+	// virtual pupil the pass scored. Re-judge the outermost field on exactly that
+	// geometry; a lens whose widest field cannot be traced after the save is not
+	// a start.
+	kept, savedReject := filterSavedSeeds(ctx, kept, camOf, factoryNoCam, factory)
+	if len(savedReject) > 0 {
+		if cpuReject == nil {
+			cpuReject = make(map[int]string, len(savedReject))
+		}
+		for index, reason := range savedReject {
+			if _, exists := cpuReject[index]; !exists {
+				cpuReject[index] = reason
+			}
+		}
+	}
 
 	// Report the families before the candidates so a reader can see which
 	// family each kept seed belongs to.
@@ -1548,6 +1563,85 @@ func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Score < out[j].Score })
 	return out, rejected
+}
+
+// filterSavedSeeds drops starts whose outermost field the document written to
+// disk cannot form. The pass evaluates a single-config sample with the virtual
+// pupil; the saved file has the materialized stop and the sized apertures, and
+// those can clip a field the pass never saw clip. Re-judging the outermost
+// field on the saved geometry is what keeps a bad handover out of the campaign.
+func filterSavedSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*solvedCam, newOpt, newOptCam func() *optimize.Optimizer) ([]seed.Candidate, map[int]string) {
+	out := cands[:0]
+	rejected := make(map[int]string)
+	for _, cand := range cands {
+		x := append([]float64(nil), cand.X...)
+		factory, cam := newOptCam, camOf[cand.Index]
+		if cam != nil || ctx.passFirst >= 0 {
+			factory = newOpt
+		}
+		if reason := savedSeedReject(ctx, factory(), x, cam); reason != "" {
+			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+				fmt.Fprintf(os.Stderr, "saved: dropped %s (sample %d)\n", reason, cand.Index)
+			}
+			rejected[cand.Index] = reason
+			continue
+		}
+		out = append(out, cand)
+	}
+	return out, rejected
+}
+
+// savedSeedReject rebuilds the geometry the save writes and judges its
+// outermost field with the same chief-ray gate the pass uses.
+func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam *solvedCam) string {
+	geo, _, stopID := ctx.candidateSurfaces(opt, x, cam)
+	apertures := opt.FinalApertures(x)
+	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
+	pm := ctx.pupilModelAt(x)
+	for ci := range ctx.configs {
+		cfg := &ctx.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			return "no_geometry:" + cfg.ID
+		}
+		if heights := beam[cfg.ID]; len(heights) > 0 {
+			applyBeamDiameters(surfaces, heights, stopID)
+		} else {
+			applyApertures(surfaces, apertures[cfg.ID])
+		}
+		fields := fieldDefsFromItems(cfg.Fields)
+		outer := seedOutermostField(fields)
+		if outer < 0 {
+			continue
+		}
+		stop := cfg.StopSurface
+		var pupil *types.PupilModelConfig
+		if stopID > 0 {
+			stop = stopID
+		} else if pm != nil {
+			pupil = pm.For(cfg.ID)
+		}
+		results := chief.DetermineChiefRaysGridMode(
+			types.System{Surfaces: surfaces, StopSurface: stop}, []types.FieldDef{fields[outer]},
+			ctx.refSurface, beamRays, ctx.gc, ctx.pol, ctx.wavelength, false,
+			ctx.gridType, nil, nil, nil, pupil, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+		)
+		if len(results) == 0 {
+			return fmt.Sprintf("chief:%s/%d", cfg.ID, outer)
+		}
+		r := results[0]
+		if g := ctx.gateOutermostChief(cfg.ID, outer, fields[outer], r.ImageHeight, r.ChiefRayReached, r.FieldSolution.Resolved); g.failed() {
+			return g.Reason
+		}
+		h := math.Hypot(r.ImageHeight.X, r.ImageHeight.Y)
+		if g := ctx.gateFieldImageHeight(cfg.ID, outer, fields[outer].ImageHeight, h, seedHeightTolerance); g.failed() {
+			return g.Reason
+		}
+		if r.SpotStats == nil {
+			return fmt.Sprintf("field_lost:%s/%d", cfg.ID, outer)
+		}
+	}
+	return ""
 }
 
 // seedEdgeVars finds the active thickness variable that controls each edge
@@ -2315,18 +2409,14 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 	applySeedPupil(input, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	apertures := opt.FinalApertures(x)
-	beam := map[int]float64(nil)
-	if ctx.passFirst >= 0 {
-		// One physical element has one clear aperture: a zoom's positions share
-		// the glass, so every position gets the largest beam any of them needs.
-		beam = sharedBeam(ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID)))
-	}
+	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	for i := range input.Configs {
-		if s, ok := geo[input.Configs[i].ID]; ok {
-			if ctx.passFirst < 0 {
-				applyApertures(s, apertures[input.Configs[i].ID])
+		id := input.Configs[i].ID
+		if s, ok := geo[id]; ok {
+			if heights := beam[id]; len(heights) > 0 {
+				applyBeamDiameters(s, heights, stopID)
 			} else {
-				applyBeamDiameters(s, beam, stopID)
+				applyApertures(s, apertures[id])
 			}
 			input.Configs[i].Surfaces = s
 		}
@@ -2356,16 +2446,14 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	applySeedPupil(&clone, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	apertures := opt.FinalApertures(x)
-	beam := map[int]float64(nil)
-	if ctx.passFirst >= 0 {
-		beam = sharedBeam(ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID)))
-	}
+	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	for i := range clone.Configs {
-		if s, ok := geo[clone.Configs[i].ID]; ok {
-			if ctx.passFirst < 0 {
-				applyApertures(s, apertures[clone.Configs[i].ID])
+		id := clone.Configs[i].ID
+		if s, ok := geo[id]; ok {
+			if heights := beam[id]; len(heights) > 0 {
+				applyBeamDiameters(s, heights, stopID)
 			} else {
-				applyBeamDiameters(s, beam, stopID)
+				applyApertures(s, apertures[id])
 			}
 			clone.Configs[i].Surfaces = s
 		}
