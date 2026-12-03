@@ -291,9 +291,10 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 				continue
 			}
 			idx := pupil.IndexByMaterial(engine, e.sys.Surfaces, ctx.wavelength)
+			outer := seedOutermostField(e.fields)
 			var chiefRays []types.ChiefRayResult
 			for fi := range e.fields {
-				spot, cr, why, ok := seedFanField(engine, e.sys, e.fields[fi], e.cfg.ID, e.pupil, ctx, idx)
+				spot, cr, why, ok := seedFanField(engine, e.sys, e.fields[fi], e.cfg.ID, e.pupil, ctx, idx, fi == outer)
 				if !ok {
 					return seedSampleResult{stage: 2, reason: fmt.Sprintf("fan:%s/%d:%s", e.cfg.ID, fi, why), violation: 5}
 				}
@@ -333,6 +334,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			// the cascade descends on that distance.
 			badRatio, badField := 1.0, -1
 			fieldScore, fieldMax := 0.0, 0.0
+			outer := seedOutermostField(e.fields)
 			for fi, r := range results {
 				if r.PrescribedTotal == 0 {
 					return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
@@ -354,15 +356,25 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 						}
 						return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 					}
+					if fi == outer {
+						if g := ctx.gateOutermostChief(e.cfg.ID, fi, e.fields[fi], r.ImageHeight, r.ChiefRayReached, r.FieldSolution.Resolved); g.failed() {
+							if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+								errOut("seed-debug: cpu outermost %s/%d reached=%v resolved=%v image=(%.3f,%.3f)", e.cfg.ID, fi, r.ChiefRayReached, r.FieldSolution.Resolved, r.ImageHeight.X, r.ImageHeight.Y)
+							}
+							return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+						}
+					}
 				}
 				if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && ratio < 1 {
 					errOut("seed-debug: %s field %d traced %d/%d", e.cfg.ID, fi, r.PrescribedTraced, r.PrescribedTotal)
 				}
 				if r.SpotStats == nil {
-					// No image point at all: the field was lost, so the sample
-					// cannot image it. Rejecting it is the CPU counterpart of the
-					// device's zero-surviving rejection; scoring the empty grid as
-					// zero would rank the worst samples best.
+					// A field with no image point was lost. The outermost one is a
+					// hard rejection: a start that cannot form the document's widest
+					// field is not a candidate the later stages can use.
+					if fi == outer {
+						return seedSampleResult{stage: 2, reason: fmt.Sprintf("field_lost:%s/%d", e.cfg.ID, fi), violation: 5}
+					}
 					continue
 				}
 				spot := r.SpotStats.RMS_R

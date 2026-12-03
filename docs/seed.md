@@ -133,7 +133,13 @@ this section, so the check is local to the command rather than a global
    image plane's Z; the stop the pass gates is the stop the save writes.
 4. **Gates** — `gates.*`: EFL (per config), entrance-pupil diameter, throughput,
    total track, airspace bounds, glass edge, back focal distance (per config),
-   and the real-ray gate (`gates.ray_configs` restricts it).
+   and the real-ray gate (`gates.ray_configs` restricts it). The outermost field
+   (largest declared image height, else finite-conjugate height, else field
+   angle) is judged again after its chief grid: its chief ray must reach the
+   reference surface, an `image_height` field must resolve to the declared
+   height, and the chief must land on the declared side of the axis. A reversed
+   image (`height_flip:<config>/<field>`) or a lost chief (`chief:<config>/<field>`)
+   is rejected before the save.
 5. **Score** — the pupil-grid spot RMS (or the 3-ray fan with
    `score.mode: fan`).
 

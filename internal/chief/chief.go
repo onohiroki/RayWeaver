@@ -43,15 +43,19 @@ type FieldSolution struct {
 }
 
 type Result struct {
-	FieldAngle    float64
-	FieldHeight   float64
-	FieldDir      types.Vec3
-	ChiefRay      types.Ray
-	ImageHeight   types.Vec3
-	EntrancePupil *types.Pupil
-	ExitPupil     *types.Pupil
-	GridPoints    []types.GridPoint
-	SpotStats     *types.SpotStats
+	FieldAngle  float64
+	FieldHeight float64
+	FieldDir    types.Vec3
+	ChiefRay    types.Ray
+	// ChiefRayReached reports whether the chief ray itself reached the
+	// reference surface. A grid can keep some marginal rays while the chief is
+	// blocked; a field whose chief does not arrive is not the declared field.
+	ChiefRayReached bool
+	ImageHeight     types.Vec3
+	EntrancePupil   *types.Pupil
+	ExitPupil       *types.Pupil
+	GridPoints      []types.GridPoint
+	SpotStats       *types.SpotStats
 	// PrescribedTotal/PrescribedTraced count the full-aperture (prescribed)
 	// pupil grid: every launched ray and those that reached the reference
 	// surface. SpotStats may be measured on a reduced effective-pupil grid
@@ -2410,11 +2414,13 @@ func buildResult(
 	}
 
 	// Trace chief ray for actual image height
+	chiefReached := false
 	if tr := engine.TraceRay(chiefRay, system.Surfaces, false); tr.Error == "" {
 		for _, sr := range tr.Surfaces {
 			if sr.SurfaceID == refSurfaceID {
 				cx = sr.Position.X
 				cy = sr.Position.Y
+				chiefReached = true
 			}
 		}
 	}
@@ -2424,10 +2430,11 @@ func buildResult(
 		sg = grid
 	}
 	res := Result{
-		ImageHeight:   types.Vec3{X: cx, Y: cy},
-		EntrancePupil: &types.Pupil{Radius: apertureRadius},
-		ChiefRay:      chiefRay,
-		GridPoints:    grid,
+		ChiefRayReached: chiefReached,
+		ImageHeight:     types.Vec3{X: cx, Y: cy},
+		EntrancePupil:   &types.Pupil{Radius: apertureRadius},
+		ChiefRay:        chiefRay,
+		GridPoints:      grid,
 	}
 	// The prescribed-pupil survival: the full grid, never the reduced one the
 	// spot statistics may use. Counted here so every caller reports the same

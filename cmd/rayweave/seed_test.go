@@ -470,6 +470,61 @@ func TestGateGeometry(t *testing.T) {
 	}
 }
 
+// TestSeedOutermostField pins which field defines the widest angle: image
+// height first, then finite-conjugate height, then angle.
+func TestSeedOutermostField(t *testing.T) {
+	cases := []struct {
+		name   string
+		fields []types.FieldDef
+		want   int
+	}{
+		{"image height", []types.FieldDef{{ImageHeight: 15}, {ImageHeight: 21.633}}, 1},
+		{"negative image height", []types.FieldDef{{ImageHeight: 15}, {ImageHeight: -22}}, 1},
+		{"angle", []types.FieldDef{{Angle: 0}, {Angle: 4}, {Angle: -2}}, 1},
+		{"finite height", []types.FieldDef{{Height: 2}, {Height: -3}}, 1},
+		{"axis only", []types.FieldDef{{Angle: 0}, {}}, -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := seedOutermostField(tc.fields); got != tc.want {
+				t.Fatalf("outermost = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestGateOutermostChief pins the rejection of a chief ray that misses the
+// image plane and of an image that forms on the wrong side of the axis.
+func TestGateOutermostChief(t *testing.T) {
+	c := &seedContext{}
+	field := types.FieldDef{ImageHeight: 21.633}
+	if g := c.gateOutermostChief("main", 2, field, types.Vec3{Y: 21.6}, true, true); g.failed() {
+		t.Fatalf("a formed field was rejected: %+v", g)
+	}
+	g := c.gateOutermostChief("main", 2, field, types.Vec3{Y: -21.6}, true, true)
+	if g.Reason != "height_flip:main/2" || g.Violation <= 1 {
+		t.Fatalf("reversed field = %+v, want a height_flip above the boundary", g)
+	}
+	if g := c.gateOutermostChief("main", 2, field, types.Vec3{Y: 21.6}, false, true); g.Reason != "chief:main/2" {
+		t.Fatalf("missed chief = %+v, want chief:main/2", g)
+	}
+	if g := c.gateOutermostChief("main", 2, field, types.Vec3{Y: 21.6}, true, false); g.Reason != "chief:main/2" {
+		t.Fatalf("unresolved field = %+v, want chief:main/2", g)
+	}
+	// A negative declared height is not a reversal when it lands negative,
+	// and a field aimed along -y is not one when it lands there.
+	if g := c.gateOutermostChief("main", 2, types.FieldDef{ImageHeight: -21.633}, types.Vec3{Y: -21.6}, true, true); g.failed() {
+		t.Fatalf("negative declared height was called a flip: %+v", g)
+	}
+	if g := c.gateOutermostChief("main", 2, types.FieldDef{ImageHeight: 21.633, Direction: []float64{0, -1}}, types.Vec3{Y: -21.6}, true, true); g.failed() {
+		t.Fatalf("field aimed at -y was called a flip: %+v", g)
+	}
+	// An angle field has no image-height sign; only its chief reach is judged.
+	if g := c.gateOutermostChief("main", 1, types.FieldDef{Angle: 4}, types.Vec3{Y: -5}, true, true); g.failed() {
+		t.Fatalf("angle field was judged on image-height sign: %+v", g)
+	}
+}
+
 // TestGateParaxial pins the shared first-order gate and the relative-tolerance
 // arithmetic the cascade ranks on.
 func TestGateParaxial(t *testing.T) {

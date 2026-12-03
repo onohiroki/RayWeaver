@@ -33,6 +33,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/ray"
+	"github.com/hiroki/rayweaver/internal/raymath"
 	"github.com/hiroki/rayweaver/internal/seed"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/stop"
@@ -1913,7 +1914,7 @@ func stopDiameter(surfaces []types.Surface, id int) float64 {
 // pupil, 0.5 = the half-diameter field). ok is false when any of the three rays
 // fails to reach the reference surface: a fan needs all three points, and a
 // clipped marginal is a rejected sample rather than a two-point "spot".
-func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, configID string, pupilModel *types.PupilModelConfig, ctx *seedContext, idx map[types.Material]float64) (float64, types.ChiefRayResult, string, bool) {
+func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, configID string, pupilModel *types.PupilModelConfig, ctx *seedContext, idx map[types.Material]float64, outermost bool) (float64, types.ChiefRayResult, string, bool) {
 	results := chief.DetermineChiefRaysGridMode(
 		sys, []types.FieldDef{field}, ctx.refSurface, seedFanRays, ctx.gc, ctx.pol, ctx.wavelength,
 		false, ctx.gridType, nil, nil, nil, pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
@@ -1940,6 +1941,15 @@ func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, co
 				fmt.Fprintf(os.Stderr, "fan: field h want %.3f got %.3f angle %.3f\n", field.ImageHeight, h, r.FieldAngle)
 			}
 			return 0, cr, "height", false
+		}
+		if outermost {
+			if !r.ChiefRayReached || !r.FieldSolution.Resolved {
+				return 0, cr, "chief", false
+			}
+			dx, dy := raymath.FieldAzimuth(field.Direction)
+			if r.ImageHeight.X*dx+r.ImageHeight.Y*dy <= 0 {
+				return 0, cr, "height_flip", false
+			}
 		}
 	}
 	if r.EntrancePupil == nil || len(r.ChiefRay.Path) == 0 {

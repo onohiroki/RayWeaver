@@ -68,6 +68,9 @@ type gpuScreenCfg struct {
 	// spheres or flats, and a grid score (the fan stays on the CPU).
 	scorable bool
 	fields   []gpuScreenField
+	// outermost is the field that defines the widest angle, or -1 when every
+	// field is on axis.
+	outermost int
 }
 
 // gpuScreenField is one field as the device traces it.
@@ -155,6 +158,7 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 		}
 		sc.rayGate = rayGated
 		sc.scorable = sc.rayGate && sc.virtual && sc.pupilR > 0 && seedTraceable(cfg.Surfaces)
+		sc.outermost = seedOutermostField(fields)
 		for fi, f := range fields {
 			if v := f.Vignetting; v != nil && (1-v.CompressionX <= 0 || 1-v.CompressionY <= 0) {
 				// An empty vignetting ellipse has no pupil to trace; the CPU
@@ -571,6 +575,20 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					}
 					reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 					continue
+				}
+				if fi == c.outermost {
+					// The kernel reports the chief ray's signed height (-1 when no
+					// grid ray reached the plane). Judge the same outermost field
+					// the CPU will judge, so the device never hands a reversed or
+					// chief-less field to the save path.
+					image := types.Vec3{Y: r.ImageHeight}
+					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ImageHeight != -1, true); g.failed() && g.Violation > s.margin {
+						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+							errOut("seed-debug: outermost %s/%d image=%.3f surviving=%d/%d", c.id, fi, r.ImageHeight, r.Surviving, r.Total)
+						}
+						reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
+						continue
+					}
 				}
 				if r.Surviving == 0 {
 					// No image point: the field is lost. Keep tracing the other

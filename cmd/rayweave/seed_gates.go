@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/hiroki/rayweaver/internal/constraint"
+	"github.com/hiroki/rayweaver/internal/raymath"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -215,6 +216,62 @@ func (c *seedContext) gateFieldImageHeight(cfgID string, field int, declared, ac
 		if g.Violation < 1 {
 			g.Violation = 1
 		}
+	}
+	return g
+}
+
+// seedOutermostField returns the index of the field that defines the widest
+// angle: the largest declared image height, else the largest finite-conjugate
+// height, else the largest field angle. -1 means every field is on axis.
+func seedOutermostField(fields []types.FieldDef) int {
+	measures := []func(types.FieldDef) float64{
+		func(f types.FieldDef) float64 { return math.Abs(f.ImageHeight) },
+		func(f types.FieldDef) float64 { return math.Abs(f.Height) },
+		func(f types.FieldDef) float64 { return math.Abs(f.Angle) },
+	}
+	for _, measure := range measures {
+		best, index := 0.0, -1
+		for i := range fields {
+			if v := measure(fields[i]); v > best {
+				best, index = v, i
+			}
+		}
+		if index >= 0 {
+			return index
+		}
+	}
+	return -1
+}
+
+// gateOutermostChief rejects a sample whose outermost field cannot be formed:
+// the chief ray must reach the reference surface, an image-height field must
+// resolve to the declared height, and the chief must land on the declared side
+// of the axis. A positive image_height that lands at a negative height is a
+// reversed image, not the field the document asks for. Only the outermost
+// field is judged here, so an inner field's small vignetting does not veto a
+// layout the document's widest field still forms.
+func (c *seedContext) gateOutermostChief(cfgID string, field int, fd types.FieldDef, image types.Vec3, reached, resolved bool) seedGate {
+	g := seedGate{Stage: 2}
+	if !reached {
+		g.Reason, g.Violation = fmt.Sprintf("chief:%s/%d", cfgID, field), 5
+		return g
+	}
+	if math.Abs(fd.ImageHeight) <= 1e-12 {
+		return g
+	}
+	if !resolved {
+		g.Reason, g.Violation = fmt.Sprintf("chief:%s/%d", cfgID, field), 5
+		return g
+	}
+	dx, dy := raymath.FieldAzimuth(fd.Direction)
+	sign := 1.0
+	if fd.ImageHeight < 0 {
+		sign = -1
+	}
+	dot := (image.X*dx + image.Y*dy) * sign
+	if dot <= 0 {
+		g.Reason = fmt.Sprintf("height_flip:%s/%d", cfgID, field)
+		g.Violation = 1 + math.Abs(dot)/math.Max(math.Hypot(image.X, image.Y), 1e-12)
 	}
 	return g
 }
