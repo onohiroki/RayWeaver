@@ -24,7 +24,7 @@ rayweave pso extract --index N < pso-output.yaml
 | `--glass-dir DIR` | AGF glass catalog directory |
 | `--verbose` | print PSO progress to stderr as compact JSONL |
 | `--log FILE` | write the full JSONL progress stream to FILE |
-| `--save FILE` | save every discovered local minimum to FILE0.yaml, FILE1.yaml, ... |
+| `--save FILE` | save every discovered local minimum to FILE0.yaml, FILE1.yaml, ... (or `.svg` files with an embedded document and marginal rays; see [escape.md](escape.md#saving-minima)) |
 | `--power-solve` | insert the power-preserving glass phase between each PSO and clean DLS |
 | `--power-solve-surfaces A,B,...` | surface IDs for the power-preserving solve |
 | `--glass-variables` | auto-generate nd/vd variables for every refractive element |
