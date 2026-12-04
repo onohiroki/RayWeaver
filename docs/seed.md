@@ -174,8 +174,10 @@ already the next stage's input:
   config is rejected (`stop:<config>` / `stop_fit:<config>`). The `rim_gap`
   constraint measures the element clearance across the stop (see
   [merit-and-constraints.md](merit-and-constraints.md)).
-- **One clear aperture per element**, marked `auto_aperture`, the largest beam
-  any position needs.
+- **Sized clear apertures.** Every `auto_aperture` surface (the elements and
+  the air gaps between them) is set from the saved beam envelope, not only grown
+  from the template; fixed rims and the materialized stop keep their declared
+  diameters.
 
 ## Families: the element-power pattern
 
@@ -474,6 +476,14 @@ A sample's clear apertures are *measured* from its own beam, not required to be
 present in the document: the seed's job is to find a form, and a form whose
 aperture would need to grow is still a valid start. The output writes one
 `auto_aperture` per element, the largest beam any position needs.
+
+The saved diameters are assigned from the beam the *saved* document carries, not
+only grown from the template. When a virtual entrance pupil is materialized as a
+real stop, the envelope is measured on the stopped geometry (fixed stop, every
+field, a 256-ray grid) and every `auto_aperture` surface is set to twice the
+envelope plus the seed clearance (20% + 1 mm, capped by `max_diameter`). Fixed
+surfaces (the stop and `auto_aperture: false` rims) are left alone, and a
+materialized seed whose beam cannot be measured is rejected as `beam:<config>`.
 
 ## Performance
 

@@ -11,6 +11,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -734,6 +735,11 @@ func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int, 
 		if len(surfaces) == 0 {
 			continue
 		}
+		// The saved geometry is a fresh build: materializeStop inserted a
+		// surface and moved the frame, so the cached transforms must be
+		// rebuilt before the envelope traces (a stale GlobalToLocal would
+		// measure the beam at the wrong place and size the wrong aperture).
+		surface.Precompute(surfaces)
 		stop := cfg.StopSurface
 		if stopID > 0 {
 			stop = stopID
@@ -757,29 +763,31 @@ func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int, 
 	return out
 }
 
-// applyBeamDiameters sets every surface's clear diameter to the measured beam
-// plus a clearance. The air surfaces are sized too: an element is drawn
-// between its two surfaces, and a surface left at zero makes the renderer fall
-// back to the largest semi-diameter in the system. The clearance is larger than
-// the 0.2 mm a `chief --clear-aperture` pass adds: the envelope is sampled on a
-// finite grid, and the saved document's own grid must not clip it.
+// applyBeamDiameters sets every auto_aperture surface's clear diameter to the
+// measured beam plus a clearance. The air surfaces are sized too: an element is
+// drawn between its two surfaces, and a surface left at zero makes the renderer
+// fall back to the largest semi-diameter in the system. The clearance is larger
+// than the 0.2 mm a `chief --clear-aperture` pass adds: the envelope is sampled
+// on a finite grid, and the saved document's own grid must not clip it.
 //
-// A surface sized here is marked `auto_aperture`: the diameter is derived from
-// the beam, not a mechanical aperture the designer chose, so a later
-// `chief --clear-aperture` may re-size it and the seed's own grid ignores it.
+// The diameter is assigned, not only grown: the neutral template starts at
+// 100 mm, far wider than the beam, and a grow-only rule left that placeholder
+// in the saved document. Fixed surfaces (the stop, auto_aperture:false rims)
+// are left to the designer; a MaxDiameter cap still applies.
 func applyBeamDiameters(surfaces []types.Surface, heights map[int]float64, stopID int) {
 	for i := range surfaces {
-		if surfaces[i].ID == stopID {
+		if !surfaces[i].AutoAperture || surfaces[i].ID == stopID {
 			continue
 		}
 		h, ok := heights[surfaces[i].ID]
-		if !ok {
+		if !ok || h <= 0 {
 			continue
 		}
-		if d := 2 * (1.2*h + 1.0); d > surfaces[i].Diameter {
-			surfaces[i].Diameter = d
-			surfaces[i].AutoAperture = true
+		d := 2 * (1.2*h + 1.0)
+		if surfaces[i].MaxDiameter > 0 && d > surfaces[i].MaxDiameter {
+			d = surfaces[i].MaxDiameter
 		}
+		surfaces[i].Diameter = d
 	}
 }
 

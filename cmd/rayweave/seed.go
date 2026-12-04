@@ -1596,7 +1596,13 @@ func filterSavedSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 // outermost field with the same chief-ray gate the pass uses.
 func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam *solvedCam) string {
 	geo, _, stopID := ctx.candidateSurfaces(opt, x, cam)
-	apertures := opt.FinalApertures(x)
+	// FinalApertures describes the sampled virtual pupil, not the materialized
+	// stop. A saved stop is sized from the beam measured on that stop; only a
+	// document without a physical stop still uses the optimizer's own sizing.
+	var apertures map[string]map[int]float64
+	if stopID <= 0 {
+		apertures = opt.FinalApertures(x)
+	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	pm := ctx.pupilModelAt(x)
 	for ci := range ctx.configs {
@@ -1605,10 +1611,8 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 		if len(surfaces) == 0 {
 			return "no_geometry:" + cfg.ID
 		}
-		if heights := beam[cfg.ID]; len(heights) > 0 {
-			applyBeamDiameters(surfaces, heights, stopID)
-		} else {
-			applyApertures(surfaces, apertures[cfg.ID])
+		if !applySavedApertures(surfaces, beam[cfg.ID], apertures[cfg.ID], stopID) {
+			return "beam:" + cfg.ID
 		}
 		fields := fieldDefsFromItems(cfg.Fields)
 		outer := seedOutermostField(fields)
@@ -1644,6 +1648,23 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 		}
 	}
 	return ""
+}
+
+// applySavedApertures writes one config's saved clear diameters. A materialized
+// stop changes the delivered beam, so the diameters come from the envelope
+// measured on the saved geometry; without one the optimizer's virtual-pupil
+// sizing still applies. A materialized stop with no measurable beam is a failed
+// handover: the document cannot describe the bundle it would save.
+func applySavedApertures(surfaces []types.Surface, heights map[int]float64, apertures map[int]float64, stopID int) bool {
+	if len(heights) > 0 {
+		applyBeamDiameters(surfaces, heights, stopID)
+		return true
+	}
+	if stopID > 0 {
+		return false
+	}
+	applyApertures(surfaces, apertures)
+	return true
 }
 
 // seedEdgeVars finds the active thickness variable that controls each edge
@@ -2410,16 +2431,18 @@ func sharedBeam(beam map[string]map[int]float64) map[int]float64 {
 func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
 	applySeedPupil(input, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
-	apertures := opt.FinalApertures(x)
+	var apertures map[string]map[int]float64
+	if stopID <= 0 {
+		apertures = opt.FinalApertures(x)
+	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	for i := range input.Configs {
 		id := input.Configs[i].ID
 		if s, ok := geo[id]; ok {
-			if heights := beam[id]; len(heights) > 0 {
-				applyBeamDiameters(s, heights, stopID)
-			} else {
-				applyApertures(s, apertures[id])
-			}
+			// filterSavedSeeds already rejected a materialized stop with no
+			// measurable beam; if one ever reaches here, keep the surfaces
+			// unchanged rather than fall back to the virtual-pupil sizing.
+			applySavedApertures(s, beam[id], apertures[id], stopID)
 			input.Configs[i].Surfaces = s
 		}
 	}
@@ -2447,16 +2470,18 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	}
 	applySeedPupil(&clone, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
-	apertures := opt.FinalApertures(x)
+	var apertures map[string]map[int]float64
+	if stopID <= 0 {
+		apertures = opt.FinalApertures(x)
+	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	for i := range clone.Configs {
 		id := clone.Configs[i].ID
 		if s, ok := geo[id]; ok {
-			if heights := beam[id]; len(heights) > 0 {
-				applyBeamDiameters(s, heights, stopID)
-			} else {
-				applyApertures(s, apertures[id])
-			}
+			// filterSavedSeeds already rejected a materialized stop with no
+			// measurable beam; if one ever reaches here, keep the surfaces
+			// unchanged rather than fall back to the virtual-pupil sizing.
+			applySavedApertures(s, beam[id], apertures[id], stopID)
 			clone.Configs[i].Surfaces = s
 		}
 	}
