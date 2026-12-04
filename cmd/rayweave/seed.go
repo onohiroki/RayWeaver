@@ -1604,6 +1604,10 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 		apertures = opt.FinalApertures(x)
 	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
+	shared := beam[ctx.wideConfig]
+	if len(shared) == 0 {
+		shared = sharedBeam(beam)
+	}
 	pm := ctx.pupilModelAt(x)
 	for ci := range ctx.configs {
 		cfg := &ctx.configs[ci]
@@ -1611,7 +1615,7 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 		if len(surfaces) == 0 {
 			return "no_geometry:" + cfg.ID
 		}
-		if !applySavedApertures(surfaces, beam[cfg.ID], apertures[cfg.ID], stopID) {
+		if !applySavedApertures(surfaces, shared, apertures[cfg.ID], stopID) {
 			return "beam:" + cfg.ID
 		}
 		fields := fieldDefsFromItems(cfg.Fields)
@@ -2436,13 +2440,19 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 		apertures = opt.FinalApertures(x)
 	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
+	// A zoom shares one piece of glass: size every config from the wide
+	// position's beam so no surface gets a per-config diameter.
+	shared := beam[ctx.wideConfig]
+	if len(shared) == 0 {
+		shared = sharedBeam(beam)
+	}
 	for i := range input.Configs {
 		id := input.Configs[i].ID
 		if s, ok := geo[id]; ok {
 			// filterSavedSeeds already rejected a materialized stop with no
 			// measurable beam; if one ever reaches here, keep the surfaces
 			// unchanged rather than fall back to the virtual-pupil sizing.
-			applySavedApertures(s, beam[id], apertures[id], stopID)
+			applySavedApertures(s, shared, apertures[id], stopID)
 			input.Configs[i].Surfaces = s
 		}
 	}
@@ -2475,13 +2485,17 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		apertures = opt.FinalApertures(x)
 	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
+	shared := beam[ctx.wideConfig]
+	if len(shared) == 0 {
+		shared = sharedBeam(beam)
+	}
 	for i := range clone.Configs {
 		id := clone.Configs[i].ID
 		if s, ok := geo[id]; ok {
 			// filterSavedSeeds already rejected a materialized stop with no
 			// measurable beam; if one ever reaches here, keep the surfaces
 			// unchanged rather than fall back to the virtual-pupil sizing.
-			applySavedApertures(s, beam[id], apertures[id], stopID)
+			applySavedApertures(s, shared, apertures[id], stopID)
 			clone.Configs[i].Surfaces = s
 		}
 	}
