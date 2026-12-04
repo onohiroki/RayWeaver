@@ -8,9 +8,16 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/hiroki/rayweaver/internal/chief"
+	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/escape"
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
+	"github.com/hiroki/rayweaver/internal/ray"
+	"github.com/hiroki/rayweaver/internal/render"
+	"github.com/hiroki/rayweaver/internal/spectral"
+	"github.com/hiroki/rayweaver/internal/surface"
+	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -28,27 +35,39 @@ type escapeFileSaver struct {
 	mu             sync.Mutex
 	stem           string
 	ext            string
+	format         string // "yaml" or "svg"
 	build          func(escape.Point) types.Input
+	gc             *glass.Catalog
 	progress       *escape.Progress
 	keepInfeasible bool
 	err            error
 }
 
-// newEscapeFileSaver creates a saver writing to base0.yaml, base1.yaml, ...
-func newEscapeFileSaver(base string, build func(escape.Point) types.Input, progress *escape.Progress, keepInfeasible bool) *escapeFileSaver {
+// newEscapeFileSaver creates a saver writing to base0.<ext>, base1.<ext>, ...
+// The format is inferred from the base extension (.svg => SVG, otherwise YAML).
+func newEscapeFileSaver(base string, build func(escape.Point) types.Input, gc *glass.Catalog, progress *escape.Progress, keepInfeasible bool) *escapeFileSaver {
 	stem, ext := splitSaveBase(base)
-	return &escapeFileSaver{stem: stem, ext: ext, build: build, progress: progress, keepInfeasible: keepInfeasible}
+	return &escapeFileSaver{stem: stem, ext: ext, format: saveFormat(ext), build: build, gc: gc, progress: progress, keepInfeasible: keepInfeasible}
 }
 
 // splitSaveBase separates a user-supplied base name into its stem and
-// extension. A trailing .yaml/.yml suffix is kept as the extension; otherwise
-// ".yaml" is used ("result" -> ("result", ".yaml")).
+// extension. A trailing .yaml/.yml/.svg suffix is kept as the extension;
+// otherwise ".yaml" is used ("result" -> ("result", ".yaml")).
 func splitSaveBase(base string) (string, string) {
 	ext := filepath.Ext(base)
-	if strings.EqualFold(ext, ".yaml") || strings.EqualFold(ext, ".yml") {
+	switch strings.ToLower(ext) {
+	case ".yaml", ".yml", ".svg":
 		return strings.TrimSuffix(base, ext), ext
+	default:
+		return base, ".yaml"
 	}
-	return base, ".yaml"
+}
+
+func saveFormat(ext string) string {
+	if strings.EqualFold(ext, ".svg") {
+		return "svg"
+	}
+	return "yaml"
 }
 
 // record implements escape.RecordHandler. The store invokes it while holding
@@ -70,10 +89,24 @@ func (s *escapeFileSaver) record(idx int, p escape.Point, isNew bool, version in
 		Status:        types.GlobalMinimumStatus(statusString(p.Status)),
 		InvalidReason: types.InvalidReason(reasonString(p.InvalidReason)),
 	}
-	data, err := yaml.Marshal(input)
+	docYAML, err := yaml.Marshal(input)
 	if err != nil {
 		s.err = fmt.Errorf("escape: marshal minimum %d: %w", idx, err)
 		return
+	}
+	data := docYAML
+	if s.format == "svg" {
+		data, err = renderMinimumSVG(input, docYAML, s.gc)
+		if err != nil {
+			// Rendering failure should not lose the minimum: fall back to a
+			// plain cross-section SVG with the document still embedded.
+			errOut("Warning: escape save minimum %d: SVG render failed (%v); saving cross-section without rays", idx, err)
+			data, err = renderMinimumSVGPlain(input, docYAML)
+			if err != nil {
+				s.err = fmt.Errorf("escape: render minimum %d: %w", idx, err)
+				return
+			}
+		}
 	}
 	current := fmt.Sprintf("%s%d%s", s.stem, idx, s.ext)
 	if !isNew && version > 0 {
@@ -393,4 +426,230 @@ func savedBackFocusType(opt *types.OptimizationConfig) string {
 		return opt.BackFocusSolve.Type
 	}
 	return "paraxial"
+}
+
+// renderMinimumSVG renders a materialized minimum as an SVG with marginal rays.
+// The embedded document is docYAML (the same YAML that --save would write).
+// If chief/trace fails for a config, that config is drawn without rays and a
+// warning is emitted; the save itself still succeeds.
+func renderMinimumSVG(input types.Input, docYAML []byte, gc *glass.Catalog) ([]byte, error) {
+	panels, err := buildMinimumPanels(input, gc, true)
+	if err != nil {
+		return nil, err
+	}
+	return encodeMinimumSVG(panels, docYAML)
+}
+
+// renderMinimumSVGPlain renders a materialized minimum as a cross-section SVG
+// with no rays. It is the fallback when ray generation fails.
+func renderMinimumSVGPlain(input types.Input, docYAML []byte) ([]byte, error) {
+	panels, err := buildMinimumPanels(input, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	return encodeMinimumSVG(panels, docYAML)
+}
+
+func encodeMinimumSVG(panels []render.Panel, docYAML []byte) ([]byte, error) {
+	if len(panels) == 0 {
+		return nil, fmt.Errorf("no configs to render")
+	}
+	meta := svgmeta.PlotMeta{
+		SchemaVersion:   1,
+		RayweaveVersion: Version,
+		Attrs: map[string]string{
+			"lens-width":   "1.5",
+			"ray-width":    "1.5",
+			"scale":        "0",
+			"right-margin": "20",
+			"fan-rays":     "11",
+			"invalid-rays": "hide",
+		},
+	}
+	if Version == "" {
+		meta.RayweaveVersion = "dev"
+	}
+	var svg string
+	if len(panels) == 1 {
+		svg = render.LensSVG(panels[0].Config, docYAML, nil, meta, true)
+	} else {
+		svg = render.MultiLensSVG(panels, docYAML, nil, meta, true)
+	}
+	return []byte(svg), nil
+}
+
+func buildMinimumPanels(input types.Input, gc *glass.Catalog, withRays bool) ([]render.Panel, error) {
+	if len(input.Configs) == 0 {
+		return nil, fmt.Errorf("no configs")
+	}
+	pol := types.NewCircularJones(true)
+	if input.Rays != nil {
+		pol = input.Rays.Polarization
+	}
+	stopSurfaceID := 0
+	if input.Chief != nil {
+		stopSurfaceID = input.Chief.StopSurface
+	}
+	refSurface := chiefRefSurface(input)
+
+	panels := make([]render.Panel, 0, len(input.Configs))
+	for i := range input.Configs {
+		cfg := input.Configs[i]
+		surfaces := append([]types.Surface(nil), cfg.Surfaces...)
+		surface.Precompute(surfaces)
+
+		renderCfg := render.Config{
+			Surfaces:       surfaces,
+			GlassMap:       buildMinimumGlassMap(input, surfaces),
+			LensWidth:      1.5,
+			RayWidth:       1.5,
+			ScaleOverride:  0,
+			RightMarginPct: 20,
+			MaxFanRays:     11,
+			InvalidRays:    render.InvalidRayHide,
+			StopSurfaceID:  stopSurfaceID,
+		}
+
+		if withRays && gc != nil && input.Chief != nil {
+			chiefRays, rays, err := solveChiefMarginalForSave(input, cfg, surfaces, gc, pol)
+			if err != nil {
+				errOut("Warning: escape save: config %q: chief/marginal rays unavailable (%v); drawing cross-section without rays", configLabel(input.Configs, i), err)
+			} else {
+				renderCfg.ChiefRays = chiefRays
+				rayList := gatherTraceRays(rays, chiefRays, pol)
+				if len(rayList) > 0 {
+					engine := ray.NewEngine(gc, nil)
+					renderCfg.Results = traceRayList(rayList, surfaces, engine, false, false, false, pol, configLabel(input.Configs, i))
+				}
+			}
+		}
+
+		panels = append(panels, render.Panel{
+			Config:      renderCfg,
+			ImagePlaneZ: referenceSurfaceZ(surfaces, refSurface),
+		})
+	}
+	return panels, nil
+}
+
+func buildMinimumGlassMap(input types.Input, surfaces []types.Surface) map[string]render.GlassInfo {
+	out := types.Output{Input: input}
+	if out.GlassCatalog == nil && input.GlassCatalog != nil {
+		out.GlassCatalog = input.GlassCatalog
+	}
+	return buildGlassMap(out, surfaces)
+}
+
+// solveChiefMarginalForSave computes chief rays and marginal rays for one
+// config of a materialized minimum. It does not resize apertures.
+func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []types.Surface, gc *glass.Catalog, pol types.JonesVector) ([]types.ChiefRayResult, *types.RayInput, error) {
+	if input.Chief == nil {
+		return nil, nil, fmt.Errorf("no chief section")
+	}
+	chiefIn := *input.Chief
+	wavelength := chiefIn.ReferenceWavelength
+	if wavelength <= 0 {
+		wavelength = types.DefaultWavelength
+	}
+
+	fields := fieldDefsFromItems(cfg.Fields)
+	if len(fields) == 0 {
+		fields = resolveConfigFieldDefs(input, nil)
+	}
+	if len(fields) == 0 {
+		return nil, nil, fmt.Errorf("no fields")
+	}
+
+	samples := spectral.DesignSamples(cfg.Wavelengths)
+	if !strings.EqualFold(chiefIn.WavelengthSet, spectral.ModeDesign) {
+		switch {
+		case strings.EqualFold(chiefIn.WavelengthSet, spectral.ModeSpectral):
+			list, err := spectral.SpectralSamples(input.Spectrum, 0)
+			if err == nil {
+				samples = list
+			}
+		case strings.EqualFold(chiefIn.WavelengthSet, spectral.ModeCustom):
+			list, err := spectral.CustomSamples(chiefIn.Wavelengths)
+			if err == nil {
+				samples = list
+			}
+		default:
+			if len(samples) == 0 {
+				samples = spectral.DesignSamples(cfg.Wavelengths)
+			}
+		}
+	}
+	if len(samples) == 0 {
+		samples = []types.WavelengthSample{{Value: wavelength, Weight: 1, RawWeight: 1}}
+	}
+
+	configWavelengths := make([]float64, len(samples))
+	for i, s := range samples {
+		configWavelengths[i] = s.Value
+	}
+
+	sys := input.System
+	sys.Surfaces = surfaces
+	sys.StopSurface = chiefIn.StopSurface
+
+	results := chief.DetermineChiefRaysGridMode(
+		sys,
+		fields,
+		chiefIn.ReferenceSurface,
+		chiefIn.NumRays,
+		gc,
+		pol,
+		wavelength,
+		false,
+		chiefIn.GridType,
+		chiefIn.PassThrough,
+		nil,
+		configWavelengths,
+		chiefIn.PupilModel,
+		chiefIn.NumRings, chiefIn.NumSpokes,
+		chiefIn.ChiefRayDefinition,
+	)
+	if err := chiefResolutionError(results); err != nil {
+		return nil, nil, err
+	}
+
+	chiefRays := make([]types.ChiefRayResult, len(results))
+	for i, res := range results {
+		white, lateral := chief.SummarizeWavelengths(res.Wavelengths, samples, wavelength)
+		chiefRays[i] = types.ChiefRayResult{
+			WhiteSpotStats:      white,
+			LateralColor:        lateral,
+			FieldAngle:          res.FieldAngle,
+			ChiefRay:            res.ChiefRay,
+			ImageHeight:         res.ImageHeight,
+			EntrancePupil:       res.EntrancePupil,
+			SpotStats:           res.SpotStats,
+			PrescribedTotal:     res.PrescribedTotal,
+			PrescribedTraced:    res.PrescribedTraced,
+			RayFan:              res.RayFan,
+			Wavelengths:         res.Wavelengths,
+			PupilProbe:          res.ProbeOK,
+			PupilProbeZ:         res.ProbeZ,
+			EffectiveVignetting: res.EffectiveVignetting,
+		}
+	}
+
+	engine := ray.NewEngine(gc, nil)
+	marginal := make([]types.Ray, 0)
+	for fi, r := range results {
+		path := dls.BuildPath(surfaces)
+		marginal = append(marginal, chief.MarginalRays(fi, r, chiefIn.StopSurface, surfaces, engine, wavelength, path, pol)...)
+	}
+	if len(marginal) == 0 {
+		return chiefRays, &types.RayInput{Polarization: pol}, nil
+	}
+	return chiefRays, &types.RayInput{Polarization: pol, Rays: marginal}, nil
+}
+
+func chiefResolutionError(results []chief.Result) error {
+	msgs := chief.FieldResolutionWarnings("", results)
+	if len(msgs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s", msgs[0])
 }

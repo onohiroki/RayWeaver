@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -65,20 +66,24 @@ func (c Config) resolveAsphereStrokeNRGBA(s types.Surface) (color.NRGBA, bool) {
 }
 
 // LensSVG renders a single configuration on the fixed one-diagram canvas.
-func LensSVG(cfg Config) string {
+// When embed is true, the source YAML and plot metadata are embedded in an SVG
+// <metadata> block so the document can be recovered from the SVG.
+func LensSVG(cfg Config, source []byte, comments []string, meta svgmeta.PlotMeta, embed bool) string {
 	sc := buildScene(cfg)
-	return svgPanels([]scene{sc}, []viewport{singleViewport(sc)})
+	return svgPanels([]scene{sc}, []viewport{singleViewport(sc)}, source, comments, meta, embed)
 }
 
 // MultiLensSVG renders several configurations in one drawing: one shared
 // scale, every image plane on a common canvas column, and the panels stacked
 // vertically so they never overlap.
-func MultiLensSVG(panels []Panel) string {
+// When embed is true, the source YAML and plot metadata are embedded in an SVG
+// <metadata> block so the document can be recovered from the SVG.
+func MultiLensSVG(panels []Panel, source []byte, comments []string, meta svgmeta.PlotMeta, embed bool) string {
 	scenes, vps := multiViewports(panels)
-	return svgPanels(scenes, vps)
+	return svgPanels(scenes, vps, source, comments, meta, embed)
 }
 
-func svgPanels(scenes []scene, vps []viewport) string {
+func svgPanels(scenes []scene, vps []viewport, source []byte, comments []string, meta svgmeta.PlotMeta, embed bool) string {
 	if len(scenes) == 0 {
 		return ""
 	}
@@ -89,6 +94,17 @@ func svgPanels(scenes []scene, vps []viewport) string {
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>`)
 	b.WriteString(fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">`,
 		vp.w, vp.h, vp.w, vp.h))
+
+	if embed {
+		metaBlock, err := svgmeta.EncodeMeta(source, comments, meta)
+		if err == nil {
+			b.WriteString(metaBlock)
+		} else {
+			// Embedding failure should not break rendering; the caller reports
+			// nothing here, but the SVG is still valid without metadata.
+			b.WriteString("\n<!-- rayweave: document embedding failed -->")
+		}
+	}
 
 	writeSVGDefs(&b, vp.scale, scenes[0].cfg)
 

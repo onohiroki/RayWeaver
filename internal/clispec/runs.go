@@ -31,7 +31,7 @@ func runCommonFlags() []Flag {
 func escapeOnlyFlags() []Flag {
 	return []Flag{
 		{Name: "save", Kind: String, Role: RoleOutput,
-			Help: "save each discovered local minimum to FILE0.yaml, FILE1.yaml, ..."},
+			Help: "save each discovered local minimum to FILE0.yaml, FILE1.yaml, ... (or FILE0.svg, ... with embedded document when FILE ends with .svg)"},
 		{Name: "keep-infeasible", Kind: Bool, Role: RoleSetting,
 			Help: "include infeasible basins in stdout YAML (default: discard)"},
 		{Name: "stream", Kind: BoolString, Role: RoleSetting,

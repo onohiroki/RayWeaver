@@ -28,6 +28,7 @@ rayweave plot [-o file.svg|.png] [flags] < input.yaml
 | `--glass-dir DIR` | AGF glass catalog directory (resolves material colours; written back into `glass_catalog.directory`) |
 | `--element-color "1=#ff0000,3=#00ff00"` | element fill colors by 1-based index (repeatable; hex, rgb(), or CSS named colors) |
 | `--asphere-color "#ff0000"` / `--asphere-color "3=#ff0000,7=#0000ff"` | aspheric **surface edge** colors (the sag curve line, not the element fill): single color for all aspheres, or per-surface-ID map (repeatable) |
+| `--embed-document` | boolean toggle (default: on when SVG is written to stdout, off when `-o` writes a file). Embeds the input document in the SVG `<metadata>` block (see below). For file output, pass `--embed-document` explicitly. Ignored for PNG output. |
 
 ## Input
 
@@ -161,6 +162,40 @@ chief rays written by `chief --marginal-rays`) and `chief_rays[].ray_fan` fan
 rays. A marginal ray that misses the stop is hidden like an invalid fan ray
 instead of being drawn across the aperture. The older flag spellings
 `--show-invalid-ray-fan` / `--clip-invalid-ray-fan` are kept as aliases.
+
+## Embedded document (SVG)
+
+When embedding is active (stdout SVG by default, or `-o file.svg --embed-document`),
+the SVG carries the input document inside a `<metadata>` block:
+
+- `<rw:document format="yaml" style="flow" role="input" ...>` — the input YAML
+  converted to YAML flow style (indentation-independent). Comments are removed
+  from the payload and stored separately.
+- `<rw:comments>` — comment bodies in document order (without `#`), one per
+  `<rw:comment>`. Comment positions are not preserved.
+- `<rw:plot .../>` — the plot settings used to render the SVG (informational).
+
+The `sha256` attribute is the SHA-256 of the (sanitized) payload; a mismatch is
+reported as a warning on input but does not prevent reading.
+
+RayWeaver reads an SVG with an embedded document automatically (except
+`import`, which expects a foreign lens format):
+
+```sh
+cat lens.yaml | rayweave chief | rayweave trace | rayweave plot > diagram.svg
+rayweave paraxial < diagram.svg        # auto-detected
+rayweave plot < diagram.svg > out.svg  # re-renders; comments are preserved
+```
+
+Notes:
+
+- SVG optimisers such as svgo remove `<metadata>` by default (`removeMetadata`).
+  Disable that plugin if you want to keep the embedded document.
+- The embedded document may contain file paths (e.g. `glass_catalog.directory`)
+  and `notes`; treat the SVG like the source document when sharing it.
+- CRLF line endings are normalized by XML parsers; the hash covers the decoded
+  payload.
+- PNG output cannot carry the embedded document.
 
 ## Examples
 

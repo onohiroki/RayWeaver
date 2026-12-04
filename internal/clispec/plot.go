@@ -32,4 +32,6 @@ var Plot = Spec{Command: "plot", Flags: []Flag{
 		Help: "draw rays that carry an error code in full (traced results and fan rays)"},
 	{Name: "clip-invalid-rays", Kind: Bool, Alias: "clip-invalid-ray-fan", Role: RoleOutput,
 		Help: "draw error-coded rays only up to the first erroring surface"},
+	{Name: "embed-document", Kind: Bool, Role: RoleOutput,
+		Help: "embed the input document in SVG output (default: off for -o, always on for stdout SVG)"},
 }}

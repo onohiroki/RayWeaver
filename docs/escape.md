@@ -27,7 +27,7 @@ rayweave escape extract --index N < escape-output.yaml
 | `--clean-dls BOOL` | run the clean DLS that closes each cycle: `true` (default) or `false` (see [Switching the clean DLS off](#switching-the-clean-dls-off)) |
 | `--verbose` | print escape progress to stderr as **compact** JSONL (keys follow the fixed order `cycle`, `e`, `t`, `event`, `merit`, `worker`, `index`, `kind`, `dls_status`, `phase`, `distance_threshold`, `h`, `h_mult`, `w`, `w_mult`, `max_cycles`, `max_seconds`, `workers`, `explored`, `recorded`, `best_merit`, `cycles`, `explorations`, `minima`, `min_status`, `invalid_reason`, `file`, `infeasible_basins`, `infeasible`, `message`; floats are 6-significant-figure exponent notation, `e` is elapsed since run start as `HH:MM`, `t` is wall-clock `HH:MM:SS`; `status`, `signal`, `timed_out`, `interrupted` and the retirement `reason` are omitted — `status`/`timed_out`/`interrupted` are conveyed by the `cycle`/`timeout`/`interrupt`/`interrupted` events themselves. The minimum classification (`min_status`, `invalid_reason`), the `--save` file name (`file`) and the infeasible-basin list are kept, so `list global` recovers the basins and the file names from a `--verbose` capture too. While a stream is active the optimizer's and the glass package's non-fatal warnings are routed into it as `warn` events carrying `message`, instead of the tagged plain-text lines they would otherwise write to stderr next to the JSONL — so a captured `--verbose` stream stays pure JSON Lines and `list global`, `jq` and `query --jsonl` can all read it) |
 | `--log FILE` | write the **full** JSONL progress stream to `FILE` (same fields as before — full-precision floats, RFC3339 `time`, `elapsed` seconds, `status`/`signal`/`timed_out`/`interrupted` included — with keys in the same fixed order followed by the remaining keys alphabetically) |
-| `--save FILE` | save every discovered local minimum to `FILE0.yaml`, `FILE1.yaml`, … (see [Saving minima](#saving-minima)) |
+| `--save FILE` | save every discovered local minimum to `FILE0.yaml`, `FILE1.yaml`, … (or `FILE0.svg`, … when `FILE` ends with `.svg`; see [Saving minima](#saving-minima)) |
 | `--power-solve` | insert the power-preserving glass phase between each escape and clean DLS: locks every variable except the glass dispersions, emphasises the config's chromatic merit terms (scaled by `power_solve.color_scale`), keeps a cheap geometric guardrail, and holds the element powers fixed |
 | `--power-solve-surfaces A,B,…` | surface IDs whose curvature is recomputed to hold the containing element's thin-lens power (with `--power-solve`) |
 | `--glass-variables` | auto-generate nd/vd variables for every refractive element (the merit is left unchanged) |
@@ -410,17 +410,23 @@ DLS solve holds one pupil across its base point and Jacobian columns by design;
 a point read back after the solve is re-settled before it is measured.)
 
 `--save FILE` writes each discovered local minimum to a clean,
-pipeline-compatible lens YAML (the full `Input` with that minimum's surfaces
+pipeline-compatible lens document (the full `Input` with that minimum's surfaces
 applied, ready for `chief`/`trace`/`plot` or a re-optimisation):
 
 - `FILE0.yaml`, `FILE1.yaml`, … in **discovery order**, matching the 0-based
   `index` of the JSONL `minimum` events (a trailing `.yaml`/`.yml` on `FILE` is
-  treated as the extension).
-- When a minimum is improved, the current `FILE N.yaml` is renamed to
-  `FILE N.<version>.yaml` (the old, worse version is kept) and the better point
-  is written to `FILE N.yaml`. The version files are the improvement history:
+  treated as the extension). If `FILE` ends with `.svg`, the files are
+  `FILE0.svg`, `FILE1.svg`, …: each is an SVG cross-section with the same
+  document embedded in `<metadata>` (so it can be read back by RayWeaver like a
+  normal document). For SVG saves RayWeaver also traces marginal rays
+  (`--marginal-rays` equivalent) in-process so the diagram shows rays; if
+  chief/trace fails for a minimum, it saves a cross-section without rays and
+  prints a warning (the save itself does not fail).
+- When a minimum is improved, the current `FILE N.<ext>` is renamed to
+  `FILE N.<version>.<ext>` (the old, worse version is kept) and the better point
+  is written to `FILE N.<ext>`. The version files are the improvement history:
   how many appear depends on how often the run improved that minimum before it
-  ended, so the set varies between runs even though the unsuffixed `FILE N.yaml`
+  ended, so the set varies between runs even though the unsuffixed `FILE N.<ext>`
   carries the final, deterministic value.
 - Writes are atomic (temp file + fsync + rename), so a killed process never
   leaves a partial file. The per-minimum file name is also recorded in

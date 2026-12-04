@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -236,6 +237,19 @@ func main() {
 		data = nil
 	}
 
+	var svgComments []string
+	if len(data) > 0 && subcommand != "import" && svgmeta.LooksLikeXML(data) {
+		doc, err := svgmeta.Extract(data)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		if w := doc.HashWarning(); w != "" {
+			errOut("Warning: %s", w)
+		}
+		data = doc.YAML
+		svgComments = doc.Comments
+	}
+
 	switch subcommand {
 	case "chief":
 		runChief(data)
@@ -248,7 +262,7 @@ func main() {
 	case "tmm":
 		runTMM(data)
 	case "plot":
-		runPlot(data)
+		runPlot(data, svgComments)
 	case "vignette":
 		runVignette(data)
 	case "optimize":

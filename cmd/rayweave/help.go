@@ -254,6 +254,7 @@ Options:
   --fan-rays 11                max fan rays drawn per field (0 = hide fan rays)
   --show-invalid-rays          draw rays with error codes in full (boolean)
   --clip-invalid-rays          draw error-coded rays up to first error (boolean)
+  --embed-document             embed input document in SVG metadata (default: on for stdout SVG, off for -o)
   --glass-dir DIR              AGF glass catalog directory
   --element-color "1=#ff0000"  element fill colors by 1-based index (repeatable;
 	1 = first glass element; ignored if index out of range)
@@ -487,11 +488,14 @@ Options:
                    adaptive_damping, mode_change) plus enriched cycle diagnostics
                    (iterations, before/after merit, escape count, nearest distance,
                    failures). Combines with --verbose/--log for full visibility.
-  --save FILE      save each discovered local minimum to FILE0.yaml, FILE1.yaml,
-                   ... (discovery order). When a minimum is improved, the
-                   current FILE N.yaml is renamed to FILE N.<version>.yaml and
-                   the better point is written as FILE N.yaml. Writes are
-                   atomic, so a killed process never loses already-found minima.
+  --save FILE      save each discovered local minimum to FILE0.yaml, FILE1.yaml, ...
+                   (discovery order). If FILE ends with .svg, save FILE0.svg, ...
+                   as SVG with the embedded document (marginal rays traced;
+                   falls back to a cross-section with a warning if rays cannot
+                   be traced). When a minimum is improved, the current file is
+                   renamed to FILE N.<version>.<ext> and the better point is
+                   written as FILE N.<ext>. Writes are atomic, so a killed process
+                   never loses already-found minima.
   --keep-infeasible include infeasible basins in stdout YAML and --save files
                    (default: feasible minima only)
   --mem-limit VALUE  cap the Go heap: 2GiB, 2048MiB, 2048 (MB) or -1
@@ -613,6 +617,7 @@ Options:
   --verbose        print PSO progress to stderr as compact JSONL
   --log FILE       write the full JSONL progress stream to FILE
   --save FILE      save each discovered local minimum to FILE0.yaml, FILE1.yaml, ...
+                   (use .svg extension for SVG with embedded document + marginal rays)
   --keep-infeasible include infeasible basins in stdout YAML (default: discard)
   --mem-limit VALUE  cap the Go heap: 2GiB, 2048MiB, 2048 (MB) or -1
                    (unlimited); default optimization.mem_limit_mb

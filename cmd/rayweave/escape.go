@@ -677,7 +677,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	if saveBase != "" {
 		saver = newEscapeFileSaver(saveBase, func(p escape.Point) types.Input {
 			return materializeSingleInput(input, surfaces, variables, p.X, gc, finalAperturesAt(factory, p.X)["config1"])
-		}, progress, keepInfeasible)
+		}, gc, progress, keepInfeasible)
 		onRecord = saver.record
 	}
 
@@ -819,7 +819,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 	if saveBase != "" {
 		saver = newEscapeFileSaver(saveBase, func(p escape.Point) types.Input {
 			return materializeMultiInput(input, input.Optimization, p.X, gc, finalAperturesAt(factory, p.X))
-		}, progress, keepInfeasible)
+		}, gc, progress, keepInfeasible)
 		onRecord = saver.record
 	}
 

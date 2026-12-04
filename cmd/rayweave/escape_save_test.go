@@ -23,6 +23,8 @@ func TestSplitSaveBase(t *testing.T) {
 		{in: "result.yml", stem: "result", ext: ".yml"},
 		{in: "out/YAML", stem: "out/YAML", ext: ".yaml"},
 		{in: "dir/result.YAML", stem: "dir/result", ext: ".YAML"},
+		{in: "result.svg", stem: "result", ext: ".svg"},
+		{in: "dir/min.SVG", stem: "dir/min", ext: ".SVG"},
 	}
 	for _, c := range cases {
 		stem, ext := splitSaveBase(c.in)
@@ -46,7 +48,7 @@ func TestEscapeFileSaverVersioning(t *testing.T) {
 			}},
 		}
 	}
-	s := newEscapeFileSaver(base, build, nil, true)
+	s := newEscapeFileSaver(base, build, nil, nil, true)
 
 	s.record(0, escape.Point{X: []float64{1.0}, Merit: 5.0}, true, 0)
 	cur := base + "0.yaml"

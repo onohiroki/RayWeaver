@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -63,8 +64,8 @@ func svgSize(t *testing.T, svg string) (int, int) {
 func TestMultiPanelOfOneIsTheSingleDiagram(t *testing.T) {
 	single := Config{Surfaces: panelSurfaces(20, 10)}
 
-	gotSVG := MultiLensSVG([]Panel{{Config: Config{Surfaces: panelSurfaces(20, 10)}, ImagePlaneZ: planeZ(20)}})
-	if wantSVG := LensSVG(single); gotSVG != wantSVG {
+	gotSVG := MultiLensSVG([]Panel{{Config: Config{Surfaces: panelSurfaces(20, 10)}, ImagePlaneZ: planeZ(20)}}, nil, nil, svgmeta.PlotMeta{}, false)
+	if wantSVG := LensSVG(single, nil, nil, svgmeta.PlotMeta{}, false); gotSVG != wantSVG {
 		t.Errorf("MultiLensSVG of one panel differs from LensSVG (%d vs %d bytes)", len(gotSVG), len(wantSVG))
 	}
 
@@ -86,7 +87,7 @@ func TestMultiPanelOfOneIsTheSingleDiagram(t *testing.T) {
 // overlapping.
 func TestMultiPanelLayout(t *testing.T) {
 	panels := twoPanels()
-	svg := MultiLensSVG(panels)
+	svg := MultiLensSVG(panels, nil, nil, svgmeta.PlotMeta{}, false)
 
 	if w, _ := svgSize(t, svg); w != int(canvasW) {
 		t.Errorf("width = %d, want %.0f", w, canvasW)
@@ -187,7 +188,7 @@ func TestMultiConfigCanvasGrows(t *testing.T) {
 			ImagePlaneZ: planeZ(airGap),
 		})
 	}
-	svg := MultiLensSVG(panels)
+	svg := MultiLensSVG(panels, nil, nil, svgmeta.PlotMeta{}, false)
 	if _, h := svgSize(t, svg); h <= int(canvasH) {
 		t.Errorf("height = %d, want more than %.0f for 5 panels", h, canvasH)
 	}

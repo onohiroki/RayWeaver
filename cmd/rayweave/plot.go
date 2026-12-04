@@ -13,6 +13,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/render"
 	"github.com/hiroki/rayweaver/internal/surface"
+	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -20,7 +21,7 @@ import (
 // no config selection is given. An explicit --configs list is drawn as given.
 const defaultMultiConfigLimit = 5
 
-func runPlot(data []byte) {
+func runPlot(data []byte, svgComments []string) {
 	output := parseYAML[types.Output](data)
 
 	// Handle --help before flag parsing (Go's flag treats --help specially)
@@ -45,6 +46,7 @@ Options:
   --fan-rays 11                max fan rays drawn per field (0 = hide fan rays)
   --show-invalid-rays          draw rays with error codes in full (boolean)
   --clip-invalid-rays          draw error-coded rays up to first error (boolean)
+  --embed-document             embed input document in SVG metadata (default: on for stdout SVG, off for -o)
   --glass-dir DIR              AGF glass catalog directory
   --element-color "1=#ff0000"  element fill colors by 1-based index (repeatable;
 	1 = first glass element; ignored if index out of range)
@@ -314,7 +316,64 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 		errExitf("Error marshaling output YAML: %v", err)
 	}
 
-	if opts.String("output") != "" && strings.HasSuffix(strings.ToLower(opts.String("output")), ".png") {
+	outPath := opts.String("output")
+	isPNG := outPath != "" && strings.HasSuffix(strings.ToLower(outPath), ".png")
+	isStdoutSVG := outPath == ""
+
+	embed := isStdoutSVG
+	if !isStdoutSVG && !isPNG {
+		embed = opts.Bool("embed-document")
+	}
+	if isPNG && opts.Given("embed-document") && opts.Bool("embed-document") {
+		errOut("Warning: --embed-document ignored: PNG cannot carry the embedded document")
+	}
+
+	meta := svgmeta.PlotMeta{}
+	if embed && !isPNG {
+		createdAt := ""
+		if output.Metadata != nil {
+			createdAt = output.Metadata.CreatedAt
+		}
+		meta = svgmeta.PlotMeta{
+			SchemaVersion:   1,
+			CreatedAt:       createdAt,
+			RayweaveVersion: Version,
+			Attrs:           map[string]string{},
+		}
+		if Version == "" {
+			meta.RayweaveVersion = "dev"
+		}
+		if opts.String("config") != "" {
+			meta.Attrs["config"] = opts.String("config")
+		}
+		if opts.Bool("multi-config") {
+			meta.Attrs["multi-config"] = "true"
+		}
+		if opts.Set("configs") {
+			meta.Attrs["configs"] = opts.String("configs")
+		}
+		meta.Attrs["lens-width"] = fmt.Sprintf("%v", opts.Float("lens-width"))
+		meta.Attrs["ray-width"] = fmt.Sprintf("%v", opts.Float("ray-width"))
+		meta.Attrs["scale"] = fmt.Sprintf("%v", opts.Float("scale"))
+		meta.Attrs["right-margin"] = fmt.Sprintf("%v", opts.Float("right-margin"))
+		meta.Attrs["fan-rays"] = fmt.Sprintf("%d", opts.Int("fan-rays"))
+		switch invalidRays {
+		case render.InvalidRayClip:
+			meta.Attrs["invalid-rays"] = "clip"
+		case render.InvalidRayShow:
+			meta.Attrs["invalid-rays"] = "show"
+		default:
+			meta.Attrs["invalid-rays"] = "hide"
+		}
+		if opts.Set("element-color") {
+			meta.Attrs["element-colors"] = strings.Join(opts.Strings("element-color"), ",")
+		}
+		if opts.Set("asphere-color") {
+			meta.Attrs["asphere-colors"] = strings.Join(opts.Strings("asphere-color"), ",")
+		}
+	}
+
+	if isPNG {
 		var pngData []byte
 		if multiMode {
 			pngData, err = render.MultiLensPNG(panels)
@@ -324,7 +383,7 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 		if err != nil {
 			errExitf("Error rendering PNG: %v", err)
 		}
-		if err := os.WriteFile(opts.String("output"), pngData, 0644); err != nil {
+		if err := os.WriteFile(outPath, pngData, 0644); err != nil {
 			errExitf("Error writing PNG: %v", err)
 		}
 		os.Stdout.Write(outYAML)
@@ -333,13 +392,13 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 
 	svg := ""
 	if multiMode {
-		svg = render.MultiLensSVG(panels)
+		svg = render.MultiLensSVG(panels, data, svgComments, meta, embed)
 	} else {
-		svg = render.LensSVG(panels[0].Config)
+		svg = render.LensSVG(panels[0].Config, data, svgComments, meta, embed)
 	}
 
-	if opts.String("output") != "" {
-		if err := os.WriteFile(opts.String("output"), []byte(svg), 0644); err != nil {
+	if outPath != "" {
+		if err := os.WriteFile(outPath, []byte(svg), 0644); err != nil {
 			errExitf("Error writing SVG: %v", err)
 		}
 		os.Stdout.Write(outYAML)

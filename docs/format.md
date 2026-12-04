@@ -63,6 +63,15 @@ rayweave[<cmd>]: input metadata.tool.name = "..." is not RayWeaver; continuing
 
 on stderr and continues.
 
+## SVG container (plot output)
+
+`rayweave plot` can embed the input pipeline document inside the SVG output's
+`<metadata>` block (`--embed-document`, and by default when SVG is written to
+stdout). The embedded payload is the input YAML converted to flow style, with
+comments stored separately; see [plot.md](plot.md#embedded-document-svg). When
+such an SVG is piped back into RayWeaver, the embedded document is extracted
+automatically (except `import`).
+
 ## Pipeline document shape
 
 Top-level sections (all except `metadata` may be `omitempty`):
