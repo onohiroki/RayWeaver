@@ -66,6 +66,15 @@ documents explain *how* each quantity is computed, not *how to invoke* it.
 - [methods/polychromatic.md](methods/polychromatic.md) — wavelength sets and weights, white spot, white best focus, axial colour, secondary spectrum
 - [methods/efl-scaling.md](methods/efl-scaling.md) — uniform EFL scaling
 
+## Design notes
+
+These are specifications of a revision that is not fully implemented. They
+record the target design and are not the behaviour reference; the manuals above
+and the code are.
+
+- [seed-redesign.md](seed-redesign.md) — the `seed` revision (sub-command split, grouped schema, enforced document rules, handover)
+- [aperture-redesign.md](aperture-redesign.md) — one clear aperture, one iris, one survival rule: why the current aperture model forks and the shape a rewrite should take
+
 ## Conventions
 
 - All lengths, radii, thicknesses and coordinates are in millimetres; wavelengths

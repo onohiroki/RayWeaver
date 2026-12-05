@@ -203,3 +203,13 @@ See `samples/vignette-demo.bash` (6-element lens, dynamic pupil — no stop) and
 - The dynamic-pupil convention and the interplay of the pupil with fixed
   surfaces / glass-path checks are described in
   [chief-rays-and-spot.md](methods/chief-rays-and-spot.md).
+
+## Known rough edges
+
+The aperture model has more moving parts than the command surface suggests:
+`diameter` is both an input and a solver output (`auto_aperture`), the optimizer
+sizes per config during a solve but writes the maximum over configs at save, and
+`rim_gap` is measured at a radius derived from the diameter. A varifocal
+campaign that mixes these produced a rim constraint no weight could satisfy
+until the apertures were fixed. The diagnosis, the target model and the interim
+rules are in [aperture-redesign.md](aperture-redesign.md).
