@@ -86,12 +86,55 @@ func seedHandover(input *types.Input, ctx *seedContext, geo map[string][]types.S
 	// across the stop by the rim_gap constraint. Widen that box so the handover
 	// describes the lens it actually saved.
 	seedWidenSplitGaps(opt, geo)
+	seedKeepDrawnEPD(input)
 	seedHandoverStop(input)
 
 	// The cam has delivered its answer; re-solving it would overwrite the
 	// airspaces the seed just wrote.
 	opt.CamSolve = false
 	input.Cam = nil
+}
+
+// seedKeepDrawnEPD drops an inherited entrance_pupil_diameter target from every
+// position but the drawn one (config 0). The iris is one piece of hardware with
+// one diameter, so only the drawn position states the pupil spec; keeping a
+// second target would pull the shared stop diameter away from the aperture the
+// drawn position must deliver. The other positions' F-number is free.
+func seedKeepDrawnEPD(input *types.Input) {
+	if input == nil || len(input.Configs) < 2 {
+		return
+	}
+	var doc []types.ConstraintOperand
+	docEPD := false
+	if input.Optimization != nil {
+		doc = input.Optimization.Constraints
+		for _, c := range doc {
+			if c.Measure == types.MeasureEntrancePupilDiameter {
+				docEPD = true
+				break
+			}
+		}
+	}
+	for ci := 1; ci < len(input.Configs); ci++ {
+		cfg := &input.Configs[ci]
+		src := cfg.Constraints
+		if len(src) == 0 {
+			// A config without its own list inherits the document-wide one; the
+			// strip has to materialise that list or the target survives.
+			if !docEPD {
+				continue
+			}
+			src = doc
+		}
+		kept := make([]types.ConstraintOperand, 0, len(src))
+		for _, c := range src {
+			if c.Measure == types.MeasureEntrancePupilDiameter {
+				continue
+			}
+			kept = append(kept, c)
+		}
+		cfg.Constraints = kept
+	}
 }
 
 // seedHandoverStop keeps the seed's physical stop for the next stage. The stop
@@ -137,6 +180,28 @@ func seedHandoverStop(input *types.Input) {
 		}
 	}
 	opt.SharedVariables = shared
+
+	// One iris, one diameter: the drawn position (config 0) sizes the stop and
+	// every other position carries the same physical hole. Writing it here keeps
+	// the document consistent before the optimizer applies the shared variable,
+	// whose initial value is the first binding's — also the drawn position.
+	var refD float64
+	for si := range input.Configs[0].Surfaces {
+		if input.Configs[0].Surfaces[si].ID == stopID {
+			refD = input.Configs[0].Surfaces[si].Diameter
+			break
+		}
+	}
+	if refD > 0 {
+		for ci := 1; ci < len(input.Configs); ci++ {
+			for si := range input.Configs[ci].Surfaces {
+				if input.Configs[ci].Surfaces[si].ID == stopID {
+					input.Configs[ci].Surfaces[si].Diameter = refD
+					break
+				}
+			}
+		}
+	}
 
 	// One shared diameter variable: the iris is one piece of hardware.
 	used := seedVariableNames(opt)

@@ -170,9 +170,13 @@ already the next stage's input:
   position is a consequence of the geometry the seed chose, so `escape`/`pso`
   cannot search unreachable pupils. The wide position gets an
   `entrance_pupil_diameter = 8.75` equality constraint (weight 1000); the tele
-  F-number is free. A sample whose pupil cannot be placed in an air gap in every
-  config is rejected (`stop:<config>` / `stop_fit:<config>`). The `rim_gap`
-  constraint measures the element clearance across the stop (see
+  F-number is free, and `seed select` drops an inherited EPD target from every
+  other position rather than leaving it to fight the shared diameter. The drawn
+  position sizes the iris, so the handover writes its diameter onto every config
+  and the document describes the same hole the variable drives. A sample whose
+  pupil cannot be placed in an air gap in every config is rejected
+  (`stop:<config>` / `stop_fit:<config>`). The `rim_gap` constraint measures
+  the element clearance across the stop (see
   [merit-and-constraints.md](merit-and-constraints.md)).
 - **Sized clear apertures.** Every `auto_aperture` surface (the elements and
   the air gaps between them) is set from the saved beam envelope, not only grown
@@ -330,6 +334,10 @@ rayweave seed sweep --chunks 200 --draws 500000 --keep 20 --out campaign \
   seeds, appends to `campaign.jsonl`, and keeps a single aggregate
   `sweep_result.yaml` under `--out`. Here `i` is the **global** chunk number: a
   run that starts at `chunk_start` numbers its chunks from there (see below).
+- stdout is the aggregate pipeline document (the input plus `seed_sweep_result`
+  — including the absolute `out_dir` — and the lightweight
+  `seed_result.candidates` list), the same content written to `sweep_result.yaml`.
+  It can be piped into `seed select`.
 - `--resume` (default on) skips a chunk already recorded as a `chunk` event in
   `campaign.jsonl` (legacy `result-cN.yaml` files are also recognised), so
   extending a campaign from N to 2N chunks keeps the first N unchanged.
@@ -368,7 +376,10 @@ rayweave seed select --dirs campA --dirs campB --n 300 > handover.yaml
 `--node-index` / `--node-count` is the same split without computing the start by
 hand (`--chunk-start` is only for unequal or resumed ranges).
 
-stderr and the log are JSONL events (`chunk`, `seed`, `sweep`). stdout is a summary:
+stderr and the log are JSONL events (`chunk`, `seed`, `sweep`). stdout is the
+aggregate pipeline document (same as `sweep_result.yaml`): the input, a
+`seed_sweep_result` summary (including `out_dir`), and the lightweight
+`seed_result.candidates` list:
 
 ```yaml
 seed_sweep_result:
@@ -379,6 +390,7 @@ seed_sweep_result:
   families: 1832
   best_score: 12.16
   scramble_base: 1
+  out_dir: /abs/path/to/campaign
   files: [chunk-1, chunk-2, ...]
 ```
 
@@ -389,10 +401,14 @@ ten chunks is ten families) and cannot choose globally. `select` reads the
 campaign and decides once:
 
 ```sh
-rayweave seed select --dir campaign --n 300 --max-score 5000 \
-    --confirm drop > handover.yaml
+rayweave seed sweep --out campaign < zoom.yaml | rayweave seed select --n 300 > handover.yaml
+rayweave seed select --dir campaign --n 300 --max-score 5000 --confirm drop > handover.yaml
 ```
 
+- It reads a piped sweep/campaign YAML on stdin, or a campaign directory named by
+  `--dir`/`--dirs` (`--dir`/`--dirs` takes precedence). For a piped sweep document
+  it uses `seed_sweep_result.out_dir` (absolute) as the campaign directory; if
+  that recorded path is not accessible, pass `--dir`.
 - It reads `sweep_result.yaml` (or `campaign.jsonl` seed events, or legacy
   `result-cN.yaml`) in order, takes the kept candidates (their scores, element
   powers, wide gaps and patterns) and resolves each saved file against the
@@ -402,6 +418,9 @@ rayweave seed select --dir campaign --n 300 --max-score 5000 \
   that cannot be read is skipped while another one can; the run fails only when
   none can be read, and a seed file reached twice is counted once. The default
   `--out` is `DIR/selected` of the first directory.
+- Select settings default from the input document's `optimization.seed.select`
+  and `optimization.seed.cluster` (and `glass_catalog.directory`) when present;
+  CLI options override, and only the options actually given are written back.
 - `--max-score` drops the seeds above the cap before the family round-robin.
 - The **global family pass** is the seed's own rule applied once: the power
   pattern (with the stop's `S`) groups the candidates and HDBSCAN splits each

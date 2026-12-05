@@ -171,6 +171,25 @@ and `zoom` reports the tightest pair per position (`min_rim_gap`,
 `min_rim_gap_surface`). The handover makes the long position's airspaces
 variables (0.2–100 mm) so the DLS can open the spacing the rim needs.
 
+## One iris, one diameter
+
+`rayweave stop` solves a stop plane for one position's entrance pupil, and with
+several configs it sizes each one's hole to deliver the requested EPD in that
+position. That is the right answer to "where does the iris go", but not to "how
+big is the iris": a real zoom has one blade ring, so the diameter is one number.
+The seed saves what the solver computed, and the handover then makes the stop
+physical: it writes the drawn (wide) position's diameter onto every config,
+keeps only the drawn position's `entrance_pupil_diameter` target, and drives the
+single diameter through one shared variable.
+
+The consequence is deliberate: the wide end holds its aperture (f/4 in the
+reference shape), and the long end's F-number is whatever its pupil
+magnification gives — around f/5–6.4 for the 35–70 mm eight-element search. A
+brighter or darker long end is not an error to fix by re-sizing the iris, because
+one stop cannot satisfy two EPD targets at once. A saved seed may still carry the
+long position's inherited EPD target; `seed select` drops it, so the handover
+document and the DLS agree.
+
 ## Field reach at the long end
 
 Both positions declare the full sensor height, so the long position must deliver

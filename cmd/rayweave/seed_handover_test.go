@@ -155,7 +155,7 @@ func TestSeedHandoverStop(t *testing.T) {
 		Chief: &types.ChiefInput{StopSurface: 3, PupilModel: &types.PupilModelConfig{Mode: "virtual_entrance_pupil"}},
 		Configs: []types.Config{
 			{ID: "wide", Surfaces: []types.Surface{{ID: 2, Thickness: 1}, {ID: 3, Role: "stop", Diameter: 10, Thickness: 2}, {ID: 4}}},
-			{ID: "tele", Surfaces: []types.Surface{{ID: 2, Thickness: 3}, {ID: 3, Role: "stop", Diameter: 10, Thickness: 0.5}, {ID: 4}}},
+			{ID: "tele", Surfaces: []types.Surface{{ID: 2, Thickness: 3}, {ID: 3, Role: "stop", Diameter: 7, Thickness: 0.5}, {ID: 4}}},
 		},
 		Optimization: &types.OptimizationConfig{
 			LocalVariables: []types.LocalVariableDef{
@@ -185,5 +185,70 @@ func TestSeedHandoverStop(t *testing.T) {
 	}
 	if diam == nil || len(diam.Bindings) != 2 || !diam.Active {
 		t.Fatalf("stop diameter shared variable missing/wrong: %+v", in.Optimization.SharedVariables)
+	}
+	// One iris: the drawn position's diameter is written onto every config, so
+	// the document describes the same physical stop the variable will drive.
+	if got := in.Configs[1].Surfaces[1].Diameter; got != 10 {
+		t.Fatalf("tele stop diameter = %v, want the drawn position's 10", got)
+	}
+	if diam.Min != 5 || diam.Max != 20 {
+		t.Fatalf("stop diameter box = %v..%v, want 5..20", diam.Min, diam.Max)
+	}
+}
+
+// TestSeedHandoverKeepsOnlyDrawnEPD pins the one-iris rule on the constraint
+// side: the drawn position keeps its entrance-pupil target, every other
+// position loses the inherited one (one stop diameter cannot deliver two EPDs),
+// and the rim floor still reaches every position exactly once.
+func TestSeedHandoverKeepsOnlyDrawnEPD(t *testing.T) {
+	glass := types.Material{ND: 1.5168, VD: 64.17}
+	air := types.Material{}
+	surfaces := func() []types.Surface {
+		return []types.Surface{
+			{ID: 1, Material: glass, Thickness: 5, Diameter: 20},
+			{ID: 2, Material: air, Thickness: 4, Diameter: 20},
+			{ID: 3, Material: glass, Thickness: 5, Diameter: 20},
+			{ID: 4, Material: air, Thickness: 40, Diameter: 20},
+		}
+	}
+	in := &types.Input{
+		Chief: &types.ChiefInput{StopSurface: 3},
+		Configs: []types.Config{
+			{ID: "wide", Surfaces: surfaces(), Constraints: []types.ConstraintOperand{
+				{Kind: types.ConstraintEquality, Measure: types.MeasureEFL, Target: 35, Weight: 1000, Active: true},
+				{Kind: types.ConstraintEquality, Measure: types.MeasureEntrancePupilDiameter, Target: 8.75, Weight: 1000, Active: true},
+			}},
+			{ID: "tele", Surfaces: surfaces(), Constraints: []types.ConstraintOperand{
+				{Kind: types.ConstraintEquality, Measure: types.MeasureEFL, Target: 70, Weight: 1000, Active: true},
+				{Kind: types.ConstraintEquality, Measure: types.MeasureEntrancePupilDiameter, Target: 8.75, Weight: 1000, Active: true},
+			}},
+		},
+		Optimization: &types.OptimizationConfig{},
+	}
+	seedHandoverConstraints(in, 0.2)
+	seedHandoverConstraints(in, 0.2) // idempotent: no duplicate rim floors
+
+	count := func(cfg types.Config, measure types.ConstraintMeasure) int {
+		n := 0
+		for _, c := range cfg.Constraints {
+			if c.Measure == measure {
+				n++
+			}
+		}
+		return n
+	}
+	if got := count(in.Configs[0], types.MeasureEntrancePupilDiameter); got != 1 {
+		t.Fatalf("wide EPD targets = %d, want 1", got)
+	}
+	if got := count(in.Configs[1], types.MeasureEntrancePupilDiameter); got != 0 {
+		t.Fatalf("tele EPD targets = %d, want 0", got)
+	}
+	for ci := range in.Configs {
+		if got := count(in.Configs[ci], types.MeasureEFL); got != 1 {
+			t.Fatalf("config %s EFL constraints = %d, want 1", in.Configs[ci].ID, got)
+		}
+		if got := count(in.Configs[ci], types.MeasureRimGap); got != 1 {
+			t.Fatalf("config %s rim_gap constraints = %d, want 1", in.Configs[ci].ID, got)
+		}
 	}
 }

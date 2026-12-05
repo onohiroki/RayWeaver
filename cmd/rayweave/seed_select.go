@@ -799,6 +799,11 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 	if input.Optimization == nil || len(input.Configs) == 0 {
 		return
 	}
+	// The iris is one piece of hardware, so the handover states one pupil spec:
+	// the drawn position's. A longer position's inherited EPD target is dropped
+	// here, before the merge below, or it would survive in its own list and pull
+	// the shared stop diameter away from the wide aperture.
+	seedKeepDrawnEPD(input)
 	oc := input.Optimization
 	stop := 0
 	if input.Chief != nil {
