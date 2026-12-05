@@ -2150,6 +2150,7 @@ func seedScatter(x0 []float64, idx []int, values []float64) []float64 {
 func seedConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigInput {
 	configs := buildConfigInputs(input, gc)
 	if len(configs) > 0 {
+		seedDefaultConfigWeights(configs)
 		return configs
 	}
 	surfaces := firstConfigSurfaces(input)
@@ -2175,6 +2176,20 @@ func seedConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigInp
 		RayDefinition:       chiefRayDefinition(input),
 		WavefrontReference:  input.Optimization.WavefrontReference,
 	}}
+}
+
+// seedDefaultConfigWeights fills in the optimizer's implicit config weight.
+// A document that leaves configs[].weight unset means 1 (the DLS normalises a
+// zero weight to 1 when it averages the config merits), but the raw field is 0
+// and the seed scores each config as weight x field weight x spot^2. Without
+// this the score of every sample is 0, so a campaign cannot rank its seeds and
+// best_score / --max-score are meaningless.
+func seedDefaultConfigWeights(configs []optimize.ConfigInput) {
+	for i := range configs {
+		if configs[i].Weight <= 0 {
+			configs[i].Weight = 1
+		}
+	}
 }
 
 // seedVariables converts single-config optimization.variables into local

@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -67,5 +68,19 @@ func TestSeedSharedBeam(t *testing.T) {
 	got := sharedBeam(beam)
 	if got[1] != 10 || got[2] != 9 {
 		t.Fatalf("shared beam %v, want {1:10, 2:9}", got)
+	}
+}
+
+// TestSeedDefaultsConfigWeights pins the score weight a document gets when it
+// leaves configs[].weight unset: the DLS averages merits with an implicit
+// weight of 1, so the seed score must use the same 1 or every score is 0.
+func TestSeedDefaultsConfigWeights(t *testing.T) {
+	configs := []optimize.ConfigInput{{ID: "wide"}, {ID: "tele", Weight: 2}}
+	seedDefaultConfigWeights(configs)
+	if configs[0].Weight != 1 {
+		t.Fatalf("unset config weight = %v, want 1", configs[0].Weight)
+	}
+	if configs[1].Weight != 2 {
+		t.Fatalf("declared config weight = %v, want 2", configs[1].Weight)
 	}
 }
