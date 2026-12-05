@@ -336,6 +336,7 @@ type SeedSweepResult struct {
 	Families     int      `yaml:"families"`
 	BestScore    float64  `yaml:"best_score,omitempty"`
 	ScrambleBase int64    `yaml:"scramble_base"`
+	OutDir       string   `yaml:"out_dir,omitempty"`
 	Files        []string `yaml:"files,omitempty"`
 }
 

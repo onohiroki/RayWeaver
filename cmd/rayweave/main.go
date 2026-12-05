@@ -315,15 +315,19 @@ func main() {
 
 	// The commands that do not consume a pipeline document from stdin.
 	noStdin := subcommand == "query" ||
-		(subcommand == "seed" && (len(os.Args) == 2 || (len(os.Args) > 2 && os.Args[2] == "select")))
+		(subcommand == "seed" && len(os.Args) == 2)
 	data, err := readStdin()
 	if err != nil {
 		// `query` can evaluate literal expressions / bindings without any
-		// document, and `seed select` reads a campaign directory instead.
-		if !noStdin {
+		// document. `seed select` reads a piped sweep/campaign YAML when
+		// present, but also works from --dir with no stdin.
+		if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select" && err.Error() == "no input data (pipe YAML into stdin)" {
+			data = nil
+		} else if !noStdin {
 			errExitf("Error reading stdin: %v", err)
+		} else {
+			data = nil
 		}
-		data = nil
 	}
 
 	var svgComments []string

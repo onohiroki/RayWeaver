@@ -1643,9 +1643,10 @@ Usage: rayweave seed sweep --chunks N --out DIR [options] < zoom.yaml
 
 Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digital shift
 (chunk i uses scramble + i - 1), and writes cN-sM.yaml, campaign.jsonl and a
-single sweep_result.yaml under DIR. Stdout is a seed_sweep_result summary.
-SIGTERM stops after the chunk in flight; --resume (default true) skips chunks
-already recorded in campaign.jsonl (legacy result-cN.yaml is also recognised).
+single sweep_result.yaml under DIR. Stdout is the aggregate pipeline document
+(seed_sweep_result including out_dir, plus seed_result.candidates); the same
+aggregate is written to sweep_result.yaml. SIGTERM stops after the chunk in
+flight; --resume (default true) skips chunks already recorded in campaign.jsonl (legacy result-cN.yaml is also recognised).
 --append N, --chunk-start N and --node-index/--node-count extend or shard a
 campaign: the global chunk number fixes the shift, so disjoint ranges never
 sample the same point twice.
@@ -1668,18 +1669,21 @@ sample the same point twice.
 
 Usage: rayweave seed select --dir DIR [options]
        rayweave seed select --dirs DIR --dirs DIR ... [options]
+       rayweave seed sweep ... | rayweave seed select [options]
 
-Reads a sweep's campaign directory (sweep_result.yaml, campaign.jsonl, or legacy
-result-cN.yaml, plus the saved seeds), clusters every kept seed globally (the
-power pattern first, HDBSCAN inside each group), and writes the starts the next
-stage consumes: the selected seed files and selection.csv under --out, and a
-handover document on stdout (the rank-1 prescription with a rigid physical stop,
-wide EPD = 8.75 constraint, rim_gap >= 0.2 constraints, no cam, and a
-seed_selection_result.seeds[] list that escape/pso read for multi-start).
---dirs aggregates several campaign directories (a sharded campaign's nodes),
-in the order given.
+Reads a sweep campaign (a piped sweep YAML on stdin, or a campaign directory via
+--dir/--dirs: sweep_result.yaml, campaign.jsonl, or legacy result-cN.yaml, plus
+the saved seeds), clusters every kept seed globally (the power pattern first,
+HDBSCAN inside each group), and writes the starts the next stage consumes: the
+selected seed files and selection.csv under --out, and a handover document on
+stdout (the rank-1 prescription with a rigid physical stop, wide EPD = 8.75
+constraint, rim_gap >= 0.2 constraints, no cam, and a seed_selection_result.seeds[]
+list that escape/pso read for multi-start). --dir/--dirs takes precedence over a
+piped document. Select settings default from the piped document's
+optimization.seed (select/cluster) when present; CLI options override (and are
+written back when given).
 
-  --dir DIR              campaign directory (required unless --dirs is given)
+  --dir DIR              campaign directory (or pipe a seed sweep YAML on stdin)
   --dirs DIR             campaign directory to aggregate; repeat the flag for
                          several (overrides --dir)
   --out DIR              selected seeds and selection.csv (default DIR/selected)

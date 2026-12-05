@@ -384,7 +384,7 @@ func runSeedCommand(data []byte) {
 	case "sweep":
 		runSeedSweep(data, args[1:])
 	case "select":
-		runSeedSelect(args[1:])
+		runSeedSelect(data, args[1:])
 	default:
 		stderrJSONL = false
 		seedUsage()
@@ -3151,6 +3151,10 @@ func runSeedSweep(data []byte, args []string) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		errExitf("Error: %v", err)
 	}
+	absOut, err := filepath.Abs(out)
+	if err != nil {
+		absOut = filepath.Clean(out)
+	}
 	scramble := int64(1)
 	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Scramble != nil {
 		scramble = *input.Optimization.Seed.Scramble
@@ -3181,7 +3185,7 @@ func runSeedSweep(data []byte, args []string) {
 	errLogWriter = lf
 	defer func() { errLogWriter = oldLog }()
 
-	sum := types.SeedSweepResult{ScrambleBase: scramble}
+	sum := types.SeedSweepResult{ScrambleBase: scramble, OutDir: absOut}
 	best := math.Inf(1)
 	doneChunks := map[int]bool{}
 	if resume {
@@ -3296,7 +3300,11 @@ func runSeedSweep(data []byte, args []string) {
 	}
 	writeSweep()
 	emitLogEvent(map[string]any{"event": "sweep", "chunks": sum.Chunks, "skipped": sum.Skipped, "samples": sum.Samples, "feasible": sum.Feasible, "families": sum.Families, "best_score": sum.BestScore})
-	output := types.Output{Input: input, SeedSweepResult: &sum}
+	output := types.Output{
+		Input:           input,
+		SeedSweepResult: &sum,
+		SeedResult:      &types.SeedResult{Candidates: allCandidates, Feasible: sum.Feasible, Sampled: int(sum.Samples)},
+	}
 	withOutputMetadata(&output.Input, "seed", subcmdArgs())
 	writeYAML(&output)
 }

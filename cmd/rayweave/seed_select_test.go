@@ -37,7 +37,7 @@ func runSeedSelectForTest(t *testing.T, extra ...string) types.Output {
 			os.Stdout = oldStdout
 			os.Stderr = oldStderr
 		}()
-		runSeedSelect(extra)
+		runSeedSelect(nil, extra)
 		w.Close()
 		ew.Close()
 	}()
@@ -284,5 +284,45 @@ func TestSeedSelectionFeedsMultiStart(t *testing.T) {
 	}
 	if got, err := resolveSeedStarts(sel, model, 0, true); err != nil || got != nil {
 		t.Fatalf("--no-seeds: %v %v", got, err)
+	}
+}
+
+func TestSeedSelectFromSweepStdin(t *testing.T) {
+	dir, _ := seedSelectCampaign(t)
+	data, err := os.ReadFile(filepath.Join(dir, "sweep_result.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldArgs := os.Args
+	oldStdout := os.Stdout
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ew, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	os.Stderr = ew
+	os.Args = []string{"rayweave", "seed", "select", "--n", "2"}
+	func() {
+		defer func() { os.Args = oldArgs; os.Stdout = oldStdout; os.Stderr = oldStderr }()
+		runSeedSelect(data, []string{"--n", "2"})
+		w.Close()
+		ew.Close()
+	}()
+	var out bytes.Buffer
+	if _, err := io.Copy(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	var parsed types.Output
+	if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
+		t.Fatalf("output yaml.Unmarshal: %v", err)
+	}
+	if parsed.SeedSelection == nil || len(parsed.SeedSelection.Seeds) == 0 {
+		t.Fatalf("expected selection from stdin sweep doc")
 	}
 }

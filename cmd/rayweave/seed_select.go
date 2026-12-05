@@ -41,12 +41,22 @@ type seedCampaignCandidate struct {
 // writes the starts the next stage consumes: the selected files, selection.csv
 // and — on stdout — the rank-1 prescription as a handover document with the
 // rim_gap constraints and a `seed_selection_result` list.
-func runSeedSelect(args []string) {
+func runSeedSelect(data []byte, args []string) {
 	fs := flag.NewFlagSet("seed select", flag.ExitOnError)
 	opts := clispec.Bind(clispec.SeedSelect, fs)
 	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
 	}
+
+	var stdinDoc *types.Output
+	if len(data) > 0 {
+		var doc types.Output
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			errExitf("Error: parsing stdin YAML: %v", err)
+		}
+		stdinDoc = &doc
+	}
+
 	dirs := opts.Strings("dirs")
 	if len(dirs) == 0 {
 		if dir := opts.String("dir"); dir != "" {
@@ -62,24 +72,57 @@ func runSeedSelect(args []string) {
 	}
 	dirs = nonEmpty
 	if len(dirs) == 0 {
-		errExitf("Error: seed select needs --dir DIR or --dirs DIR (a seed sweep's campaign directory)")
+		campaignDir := ""
+		if stdinDoc != nil && stdinDoc.SeedSweepResult != nil {
+			campaignDir = strings.TrimSpace(stdinDoc.SeedSweepResult.OutDir)
+		}
+		if campaignDir == "" && stdinDoc != nil && stdinDoc.Input.Optimization != nil && stdinDoc.Input.Optimization.Seed != nil && stdinDoc.Input.Optimization.Seed.Sweep != nil {
+			campaignDir = strings.TrimSpace(stdinDoc.Input.Optimization.Seed.Sweep.Out)
+		}
+		if campaignDir == "" {
+			errExitf("Error: seed select needs --dir DIR (or pipe a seed sweep YAML on stdin)")
+		}
+		if _, err := os.Stat(campaignDir); err != nil {
+			errExitf("Error: recorded out_dir %q is not accessible: %v (pass --dir DIR)", campaignDir, err)
+		}
+		dirs = []string{campaignDir}
 	}
 	outDir := opts.String("out")
 	if outDir == "" {
 		outDir = filepath.Join(dirs[0], "selected")
 	}
+
 	selectCfg := types.SeedSelectConfig{N: 300, Confirm: "keep"}
+	var seedCfg *types.SeedConfig
+	if stdinDoc != nil && stdinDoc.Input.Optimization != nil {
+		seedCfg = stdinDoc.Input.Optimization.Seed
+	}
+	if !opts.Set("n") && seedCfg != nil && seedCfg.Select != nil && seedCfg.Select.N > 0 {
+		selectCfg.N = seedCfg.Select.N
+	}
 	if opts.Set("n") {
 		selectCfg.N = opts.Int("n")
 	}
+	if !opts.Set("max-score") && seedCfg != nil && seedCfg.Select != nil {
+		selectCfg.MaxScore = seedCfg.Select.MaxScore
+	}
 	if opts.Set("max-score") {
 		selectCfg.MaxScore = opts.Float("max-score")
+	}
+	if !opts.Set("confirm") && seedCfg != nil && seedCfg.Select != nil && seedCfg.Select.Confirm != "" {
+		selectCfg.Confirm = seedCfg.Select.Confirm
 	}
 	if opts.Set("confirm") {
 		selectCfg.Confirm = opts.String("confirm")
 	}
 	fingerprint := opts.String("fingerprint")
+	if !opts.Set("fingerprint") && seedCfg != nil && seedCfg.Cluster != nil && seedCfg.Cluster.Fingerprint != "" {
+		fingerprint = seedCfg.Cluster.Fingerprint
+	}
 	minCluster := opts.Int("min-cluster")
+	if !opts.Set("min-cluster") && seedCfg != nil && seedCfg.Cluster != nil && seedCfg.Cluster.MinSize > 0 {
+		minCluster = seedCfg.Cluster.MinSize
+	}
 	verbose := opts.Bool("verbose")
 	if selectCfg.N <= 0 {
 		errExitf("Error: --n must be positive (got %d)", selectCfg.N)
@@ -181,7 +224,11 @@ func runSeedSelect(args []string) {
 		docCache[i] = doc
 		return doc
 	}
-	gc, _ := openGlass(loadDoc(0), opts.String("glass-dir"))
+	glassDir := opts.String("glass-dir")
+	if glassDir == "" && stdinDoc != nil && stdinDoc.Input.GlassCatalog != nil {
+		glassDir = stdinDoc.Input.GlassCatalog.Directory
+	}
+	gc, _ := openGlass(loadDoc(0), glassDir)
 	// The handover keeps the seed's physical stop: one plane, one diameter for
 	// every position, rear-anchored in the solved host gap. The pupil position
 	// is a property of the geometry (seed decides it), not a free ep variable;
@@ -267,6 +314,43 @@ func runSeedSelect(args []string) {
 	// stage needs and without what would fight it.
 	doc := base
 	seedHandoverConstraints(doc, 0.2)
+	if opts.Set("n") || opts.Set("max-score") || opts.Set("confirm") {
+		if doc.Optimization == nil {
+			doc.Optimization = &types.OptimizationConfig{}
+		}
+		if doc.Optimization.Seed == nil {
+			doc.Optimization.Seed = &types.SeedConfig{}
+		}
+		if doc.Optimization.Seed.Select == nil {
+			doc.Optimization.Seed.Select = &types.SeedSelectConfig{}
+		}
+		if opts.Set("n") {
+			doc.Optimization.Seed.Select.N = selectCfg.N
+		}
+		if opts.Set("max-score") {
+			doc.Optimization.Seed.Select.MaxScore = selectCfg.MaxScore
+		}
+		if opts.Set("confirm") {
+			doc.Optimization.Seed.Select.Confirm = selectCfg.Confirm
+		}
+	}
+	if opts.Set("fingerprint") || opts.Set("min-cluster") {
+		if doc.Optimization == nil {
+			doc.Optimization = &types.OptimizationConfig{}
+		}
+		if doc.Optimization.Seed == nil {
+			doc.Optimization.Seed = &types.SeedConfig{}
+		}
+		if doc.Optimization.Seed.Cluster == nil {
+			doc.Optimization.Seed.Cluster = &types.SeedClusterConfig{}
+		}
+		if opts.Set("fingerprint") {
+			doc.Optimization.Seed.Cluster.Fingerprint = fingerprint
+		}
+		if opts.Set("min-cluster") {
+			doc.Optimization.Seed.Cluster.MinSize = minCluster
+		}
+	}
 	output := types.Output{Input: *doc, SeedSelection: &types.SeedSelectionResult{
 		Count:       len(starts),
 		Fingerprint: fingerprint,
