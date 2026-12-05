@@ -127,6 +127,16 @@ func isDiffractionKind(kind string) bool {
 // (field, wavelength); a nil cache disables caching. p carries the per-call
 // virtual-entrance-pupil values (see applyVariables).
 func (o *Optimizer) evaluateKindTerm(cfg *config, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) float64 {
+	// The non-grid kinds read term.fieldAngle directly, but a field declared by
+	// image_height has no declared angle: the optimizer freezes one from the
+	// starting geometry. Resolve it here, so distortion_pct, lateral_color and
+	// the Seidel kinds measure the same off-axis field the grid kinds trace
+	// instead of silently evaluating the on-axis field (angle 0).
+	if term.useImageHeight {
+		resolved := *term
+		resolved.fieldAngle = o.termFieldAngle(cfg, term, surfaces, gc)
+		term = &resolved
+	}
 	switch term.kind {
 	case MeritOPDRMS:
 		points := o.gridForTerm(cache, gc, surfaces, cfg, term, p)
