@@ -322,41 +322,6 @@ func TestGPUTraceMeritCoalescedMatchesSingles(t *testing.T) {
 	}
 }
 
-// TestGPUFieldExtentsMatchCPU pins the auto-aperture extent batch against the
-// CPU reference: same eight rays, same skipped checks, same per-surface maxima.
-func TestGPUFieldExtentsMatchCPU(t *testing.T) {
-	dev := openTestGPU(t)
-	gc := glass.NewCatalog()
-	surfs := benchSurfaces()
-	wl := testWavelength
-
-	cfg := config{
-		id: "t", surfaces: surfs, stopSurface: 3,
-		pupilResolved: true, pupilZ: 0,
-		pupilZs: map[float64]float64{0: 0, 10: 0},
-		fields:  []types.FieldItem{{AngleDeg: 0}, {AngleDeg: 10}},
-	}
-	o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0, workers: 1}
-	angles := map[float64]bool{0: true, 10: true}
-	got, ok := o.gpuFieldExtents(&cfg, surfs, gc, angles, []float64{wl}, appliedPupil{})
-	if !ok {
-		t.Fatalf("gpu extents not used")
-	}
-	for angle := range angles {
-		key := gridKey{configID: cfg.id, fieldAngle: angle, wavelength: wl}
-		pupilZ := o.gridCentring(&cfg, appliedPupil{}, angle)
-		want := dls.TraceFieldExtents8Rays(gc, surfs, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, wl, o.apertureMargin, o.gridWorkers(), 0)
-		for id, w := range want {
-			if id == 0 {
-				continue // the object plane is not an aperture candidate
-			}
-			if math.Abs(got[key][id]-w) > 5e-3 {
-				t.Fatalf("angle %v surface %d: gpu extent %.6g != cpu %.6g", angle, id, got[key][id], w)
-			}
-		}
-	}
-}
-
 // TestEvaluateMeritBatchMatchesSingles pins the whole batch path — prepare,
 // one device trace, score — against the per-point EvaluateMerit the swarm
 // falls back to. Every value must match exactly: the batch changes when the
@@ -391,5 +356,46 @@ func TestEvaluateMeritBatchMatchesSingles(t *testing.T) {
 		if batch[i] != single {
 			t.Fatalf("x=%v: batch merit %.17g != single %.17g", x, batch[i], single)
 		}
+	}
+}
+
+// TestAutoApertureClippingPolicy pins the optimization policy: an
+// auto_aperture surface never clips, whatever diameter it carries, while a
+// fixed aperture still does. The CPU and GPU merit grids both read this flag.
+func TestAutoApertureClippingPolicy(t *testing.T) {
+	gc := glass.NewCatalog()
+	mk := func(auto bool) []types.Surface {
+		s := []types.Surface{
+			{ID: 1, Type: "sphere", Curvature: 0, Thickness: 5, Material: types.Material{ND: 1.5168, VD: 64.17}, Diameter: 0.1, AutoAperture: auto},
+			{ID: 2, Type: "sphere", Curvature: 0, Thickness: 100, Material: types.Material{}, Diameter: 200},
+			{ID: 3, Type: "image", Diameter: 200},
+		}
+		surface.Precompute(s)
+		return s
+	}
+	for _, tc := range []struct {
+		name   string
+		auto   bool
+		wantOK bool
+	}{
+		{"auto aperture is not clipped", true, true},
+		{"fixed aperture still clips", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			surfs := mk(tc.auto)
+			pts, _ := dls.TraceFieldGrid(gc, surfs, 2, 0, 0, []float64{0, 1}, testWavelength, 1.0, 32, 0, 1, 0, nil)
+			ok := 0
+			for _, p := range pts {
+				if p.OK {
+					ok++
+				}
+			}
+			if tc.wantOK && ok != len(pts) {
+				t.Fatalf("%d/%d rays survived, want all (auto aperture must not clip)", ok, len(pts))
+			}
+			if !tc.wantOK && ok == len(pts) {
+				t.Fatalf("all %d rays survived, want the fixed 0.1 mm aperture to clip", len(pts))
+			}
+		})
 	}
 }

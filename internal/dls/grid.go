@@ -28,7 +28,9 @@ func TraceFieldGrid(gc *glass.Catalog, surfaces []types.Surface, stopSurface int
 // delivered-design check (`chief` / `zoom`, GridHex) uses GridHex.
 func TraceFieldGridWithType(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, gridType types.GridType) ([]IPoint, map[int]float64) {
 	skipGlassPath := fieldAngle == 0
-	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, skipGlassPath, false, workers, gridType, epdOverride, vig)
+	// During optimization auto_aperture surfaces are not re-sized and never
+	// clip, whatever diameter they carry; fixed apertures still clip.
+	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, true, skipGlassPath, false, workers, gridType, epdOverride, vig)
 }
 
 // PrescribedSurvival returns the fraction of the field's full prescribed
@@ -49,7 +51,7 @@ func PrescribedSurvival(gc *glass.Catalog, surfaces []types.Surface, stopSurface
 // PrescribedSurvivalPoints is PrescribedSurvival with the number of launched
 // grid points, so a caller can report the sample size next to the fraction.
 func PrescribedSurvivalPoints(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ, fieldAngle float64, fieldDir []float64, wavelength float64, numRays int, rotationOffset float64, workers int, epdOverride float64) (float64, int) {
-	points, _ := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, 1.0, numRays, rotationOffset, false, false, false, false, workers, types.GridHex, epdOverride, nil)
+	points, _ := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, 1.0, numRays, rotationOffset, false, true, false, false, workers, types.GridHex, epdOverride, nil)
 	return SurvivingFraction(points), len(points)
 }
 

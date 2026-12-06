@@ -7,7 +7,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/raymath"
 	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
-	"math"
 )
 
 // gpuFieldGridInput builds the GPU kernel input for one merit grid: the flattened
@@ -43,7 +42,7 @@ func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surfac
 		OPLMode:               pupil.OPLScalar,
 		SkipApertureCheck:     false,
 		SkipGlassPath:         angle == 0,
-		SkipAutoApertureCheck: false,
+		SkipAutoApertureCheck: true,
 		VirtualMiss:           false,
 		Vig:                   vig,
 	})
@@ -115,110 +114,10 @@ func (o *Optimizer) gpuTraceFieldGrid(gc *glass.Catalog, surfaces []types.Surfac
 	if !ok {
 		return nil, nil, false
 	}
-	res, err := o.gpuDevice.TraceMerit(sys.Surfaces, sys.Rays, false, false, angle == 0)
+	res, err := o.gpuDevice.TraceMerit(sys.Surfaces, sys.Rays, false, true, angle == 0)
 	if err != nil || len(res) != len(sys.Rays) {
 		return nil, nil, false
 	}
 	points, perSurfMax := pointsFromMerit(res, surfaces)
 	return points, perSurfMax, true
-}
-
-// gpuFieldExtents traces the auto-aperture extent rays for every (field,
-// wavelength) pair in one GPU batch and returns the per-surface maximum radial
-// height, keyed like the CPU cache: (fieldAngle, wavelength). It mirrors
-// dls.TraceFieldExtents8Rays exactly — eight cardinal/diagonal rays at the
-// physical pupil radius, aperture and glass-path checks skipped, measured in
-// the on-axis local frame — so the sized diameters match the CPU reference.
-//
-// ok is false when the device or the prescription cannot run the kernel, in
-// which case the caller must fall back to the CPU extent trace.
-func (o *Optimizer) gpuFieldExtents(cfg *config, surfaces []types.Surface, gc *glass.Catalog, angles map[float64]bool, wls []float64, p appliedPupil) (map[gridKey]map[int]float64, bool) {
-	if o.gpuDevice == nil || o.gpuDevice.CPU() || len(angles) == 0 || len(wls) == 0 {
-		return nil, false
-	}
-	if !seedgpu.CanTraceMerit(surfaces) {
-		return nil, false
-	}
-
-	type extentJob struct {
-		key gridKey
-		sys seedgpu.MeritSystem
-	}
-	jobs := make([]extentJob, 0, len(angles)*len(wls))
-	for angle := range angles {
-		rayDir := raymath.DirectionFromField(angle, []float64{0, 1})
-		pupilZ := o.gridCentring(cfg, p, angle)
-		for _, wl := range wls {
-			apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wl, gc, o.apertureMargin, p.dia)
-			if apertureRadius <= 0 {
-				return nil, false
-			}
-			zStart := -100.0
-			cx, cy := pupil.GridCentre(rayDir, pupilZ, zStart)
-			wavefrontC := [3]float64{cx, cy, zStart}
-
-			indices := make([]float64, len(surfaces))
-			for i := range surfaces {
-				n, err := gc.RefractiveIndex(surfaces[i].Material, wl)
-				if err != nil {
-					return nil, false
-				}
-				indices[i] = n
-			}
-			ms, err := seedgpu.FlattenMeritSurfaces(surfaces, indices)
-			if err != nil {
-				return nil, false
-			}
-
-			r := apertureRadius
-			d := r * math.Sqrt2 / 2
-			cards := [8][2]float64{{0, r}, {0, -r}, {r, 0}, {-r, 0}, {d, d}, {-d, d}, {d, -d}, {-d, -d}}
-			rays := make([]seedgpu.MeritRay, 8)
-			for i, c := range cards {
-				origin := [3]float64{cx + c[0], cy + c[1], zStart}
-				dir := [3]float64{rayDir.X, rayDir.Y, rayDir.Z}
-				opl := (wavefrontC[0]-origin[0])*dir[0] + (wavefrontC[1]-origin[1])*dir[1] + (wavefrontC[2]-origin[2])*dir[2]
-				rays[i] = seedgpu.MeritRay{
-					PupilX:   c[0],
-					PupilY:   c[1],
-					Area:     r,
-					Origin:   origin,
-					Dir:      dir,
-					OPLDelta: opl,
-				}
-			}
-			jobs = append(jobs, extentJob{
-				key: gridKey{configID: cfg.id, fieldAngle: angle, wavelength: wl},
-				sys: seedgpu.MeritSystem{Surfaces: ms, Rays: rays},
-			})
-		}
-	}
-	if len(jobs) == 0 {
-		return nil, false
-	}
-	systems := make([]seedgpu.MeritSystem, len(jobs))
-	for i := range jobs {
-		systems[i] = jobs[i].sys
-	}
-	res, err := o.gpuDevice.TraceMeritBatch(systems, true, true, true)
-	if err != nil || len(res) != len(systems) {
-		return nil, false
-	}
-	out := make(map[gridKey]map[int]float64, len(jobs))
-	for j := range jobs {
-		perSurf := make(map[int]float64)
-		for _, r := range res[j] {
-			for si, h := range r.Heights {
-				if h < 0 || si >= len(surfaces) {
-					continue
-				}
-				id := surfaces[si].ID
-				if h > perSurf[id] {
-					perSurf[id] = h
-				}
-			}
-		}
-		out[jobs[j].key] = perSurf
-	}
-	return out, true
 }

@@ -79,7 +79,7 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	if len(systems) == 0 {
 		return false
 	}
-	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false, false)
+	res, err := o.gpuDevice.TraceMeritBatch(systems, false, true, false)
 	if err != nil || len(res) != len(systems) {
 		return false
 	}

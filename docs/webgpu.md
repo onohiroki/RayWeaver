@@ -73,8 +73,9 @@ The GPU ray-trace kernel is a sequential on-axis tracer. It supports:
 - spherical and flat surfaces (`sphere`, a zero curvature, `image`);
 - conic surfaces and polynomial aspheres (`asphere_polynomial` with A4, A6, …),
   including the conic constant;
-- refraction and the usual aperture / auto-aperture checks;
-- the eight-ray beam-footprint set that sizes an `auto_aperture` surface.
+- refraction and the fixed-aperture check. During optimization an
+  `auto_aperture` surface is neither re-sized nor clipped, so the kernel ignores
+  its diameter (fixed apertures still clip), matching the CPU trace.
 
 It deliberately leaves these on the CPU (the evaluator checks the prescription
 first and falls back automatically):
@@ -155,7 +156,6 @@ on the same M4 (4 cycles, 20 iterations, 30 particles):
 | 8 | 128 | 8.0 s | 5.4 s | ≈1.5× |
 | 8 | 256 | 20.1 s | 14.9 s | ≈1.35× |
 | 8 | 512 | 36.7 s | 26.7 s | ≈1.4× |
-| 8 (auto aperture) | 256 | 25.6 s | 13.4 s | ≈1.9× |
 
 The crossover is the point. A GPU dispatch pays a fixed cost of roughly
 250–300 µs (command submission plus the blocking read-back); a 128-ray CPU grid
@@ -171,15 +171,6 @@ degrades more slowly. Past the core count both get slower, so raising workers
 is not free — but if a run does raise them, the GPU is the one that scales.
 At 512 rays the per-ray throughput dominates and the device is roughly 1.5–2×
 faster even with 8 workers.
-
-Systems with `auto_aperture` surfaces get an extra win. Sizing one needs the
-beam's per-surface footprint, which the CPU measures with eight extra rays per
-field and wavelength. The GPU kernel already returns each ray's radial height at
-every surface, so during exploration those eight-ray sets are traced as a batch
-— coalesced across workers like the merit grids — instead of the CPU extent
-trace. The CPU still sizes apertures in the glass and clean phases, where the
-reference float64 path runs. Measured at 256 rays with five auto-aperture
-surfaces: CPU 15–22 s, GPU 8–13 s; at 512 rays: CPU 24 s, GPU 14 s.
 
 So the device is **opt-in**: the default is `cpu` for every command, and
 `--device auto` / `--device gpu` selects it when the ray count is high (or the

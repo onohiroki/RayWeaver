@@ -451,7 +451,7 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 	if len(systems) == 0 {
 		return pending
 	}
-	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false, false)
+	res, err := o.gpuDevice.TraceMeritBatch(systems, false, true, false)
 	if err != nil || len(res) != len(systems) {
 		return jobs
 	}
