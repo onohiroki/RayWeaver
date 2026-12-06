@@ -299,7 +299,7 @@ On a zoom document known to produce no feasible minimum:
 2. **Progress.** The bottleneck migrates from surface to surface and eventually
    clears; the run reaches a state where `zoom` reports vignetting ≈ 1.
 3. **No cheating.** EPD and EFL do not drift (constrain EPD where the pupil is
-   dynamic); `auto_aperture` surfaces do not absorb the violation.
+   prepared); `auto_aperture` surfaces do not absorb the violation.
 4. **Determinism.** Two runs with different `global_workers` / `jacobian_workers`
    produce the same minima and the same document with `--stream false`.
 5. **Regression.** `go test ./...`, the Windows build gate, and

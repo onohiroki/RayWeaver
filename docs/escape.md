@@ -477,8 +477,9 @@ is validated (a chief-grid trace covers only the primary config, and its own
 sampling, which let a point be called feasible with a dead off-axis field while
 `list global` disagreed with a direct trace). Models without that capability —
 hand-built stubs in tests — fall back to a
-`chief.DetermineChiefRaysGrid` trace with the same pupil model (dynamic or
-virtual) the DLS used. If validation fails, the DLS result is still used for
+`chief.DetermineChiefRaysGrid` trace with the same pupil model (physical stop,
+derived virtual pupil, or explicit virtual pupil) the DLS used. If validation
+fails, the DLS result is still used for
 the escape bump, so the search is pushed away from the broken basin.
 
 A run that ends with no feasible minimum writes `global_result.best_index: -1`

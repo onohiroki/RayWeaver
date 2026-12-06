@@ -42,12 +42,12 @@ Paraxial:
 Property                     Value
 Focal Length (EFL) [mm]  25.033304
 BFL [mm]                 21.434321
-F/# (inf conj)            6.618138
-NA (inf conj)             0.075550
-F/# (working)             6.618138
-NA (working)              0.075550
-EPD [mm]                  3.782530
-EP Location [mm]          5.244050
+F/# (inf conj)            5.419017
+NA (inf conj)             0.092268
+F/# (working)             5.419017
+NA (working)              0.092268
+EPD [mm]                  4.619529
+EP Location [mm]          6.953003
 Total Track [mm]         29.774352
 ```
 

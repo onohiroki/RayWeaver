@@ -878,7 +878,7 @@ reported with a warning rather than freezing the solve.
 | `focal_length` | `\|EFL\|` (unsigned) | – |
 | `system_length` | Sum of every surface thickness | – |
 | `surface_range` | Axial vertex-to-vertex distance from `surface` to `back_surface`: the partial thickness sum over the range | `surface`, `back_surface` |
-| `entrance_pupil_diameter` | Paraxial EPD, or `2×` the smallest fixed aperture radius when there is no stop | – |
+| `entrance_pupil_diameter` | Paraxial EPD of the stop; for a stop-free document without a prepared pupil, the constraint falls back to `2×` the smallest fixed aperture radius (the unified derived-pupil predicate is still a target) | – |
 | `edge_thickness` | Center thickness + back sagitta − front sagitta at `min(diameter)/2` | `surface`, `back_surface` |
 | `diameter` | The surface's diameter | `surface` |
 | `f_number` | Image-space F/# (infinite conjugate), fallback `EFL/EPD` | – |
