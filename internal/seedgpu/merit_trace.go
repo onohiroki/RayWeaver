@@ -26,6 +26,7 @@ type MeritSurface struct {
 	Diameter     float64
 	AutoAperture bool
 	Reflect      bool
+	Skip         bool // object surface: no intersection, no transfer
 	// Polynomial asphere coefficients A4, A6, ... (index i -> r^(2*i+4)).
 	Coeffs []float64
 }
@@ -66,8 +67,8 @@ func CanTraceMerit(surfaces []types.Surface) bool {
 			return false
 		}
 		switch s.Type {
-		case "", types.AspherePolynomial:
-			// supported
+		case "", types.Sphere, types.AspherePolynomial, "object", "image", "asphere", "plane":
+			// supported geometric surfaces
 		default:
 			return false
 		}
@@ -101,6 +102,7 @@ func FlattenMeritSurfaces(surfaces []types.Surface, indices []float64) ([]MeritS
 			Diameter:     s.Diameter,
 			AutoAperture: s.AutoAperture,
 			Reflect:      s.Reflects(),
+			Skip:         s.ID == 0 || s.Type == "object",
 			Coeffs:       append([]float64{}, s.Coefficients...),
 		}
 	}
@@ -375,9 +377,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Update global origin (hit point in global frame).
         o = vec3<f32>(hit.x, hit.y, hit.z + zVertex);
 
-        // Thickness transfer to next surface vertex.
+        // Advance to next surface vertex frame (on-axis: next vertex is at
+        // zVertex + thickness). The ray origin stays at the hit point; only
+        // the local frame shifts.
         if (si + 1u < P.nSurfs) {
-            o = o + d * thick;
             zVertex = zVertex + thick;
         }
     }
@@ -437,6 +440,9 @@ func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipApertu
 		}
 		if s.Reflect {
 			flags |= 2
+		}
+		if s.Skip {
+			flags |= 4
 		}
 		surfData[base+5] = float32(flags)
 		surfData[base+6] = float32(len(s.Coeffs))
