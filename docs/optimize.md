@@ -709,10 +709,10 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   The plane is the stop's **paraxial entrance pupil, the same for every field**,
   when the config has an explicit `stop_surface` — the pupil `chief` / `zoom`
   report for the design (the optimiser derives it directly now; it used to run a
-  redundant chief pass to obtain the same plane); a **stop-free** config keeps
-  the traced per-field dynamic pupil, and `virtual_entrance_pupil` mode uses the
-  model's `axial_position` / `diameter` directly and skips the chief-ray
-  iteration.
+  redundant chief pass to obtain the same plane); a **stop-free** config is
+  prepared as a derived virtual entrance pupil (the estimated aperture plane
+  imaged through the front group), and `virtual_entrance_pupil` mode uses the
+  model's `axial_position` / `diameter` directly.
   A config is skipped unless `chief.reference_surface`
   is set **and** it declares fields (`chief.fields` / `configs[].fields`).
 - **Image-height fields are frozen at the start geometry.** A field declared by
@@ -803,8 +803,8 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   **fixed** surface left in deficit, worst first, up to eight entries with a
   `(+N more)` tail. The stop is exempt (it defines the beam), and so is the
   reference/image surface (a wide field is supposed to spread there) and the
-  implicit stop-free aperture (the tightest fixed surface is the dynamic-pupil
-  cap). Size-driven `auto_aperture` surfaces are skipped — their diameter is the
+  implicit stop-free aperture (the tightest fixed surface is the prepared stop
+  candidate). Size-driven `auto_aperture` surfaces are skipped — their diameter is the
   sizing's own output, and a 128-ray sampling difference is not a prescription
   to raise it; a surface whose `max_diameter` cap binds **is** reported, because
   the cap is a deliberate limiter. A config that already constrains
@@ -925,7 +925,7 @@ rayweave query --jsonl --where 'event=="breakdown"' \
 
 A merit term that cannot be evaluated — a pupil grid with no valid rays
 (a fully clipped off-axis beam), or a wavefront fit that fails even after the
-dynamic-pupil fallback — returns a **bounded penalty** instead of the legacy
+derived-pupil fallback — returns a **bounded penalty** instead of the legacy
 1e6 sentinel (which fed `weight·1e12` into the merit and stalled the DLS line
 search). The penalties are configured per metric category:
 

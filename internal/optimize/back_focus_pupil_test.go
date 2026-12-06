@@ -84,7 +84,7 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 	// thickness it had and the caller learns why.
 	clipped := backFocusApertureTriplet(2.0)
 	warnings := captureOptimizeWarnings(t)
-	if ApplyBackFocusSolve(clipped, bf, "wavefront", 0, 0, fieldItems, nil, gc, "", pupil) {
+	if ApplyBackFocusSolve(clipped, bf, "wavefront", 5, 0, fieldItems, nil, gc, "", pupil) {
 		t.Error("ApplyBackFocusSolve reported success although the wavefront analysis failed")
 	}
 	if len(*warnings) == 0 || !strings.Contains(strings.Join(*warnings, "\n"), "back-focus wavefront solve") {
@@ -246,7 +246,7 @@ func TestBackFocusPartialSolveKeepsTheSurvivingFields(t *testing.T) {
 	both := []types.FieldDef{{Angle: 0}, {Angle: 16}}
 	surfaces := backFocusApertureTriplet(2.0)
 
-	out, err := wavefrontBackFocusShiftFor(surfaces, bf, 0, 0, both, gc, "", nil)
+	out, err := wavefrontBackFocusShiftFor(surfaces, bf, 5, 0, both, gc, "", nil)
 	if err != nil {
 		t.Fatalf("partial solve reported a total failure although one field may analyse: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestBackFocusPartialSolveKeepsTheSurvivingFields(t *testing.T) {
 	if len(survivor) == 0 {
 		t.Fatalf("every field was dropped but the solve reported success: %v", out.FieldsDropped)
 	}
-	alone, err := wavefrontBackFocusShiftFor(surfaces, bf, 0, 0, survivor, gc, "", nil)
+	alone, err := wavefrontBackFocusShiftFor(surfaces, bf, 5, 0, survivor, gc, "", nil)
 	if err != nil {
 		t.Fatalf("surviving-field solve failed: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestBackFocusPartialSolveKeepsTheSurvivingFields(t *testing.T) {
 	// The failure must stay visible on stderr rather than being swallowed.
 	warnings := captureOptimizeWarnings(t)
 	clipped := backFocusApertureTriplet(2.0)
-	ok := ApplyBackFocusSolve(clipped, bf, "wavefront", 0, 0,
+	ok := ApplyBackFocusSolve(clipped, bf, "wavefront", 5, 0,
 		[]types.FieldItem{{ID: 0, AngleDeg: 0}, {ID: 1, AngleDeg: 16}}, nil, gc, "", nil)
 	if !ok {
 		t.Fatal("ApplyBackFocusSolve failed although at least one field analyses")

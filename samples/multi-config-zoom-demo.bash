@@ -18,7 +18,7 @@ set -euo pipefail
 #
 # How to read the result
 #   - Every config must pass all gates: on-axis RMS < 0.03 mm,
-#     EPD = 20 +/- 0.1 mm, VF >= 0.5 on the 10/15 mm image-height fields.
+#     EPD = 20 +/- 0.1 mm, VF >= 0.5 on the 10/12 mm image-height fields.
 #   - EFL differs per config because the lens zooms; EPD stays pinned at 20.
 # =============================================================================
 
@@ -84,7 +84,7 @@ cat >> "$RESULT_FILE" <<'EOF'
   system. 1.0000 = full aperture; a value like 0.4 means the beam is clipped
   hard (vignetting) by a clear aperture.
 - Pass gates: on-axis RMS < 0.03 mm, EPD = 20 +/- 0.1 mm, and
-  VF >= 0.5 on the 10/15 mm image-height fields.
+  VF >= 0.5 on the 10/12 mm image-height fields.
 EOF
 }
 trap append_interpretation EXIT
@@ -97,7 +97,7 @@ echo "Local variables: 2 air gaps per config"
 echo
 echo "Aperture / vignetting control:"
 echo "  Entrance pupil diameter = 20mm (equality constraint, all configs)"
-echo "  vignetting_factor >= 0.5 on 10mm / 15mm image-height fields"
+echo "  vignetting_factor >= 0.5 on 10mm / 12mm image-height fields"
 echo
 
 echo "=== DLS Multi-Config Optimization ==="
@@ -256,7 +256,7 @@ done
 # ── Vignetting threshold check (off-axis fields must keep >= 50% of center beam) ──
 VIG_THRESHOLD=0.5
 echo "=== Vignetting factor threshold check ==="
-printf "  (threshold = $VIG_THRESHOLD — 10mm / 15mm image-height fields must keep >= this)\n"
+printf "  (threshold = $VIG_THRESHOLD — 10mm / 12mm image-height fields must keep >= this)\n"
 for cfg in config0 config1 config2; do
   for fi in 1 2; do
     vf=$(get_vf "$RESULT" "$cfg" "$fi")

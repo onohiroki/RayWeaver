@@ -199,9 +199,9 @@ paraboloid kinds which drive the low-order coefficients separately.
 The entrance-pupil grid follows `optimization.num_rays` and
 `optimization.aperture_margin`, and — like every grid term — is centred on the
 config's per-iteration **frozen** pupil Z — the stop's paraxial entrance pupil
-for a config with an explicit `stop_surface`, the traced per-field crossing for
-a stop-free system — so the DLS base point and its Jacobian perturbations share
-one pupil. A degenerate fit (no grid, fewer than
+for a config with an explicit `stop_surface`, the derived virtual entrance
+pupil for a stop-free system — so the DLS base point and its Jacobian
+perturbations share one pupil. A degenerate fit (no grid, fewer than
 six valid rays) returns the bounded wavefront degenerate penalty
 (`optimization.degenerate.wavefront_value`, default 0.01 mm).
 
@@ -344,7 +344,7 @@ and marginal heights (both move with the nd variables), so `Optimizer.
 UpdatePupils` recomputes it at the top of every DLS iteration and freezes the
 per-config, per-surface `ElementRole` map (`Optimizer.roleTargets`) for the
 base-point and Jacobian residual evaluations — the same frozen-per-iteration
-convention as the dynamic pupil, keeping the derivative consistent. The
+convention as the pupil, keeping the derivative consistent. The
 `glass_role` schedule metric (§5) reads the same frozen map, so the blend weight
 and the residuals always agree within one iteration. Evaluations outside the
 solver (a nil frozen map) fall back to a fresh classification of the current
@@ -530,7 +530,7 @@ limit.
 
 ### Freezing and convergence
 
-Like the dynamic pupil, the weights are computed once per DLS iteration at the
+Like the pupil, the weights are computed once per DLS iteration at the
 current `x` and **frozen for the whole iteration**, so the base-point residual
 and every Jacobian finite-difference share the same weights — the Jacobian
 matches the merit actually minimised. The weights and metric are reported per

@@ -57,9 +57,9 @@ chief:
     - {angle: 0}
     - {angle: 14, weight: 1.0}   # optional weight; default 1
   stop_surface: 7               # optional; without a stop the grid is centred
-                                # on the dynamic pupil (per-field chief-ray
-                                # crossing), falling back to the tightest fixed
-                                # aperture when ill-conditioned
+                                # on the prepared virtual entrance pupil (the
+                                # estimated aperture plane imaged through the
+                                # front group)
 ```
 
 Optional configuration is supplied in an `asphere_candidate:` section. All
@@ -251,10 +251,10 @@ its starting system.
 
 - A `chief` section with fields is required; without one the command exits with
   an error.
-- Without an explicit stop, the grid centring uses the **dynamic pupil** (the
-  in-lens crossing of each field's chief ray with field 0's chief ray), the same
-  convention as `chief`. A heavily degraded starting system falls back to the
-  position of the tightest fixed aperture.
+- Without an explicit stop, the grid centring uses the **prepared virtual
+  entrance pupil**: the estimator locates the aperture plane (the tightest fixed
+  limiter, or the chief-ray crossing) and images it through the front group,
+  the same convention as `chief`.
 - The fit is an approximation (`dz ≈ −O/(n2−n1)`, radius normalised to the
   footprint, ridge-regularised); it estimates a *start*, not a final design. Use
   the returned coefficients as `optimize` variables and re-optimise.

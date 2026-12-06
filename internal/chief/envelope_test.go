@@ -32,10 +32,13 @@ func TestBeamEnvelopeKeepsTheReachedPrefix(t *testing.T) {
 	}
 	surface.Precompute(surfaces)
 	sys := types.System{Surfaces: surfaces}
+	// Prescribe the pupil so the rear fixed aperture is a limiter, not the
+	// stop candidate selected by the preparation pass.
+	pupil := &types.PupilModelConfig{Mode: "virtual_entrance_pupil", AxialPosition: 0, Diameter: 50}
 
 	res := DetermineChiefRaysGridMode(sys, []types.FieldDef{{Angle: 12, Direction: []float64{0, 1}}},
 		3, 64, gc, types.NewCircularJones(true), 0.00058756, false, types.GridHex,
-		nil, nil, nil, nil, 0, 0, "")
+		nil, nil, nil, pupil, 0, 0, "")
 	if len(res) != 1 {
 		t.Fatalf("results = %d, want 1", len(res))
 	}

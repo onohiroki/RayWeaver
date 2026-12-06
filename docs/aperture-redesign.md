@@ -20,7 +20,7 @@ contract:
 |---|---|---|
 | aperture geometry | `diameter`, `auto_aperture`, `max_diameter` | the clear glass, and the surface's own ray clip |
 | edge / manufacturing | `min_glass_path`, `max_glass_path`, `edge_thickness`, rim clearance (`rim_gap` on the branch that carries it) | a ray-failure or geometric limit that is not the clear aperture |
-| pupil / iris | `chief.stop_surface`, `chief.pupil_model`, the dynamic pupil | the incident beam |
+| pupil / iris | `chief.stop_surface`, `chief.pupil_model`, the retired dynamic pupil (estimator only) | the incident beam |
 | measurement | `vignetting`, `prescribed_vignetting`, `vignetting_factor`, `field_alive`, `pupil_fill`, `min_throughput_ratio`, `beam_clearance`, `ray_validity` | how much of the prescribed beam arrived, and how much room is left |
 
 The first three are hardware or a hardware specification. The last is a
@@ -69,7 +69,7 @@ the aperture lesson does not depend on either.
    the solve's rim check and fail the saved document's.
 3. **Two sizing kernels.** The per-evaluation sizing uses a coarse unclipped
    envelope (`sizeAutoApertures` → `fieldExtents`); the final sizing uses the
-   dynamic-pupil `chief.BeamEnvelope` with a denser grid and different
+   `chief.BeamEnvelope` with a denser grid and different
    exclusions. They are documented as agreeing, but they are not one function,
    and a sampling or policy difference is visible as a diameter change between
    the merit and the save.
@@ -132,10 +132,12 @@ When a document has no `chief.stop_surface` and no `chief.pupil_model`:
    per-field estimate, spread, warnings). The schema is provisional; the
    provenance is not.
 
-The estimator runs in a **preparation pass**, not during a solve. Once the
-document has a stop or a virtual pupil, every command sees only that
+The estimator belongs in a **preparation pass**, not during a solve. Once
+the document has a stop or a virtual pupil, every command sees only that
 prescription. `vignette`, the aperture fit and `optimize` never re-estimate the
-pupil.
+pupil. Until the preparation is persisted, an unprepared document is derived
+in memory at the chief-grid call (see **Implementation status**); the samples
+declare their stops so their runs do not depend on that fallback.
 
 ### Why not keep it as a mode
 
@@ -166,6 +168,29 @@ pupil.
 - `zoom` is prepared once at document level. A zoom whose front group changes
   may need per-config pupil models; that is an open question, not a reason to
   keep the dynamic mode.
+
+### Implementation status
+
+The dynamic-pupil retirement is implemented in `internal/chief`:
+
+- `DeriveVirtualPupil` locates a physical stop candidate (`IdentifyStopSurface`)
+  or the estimated aperture plane, images it through the front group
+  (`paraxial.EntrancePupil` / `EntrancePupilAtPlane`), and returns a single
+  virtual entrance pupil.
+- `DetermineChiefRaysGrid` runs a document with no stop and no pupil model as
+  that derived virtual pupil; there is no runtime dynamic-pupil branch.
+- The sample files now declare their physical stops explicitly
+  (`chief.stop_surface`), so their runs do not depend on the estimator.
+- `docs/chief.md`, `docs/vignette.md`, the method notes and the sample README
+  describe the derived-pupil preparation.
+
+Current limitation: the derived pupil is not written back to the document, so
+an unprepared stop-free optimization re-derives it at each pupil update. The
+samples declare `chief.stop_surface` to avoid this. Still design targets: a
+written `pupil_derive_result`, a standalone
+`pupil derive` pass, the unified `RequiredClearAperture` kernel, the
+`strict` / `collect` trace policy, and the single `prescribed_delivery`
+predicate.
 
 ## Target model
 
@@ -373,25 +398,25 @@ known physical stop explicitly rather than relying on the estimator.
 
 ### A physical stop is identifiable — add it explicitly
 
-These files omit `chief.stop_surface` but have one fixed, clearly smallest
-aperture. The preparation pass should select it as a stop; the sample should
-also say so.
+These files used to omit `chief.stop_surface` but have one fixed, clearly
+smallest aperture. The preparation pass selects it; the samples now declare it
+explicitly, so their runs do not depend on the estimator.
 
 | Samples | Surface | Evidence |
 |---|---|---|
 | `us2645157.yaml`, `us2645157-degraded-spotrms.yaml`, `escape-demo.yaml`, `psf-mtf-demo.yaml` | 5 | D = 3.7825 mm, neighbours 6–10 mm |
 | `6elements-init.yaml`, `ai-agent-optical-design-50mm-f4-demo.yaml`, `asphere-demo-init.yaml`, `doublegauss-ghost.yaml`, `ghost-demo-dbg.yaml`, `vignette-demo.yaml` | 7 | D = 12.5–18 mm, all other real surfaces larger |
-| `multi-config-zoom.yaml` | 4 | D = 20 mm, neighbours 40 mm; EPD constraint 20 mm |
+| `multi-config-zoom.yaml` | 1 | front aperture D = 20 mm; this is the surface whose paraxial image gives the declared 20 mm EPD. Surface 4 also has D = 20 mm, but its entrance pupil is 50.66 mm, so it is not the stop. The 15 mm field was not reachable with that stop; the sample now declares 12 mm (all three positions) and the demo gates say 10/12 mm. |
 
-`vignette-demo.yaml` is the explicit dynamic-pupil demo. After the change it
-demonstrates `vignette` on a physical stop: its comments, script text and
-expected numbers in `samples/README.md` must be updated.
+`vignette-demo.yaml` now declares `chief.stop_surface: 7`; its comments,
+`vignette-demo.bash` prose and the `samples/README.md` entry were updated to
+describe a physical stop rather than the retired dynamic pupil.
 
-### Truly stop-free — derive a virtual pupil
+### No unique fixed limiter — declare a stop or derive a pupil
 
 | Sample | Situation |
 |---|---|
-| `simple-zoom.yaml` | every surface D = 40 mm, no fixed limiter; `ray_paths[].stop_surface: 3` is render-only metadata. Declare stop 3 if that is the design intent; otherwise the estimator writes a virtual pupil. Verify the `image_height` fields either way. |
+| `simple-zoom.yaml` | every surface D = 40 mm, so the first fixed aperture (surface 1) is the practical limiter; `ray_paths[].stop_surface` was render-only metadata and was moved to 1. `chief.stop_surface: 1` gives the same 40 mm EPD the estimator used. |
 
 A zoom whose front group changes may need a per-config pupil model; if one
 document-wide virtual pupil cannot cover all positions, use a physical stop or
@@ -404,9 +429,8 @@ add per-config pupil input. This is an open question below.
 - `zoom` on every `image_height` sample: a prepared pupil must not change the
   delivered field silently.
 - `vignette`: compare the settled diameters and the per-field delivery report.
-- The demo scripts' printed gates and `samples/README.md` prose must be updated
-  when a number changes; a sample that used to demonstrate the dynamic pupil
-  should not still claim to.
+- The demo scripts' printed gates and `samples/README.md` prose were updated
+  where the pupil change moved a number or a claim.
 - `go test ./...` plus the determinism tests after each phase.
 
 ## Migration sketch

@@ -882,8 +882,9 @@ func TestProbeAxisCrossing(t *testing.T) {
 }
 
 // TestSingleFieldEntrancePupilFromProbe verifies that a stop-free single
-// field now reports a non-zero entrance-pupil centre (supplied by the probe),
-// which downstream grids previously lost (they were centred at the origin).
+// field reports a non-zero entrance-pupil centre. The pupil is no longer left
+// to the raw probe as a runtime mode: the preparation pass derives a virtual
+// entrance pupil, and the single field uses that plane.
 func TestSingleFieldEntrancePupilFromProbe(t *testing.T) {
 	sys, gc := singletSystem()
 	pol := types.NewCircularJones(true)
@@ -891,16 +892,16 @@ func TestSingleFieldEntrancePupilFromProbe(t *testing.T) {
 	if len(results) != 1 {
 		t.Fatalf("expected 1 result, got %d", len(results))
 	}
-	if !results[0].ProbeOK {
-		t.Fatal("expected the probe to run for a stop-free single field")
-	}
 	if results[0].EntrancePupil == nil {
 		t.Fatal("no entrance pupil")
 	}
-	// The probe must place the on-axis field's entrance pupil at a finite,
-	// in-lens Z (previously left as the zero value).
-	if math.Abs(results[0].EntrancePupil.Center.Z) < 1e-6 {
-		t.Errorf("single-field entrance-pupil centre Z = %v, want != 0 (probe-supplied)", results[0].EntrancePupil.Center.Z)
+	if results[0].EntrancePupil.Radius <= 0 {
+		t.Errorf("entrance-pupil radius = %v, want > 0", results[0].EntrancePupil.Radius)
+	}
+	// The derived virtual pupil must be finite; a front-surface stop is a
+	// valid zero-Z entrance pupil.
+	if math.IsNaN(results[0].EntrancePupil.Center.Z) || math.IsInf(results[0].EntrancePupil.Center.Z, 0) {
+		t.Errorf("single-field entrance-pupil centre Z = %v, want finite", results[0].EntrancePupil.Center.Z)
 	}
 }
 
@@ -1123,10 +1124,10 @@ func TestImageHeightFollowsDefinition(t *testing.T) {
 	}
 }
 
-// TestValidateRayDefinition covers the definition/pupil contract: a prescribed
-// pupil (explicit stop or virtual pupil model) accepts every definition, the
-// dynamic pupil only accepts the centroid, unknown names are always rejected,
-// and the library silently falls back to a definition the system can honour.
+// TestValidateRayDefinition covers the definition/pupil contract: every
+// definition is accepted once the pupil is prescribed or derivable, unknown
+// names are rejected, and the library falls back to the prescribed-pupil
+// default for a stop-free document (the preparation pass supplies it).
 func TestValidateRayDefinition(t *testing.T) {
 	virtual := &types.PupilModelConfig{Mode: "virtual_entrance_pupil", Diameter: 10}
 	all := []string{"", RayDefinitionCentroid, RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre}
@@ -1137,22 +1138,21 @@ func TestValidateRayDefinition(t *testing.T) {
 		if err := ValidateRayDefinition(0, virtual, def); err != nil {
 			t.Errorf("virtual-pupil system rejected %q: %v", def, err)
 		}
-	}
-	for _, def := range []string{RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre} {
-		if err := ValidateRayDefinition(0, nil, def); err == nil {
-			t.Errorf("dynamic-pupil system accepted %q, want an error", def)
+		if err := ValidateRayDefinition(0, nil, def); err != nil {
+			t.Errorf("stop-free (prepared) system rejected %q: %v", def, err)
 		}
 	}
 	if err := ValidateRayDefinition(2, nil, "chief_ray"); err == nil {
 		t.Error("unknown chief-ray definition accepted, want an error")
 	}
 
-	// Library fallbacks.
-	if got := resolveRayDefinition(0, nil, ""); got != RayDefinitionCentroid {
-		t.Errorf("dynamic default = %q, want %q", got, RayDefinitionCentroid)
+	// Library fallbacks: a stop-free document is prepared as a virtual pupil,
+	// so its default is the prescribed-pupil definition.
+	if got := resolveRayDefinition(0, nil, ""); got != RayDefinitionVignettingCentre {
+		t.Errorf("stop-free default = %q, want %q", got, RayDefinitionVignettingCentre)
 	}
-	if got := resolveRayDefinition(0, nil, RayDefinitionEntrancePupilCentre); got != RayDefinitionCentroid {
-		t.Errorf("dynamic fallback = %q, want %q", got, RayDefinitionCentroid)
+	if got := resolveRayDefinition(0, nil, RayDefinitionEntrancePupilCentre); got != RayDefinitionEntrancePupilCentre {
+		t.Errorf("stop-free explicit definition = %q, want %q", got, RayDefinitionEntrancePupilCentre)
 	}
 	if got := resolveRayDefinition(2, nil, ""); got != RayDefinitionVignettingCentre {
 		t.Errorf("stop default = %q, want %q", got, RayDefinitionVignettingCentre)
@@ -1264,5 +1264,64 @@ func TestCheckFieldResolutionReportsUnreachableField(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error %q does not name %q", msg, want)
 		}
+	}
+}
+
+// TestStopFreeDerivationMatchesExplicitStop pins the retirement of the dynamic
+// pupil as a runtime mode: a stop-free document is prepared by imaging the
+// fixed aperture stop through the front group, so its chief-ray grid and
+// entrance pupil must match the same system with the stop declared.
+func TestStopFreeDerivationMatchesExplicitStop(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.02, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 30.0},
+		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 10.0, Material: types.Material{}, Diameter: 30.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0.0, Thickness: 50.0, Material: types.Material{}, Diameter: 10.0},
+		{ID: 4, Type: types.Sphere, Curvature: 0.0, Thickness: 0.0, Material: types.Material{}, Diameter: 44.0},
+	}
+	surface.Precompute(surfaces)
+	const wl = 0.00058756
+	fields := []types.FieldDef{
+		{Angle: 0.0, Direction: []float64{0, 1}},
+		{Angle: 10.0, Direction: []float64{0, 1}},
+	}
+	pol := types.NewCircularJones(true)
+
+	explicit := DetermineChiefRaysGrid(types.System{Surfaces: surfaces, StopSurface: 3},
+		fields, 4, 64, gc, pol, wl, false, types.GridPolar, nil, nil, nil, nil, 0, 0)
+	derived := DetermineChiefRaysGrid(types.System{Surfaces: surfaces},
+		fields, 4, 64, gc, pol, wl, false, types.GridPolar, nil, nil, nil, nil, 0, 0)
+	if len(explicit) != len(derived) || len(explicit) != 2 {
+		t.Fatalf("explicit %d / derived %d results, want 2/2", len(explicit), len(derived))
+	}
+	for i := range explicit {
+		if explicit[i].EntrancePupil == nil || derived[i].EntrancePupil == nil {
+			t.Fatalf("field %d: missing entrance pupil (explicit=%v derived=%v)", i, explicit[i].EntrancePupil, derived[i].EntrancePupil)
+		}
+		if math.Abs(explicit[i].EntrancePupil.Center.Z-derived[i].EntrancePupil.Center.Z) > 1e-9 {
+			t.Errorf("field %d entrance-pupil Z: explicit %v, derived %v", i, explicit[i].EntrancePupil.Center.Z, derived[i].EntrancePupil.Center.Z)
+		}
+		if math.Abs(explicit[i].EntrancePupil.Radius-derived[i].EntrancePupil.Radius) > 1e-9 {
+			t.Errorf("field %d entrance-pupil radius: explicit %v, derived %v", i, explicit[i].EntrancePupil.Radius, derived[i].EntrancePupil.Radius)
+		}
+		if explicit[i].SpotStats == nil || derived[i].SpotStats == nil {
+			t.Fatalf("field %d: missing spot stats", i)
+		}
+		if math.Abs(explicit[i].SpotStats.RMS_R-derived[i].SpotStats.RMS_R) > 1e-9 {
+			t.Errorf("field %d spot RMS: explicit %v, derived %v", i, explicit[i].SpotStats.RMS_R, derived[i].SpotStats.RMS_R)
+		}
+	}
+
+	model, ok := DeriveVirtualPupil(types.System{Surfaces: surfaces}, fields, 4, 64, gc, wl)
+	if !ok {
+		t.Fatal("DeriveVirtualPupil returned ok=false")
+	}
+	loc, rad, ok := paraxial.EntrancePupil(surfaces, 3, wl, gc)
+	if !ok {
+		t.Fatal("paraxial.EntrancePupil returned ok=false")
+	}
+	if math.Abs(model.AxialPosition-loc) > 1e-9 || math.Abs(model.Diameter-2*rad) > 1e-9 {
+		t.Errorf("derived model = (%v, %v), want (%v, %v)", model.AxialPosition, model.Diameter, loc, 2*rad)
 	}
 }

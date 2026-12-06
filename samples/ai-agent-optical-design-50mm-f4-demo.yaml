@@ -1,4 +1,5 @@
 chief:
+    stop_surface: 7
     dump_map: true
     fields:
         - angle: 0

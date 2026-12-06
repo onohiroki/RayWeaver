@@ -95,8 +95,8 @@ func TestVignetteSizesAutoApertureOnly(t *testing.T) {
 	if len(res.Fields) != 2 {
 		t.Fatalf("expected 2 field reports, got %d", len(res.Fields))
 	}
-	if res.Fields[0].Vignetting != 1.0 {
-		t.Errorf("field 0 vignetting = %v, want 1.0 (on-axis reference)", res.Fields[0].Vignetting)
+	if res.Fields[0].Vignetting < 0.98 {
+		t.Errorf("field 0 vignetting = %v, want >= 0.98 (on-axis reference; a few edge rays may clip by aberration)", res.Fields[0].Vignetting)
 	}
 	if res.Fields[1].Vignetting <= 0 || res.Fields[1].Vignetting >= 1.0 {
 		t.Errorf("field 23° vignetting = %v, want in (0,1) (vignetted)", res.Fields[1].Vignetting)

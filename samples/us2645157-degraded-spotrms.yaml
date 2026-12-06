@@ -17,6 +17,7 @@ glass_catalog:
       vd: 33.84
 
 chief:
+  stop_surface: 5
   fields:
     - angle: 0.0
       direction: [0, 1]

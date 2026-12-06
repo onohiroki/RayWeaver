@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # =============================================================================
-# vignette-demo.bash — dynamic pupil + iterative vignetting / diameter sizing
+# vignette-demo.bash — physical stop + iterative vignetting / diameter sizing
 #
 # Purpose: show the `vignette` subcommand on the OPTIMIZED double-Gauss with
 # deliberately oversized effective diameters (samples/vignette-demo.yaml —
@@ -10,15 +10,15 @@ set -euo pipefail
 # Every auto_aperture surface is inflated to 36 mm, so the "before" state is
 # clearly wasteful glass; because the base lens is optimized, the rays already
 # come to a tight focus (on-axis spot RMS ~0.06 mm) and the marginal rays draw
-# cleanly through the oversized glass. The chief rays are found from the
-# surviving-grid centroid; the entrance and exit pupils are derived per field
-# from the chief-ray crossings (no explicit stop — chief.stop_surface is
-# omitted). Vignetting comes from the fixed aperture (surface 7) and the
+# cleanly through the oversized glass. The chief rays are found through the
+# paraxial entrance pupil of the physical stop (chief.stop_surface: 7); the
+# exit pupil is derived from the image-side chief-ray crossing. Vignetting
+# comes from the fixed aperture (surface 7) and the
 # glass-path (edge-thickness) check, and auto_aperture: true surfaces are
 # re-sized to the surviving-beam envelope.
 #
 # Steps
-#   1. chief        : dynamic-pupil chief (per-field entrance/exit pupil)
+#   1. chief        : physical-stop chief (paraxial entrance/exit pupil)
 #   2. trace + plot : initial diagram from the hand-written rays in the YAML —
 #                     every field's bundle drawn at the SAME 12.5 mm thickness
 #                     (the widest uniform bundle that still focuses cleanly for
@@ -69,15 +69,15 @@ if [[ -z "${RAYWEAVE:-}" ]]; then
   fi
 fi
 
-echo "=== Vignette demo: optimized double-Gauss, dynamic pupil, iterative vignetting ==="
+echo "=== Vignette demo: optimized double-Gauss, physical stop, iterative vignetting ==="
 echo "  Lens: f/2.8 50 mm double-Gauss (DLS-optimized base), effective diameters"
 echo "  deliberately inflated to 36 mm — the beam only fills the center of each element."
 echo
 
-echo "--- 1. Dynamic-pupil chief (chief.stop_surface omitted -> per-field pupils) ---"
+echo "--- 1. Physical-stop chief (chief.stop_surface: 7 -> paraxial pupils) ---"
 $RAYWEAVE chief < "$YAML" > "$OUTDIR/${PREFIX}chief.yaml"
 echo "  Written: $OUTDIR/${PREFIX}chief.yaml"
-echo "  (per-field entrance/exit pupils are reported in vignetting_result below)"
+echo "  (entrance/exit pupils are reported in vignetting_result below)"
 
 echo "--- 2. Initial diagram (uniform-thickness bundles through the oversized lens) ---"
 $RAYWEAVE trace < "$YAML" \
@@ -148,9 +148,9 @@ cat >> "$RESULT" <<EOF
 - min_glass_path: 0.5 is applied to every glass element's entry surface; rays
   that would bring the edge thickness below it are vignetted, so the "after"
   lens is manufacturable (proper koba / edge thickness).
-- entrance_pupil_z is the per-field dynamic entrance pupil derived from the
-  chief-ray crossings (no physical stop surface). exit_pupil_z is available in
-  the YAML (omitted when the outgoing-ray crossing is unreliable).
+- entrance_pupil_z is the paraxial entrance pupil of the physical stop
+  (surface 7). exit_pupil_z is available in the YAML (omitted when the
+  outgoing-ray crossing is unreliable).
 - bound_lower/bound_upper is field 0's marginal-ray envelope at the field's
   entrance pupil plane; marginal_y_lower/upper are this field's marginal rays
   there (within the bounds means the beam is not additionally vignetted).

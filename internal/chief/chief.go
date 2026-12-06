@@ -153,9 +153,8 @@ const (
 	// the textbook construction.
 	RayDefinitionEntrancePupilCentre = "entrance_pupil_centre"
 	// RayDefinitionCentroid aims the chief ray at the intensity-weighted
-	// centroid of the surviving pupil grid at the reference surface. It is
-	// the only definition available when the pupil position itself is
-	// discovered from the trace (stop-free dynamic pupil).
+	// centroid of the surviving pupil grid at the reference surface. It is an
+	// explicit choice; the default is the prescribed-pupil definition.
 	RayDefinitionCentroid = "centroid"
 	// RayDefinitionVignettingCentre launches the chief ray through the
 	// centre of the field's vignetting ellipse (fields[].vignetting
@@ -167,25 +166,19 @@ const (
 // PrescribedPupil reports whether the document prescribes the pupil position:
 // an explicit stop makes the entrance pupil the stop's image, and a virtual
 // entrance-pupil model fixes the pupil plane outright. Without either the
-// entrance-pupil Z is only known after tracing — the dynamic pupil settles on
-// the chief-ray centroid — so only RayDefinitionCentroid is meaningful.
+// preparation pass derives a virtual entrance pupil for the run.
 func PrescribedPupil(stopSurface int, pupilModel *types.PupilModelConfig) bool {
 	return stopSurface > 0 || (pupilModel != nil && pupilModel.Mode == "virtual_entrance_pupil")
 }
 
 // ValidateRayDefinition returns a user-facing error when the requested
-// chief-ray definition is unknown or cannot be honoured by this system's
-// pupil definition. An empty request selects the per-system default.
+// chief-ray definition is unknown. An empty request selects the per-system
+// default. A document without a prescribed pupil is prepared by the
+// DeriveVirtualPupil pass, so the prescribed-pupil definitions are accepted
+// there too; they refer to the derived entrance pupil.
 func ValidateRayDefinition(stopSurface int, pupilModel *types.PupilModelConfig, requested string) error {
 	switch requested {
-	case "", RayDefinitionCentroid:
-		return nil
-	case RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
-		if !PrescribedPupil(stopSurface, pupilModel) {
-			return fmt.Errorf(
-				"chief-ray definition %q needs a prescribed entrance pupil (set chief.stop_surface, or a virtual chief.pupil_model); without one the pupil is settled from the traced rays, so only %q is allowed",
-				requested, RayDefinitionCentroid)
-		}
+	case "", RayDefinitionCentroid, RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
 		return nil
 	default:
 		return fmt.Errorf("unknown chief-ray definition %q (want %s | %s | %s)",
@@ -194,16 +187,12 @@ func ValidateRayDefinition(stopSurface int, pupilModel *types.PupilModelConfig, 
 }
 
 // resolveRayDefinition maps a requested chief-ray definition onto the one the
-// system can honour: an empty request picks the per-system default (the
-// vignetting centre for a prescribed pupil, the centroid otherwise), and a
-// request the system cannot honour falls back the same way. Callers that show
-// the request to the user should reject it first with ValidateRayDefinition;
-// this function keeps library callers on a single definition per run instead
-// of mixing in an impossible one.
+// system can honour. An empty request picks the prescribed-pupil default (the
+// vignetting centre); a stop-free document is prepared as a virtual pupil, so
+// the same default applies. An unknown request also falls back to that default;
+// callers that show the request to the user reject it first with
+// ValidateRayDefinition.
 func resolveRayDefinition(stopSurface int, pupilModel *types.PupilModelConfig, requested string) string {
-	if !PrescribedPupil(stopSurface, pupilModel) {
-		return RayDefinitionCentroid
-	}
 	switch requested {
 	case RayDefinitionEntrancePupilCentre, RayDefinitionCentroid, RayDefinitionVignettingCentre:
 		return requested
@@ -304,6 +293,18 @@ func determineChiefRays(
 	// no low-angle probe, no stop-based aperture sizing.
 	virtMode := pupilModel != nil && pupilModel.Mode == "virtual_entrance_pupil"
 
+	// Dynamic pupil is not a runtime mode: a document that prescribes neither a
+	// stop nor a virtual pupil is prepared once, by imaging the estimated
+	// aperture plane through the front group (docs/aperture-redesign.md).
+	if !virtMode && system.StopSurface <= 0 {
+		derived, ok := DeriveVirtualPupil(system, fields, refSurfaceID, numRays, gc, wavelength)
+		if !ok {
+			return nil
+		}
+		pupilModel = &derived
+		virtMode = true
+	}
+
 	// The definition the system can honour (the requested one when the pupil
 	// is prescribed, else the centroid).
 	rayDefinition = resolveRayDefinition(system.StopSurface, pupilModel, rayDefinition)
@@ -316,16 +317,13 @@ func determineChiefRays(
 		}
 	} else {
 		// Grid radius: with an explicit stop the paraxial entrance pupil (the
-		// stop's image); without one the beam-aware fixed-aperture cap so the
-		// F-number is preserved while auto_aperture:false surfaces cap the beam.
+		// stop's image).
 		apertureRadius = dls.ApertureRadiusForGrid(system.Surfaces, system.StopSurface, wavelength, gc, 1.0, 0)
 		if apertureRadius <= 0 {
 			return nil
 		}
 	}
 
-	// Pupil Zs: virtual mode uses the fixed axial_position for every field;
-	// otherwise the traditional dynamic-pupil / stop-based path.
 	pupilZs := make([]float64, len(fields))
 	if virtMode {
 		for i := range pupilZs {
@@ -335,47 +333,10 @@ func determineChiefRays(
 		pupilZs = seedPupilZs(system, fields, wavelength, gc)
 	}
 
-	dynamic := !virtMode && system.StopSurface <= 0
-
-	// Low-angle probe: only for stop-free dynamic-pupil systems, not virtual.
-	var probeZ float64
-	probeOK := false
-	if dynamic && passThrough == nil && hasInfiniteConjugateField(fields) {
-		probeZ, probeOK = probePupilZ(system, engine, refSurfaceID, numRays,
-			apertureRadius, pol, wavelength, gridType, pupilZs[0], numRings, numSpokes)
-		if probeOK && len(fields) == 1 {
-			pupilZs[0] = probeZ
-		}
-	}
-
-	var results []Result
-	if dynamic {
-		for iter := 0; iter < maxPupilIterations; iter++ {
-			results = traceFields(system, engine, fields, refSurfaceID, numRays, apertureRadius,
-				pol, wavelength, dumpMap, gridType, passThrough, fanCfg, pupilZs, numRings, numSpokes, rayDefinition)
-			next := recomputeEntrancePupils(results, pupilZs, engine, system.Surfaces, probeZ, probeOK)
-			changed := false
-			for i := range pupilZs {
-				if math.Abs(next[i]-pupilZs[i]) > pupilTolMM {
-					changed = true
-				}
-			}
-			pupilZs = next
-			if !changed {
-				break
-			}
-		}
-	} else {
-		results = traceFields(system, engine, fields, refSurfaceID, numRays, apertureRadius,
-			pol, wavelength, dumpMap, gridType, passThrough, fanCfg, pupilZs, numRings, numSpokes, rayDefinition)
-	}
+	results := traceFields(system, engine, fields, refSurfaceID, numRays, apertureRadius,
+		pol, wavelength, dumpMap, gridType, passThrough, fanCfg, pupilZs, numRings, numSpokes, rayDefinition)
 
 	setPupils(results, engine, system.Surfaces, pupilZs, apertureRadius)
-
-	for i := range results {
-		results[i].ProbeZ = probeZ
-		results[i].ProbeOK = probeOK
-	}
 
 	// Multi-wavelength spot stats
 	if len(wavelengths) > 0 {
@@ -835,15 +796,15 @@ func derivedPupilZ(pupilZs []float64, probeZ float64, probeOK bool) float64 {
 	return sum / float64(n)
 }
 
-// IdentifyStopSurface returns the surface ID of the unambiguous fixed
-// aperture limiter, when one exists. The smallest fixed (auto_aperture: false)
-// surface with a positive diameter is the physical stop candidate; when there is
-// a unique minimum, preparation prefers it over synthesizing a virtual pupil
-// (docs/aperture-redesign.md). Ties (no unique smallest fixed aperture) return ok=false.
+// IdentifyStopSurface returns the surface ID of the fixed aperture limiter,
+// when one exists. The smallest fixed (auto_aperture: false) surface with a
+// positive diameter is the physical stop candidate; on a tie the first such
+// surface is chosen, because the first aperture the beam reaches is the one
+// that limits it. Preparation prefers this surface over synthesizing a virtual
+// pupil (docs/aperture-redesign.md).
 func IdentifyStopSurface(surfaces []types.Surface) (int, bool) {
 	id := 0
 	minR := math.MaxFloat64
-	count := 0
 	for _, s := range surfaces {
 		if s.AutoAperture || s.Diameter <= 0 {
 			continue
@@ -852,26 +813,57 @@ func IdentifyStopSurface(surfaces []types.Surface) (int, bool) {
 		if r < minR-1e-9 {
 			minR = r
 			id = s.ID
-			count = 1
-		} else if math.Abs(r-minR) <= 1e-9 {
-			count++
 		}
 	}
-	if count == 1 && id > 0 {
+	if id > 0 {
 		return id, true
 	}
 	return 0, false
 }
 
+// virtualPupilAt builds the virtual entrance-pupil model at an object-space
+// image of the aperture plane.
+func virtualPupilAt(axialPosition, radius float64) types.PupilModelConfig {
+	return types.PupilModelConfig{
+		Mode:          "virtual_entrance_pupil",
+		AxialPosition: axialPosition,
+		Diameter:      2 * radius,
+	}
+}
+
 // DeriveVirtualPupil estimates a virtual entrance pupil for a document that has
-// no stop and no pupil model. It returns the axial position and diameter (mm).
+// no stop and no pupil model. The dynamic estimator finds the aperture plane,
+// but a virtual pupil is an object-space specification: the stop plane must be
+// imaged through the front group, exactly as the stop command solves the
+// inverse. An unambiguous fixed limiter surface is used directly; otherwise the
+// estimated plane is imaged with EntrancePupilAtPlane.
+//
 // ok is false when no beam-limiting aperture exists, in which case the caller
 // must ask for an explicit EPD or F-number.
 func DeriveVirtualPupil(system types.System, fields []types.FieldDef, refSurfaceID, numRays int, gc *glass.Catalog, wavelength float64) (model types.PupilModelConfig, ok bool) {
-	if wavelength <= 0 {
-		wavelength = 0.00058756
+	if len(system.Surfaces) == 0 {
+		return types.PupilModelConfig{}, false
 	}
-	apertureRadius := dls.ApertureRadiusForGrid(system.Surfaces, system.StopSurface, wavelength, gc, 1.0, 0)
+	if wavelength <= 0 {
+		wavelength = types.DefaultWavelength
+	}
+	// An explicit stop is authoritative.
+	if system.StopSurface > 0 {
+		if loc, radius, ok := paraxial.EntrancePupil(system.Surfaces, system.StopSurface, wavelength, gc); ok {
+			return virtualPupilAt(loc, radius), true
+		}
+		return types.PupilModelConfig{}, false
+	}
+	// A unique fixed limiter is the physical stop candidate: image its clear
+	// aperture, not the stop plane itself.
+	if id, ok := IdentifyStopSurface(system.Surfaces); ok {
+		if loc, radius, ok := paraxial.EntrancePupil(system.Surfaces, id, wavelength, gc); ok {
+			return virtualPupilAt(loc, radius), true
+		}
+	}
+	// No physical stop candidate: estimate the effective aperture plane, then
+	// image that plane through the front group.
+	apertureRadius := dls.ApertureRadiusForGrid(system.Surfaces, 0, wavelength, gc, 1.0, 0)
 	if apertureRadius <= 0 {
 		return types.PupilModelConfig{}, false
 	}
@@ -885,7 +877,6 @@ func DeriveVirtualPupil(system types.System, fields []types.FieldDef, refSurface
 		probeZ, probeOK = probePupilZ(system, engine, refSurfaceID, numRays, apertureRadius,
 			types.NewCircularJones(true), wavelength, types.GridPolar, pupilZs[0], 0, 0)
 	}
-	// Refine with one dynamic estimation pass when we have fields to trace.
 	if len(fields) > 0 {
 		engine := ray.NewEngine(gc, nil)
 		pol := types.NewCircularJones(true)
@@ -906,15 +897,19 @@ func DeriveVirtualPupil(system types.System, fields []types.FieldDef, refSurface
 		}
 	}
 	z := derivedPupilZ(pupilZs, probeZ, probeOK)
-	return types.PupilModelConfig{Mode: "virtual_entrance_pupil", AxialPosition: z, Diameter: 2 * apertureRadius}, true
+	loc, radius, ok := paraxial.EntrancePupilAtPlane(system.Surfaces, z, apertureRadius, wavelength, gc)
+	if !ok {
+		return types.PupilModelConfig{}, false
+	}
+	return virtualPupilAt(loc, radius), true
 }
 
 // setPupils records the per-field entrance and exit pupils. The entrance pupil
 // is the in-lens chief-ray crossing (the aperture position where each field's
 // chief ray crosses field 0's); field 0's is the mean of the off-axis fields,
 // or — for a lone field, which has no mean — its own seed pupil Z (the
-// paraxial entrance pupil of an explicit stop, the probe/crossing Z of the
-// dynamic pupil, the axial position of the virtual pupil).
+// paraxial entrance pupil of an explicit stop, the derived virtual pupil, or
+// the axial position of an explicit virtual pupil).
 // The exit pupil is the image-space crossing of the outgoing segments, accepted
 // only within a plausible window (the outgoing rays are nearly parallel on the
 // image side, so the crossing is ill-conditioned for strongly aberrated designs

@@ -72,6 +72,7 @@ configs:
         thickness: 0.0
         material: AIR
 chief:
+  stop_surface: 5
   fields:
     - angle: 0.0
       direction: [0, 1]

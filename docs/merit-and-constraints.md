@@ -181,10 +181,10 @@ The grid-based and wavefront terms are centred on the config's **per-iteration
 frozen pupil** — settled once per DLS iteration and held for the base point and
 every Jacobian perturbation — so the finite-difference derivative matches the
 merit actually minimized. The plane is the stop's paraxial entrance pupil (the
-same for every field) when the config has an explicit `stop_surface`, the traced
-per-field crossing only for a stop-free system, and the pupil model's
-`axial_position` in `virtual_entrance_pupil` mode; that is the same pupil
-`chief` / `zoom` report for the design. The solve also settles the pupil once at its starting
+same for every field) when the config has an explicit `stop_surface`, the
+derived virtual entrance pupil prepared for a stop-free system, and the pupil
+model's `axial_position` in `virtual_entrance_pupil` mode; that is the same
+pupil `chief` / `zoom` report for the design. The solve also settles the pupil once at its starting
 point before the baseline merit is measured, so the reported "before" merit (and
 the value the first step is accepted against) belongs to the same beam as the
 design. A merit re-evaluated outside a solve — a reported minimum, an escape
@@ -904,11 +904,12 @@ about such a target.
 
 All three beam measures launch the **prescribed** pupil: the stop's paraxial
 entrance pupil (or the prescribed EPD when the document carries a virtual
-pupil). `vignetting_factor` is `dls.PrescribedSurvival`: the hex lattice
-`chief` / `zoom` report, margin 1.0 and no declared ellipse. An empty stop
-argument used to select the stop-free beam-aware cap and a polar grid
-under-sampled the pupil rim, so a constraint and the delivered-design check
-described different beams on the same lens (`vignetting_factor` read 0.29 where
+pupil, including the derived one prepared for a stop-free document).
+`vignetting_factor` is `dls.PrescribedSurvival`: the hex lattice `chief` /
+`zoom` report, margin 1.0 and no declared ellipse. An empty stop argument used
+to select the old stop-free cap and a polar grid under-sampled the pupil rim,
+so a constraint and the delivered-design check described different beams on the
+same lens (`vignetting_factor` read 0.29 where
 `zoom` reported 0.18 for the wide field), and an `aperture_margin` > 1.0
 inflated the denominator further. They are still evaluated on the
 optimizer's current apertures, so a config with `auto_aperture` surfaces reports

@@ -1,10 +1,12 @@
 # `rayweave vignette` — vignetting and aperture-diameter settlement
 
 The `vignette` subcommand iteratively settles per-field vignetting and the
-clear diameters of `auto_aperture: true` surfaces using the **dynamic pupil**
-(per-field entrance/exit pupils from the chief-ray crossings; no physical stop
-required). Fixed (`auto_aperture: false`) surfaces act as hard limiters and are
-never re-sized.
+clear diameters of `auto_aperture: true` surfaces using the **prescribed pupil**
+(an explicit stop, or a virtual entrance pupil). A stop-free document is
+prepared as a derived virtual entrance pupil before the pass: the estimator
+locates the aperture plane and images it through the front group, so sizing is
+no longer self-referential. Fixed (`auto_aperture: false`) surfaces act as hard
+limiters and are never re-sized.
 
 ```
 rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--margin-mm 0.2]
@@ -55,9 +57,10 @@ The system must carry a `chief` section providing the fields (`fields` or
 `field_angles`) plus the grid parameters (`num_rays`, `grid_type`,
 `reference_surface`). `--config ID` (or, without it, `configs[0]`) supplies its
 own `fields` first, exactly as `chief` does, so a zoom position is analysed with
-its own field list. `chief.stop_surface` may be present, but **there is no
-implicit aperture stop**: even with a stop id set, the per-field pupils come
-from the chief-ray crossings.
+its own field list. When `chief.stop_surface` is set, the pupil is its paraxial
+entrance image, shared by every field. A stop-free document is prepared as a
+derived virtual entrance pupil (the aperture plane imaged through the front
+group); **there is no implicit aperture stop**.
 
 ```yaml
 chief:
@@ -143,7 +146,7 @@ vignetting_result:
       vignetting: 1.0                  # surviving fraction of the grid
       grid_total: 261
       grid_surviving: 261
-      entrance_pupil_z: 11.942597095   # per-field dynamic entrance pupil
+      entrance_pupil_z: 11.942597095   # stop's paraxial entrance image (same for every field)
       exit_pupil_z: -10.6054675884     # image-side chief-ray crossing (omitted when unreliable)
       bound_lower: -6.79067084459      # field 0's marginal envelope at this field's pupil plane
       bound_upper: 6.79067084459
@@ -162,7 +165,7 @@ Per-field fields:
 | `vignetting` | surviving fraction of the pupil grid (1.0 = no vignetting), including the glass-path, fixed-aperture and crossing-frame cuts |
 | `prescribed_vignetting` | survival of the full prescribed pupil (hex, no declared ellipse): the `zoom` / `chief` / `vignetting_factor` definition |
 | `grid_total` / `grid_surviving` | grid points before / after the cuts |
-| `entrance_pupil_z` | dynamic entrance pupil Z (absent when ill-conditioned) |
+| `entrance_pupil_z` | entrance pupil Z (the stop's paraxial image; the same for every field, absent when ill-conditioned) |
 | `exit_pupil_z` | exit pupil Z from the image-side chief-ray crossing (omitted when unreliable) |
 | `bound_lower` / `bound_upper` | field 0's marginal-ray envelope at this field's entrance-pupil plane |
 | `marginal_y_lower` / `marginal_y_upper` | this field's marginal-ray heights there (within the bounds ⇒ not additionally vignetted) |
@@ -189,7 +192,7 @@ rayweave vignette --iterations 3 --min-glass-path 0.5 < lens.yaml \
 rayweave vignette < lens.yaml | rayweave paraxial
 ```
 
-See `samples/vignette-demo.bash` (6-element lens, dynamic pupil — no stop) and
+See `samples/vignette-demo.bash` (double-Gauss, physical stop 7) and
 `phase-3` of `samples/6elements-optimization-demo.bash` for end-to-end demos.
 
 ## Notes
@@ -198,9 +201,10 @@ See `samples/vignette-demo.bash` (6-element lens, dynamic pupil — no stop) and
   iteration, always grow+shrink); `vignette` is the iterative, glass-path-aware
   settling tool. Both use `chief.BeamEnvelope` for the sizing measurement, so
   the diameters they settle agree.
-- The stop (`role: "stop"`) is inert metadata; the aperture is defined by the
-  surfaces' `auto_aperture` flags and the chief-ray-crossing pupils themselves.
-- The dynamic-pupil convention and the interplay of the pupil with fixed
+- The stop (`role: "stop"`) is inert metadata; the pupil is defined by
+  `chief.stop_surface` (or the prepared virtual entrance pupil), and the clear
+  apertures by the surfaces' `auto_aperture` flags.
+- The entrance-pupil preparation and the interplay of the pupil with fixed
   surfaces / glass-path checks are described in
   [chief-rays-and-spot.md](methods/chief-rays-and-spot.md).
 

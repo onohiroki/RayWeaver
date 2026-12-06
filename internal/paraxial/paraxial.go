@@ -487,6 +487,80 @@ func EntrancePupil(surfaces []types.Surface, stopSurface int, wavelength float64
 	return stopEntrancePupil(surfaces, stopSurface, wavelength, gc)
 }
 
+// EntrancePupilAtPlane returns the object-space image of a plane at zPlane
+// with the given clear radius: the entrance-pupil location and radius of a
+// physical stop placed there. The preceding surfaces are used unchanged; a
+// zero-power plane is inserted into a copy of the list, so the back-trace is
+// the same one EntrancePupil performs for a physical stop. A plane at an
+// existing surface vertex reuses that surface with the supplied radius.
+//
+// ok is false for a plane outside the surface track, a front group crossing a
+// fold (where the unfolded Z is a different axis), a non-positive radius, or
+// an ill-conditioned back-trace.
+func EntrancePupilAtPlane(surfaces []types.Surface, zPlane, radius, wavelength float64, gc *glass.Catalog) (location, epRadius float64, ok bool) {
+	if radius <= 0 || len(surfaces) == 0 {
+		return 0, 0, false
+	}
+	// A plane in front of the first surface is already in object space: it is
+	// its own entrance pupil.
+	if zPlane < surfaces[0].PhysicalZ-1e-9 {
+		return zPlane, radius, true
+	}
+	// Reuse an existing vertex when the plane coincides with it.
+	for i := range surfaces {
+		if math.Abs(surfaces[i].PhysicalZ-zPlane) <= 1e-9 {
+			work := append([]types.Surface{}, surfaces...)
+			work[i].Diameter = 2 * radius
+			work[i].AutoAperture = false
+			surface.Precompute(work)
+			return stopEntrancePupil(work, work[i].ID, wavelength, gc)
+		}
+	}
+	next := -1
+	for i := range surfaces {
+		if surfaces[i].PhysicalZ > zPlane+1e-9 {
+			next = i
+			break
+		}
+	}
+	if next <= 0 || next >= len(surfaces) {
+		return 0, 0, false
+	}
+	for i := 0; i < next; i++ {
+		if surfaces[i].Bends() {
+			return 0, 0, false
+		}
+	}
+	front := surfaces[next-1]
+	d1 := zPlane - front.PhysicalZ
+	d2 := surfaces[next].PhysicalZ - zPlane
+	if d1 <= 0 || d2 <= 0 {
+		return 0, 0, false
+	}
+	maxID := 0
+	for _, s := range surfaces {
+		if s.ID > maxID {
+			maxID = s.ID
+		}
+	}
+	work := make([]types.Surface, 0, len(surfaces)+1)
+	work = append(work, surfaces[:next]...)
+	work[next-1].Thickness = d1
+	dummy := types.Surface{
+		ID:           maxID + 1,
+		Type:         types.Sphere,
+		Curvature:    0,
+		Thickness:    d2,
+		Material:     front.Material,
+		Diameter:     2 * radius,
+		AutoAperture: false,
+	}
+	work = append(work, dummy)
+	work = append(work, surfaces[next:]...)
+	surface.Precompute(work)
+	return stopEntrancePupil(work, dummy.ID, wavelength, gc)
+}
+
 // EntrancePupilLocation returns the paraxial entrance-pupil Z for a system with
 // an explicit stop: the object-space axis crossing of the ray back-traced from
 // the stop centre, i.e. the same quantity Compute reports as

@@ -820,6 +820,7 @@ configs:
     weight: 3.0
     active: true
 chief:
+  stop_surface: 7
   fields:
   - angle: 0.0
     direction:

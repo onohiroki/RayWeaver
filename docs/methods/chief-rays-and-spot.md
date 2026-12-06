@@ -15,51 +15,52 @@ comfortably exceed the local beam do not shrink the pupil, and the reported
 (`paraxial.EntrancePupilLocation`) — the stop's image, not the stop itself.
 That is the value the grid aim and `rayweave paraxial` agree on; reporting the
 stop plane here was a bug (`chief | paraxial` used to disagree with a
-standalone `paraxial` run). Without a stop the
-pupil is **dynamic**: each field's entrance-pupil Z is the in-lens crossing of
-that field's chief ray with field 0's chief ray (the aperture position), and
-`chief` iterates this (≤ 3 passes) until the pupil settles. The grid radius is
-then the **beam-aware fixed-aperture cap** (`fixedApertureAtPupil`): every
-`auto_aperture: false` surface's aperture is projected back to the aperture
-position along the paraxial marginal ray, so a surface only caps when its clear
-aperture is smaller than the beam there (image-side surfaces like a field
-flattener do not shrink the entrance pupil). The entrance-pupil centre is the
-per-field dynamic-pupil crossing; the exit pupil is the image-side
-outgoing-segment crossing (omitted when ill-conditioned).
+standalone `paraxial` run).
+
+A document with no stop and no virtual pupil is **prepared once**, not run in
+a dynamic mode. The estimator locates the aperture plane (the first fixed
+aperture limiter, or the chief-ray crossing / low-angle probe), and the plane is
+imaged through the front group (`paraxial.EntrancePupil` or
+`EntrancePupilAtPlane`) to an object-space `(axial_position, diameter)`. Every
+field then uses that **derived virtual entrance pupil**: a single plane, a
+single radius, and the same construction as an explicit virtual pupil. The
+document is not rewritten; declare `chief.stop_surface` (or a virtual
+`pupil_model`) when the input itself should carry the prescription. The exit
+pupil is the image-side outgoing-segment crossing (omitted when
+ill-conditioned).
 
 ### Low-angle probe
 
-For a stop-free system (and when the field set has an infinite-conjugate field
-and no `pass_through` is pinned), `chief` also runs a **low-angle probe**: a
-≈1° pupil grid (2×-radius aperture, so the centroid stays unbiased even when
-the seed aperture Z is far from the physical one) whose centroid chief ray is
-traced and its crossing with the **optical axis** taken as a stable,
-field-set-independent estimate of the aperture Z. The probe is used only as a
-*seed/fallback*, never as the primary pupil:
+For a stop-free document the preparation estimator runs a **low-angle
+probe**: a ≈1° pupil grid (2×-radius aperture, so the centroid stays unbiased
+even when the seed aperture Z is far from the physical one) whose centroid
+chief ray is traced and its crossing with the **optical axis** taken as a
+stable, field-set-independent estimate of the aperture Z. The probe is used
+only inside the estimator, never as a runtime pupil mode:
 
-- **Single field** — the field's grid (and its reported `entrance_pupil`
-  centre) aims at the probe aperture, since there is no second field to cross
-  against. Previously a lone field left its entrance-pupil centre unset, which
-  centred downstream grids at the origin.
-- **Multiple fields** — the per-field crossing updates remain the primary path
-  (each field keeps its own entrance pupil); the probe only backs a field whose
-  crossing is ill-conditioned (no clean in-lens intersection), so a field's
-  pupil never stays pinned to a stale seed.
+- **Single field** — the probe supplies the aperture Z, since there is no
+  second field to cross against.
+- **Multiple fields** — the per-field crossing updates are the primary
+  estimate; the probe backs a field whose crossing is ill-conditioned.
 
-The probe is reported per result as `pupil_probe` / `pupil_probe_z`. It is not
-computed for finite-conjugate-only field sets or when `pass_through` is set.
+The estimator then images the resulting plane through the front group and uses
+the derived virtual entrance pupil for the run. `pupil_probe` /
+`pupil_probe_z` remain legacy diagnostic fields and are not populated by the
+prepared path. The probe is not computed for finite-conjugate-only field sets
+or when `pass_through` is set.
 
 ### Virtual entrance pupil
 
-A third mode overrides both of the above: when `chief.pupil_model.mode` is
-`virtual_entrance_pupil`, the pupil is a fixed virtual plane at
-`axial_position` (Z from the surface-0 vertex) with diameter `diameter`. The
-chief ray of **every** field is forced through its centre `(0, 0,
-axial_position)`, the grid radius is `diameter / 2`, and the dynamic-pupil
-iteration, the low-angle probe and the stop-based sizing are all skipped. This
-is the primary beam-specification origin for initial exploration and escape
-optimisation (`samples/escape-6elements-init.yaml`); the optimizer can vary
-`axial_position`/`diameter` as `pupil_model` variables.
+When `chief.pupil_model.mode` is `virtual_entrance_pupil`, the pupil is a
+fixed virtual plane at `axial_position` (Z from the surface-0 vertex) with
+diameter `diameter`. The chief ray of **every** field is forced through its
+centre `(0, 0, axial_position)`, the grid radius is `diameter / 2`, and no
+stop-based sizing is used. This is the primary beam-specification origin for
+initial exploration and escape optimisation
+(`samples/escape-6elements-init.yaml`); the optimizer can vary
+`axial_position`/`diameter` as `pupil_model` variables. A stop-free document is
+prepared into the same representation by the estimator above, so downstream
+code sees one pupil form.
 
 The `chief` CLI exposes shorthands for this section: `--epz Z` (sets
 `axial_position` and activates virtual mode), `--epd D` (sets `diameter`) and
@@ -130,15 +131,15 @@ cₓ = Σ wᵢ xᵢ / Σ wᵢ ,   wᵢ = (I_s + I_p)/2
 The chief ray is defined by `chief.chief_ray_definition` (`--chief-ray`), with
 `pass_through` taking precedence over it:
 
-- **`centroid` (the default for a stop-free dynamic pupil):** the ray from the
-  field that passes through the centroid. Its origin is found by a
-  one-dimensional root solve (`searchOriginForTarget`, bracketing + bisection on
-  the traced image height) so that the ray hits the centroid coordinates on the
-  reference surface. This is the only definition available when the pupil
-  position itself is discovered from the trace: without a stop or a virtual
-  pupil model, `entrance_pupil_centre` and `vignetting_centre` have no
-  entrance-pupil Z to aim at yet, so they are rejected (`ValidateRayDefinition`,
-  exit 1) rather than silently downgraded.
+- **`centroid`:** the ray from the field that passes through the centroid. Its
+  origin is found by a one-dimensional root solve (`searchOriginForTarget`,
+  bracketing + bisection on the traced image height) so that the ray hits the
+  centroid coordinates on the reference surface. Use it when the bundle
+  centre, not the prescribed pupil, is wanted; it is not the default.
+- **`vignetting_centre` (the default):** the ray through the centre of the
+  field's vignetting ellipse, which equals the entrance-pupil centre when the
+  field declares no vignetting. A stop-free document gets a derived virtual
+  entrance pupil in preparation, so this definition is available there too.
 - **`entrance_pupil_centre` (with a stop or a virtual pupil):** the ray through
   the entrance-pupil centre `(0, 0, z_EP)` — the object-space chief ray of a
   prescribed pupil, taken analytically (no search and no dependence on the

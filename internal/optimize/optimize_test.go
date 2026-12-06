@@ -959,7 +959,7 @@ func TestOptimizerWavefrontKinds(t *testing.T) {
 	gc := glass.NewCatalog()
 	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
 
-	system := types.System{Surfaces: []types.Surface{
+	system := types.System{StopSurface: 1, Surfaces: []types.Surface{
 		{ID: 1, Type: types.Sphere, Curvature: 0.02, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 30.0},
 		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 100.0, Material: types.Material{}, Diameter: 30.0},
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 30.0},
@@ -997,8 +997,9 @@ func TestOptimizerWavefrontKinds(t *testing.T) {
 
 	for kind, target := range targets {
 		cfg := Config{
-			Surfaces:  system.Surfaces,
-			Variables: []Variable{},
+			Surfaces:    system.Surfaces,
+			StopSurface: 1,
+			Variables:   []Variable{},
 			MeritTerms: []MeritTerm{{
 				Kind:        kind,
 				FieldAngle:  0.0,
@@ -1030,7 +1031,7 @@ func TestOptimizerWavefrontRefSurfaceImagePlane(t *testing.T) {
 	gc := glass.NewCatalog()
 	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
 
-	system := types.System{Surfaces: []types.Surface{
+	system := types.System{StopSurface: 1, Surfaces: []types.Surface{
 		{ID: 1, Type: types.Sphere, Curvature: 0.02, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 30.0},
 		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 100.0, Material: types.Material{}, Diameter: 30.0},
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 30.0},
@@ -1045,8 +1046,9 @@ func TestOptimizerWavefrontRefSurfaceImagePlane(t *testing.T) {
 	pab := wf.Fields[0].Paraboloid
 
 	cfg := Config{
-		Surfaces:  system.Surfaces,
-		Variables: []Variable{},
+		Surfaces:    system.Surfaces,
+		StopSurface: 1,
+		Variables:   []Variable{},
 		MeritTerms: []MeritTerm{{
 			Kind:        MeritWavefrontRMSResidual,
 			FieldAngle:  0.0,
@@ -1084,8 +1086,9 @@ func TestOptimizerWavefrontTermOffAxis(t *testing.T) {
 	const wl = 0.00058756
 
 	cfg := Config{
-		Surfaces:  system.Surfaces,
-		Variables: []Variable{},
+		Surfaces:    system.Surfaces,
+		StopSurface: 1,
+		Variables:   []Variable{},
 		MeritTerms: []MeritTerm{{
 			Kind:        MeritWavefrontRMSResidual,
 			FieldAngle:  10.0,

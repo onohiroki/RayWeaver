@@ -473,6 +473,7 @@ optimization:
     active: true
   constraints: []
 chief:
+  stop_surface: 1
   reference_surface: 12
   reference_wavelength: 0.00058756
   num_rays: 256
@@ -481,7 +482,7 @@ chief:
   fields:
   - image_height: 0.0
   - image_height: 10.0
-  - image_height: 15.0
+  - image_height: 12.0
 configs:
 - id: config0
   name: Wide
@@ -495,7 +496,7 @@ configs:
     image_height: 10.0
     weight: 1.0
   - id: 2
-    image_height: 15.0
+    image_height: 12.0
     weight: 1.0
   wavelengths:
   - id: 0
@@ -504,7 +505,7 @@ configs:
   ray_paths:
   - object_surface: 0
     image_surface: 12
-    stop_surface: 4
+    stop_surface: 1
   surfaces:
   - id: 1
     type: sphere
@@ -657,7 +658,7 @@ configs:
     image_height: 10.0
     weight: 1.0
   - id: 2
-    image_height: 15.0
+    image_height: 12.0
     weight: 1.0
   wavelengths:
   - id: 0
@@ -666,7 +667,7 @@ configs:
   ray_paths:
   - object_surface: 0
     image_surface: 12
-    stop_surface: 4
+    stop_surface: 1
   surfaces:
   - id: 1
     type: sphere
@@ -819,7 +820,7 @@ configs:
     image_height: 10.0
     weight: 1.0
   - id: 2
-    image_height: 15.0
+    image_height: 12.0
     weight: 1.0
   wavelengths:
   - id: 0
@@ -828,7 +829,7 @@ configs:
   ray_paths:
   - object_surface: 0
     image_surface: 12
-    stop_surface: 4
+    stop_surface: 1
   surfaces:
   - id: 1
     type: sphere
