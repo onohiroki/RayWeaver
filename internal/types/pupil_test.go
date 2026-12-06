@@ -59,7 +59,7 @@ func TestValidateInputRejectsMalformedPupils(t *testing.T) {
 					{Name: "epz", Target: VariableTarget{Type: "entrance_pupil", Param: "axial_position"}},
 				}},
 			},
-			"needs chief.pupil.mode entrance_pupil_position",
+			"needs chief.pupil or configs[].pupil with mode entrance_pupil_position",
 		},
 		{
 			"old pupil_model variable",
@@ -77,6 +77,65 @@ func TestValidateInputRejectsMalformedPupils(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: error = %v, want it to contain %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+func TestEffectivePupilPrefersTheConfig(t *testing.T) {
+	chief := &ChiefInput{Pupil: stopPupil()}
+	cfg := &Config{Pupil: pos(9)}
+	if got := cfg.EffectivePupil(chief); got == nil || got.AxialPosition == nil || *got.AxialPosition != 9 {
+		t.Errorf("EffectivePupil = %+v, want the config's plane at 9", got)
+	}
+	plain := &Config{}
+	if got := plain.EffectivePupil(chief); got != chief.Pupil {
+		t.Errorf("EffectivePupil without a config override = %+v, want chief.pupil", got)
+	}
+}
+
+func TestValidateInputAcceptsPerConfigPupils(t *testing.T) {
+	in := &Input{
+		Chief: &ChiefInput{
+			Pupil:    &PupilConfig{Mode: PupilModeApertureStop, StopSurface: 1},
+			Aperture: &ApertureConfig{FNumber: 4},
+		},
+		Configs: []Config{
+			{ID: "wide", Pupil: pos(6)},
+			{ID: "tele"},
+			{ID: "macro", Pupil: &PupilConfig{Mode: PupilModeApertureStop, StopSurface: 2}},
+		},
+	}
+	if err := ValidateInput(in); err != nil {
+		t.Fatalf("ValidateInput: %v", err)
+	}
+}
+
+func TestValidateInputRejectsMalformedConfigPupil(t *testing.T) {
+	in := &Input{
+		Configs: []Config{{ID: "wide", Pupil: &PupilConfig{StopSurface: 2}}},
+	}
+	err := ValidateInput(in)
+	if err == nil || !strings.Contains(err.Error(), "configs[0].pupil.mode is required") {
+		t.Fatalf("error = %v, want the config pupil mode error", err)
+	}
+}
+
+func TestPositionVariableNeedsAStatedPositionAnywhere(t *testing.T) {
+	opt := &OptimizationConfig{LocalVariables: []LocalVariableDef{
+		{Name: "epz", Config: "wide", Target: VariableTarget{Type: "entrance_pupil", Param: "axial_position"}, Active: true},
+	}}
+	// Only the config states a plane: the variable is valid.
+	in := &Input{
+		Chief:        &ChiefInput{Pupil: &PupilConfig{Mode: PupilModeApertureStop, StopSurface: 1}},
+		Configs:      []Config{{ID: "wide", Pupil: pos(6)}},
+		Optimization: opt,
+	}
+	if err := ValidateInput(in); err != nil {
+		t.Fatalf("ValidateInput: %v", err)
+	}
+	// With only aperture_stop pupils the variable has nothing to drive.
+	in.Configs[0].Pupil = nil
+	if err := ValidateInput(in); err == nil {
+		t.Fatal("a position variable without any entrance_pupil_position must fail")
 	}
 }
 

@@ -160,11 +160,13 @@ func runStop(data []byte) {
 		}
 		// The entrance pupil is now the stop's image: keep chief.aperture (the
 		// brightness specification) so a later run re-solves the realised iris
-		// from it, and switch the position to the inserted surface.
+		// from it, and switch the position to the inserted surface. One physical
+		// stop replaces every per-config position declaration.
 		input.Chief.Pupil = &types.PupilConfig{
 			Mode:        types.PupilModeApertureStop,
 			StopSurface: report.StopID,
 		}
+		clearConfigPupils(input)
 		if removed := dropEntrancePupilVariables(input.Optimization); len(removed) > 0 {
 			res.Warnings = append(res.Warnings, fmt.Sprintf(
 				"removed %d optimisation variable(s) targeting the entrance pupil: %s",

@@ -583,8 +583,8 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 			if optimizationHasPupilDiameter(input.Optimization) {
 				setEntrancePupilDiameter(&input, pm.Diameter)
 			}
-			if pmCopy := pm; input.Configs[0].Pupil != nil {
-				*input.Configs[0].Pupil = pmCopy
+			if pmCopy := pm; input.Configs[0].PreparedPupil != nil {
+				*input.Configs[0].PreparedPupil = pmCopy
 			}
 		}
 	}

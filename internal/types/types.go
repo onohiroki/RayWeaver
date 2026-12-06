@@ -689,12 +689,15 @@ type Config struct {
 	Wavelengths []WavelengthItem `yaml:"wavelengths"`
 	RayPaths    []RayPath        `yaml:"ray_paths"`
 	Surfaces    []Surface        `yaml:"surfaces"`
+	// Pupil overrides chief.pupil for this config: a zoom position may image a
+	// different stop (its own stop_surface) or state its own pupil plane.
+	Pupil *PupilConfig `yaml:"pupil,omitempty"`
 	// Aperture overrides chief.aperture for this config (a zoom position may
 	// state its own F-number).
 	Aperture *ApertureConfig `yaml:"aperture,omitempty"`
-	// Pupil is the resolved runtime pupil for this config (set by the
+	// PreparedPupil is the runtime pupil this config resolves to (set by the
 	// preparation pass; never serialised).
-	Pupil *ResolvedPupil `yaml:"-"`
+	PreparedPupil *ResolvedPupil `yaml:"-"`
 	// LegacyPupilModel decodes the removed per-config pupil_model key only to
 	// reject it with the migration target.
 	LegacyPupilModel *LegacyPupilModelSpec `yaml:"pupil_model,omitempty"`

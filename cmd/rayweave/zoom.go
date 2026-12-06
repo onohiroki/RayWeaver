@@ -138,6 +138,7 @@ func runZoom(data []byte) {
 		// resolves its own pupil; the summary must report that one.
 		tmp := &types.Config{ID: t.id, Surfaces: surfaces}
 		if t.cfg != nil {
+			tmp.Pupil = t.cfg.Pupil
 			tmp.Aperture = t.cfg.Aperture
 		}
 		pupil, ok := preparePupilFor(&input, tmp, fieldDefs, wl, gc)

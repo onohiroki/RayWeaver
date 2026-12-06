@@ -107,6 +107,11 @@ configs:
     fields:
       - {id: 0, angle_deg: 0, weight: 1}
       - {id: 1, image_height: 10.0, weight: 1}
+    pupil:
+      mode: entrance_pupil_position
+      axial_position: 15.0
+    aperture:
+      entrance_pupil_diameter: 6.0
     surfaces:
       - {id: 1, type: sphere, radius: 50.0, thickness: 5.0, material: N-BK7, diameter: 30.0}
       - {id: 2, type: sphere, radius: -50.0, thickness: 100.0, material: AIR, diameter: 30.0}
@@ -149,5 +154,15 @@ chief:
 	}
 	if got := doc.Chief.Aperture.EntrancePupilDiameter; math.Abs(got-8*s) > 1e-12 {
 		t.Errorf("pupil diameter = %g, want %g", got, 8*s)
+	}
+	if doc.Configs[0].Pupil == nil || doc.Configs[0].Pupil.AxialPosition == nil {
+		t.Fatal("configs[0].pupil missing")
+	}
+	if got := *doc.Configs[0].Pupil.AxialPosition; math.Abs(got-15*s) > 1e-12 {
+		t.Errorf("config pupil axial_position = %g, want %g", got, 15*s)
+	}
+	if doc.Configs[0].Aperture == nil ||
+		math.Abs(doc.Configs[0].Aperture.EntrancePupilDiameter-6*s) > 1e-12 {
+		t.Errorf("config pupil diameter = %+v, want %g", doc.Configs[0].Aperture, 6*s)
 	}
 }

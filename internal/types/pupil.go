@@ -2,6 +2,19 @@ package types
 
 import "fmt"
 
+// EffectivePupil returns the entrance-pupil declaration that applies to this
+// config: its own override when it declares one, else the document-wide
+// chief.pupil. Nil when neither is declared (the preparation pass derives one).
+func (c *Config) EffectivePupil(chief *ChiefInput) *PupilConfig {
+	if c != nil && c.Pupil != nil {
+		return c.Pupil
+	}
+	if chief != nil {
+		return chief.Pupil
+	}
+	return nil
+}
+
 // EffectiveAperture returns the aperture specification that applies to this
 // config: its own override when it declares one, else the document-wide
 // chief.aperture. Nil when neither is declared.
@@ -156,62 +169,79 @@ func ValidateInput(in *Input) error {
 	}
 	for i := range in.Configs {
 		if in.Configs[i].LegacyPupilModel != nil {
-			return fmt.Errorf("configs[%d].pupil_model was removed: declare the position in 'chief.pupil' and give the config its brightness in 'configs[].aperture'", i)
+			return fmt.Errorf("configs[%d].pupil_model was removed: declare the position in 'configs[%d].pupil' (or 'chief.pupil') and the brightness in 'configs[].aperture'", i, i)
 		}
 		if _, err := in.Configs[i].Aperture.Unit(); err != nil {
 			return fmt.Errorf("configs[%d]: %v", i, err)
+		}
+		if err := validatePupilConfig(in.Configs[i].Pupil, fmt.Sprintf("configs[%d].pupil", i)); err != nil {
+			return err
 		}
 	}
 	if err := validatePupilVariables(in.Optimization); err != nil {
 		return err
 	}
-	if in.Chief == nil {
-		return nil
-	}
 	ch := in.Chief
-	if ch.LegacyStopSurface > 0 {
-		return fmt.Errorf("chief.stop_surface was removed: write chief.pupil: {mode: aperture_stop, stop_surface: %d}", ch.LegacyStopSurface)
-	}
-	if ch.LegacyPupilModel != nil {
-		return fmt.Errorf("chief.pupil_model was removed: write the position in chief.pupil (mode: entrance_pupil_position, axial_position: ...) and the diameter in chief.aperture")
-	}
-	if _, err := ch.Aperture.Unit(); err != nil {
-		return fmt.Errorf("chief: %v", err)
-	}
-	// A position variable only has meaning when the document states the
-	// position: with an aperture_stop the pupil is the stop's image.
-	if HasPupilVariable(in.Optimization, "entrance_pupil_axial_position") {
-		if ch.Pupil == nil || ch.Pupil.Mode != PupilModeEntrancePupilPosition {
-			return fmt.Errorf("an entrance_pupil axial_position variable needs chief.pupil.mode entrance_pupil_position (an aperture_stop's pupil position is its paraxial image)")
+	if ch != nil {
+		if ch.LegacyStopSurface > 0 {
+			return fmt.Errorf("chief.stop_surface was removed: write chief.pupil: {mode: aperture_stop, stop_surface: %d}", ch.LegacyStopSurface)
+		}
+		if ch.LegacyPupilModel != nil {
+			return fmt.Errorf("chief.pupil_model was removed: write the position in chief.pupil (mode: entrance_pupil_position, axial_position: ...) and the diameter in chief.aperture")
+		}
+		if _, err := ch.Aperture.Unit(); err != nil {
+			return fmt.Errorf("chief: %v", err)
+		}
+		if err := validatePupilConfig(ch.Pupil, "chief.pupil"); err != nil {
+			return err
 		}
 	}
-	p := ch.Pupil
+	// A position variable only has meaning where the document states the
+	// position: with an aperture_stop the pupil is the stop's image.
+	if HasPupilVariable(in.Optimization, "entrance_pupil_axial_position") {
+		stated := false
+		for i := range in.Configs {
+			if p := in.Configs[i].EffectivePupil(ch); p != nil && p.Mode == PupilModeEntrancePupilPosition {
+				stated = true
+				break
+			}
+		}
+		if !stated {
+			return fmt.Errorf("an entrance_pupil axial_position variable needs chief.pupil or configs[].pupil with mode entrance_pupil_position (an aperture_stop's pupil position is its paraxial image)")
+		}
+	}
+	return nil
+}
+
+// validatePupilConfig checks one declared pupil. where names the section in the
+// error (chief.pupil or configs[i].pupil).
+func validatePupilConfig(p *PupilConfig, where string) error {
 	if p == nil {
 		return nil
 	}
 	switch p.Mode {
 	case "":
-		return fmt.Errorf("chief.pupil.mode is required: aperture_stop (with stop_surface) or entrance_pupil_position (with axial_position)")
+		return fmt.Errorf("%s.mode is required: aperture_stop (with stop_surface) or entrance_pupil_position (with axial_position)", where)
 	case PupilModeApertureStop:
 		if p.StopSurface <= 0 {
-			return fmt.Errorf("chief.pupil.mode is aperture_stop but stop_surface is missing")
+			return fmt.Errorf("%s.mode is aperture_stop but stop_surface is missing", where)
 		}
 		if p.AxialPosition != nil {
-			return fmt.Errorf("chief.pupil.mode is aperture_stop: axial_position is only for entrance_pupil_position")
+			return fmt.Errorf("%s.mode is aperture_stop: axial_position is only for entrance_pupil_position", where)
 		}
 	case PupilModeEntrancePupilPosition:
 		if p.AxialPosition == nil {
-			return fmt.Errorf("chief.pupil.mode is entrance_pupil_position but axial_position is missing")
+			return fmt.Errorf("%s.mode is entrance_pupil_position but axial_position is missing", where)
 		}
 		if p.StopSurface > 0 {
-			return fmt.Errorf("chief.pupil.mode is entrance_pupil_position: stop_surface is only for aperture_stop")
+			return fmt.Errorf("%s.mode is entrance_pupil_position: stop_surface is only for aperture_stop", where)
 		}
 	case "virtual_entrance_pupil":
-		return fmt.Errorf("chief.pupil.mode virtual_entrance_pupil was renamed: use entrance_pupil_position with axial_position")
+		return fmt.Errorf("%s.mode virtual_entrance_pupil was renamed: use entrance_pupil_position with axial_position", where)
 	case "dynamic":
-		return fmt.Errorf("chief.pupil.mode dynamic was removed: omit chief.pupil to derive the entrance pupil, or give entrance_pupil_position")
+		return fmt.Errorf("%s.mode dynamic was removed: omit the declaration to derive the entrance pupil, or give entrance_pupil_position", where)
 	default:
-		return fmt.Errorf("chief.pupil.mode %q is unknown: want aperture_stop or entrance_pupil_position", p.Mode)
+		return fmt.Errorf("%s.mode %q is unknown: want aperture_stop or entrance_pupil_position", where, p.Mode)
 	}
 	return nil
 }

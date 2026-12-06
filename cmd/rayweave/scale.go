@@ -81,6 +81,10 @@ func runScale(data []byte) {
 			input.Chief.PassThrough.Coordinate.Z *= s
 		}
 	}
+	for ci := range input.Configs {
+		scalePupilConfig(input.Configs[ci].Pupil, s)
+		scaleAperture(input.Configs[ci].Aperture, s)
+	}
 
 	output := types.Output{
 		Input: input,
@@ -150,11 +154,25 @@ func scalePupil(ch *types.ChiefInput, s float64) {
 	if ch == nil {
 		return
 	}
-	if ch.Pupil != nil && ch.Pupil.AxialPosition != nil {
-		pos := *ch.Pupil.AxialPosition * s
-		ch.Pupil.AxialPosition = &pos
+	scalePupilConfig(ch.Pupil, s)
+	scaleAperture(ch.Aperture, s)
+}
+
+// scalePupilConfig scales a declared pupil plane (a diameter does not live
+// here: the brightness is in ApertureConfig).
+func scalePupilConfig(p *types.PupilConfig, s float64) {
+	if p == nil || p.AxialPosition == nil {
+		return
 	}
-	if ch.Aperture != nil && ch.Aperture.EntrancePupilDiameter != 0 {
-		ch.Aperture.EntrancePupilDiameter *= s
+	pos := *p.AxialPosition * s
+	p.AxialPosition = &pos
+}
+
+// scaleAperture scales an absolute entrance-pupil diameter; the F-number and
+// the numerical aperture are dimensionless and stay as they are.
+func scaleAperture(a *types.ApertureConfig, s float64) {
+	if a == nil || a.EntrancePupilDiameter == 0 {
+		return
 	}
+	a.EntrancePupilDiameter *= s
 }

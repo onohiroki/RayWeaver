@@ -297,7 +297,7 @@ func selectedConfig(input *types.Input, configFlag string) *types.Config {
 // prepareConfigPupil resolves cfg's entrance pupil from chief.pupil and the
 // config's effective aperture, writes a solved stop diameter back into
 // cfg.Surfaces in place, and records the runtime pupil on the config. Every
-// step that traces a pupil grid or reports an EPD reads cfg.Pupil, so chief,
+// step that traces a pupil grid or reports an EPD reads cfg.PreparedPupil, so chief,
 // paraxial, constraints and the PSF cannot disagree.
 func prepareConfigPupil(input *types.Input, cfg *types.Config, fields []types.FieldDef, wavelength float64, gc *glass.Catalog) types.ResolvedPupil {
 	if input.Chief == nil {
@@ -305,6 +305,7 @@ func prepareConfigPupil(input *types.Input, cfg *types.Config, fields []types.Fi
 	}
 	pupil, solved, err := chief.PreparePupil(chief.PupilRequest{
 		Chief:            input.Chief,
+		Pupil:            cfg.EffectivePupil(input.Chief),
 		Aperture:         cfg.EffectiveAperture(input.Chief),
 		Surfaces:         cfg.Surfaces,
 		Fields:           fields,
@@ -322,7 +323,7 @@ func prepareConfigPupil(input *types.Input, cfg *types.Config, fields []types.Fi
 	if len(solved) == len(cfg.Surfaces) && len(solved) > 0 && &solved[0] != &cfg.Surfaces[0] {
 		copy(cfg.Surfaces, solved)
 	}
-	cfg.Pupil = &pupil
+	cfg.PreparedPupil = &pupil
 	return pupil
 }
 
@@ -337,6 +338,7 @@ func preparePupilFor(input *types.Input, cfg *types.Config, fields []types.Field
 	}
 	pupil, _, err := chief.PreparePupil(chief.PupilRequest{
 		Chief:            input.Chief,
+		Pupil:            cfg.EffectivePupil(input.Chief),
 		Aperture:         cfg.EffectiveAperture(input.Chief),
 		Surfaces:         cfg.Surfaces,
 		Fields:           fields,
@@ -351,6 +353,29 @@ func preparePupilFor(input *types.Input, cfg *types.Config, fields []types.Field
 	return pupil, true
 }
 
+// clearConfigPupils removes the per-config entrance-pupil overrides. A
+// document-wide setting (a CLI flag, or stop materializing one physical stop)
+// must not be silently overridden by a config's own declaration.
+func clearConfigPupils(input *types.Input) {
+	if input == nil {
+		return
+	}
+	for i := range input.Configs {
+		input.Configs[i].Pupil = nil
+	}
+}
+
+// clearConfigApertures removes the per-config brightness overrides, so a
+// document-wide aperture flag applies to every position.
+func clearConfigApertures(input *types.Input) {
+	if input == nil {
+		return
+	}
+	for i := range input.Configs {
+		input.Configs[i].Aperture = nil
+	}
+}
+
 // ensurePreparedPupil returns cfg's prepared pupil, preparing it first when
 // the command has not done so (the optimiser and the global-search validation
 // need the same pupil the CLI reports, not a second derivation).
@@ -358,8 +383,8 @@ func ensurePreparedPupil(input *types.Input, cfg *types.Config, gc *glass.Catalo
 	if cfg == nil {
 		return nil
 	}
-	if cfg.Pupil != nil {
-		return cfg.Pupil
+	if cfg.PreparedPupil != nil {
+		return cfg.PreparedPupil
 	}
 	p := prepareConfigPupil(input, cfg, configPupilFields(input, cfg), effectiveReferenceWavelength(input.Chief), gc)
 	return &p
@@ -383,8 +408,8 @@ func pupilModelForConfig(input types.Input) *types.ResolvedPupil {
 	if input.Chief == nil {
 		return nil
 	}
-	if len(input.Configs) > 0 && input.Configs[0].Pupil != nil {
-		return input.Configs[0].Pupil
+	if len(input.Configs) > 0 && input.Configs[0].PreparedPupil != nil {
+		return input.Configs[0].PreparedPupil
 	}
 	return nil
 }
@@ -419,7 +444,7 @@ func pupilModelForInput(input *types.Input) *types.ResolvedPupil {
 	if input == nil || len(input.Configs) == 0 {
 		return nil
 	}
-	return input.Configs[0].Pupil
+	return input.Configs[0].PreparedPupil
 }
 
 // resolvedPupilModel copies base with the entrance-pupil variables of x
@@ -504,7 +529,7 @@ func applyPupilVariables(input *types.Input, variables []optimize.Variable, x []
 	}
 	if len(input.Configs) > 0 {
 		cp := *m
-		input.Configs[0].Pupil = &cp
+		input.Configs[0].PreparedPupil = &cp
 	}
 }
 
@@ -570,7 +595,7 @@ func applyPupilVariablesMulti(input *types.Input, opt *types.OptimizationConfig,
 	}
 	if len(input.Configs) > 0 {
 		cp := *m
-		input.Configs[0].Pupil = &cp
+		input.Configs[0].PreparedPupil = &cp
 	}
 }
 
@@ -629,16 +654,22 @@ func optHasPupilDiameterVariable(opt *types.OptimizationConfig) bool {
 // chief pass over the initial surfaces, else 0. It seeds the optimiser's grid
 // centring (the pupil is recomputed during Phase-2 runs).
 func computePupilZ(input types.Input, surfaces []types.Surface, gc *glass.Catalog) float64 {
+	// A prepared pupil is authoritative: it is the one chief and paraxial
+	// report, so the optimiser's grid centring must use it too.
+	if len(input.Configs) > 0 && input.Configs[0].PreparedPupil != nil {
+		return input.Configs[0].PreparedPupil.AxialPosition
+	}
+	var p *types.PupilConfig
+	if len(input.Configs) > 0 {
+		p = input.Configs[0].EffectivePupil(input.Chief)
+	} else if input.Chief != nil {
+		p = input.Chief.Pupil
+	}
 	if input.Chief == nil {
 		return 0
 	}
-	// A prepared pupil is authoritative: it is the one chief and paraxial
-	// report, so the optimiser's grid centring must use it too.
-	if len(input.Configs) > 0 && input.Configs[0].Pupil != nil {
-		return input.Configs[0].Pupil.AxialPosition
-	}
-	if input.Chief.Pupil != nil && input.Chief.Pupil.Mode == types.PupilModeApertureStop {
-		stopID := input.Chief.Pupil.StopSurface
+	if p != nil && p.Mode == types.PupilModeApertureStop {
+		stopID := p.StopSurface
 		if z, ok := chief.StopEntrancePupilZ(surfaces, stopID, effectiveReferenceWavelength(input.Chief), gc); ok {
 			return z
 		}
@@ -813,20 +844,26 @@ func dynamicEntrancePupil(surfaces []types.Surface, fields []types.FieldDef, ref
 // declaredStopSurface returns the physical stop surface the document declares
 // (0 when the entrance pupil is a given plane or derived).
 func declaredStopSurface(input *types.Input) int {
-	if input == nil || input.Chief == nil || input.Chief.Pupil == nil {
+	if input == nil {
 		return 0
 	}
-	if input.Chief.Pupil.Mode != types.PupilModeApertureStop {
+	var p *types.PupilConfig
+	if len(input.Configs) > 0 {
+		p = input.Configs[0].EffectivePupil(input.Chief)
+	} else if input.Chief != nil {
+		p = input.Chief.Pupil
+	}
+	if p == nil || p.Mode != types.PupilModeApertureStop {
 		return 0
 	}
-	return input.Chief.Pupil.StopSurface
+	return p.StopSurface
 }
 
 // preparedStopSurface returns the stop of the first config's prepared pupil,
 // falling back to the declared stop when the command has not prepared one.
 func preparedStopSurface(input *types.Input) int {
-	if input != nil && len(input.Configs) > 0 && input.Configs[0].Pupil != nil {
-		return input.Configs[0].Pupil.StopSurface
+	if input != nil && len(input.Configs) > 0 && input.Configs[0].PreparedPupil != nil {
+		return input.Configs[0].PreparedPupil.StopSurface
 	}
 	return declaredStopSurface(input)
 }
@@ -846,10 +883,10 @@ func dynamicPupilForInput(input types.Input, configFlag *string, surfaces []type
 			if cfgFields := fieldDefsFromItems(input.Configs[idx].Fields); len(cfgFields) > 0 {
 				fields = cfgFields
 			}
-			prepared = input.Configs[idx].Pupil
+			prepared = input.Configs[idx].PreparedPupil
 		}
 	} else if len(input.Configs) > 0 {
-		prepared = input.Configs[0].Pupil
+		prepared = input.Configs[0].PreparedPupil
 	}
 	if prepared != nil && prepared.Diameter > 0 {
 		return &types.Pupil{Center: types.Vec3{Z: prepared.AxialPosition}, Radius: prepared.Diameter / 2}, nil

@@ -202,10 +202,16 @@ func runChief(data []byte) {
 	// an entrance-pupil diameter says nothing about where the pupil is. --epz
 	// selects entrance_pupil_position and drops the stop designation (the
 	// surface and its clear diameter stay for clipping).
+	//
+	// The flags are document-wide: they replace the per-config overrides of the
+	// property they set, so a config cannot silently keep a value the flag was
+	// meant to change.
 	if epdSet {
 		input.Chief.Aperture = &types.ApertureConfig{EntrancePupilDiameter: opts.Float("epd")}
+		clearConfigApertures(&input)
 	} else if fnumSet {
 		input.Chief.Aperture = &types.ApertureConfig{FNumber: opts.Float("fnum")}
+		clearConfigApertures(&input)
 	}
 	if epzSet {
 		oldStop := 0
@@ -218,6 +224,7 @@ func runChief(data []byte) {
 			// delivers, so switching the position alone does not change f-number.
 			if seed, _, err := chief.PreparePupil(chief.PupilRequest{
 				Chief:            input.Chief,
+				Pupil:            seedCfg.EffectivePupil(input.Chief),
 				Aperture:         nil,
 				Surfaces:         seedCfg.Surfaces,
 				Fields:           configPupilFields(&input, seedCfg),
@@ -234,6 +241,7 @@ func runChief(data []byte) {
 			Mode:          types.PupilModeEntrancePupilPosition,
 			AxialPosition: &pos,
 		}
+		clearConfigPupils(&input)
 		if oldStop > 0 {
 			for ci := range input.Configs {
 				for si := range input.Configs[ci].Surfaces {

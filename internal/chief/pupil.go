@@ -20,7 +20,10 @@ const probeStopDiameter = 2.0
 // the effective specification (the config override applied); it is nil when
 // the document states no brightness.
 type PupilRequest struct {
-	Chief            *types.ChiefInput
+	Chief *types.ChiefInput
+	// Pupil is the effective declaration (a config override wins over
+	// chief.pupil). Nil falls back to Chief.Pupil.
+	Pupil            *types.PupilConfig
 	Aperture         *types.ApertureConfig
 	Surfaces         []types.Surface
 	Fields           []types.FieldDef
@@ -60,8 +63,8 @@ func PreparePupil(req PupilRequest) (types.ResolvedPupil, []types.Surface, error
 	if aperture.IsZero() {
 		aperture = nil
 	}
-	p := (*types.PupilConfig)(nil)
-	if req.Chief != nil {
+	p := req.Pupil
+	if p == nil && req.Chief != nil {
 		p = req.Chief.Pupil
 	}
 

@@ -22,17 +22,14 @@ func withMaterializedStop(input *types.Input, configs []int, gc *glass.Catalog, 
 	if gc == nil {
 		gc = glass.NewCatalog()
 	}
-	if input.Chief.Pupil != nil && input.Chief.Pupil.Mode == types.PupilModeApertureStop {
-		return input
-	}
-	for i := range input.Configs {
-		if resolveStop(&input.Configs[i], input.Chief) >= 0 {
-			return input
-		}
-	}
-
 	ref := configs[0]
 	if ref < 0 || ref >= len(input.Configs) {
+		return input
+	}
+	// The exported stop is taken from the first config (see WriteZemax); a
+	// per-config declaration that already names a stop there needs no
+	// synthesis.
+	if resolveStop(&input.Configs[ref], input.Chief) >= 0 {
 		return input
 	}
 	wl := input.Chief.ReferenceWavelength
@@ -42,11 +39,12 @@ func withMaterializedStop(input *types.Input, configs []int, gc *glass.Catalog, 
 
 	// Resolve the reference pupil (prepared by the command when available).
 	refPupil := types.ResolvedPupil{}
-	if p := input.Configs[ref].Pupil; p != nil {
+	if p := input.Configs[ref].PreparedPupil; p != nil {
 		refPupil = *p
 	} else {
 		p, _, err := chief.PreparePupil(chief.PupilRequest{
 			Chief:            input.Chief,
+			Pupil:            input.Configs[ref].EffectivePupil(input.Chief),
 			Aperture:         input.Configs[ref].EffectiveAperture(input.Chief),
 			Surfaces:         input.Configs[ref].Surfaces,
 			Fields:           input.Chief.Fields,

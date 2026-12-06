@@ -102,6 +102,23 @@ func TestPreparePupilNumericalAperture(t *testing.T) {
 	}
 }
 
+func TestPreparePupilPrefersTheEffectiveDeclaration(t *testing.T) {
+	surfaces, gc := pupilFixture()
+	pos := 8.0
+	got, _, err := PreparePupil(PupilRequest{
+		Chief:    &types.ChiefInput{Pupil: stopPupil()},
+		Pupil:    &types.PupilConfig{Mode: types.PupilModeEntrancePupilPosition, AxialPosition: &pos},
+		Aperture: &types.ApertureConfig{EntrancePupilDiameter: 6},
+		Surfaces: surfaces, Wavelength: pupilTestWL, Glass: gc,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode != types.PupilModeEntrancePupilPosition || got.AxialPosition != 8 || got.Diameter != 6 {
+		t.Errorf("pupil = %+v, want the request's entrance_pupil_position at 8 / 6", got)
+	}
+}
+
 func TestPreparePupilEntrancePupilPosition(t *testing.T) {
 	surfaces, gc := pupilFixture()
 	pos := -12.5
