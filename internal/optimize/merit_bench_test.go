@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -40,6 +41,32 @@ func BenchmarkMeritTraceCPU(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				dls.TraceFieldGrid(gc, surfs, 3, 0, 0, []float64{0, 1}, 0.00058756, 1.0, n, 0, 1, 0, nil)
+			}
+		})
+	}
+}
+
+// BenchmarkMeritTraceCPUBatch9 is the fair CPU comparison for a GPU batch:
+// precomputeGrids runs one goroutine per grid, each tracing with workers=1, so
+// the wall time is roughly one grid when there are at least as many cores as
+// grids.
+func BenchmarkMeritTraceCPUBatch9(b *testing.B) {
+	gc := glass.NewCatalog()
+	surfs := benchSurfaces()
+	for _, rays := range []int{128, 512} {
+		rays := rays
+		b.Run(itoa(rays), func(b *testing.B) {
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				var wg sync.WaitGroup
+				for k := 0; k < 9; k++ {
+					wg.Add(1)
+					go func(k int) {
+						defer wg.Done()
+						dls.TraceFieldGrid(gc, surfs, 3, 0, float64(k*5), []float64{0, 1}, 0.00058756, 1.0, rays, 0, 1, 0, nil)
+					}(k)
+				}
+				wg.Wait()
 			}
 		})
 	}

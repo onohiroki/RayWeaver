@@ -23,7 +23,7 @@ rayweave escape extract --index N < escape-output.yaml
 | Flag | Description |
 |---|---|
 | `--glass-dir DIR` | AGF glass catalog directory |
-| `--device MODE` | merit ray-trace device for the **exploration phase only**: `auto` (default), `gpu`, `cpu`, `software` — see [webgpu.md](webgpu.md). Glass and clean phases always run on the CPU float64 path |
+| `--device MODE` | merit ray-trace device for the **exploration phase only**: `cpu` (default), `auto`, `gpu`, `software` — see [webgpu.md](webgpu.md). Glass and clean phases always run on the CPU float64 path |
 | `--gpu-adapter S` | GPU adapter index or name/vendor substring |
 | `--allow-software` | let `--device auto` use a software adapter |
 | `--gpu-list` | list the WebGPU adapters and exit |

@@ -504,7 +504,7 @@ Options:
   --keep-infeasible include infeasible basins in stdout YAML and --save files
                    (default: feasible minima only)
   --device MODE    merit ray-trace device for the exploration phase only:
-                   auto | gpu | cpu | software (default: auto). Glass and
+                   auto | gpu | cpu | software (default: cpu). Glass and
                    clean phases always use the CPU float64 path.
   --gpu-adapter S  GPU adapter index or name/vendor substring
   --allow-software let --device auto use the software backend
@@ -630,7 +630,7 @@ Options:
   --save FILE      save each discovered local minimum to FILE0.yaml, FILE1.yaml, ...
                    (use .svg extension for SVG with embedded document + marginal rays)
   --device MODE    merit ray-trace device for the swarm exploration phase only:
-                   auto | gpu | cpu | software (default: auto). Glass and
+                   auto | gpu | cpu | software (default: cpu). Glass and
                    clean phases always use the CPU float64 path.
   --gpu-adapter S  GPU adapter index or name/vendor substring
   --allow-software let --device auto use the software backend

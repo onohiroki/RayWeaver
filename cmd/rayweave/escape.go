@@ -131,7 +131,7 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 		allowSW = devAllowSW
 	}
 	writeBackOptimizationDevice(&input, devMode, devAdapter, devAllowSW, devModeSet, devAdapterSet, devAllowSWSet)
-	exploreDev, err := resolveOptimizationDevice(mode, adapter, allowSW, "auto")
+	exploreDev, err := resolveOptimizationDevice(mode, adapter, allowSW, "cpu")
 	if err != nil {
 		errExitf("Error: %v", err)
 	}

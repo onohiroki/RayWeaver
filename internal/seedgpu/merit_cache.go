@@ -39,9 +39,11 @@ type meritBuffers struct {
 	rays    *wgpu.Buffer
 	out     *wgpu.Buffer
 	heights *wgpu.Buffer
-	readOut *wgpu.Buffer
-	readH   *wgpu.Buffer
-	bg      *wgpu.BindGroup
+	// read is one MapRead buffer holding the per-ray verdicts followed by the
+	// per-surface heights. A single blocking map covers the whole batch; two
+	// maps doubled the measured fixed cost of a small dispatch.
+	read *wgpu.Buffer
+	bg   *wgpu.BindGroup
 
 	paramsSize uint64
 	surfSize   uint64
@@ -163,8 +165,7 @@ func newMeritBuffers(dev *wgpu.Device, layout *wgpu.BindGroupLayout, key meritBu
 	b.rays = mk("merit-rays", b.raySize, gputypes.BufferUsageStorage|gputypes.BufferUsageCopyDst)
 	b.out = mk("merit-out", b.outSize, gputypes.BufferUsageStorage|gputypes.BufferUsageCopySrc)
 	b.heights = mk("merit-heights", b.heightSize, gputypes.BufferUsageStorage|gputypes.BufferUsageCopySrc)
-	b.readOut = mk("merit-read-out", b.outSize, gputypes.BufferUsageMapRead|gputypes.BufferUsageCopyDst)
-	b.readH = mk("merit-read-h", b.heightSize, gputypes.BufferUsageMapRead|gputypes.BufferUsageCopyDst)
+	b.read = mk("merit-read", b.outSize+b.heightSize, gputypes.BufferUsageMapRead|gputypes.BufferUsageCopyDst)
 	if err != nil {
 		b.release()
 		return nil, err
@@ -185,7 +186,7 @@ func newMeritBuffers(dev *wgpu.Device, layout *wgpu.BindGroupLayout, key meritBu
 }
 
 func (b *meritBuffers) release() {
-	for _, buf := range []*wgpu.Buffer{b.params, b.surf, b.rays, b.out, b.heights, b.readOut, b.readH} {
+	for _, buf := range []*wgpu.Buffer{b.params, b.surf, b.rays, b.out, b.heights, b.read} {
 		if buf != nil {
 			buf.Release()
 		}
@@ -246,8 +247,9 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 	pass.SetBindGroup(0, b.bg, nil)
 	pass.Dispatch(uint32((nRays+63)/64), 1, 1)
 	pass.End()
-	enc.CopyBufferToBuffer(b.out, 0, b.readOut, 0, b.outSize)
-	enc.CopyBufferToBuffer(b.heights, 0, b.readH, 0, b.heightSize)
+	readSize := b.outSize + b.heightSize
+	enc.CopyBufferToBuffer(b.out, 0, b.read, 0, b.outSize)
+	enc.CopyBufferToBuffer(b.heights, 0, b.read, b.outSize, b.heightSize)
 	cmdBuf, err := enc.Finish()
 	if err != nil {
 		return nil, err
@@ -258,25 +260,18 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 
 	ctx, cancel := d.mapContext()
 	defer cancel()
-	if err := b.readOut.Map(ctx, wgpu.MapModeRead, 0, b.outSize); err != nil {
+	if err := b.read.Map(ctx, wgpu.MapModeRead, 0, readSize); err != nil {
 		return nil, err
 	}
-	defer b.readOut.Unmap()
-	if err := b.readH.Map(ctx, wgpu.MapModeRead, 0, b.heightSize); err != nil {
-		return nil, err
-	}
-	defer b.readH.Unmap()
-	rngO, err := b.readOut.MappedRange(0, b.outSize)
+	defer b.read.Unmap()
+	rng, err := b.read.MappedRange(0, readSize)
 	if err != nil {
 		return nil, err
 	}
-	rngH, err := b.readH.MappedRange(0, b.heightSize)
-	if err != nil {
-		return nil, err
-	}
+	bytes := rng.Bytes()
 	outCount := nRays * 8
-	rawO := unsafe.Slice((*float32)(unsafe.Pointer(&rngO.Bytes()[0])), outCount)
-	rawH := unsafe.Slice((*float32)(unsafe.Pointer(&rngH.Bytes()[0])), nRays*nS)
+	rawO := unsafe.Slice((*float32)(unsafe.Pointer(&bytes[0])), outCount)
+	rawH := unsafe.Slice((*float32)(unsafe.Pointer(&bytes[b.outSize])), nRays*nS)
 
 	res := make([]MeritResult, nRays)
 	for i := 0; i < nRays; i++ {

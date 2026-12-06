@@ -8,8 +8,7 @@ result: clean and final solves stay on the CPU in float64.
 ## Why exploration only
 
 The GPU kernel works in float32. That is enough to rank candidates and follow a
-merit landscape, and it is much faster on a wide Jacobian or a large swarm, but
-it is not accurate enough to be the result:
+merit landscape, but it is not accurate enough to be the result:
 
 - an asphere intersection solved by Newton iteration on the CPU targets a
   `1e-12` residual; float32 cannot represent that, so a GPU-traced ray can
@@ -23,7 +22,7 @@ phase may use the GPU. The glass phase (float64 colour merit, power-preserving
 curvatures) and the clean DLS always run on the CPU, so the minimum that is
 recorded, saved and written to the document is a CPU float64 result. In
 `optimize` the whole DLS is a single solve, so the GPU is opt-in and off by
-default.
+default as well (measured performance, not principle, decides it — see below).
 
 ## Selecting the device
 
@@ -51,12 +50,14 @@ Defaults:
 | Command | Default | GPU scope |
 |---|---|---|
 | `optimize` | `cpu` | whole solve when `--device` asks for it |
-| `escape` | `auto` | exploration phase only |
-| `pso` | `auto` | swarm exploration phase only |
+| `escape` | `cpu` | exploration phase when `--device` = `auto` or `gpu` asks for it |
+| `pso` | `cpu` | swarm exploration phase when `--device` = `auto` or `gpu` asks for it |
 
-`auto` picks a hardware adapter when one exists and falls back to the CPU when
-there is none, so a document that never mentions `device` keeps working on a
-machine without a GPU. `--device gpu` never silently uses the CPU result: if no
+The device is **opt-in** because the measured end-to-end result on this class of
+machine does not justify it by default (see [Measured performance](#measured-performance)).
+`--device auto` picks a hardware adapter when one exists and falls back to the
+CPU when there is none, so a document that never mentions `device` keeps
+working on a machine without a GPU. `--device gpu` never silently uses the CPU result: if no
 usable adapter exists the run stops with an error, so an intended acceleration
 cannot be mistaken for a slow solve. `gpu-list` is the way to see what `auto`
 would pick.
@@ -98,6 +99,30 @@ a full buffer set per grid costs more than the CPU trace of a 128-ray grid, so a
 per-grid dispatch would be *slower* than the CPU. Batching and caching are what
 make the device worth using at all; they do not change the arithmetic, because
 each ray is still traced independently and written to its own slot.
+
+## Measured performance
+
+Numbers from an Apple M4 (10-core CPU, integrated 10-core GPU, Metal 4), a real
+`escape` run with 4 fields, 256 rays, 6 variables and 4 cycles:
+
+| Run | CPU | `--device auto` |
+|---|---|---|
+| `escape`, 1 worker | 1.34–1.39 s | 3.87–4.27 s |
+| `escape`, 8 workers | 8.03–9.37 s | 9.77–11.91 s |
+
+The GPU is slower here, and the reason is informative. One GPU batch pays a
+fixed cost of roughly 250–480 µs (command submission plus the blocking
+read-back); a 128-ray CPU grid is about 220–330 µs. Batching all grids of one
+evaluation wins that micro-benchmark at 9 grids (GPU ~0.48 ms vs CPU parallel
+~0.78 ms), but a DLS evaluation issues several *small* batches — the Jacobian
+columns are separate evaluations, and in `escape` each worker batches only its
+own fields — so the fixed cost is paid many times. The CPU, by contrast,
+already parallelises grid traces across cores with `gridWorkers`.
+
+The device still helps where that balance is different: a weaker CPU, a
+discrete GPU with a lower submission cost, a large ray count, or a caller that
+coalesces many grids into one dispatch. That is why the path is kept and
+`--device` = `auto` or `gpu` exists, but it is not the default.
 
 ## Determinism
 
