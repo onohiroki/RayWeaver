@@ -957,6 +957,12 @@ type OptimizationConfig struct {
 	//	             wavefront_defocus term reports it as the equivalent
 	//	             longitudinal focus shift in mm
 	WavefrontReference string `yaml:"wavefront_reference,omitempty"`
+	// Device selects the execution device for the heavy merit-evaluation path
+	// (ray tracing). auto uses a hardware GPU when available, else CPU. cpu
+	// keeps the reference float64 CPU path. gpu/software request a specific
+	// device. When unset, optimize defaults to cpu and escape/pso default the
+	// exploration phase to auto (clean/glass stay on CPU).
+	Device *OptimizationDeviceConfig `yaml:"device,omitempty"`
 	// FieldResolution is written back by optimize/escape/pso: for every config
 	// field declared by image_height, the field angle the run resolved at its
 	// start geometry (and froze for the whole run), the height that angle
@@ -1254,6 +1260,15 @@ type GlobalConfig struct {
 	// retry and the glass-hull rescue re-solve belong to the same phase and
 	// are skipped with it. nil = default on; false disables the clean DLS.
 	CleanDLS *bool `yaml:"clean_dls,omitempty"`
+}
+
+// OptimizationDeviceConfig selects the WebGPU/CPU device for merit evaluation.
+// It mirrors the seed device config shape so the CLI flags (--device,
+// --gpu-adapter, --allow-software) mean the same thing.
+type OptimizationDeviceConfig struct {
+	Mode          string `yaml:"mode,omitempty"`           // auto, gpu, cpu, software
+	AllowSoftware bool   `yaml:"allow_software,omitempty"` // let auto use the software backend
+	Adapter       string `yaml:"adapter,omitempty"`        // adapter index or name/vendor substring
 }
 
 // EscapeConfig configures the escape-function global optimisation loop

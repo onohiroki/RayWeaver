@@ -107,6 +107,31 @@ func resolveGlobalSettings(input *types.Input, command string) globalSettings {
 // loaded glass catalog, and handles progress logging, signal handling, single/
 // multi-config dispatch, output, and result validation.
 func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progress, saveBase string, keepInfeasible bool, debug bool, command string, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+	gpuList := optEscapeGPUList
+	devMode, devAdapter, devAllowSW := optEscapeDevice, optEscapeGPUAdapter, optEscapeAllowSoftware
+	if command == "pso" {
+		gpuList = optPSOGPUList
+		devMode, devAdapter, devAllowSW = optPSODevice, optPSOGPUAdapter, optPSOAllowSoftware
+	}
+	if maybeListGPUs(gpuList) {
+		return
+	}
+	mode, adapter, allowSW := deviceConfigFromYAML(&input)
+	if devMode != "" {
+		mode = devMode
+	}
+	if devAdapter != "" {
+		adapter = devAdapter
+	}
+	if devAllowSW {
+		allowSW = true
+	}
+	exploreDev, err := resolveOptimizationDevice(mode, adapter, allowSW, "auto")
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+	defer exploreDev.Close()
+	currentExploreGPU = exploreDev
 	// Apply the Go soft memory limit (CLI --mem-limit wins over
 	// optimization.mem_limit_mb); the effective value is written back.
 	applyMemLimit(&input, optEscapeMemLimit)
@@ -725,6 +750,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		streamChief:     hasPupilModelVariables(variables),
 		buildMinimum:    buildMinimum,
 		buildInfeasible: buildInfeasible,
+		explorationGPU:  currentExploreGPU,
 		applyBest: func(input *types.Input, res escape.Result) {
 			// Apply the best solution to the top-level surfaces (pipeline-compatible).
 			bestSurfaces := make([]types.Surface, len(surfaces))

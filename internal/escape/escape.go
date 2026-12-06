@@ -9,6 +9,7 @@ import (
 	"math"
 
 	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -221,6 +222,13 @@ type Wrapper struct {
 	inGlassPhase bool        // the inner model is currently in the glass phase
 	rescueMode   bool        // the next solve is the glass-hull rescue re-solve (reduced MaxIter)
 	phaseLog     PhaseSetter // optional DLS logger phase context forwarder
+	exploreGPU   any         // optional *seedgpu.Device used only during PhaseEscape
+}
+
+// gpuDeviceSetter is the optional capability an inner model may implement to
+// accept a WebGPU device for the merit ray-trace hot path.
+type gpuDeviceSetter interface {
+	SetGPUDevice(dev *seedgpu.Device)
 }
 
 // NewWrapper wraps an inner dls.Model with escape-function support.
@@ -377,6 +385,22 @@ func (w *Wrapper) SetPhase(p Phase) {
 	if pe, ok := w.inner.(interface{ SetEscapePhase(float64) }); ok {
 		pe.SetEscapePhase(w.phaseMetric())
 	}
+	// Exploration phase may use GPU for merit evaluation; clean/glass stay on CPU.
+	if gs, ok := w.inner.(gpuDeviceSetter); ok {
+		if p == PhaseEscape {
+			if dev, ok2 := w.exploreGPU.(*seedgpu.Device); ok2 {
+				gs.SetGPUDevice(dev)
+			}
+		} else {
+			gs.SetGPUDevice(nil)
+		}
+	}
+}
+
+// SetExplorationGPU sets the WebGPU device used during the escape/exploration
+// phase. Clean and glass phases always use the CPU path.
+func (w *Wrapper) SetExplorationGPU(dev *seedgpu.Device) {
+	w.exploreGPU = dev
 }
 
 // SetRescueMode marks the next solve as the glass-hull rescue re-solve, which

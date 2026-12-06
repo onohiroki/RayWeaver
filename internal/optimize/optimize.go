@@ -13,6 +13,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/types"
 )
@@ -358,6 +359,11 @@ type Optimizer struct {
 	// beam-extent measurement from max(numRays, 256) to numRays. Used by the
 	// PSO explorer where speed matters more than aperture precision.
 	lightApertureSizing bool
+
+	// gpuDevice, when non-nil, is used for the merit ray-trace hot path
+	// (exploration phases). Clean/final evaluation keeps the CPU path.
+	gpuDevice *seedgpu.Device
+
 	// jacobianActive signals that sizeAutoApertures should reuse the
 	// diameters cached by the most recent BeginJacobian call instead of
 	// re-tracing beam extents. The Jacobian sweep bracket (BeginJacobian /

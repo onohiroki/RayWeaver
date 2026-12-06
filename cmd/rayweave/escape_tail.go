@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"os"
 
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -39,6 +40,7 @@ type escapeTail struct {
 	buildMinimum    func(position, storeIdx int, p escape.Point) types.GlobalMinimum
 	buildInfeasible func(position int, p escape.Point) types.GlobalMinimum
 	applyBest       func(input *types.Input, res escape.Result)
+	explorationGPU  *seedgpu.Device
 }
 
 // runEscapeTail runs the search and writes the pipeline document.
@@ -67,17 +69,18 @@ func runEscapeTail(t escapeTail) {
 	}
 
 	res := escape.ParallelEscape(factory, *settings.config, escape.RunOptions{
-		Tuning:      settings.tuning,
-		Progress:    progress,
-		OnRecord:    onRecord,
-		Fingerprint: t.fingerprint,
-		ValidateFn:  t.validateFn,
-		Context:     t.ctx,
-		HardStop:    t.hardStop,
-		GlassPhase:  t.gctx.enabled,
-		Debug:       t.debug,
-		NewPhaseLog: newPhaseLogIfDebug(progress, t.debug),
-		NewExplorer: t.newExplorer,
+		Tuning:         settings.tuning,
+		Progress:       progress,
+		OnRecord:       onRecord,
+		Fingerprint:    t.fingerprint,
+		ValidateFn:     t.validateFn,
+		Context:        t.ctx,
+		HardStop:       t.hardStop,
+		GlassPhase:     t.gctx.enabled,
+		Debug:          t.debug,
+		NewPhaseLog:    newPhaseLogIfDebug(progress, t.debug),
+		NewExplorer:    t.newExplorer,
+		ExplorationGPU: t.explorationGPU,
 	})
 	progress.Event("done", map[string]any{
 		"workers":      res.Workers,

@@ -1,0 +1,652 @@
+package seedgpu
+
+import (
+	"fmt"
+	"math"
+	"unsafe"
+
+	"github.com/gogpu/gputypes"
+	"github.com/gogpu/wgpu"
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// MeritKernelReady reports whether the optimization merit ray-trace kernel is
+// available. It is separate from KernelReady (the seed screening kernels) so the
+// two capabilities do not conflict when branches merge.
+const MeritKernelReady = true
+
+// MeritSurface is one on-axis surface for the merit ray-trace kernel. It is a
+// flattened, f32-friendly view of types.Surface. Decentered/tilted surfaces are
+// not representable here; CanTraceMerit rejects them.
+type MeritSurface struct {
+	Curvature    float64
+	Conic        float64
+	Thickness    float64
+	Index        float64 // refractive index after surface (image-side material)
+	Diameter     float64
+	AutoAperture bool
+	Reflect      bool
+	// Polynomial asphere coefficients A4, A6, ... (index i -> r^(2*i+4)).
+	Coeffs []float64
+}
+
+// MeritRay is one launched ray in the pupil grid.
+type MeritRay struct {
+	PupilX, PupilY float64
+	Area           float64
+	Origin         [3]float64
+	Dir            [3]float64
+	OPLDelta       float64
+}
+
+// MeritResult is one traced ray's outcome, matching the fields optimize/dls
+// need to build an IPoint.
+type MeritResult struct {
+	X, Y      float64
+	OPL       float64
+	OK        bool
+	Intensity float64
+	// SurfHeight is the radial hit height at each surface in system order (local
+	// frame). Only valid for surfaces the ray reached (including aperture-clip
+	// hits); others are -1.
+	SurfHeight []float64
+}
+
+// CanTraceMerit reports whether the system can be traced by the GPU merit
+// kernel. The initial kernel supports on-axis sphere/plane/conic and polynomial
+// aspheres only (no decenter/tilt, no phase Fresnel, no Zernike sag). Callers
+// fall back to the CPU path when this returns false.
+func CanTraceMerit(surfaces []types.Surface) bool {
+	for i := range surfaces {
+		s := &surfaces[i]
+		if len(s.Decenter) > 0 {
+			return false
+		}
+		if s.Type == types.AsphereZernike || s.Type == types.PhaseFresnel {
+			return false
+		}
+		switch s.Type {
+		case "", types.AspherePolynomial:
+			// supported
+		default:
+			return false
+		}
+		if s.Reflects() {
+			return false
+		}
+		if s.Coating != "" {
+			// Coating affects intensity; keep CPU path for correctness.
+			return false
+		}
+		_ = i
+	}
+	return true
+}
+
+// FlattenMeritSurfaces converts surfaces to the GPU kernel representation. It
+// assumes CanTraceMerit returned true. indices is the refractive index after
+// each surface at the trace wavelength (n2 in forward direction).
+func FlattenMeritSurfaces(surfaces []types.Surface, indices []float64) ([]MeritSurface, error) {
+	if len(indices) != len(surfaces) {
+		return nil, fmt.Errorf("merit trace: index count %d != surface count %d", len(indices), len(surfaces))
+	}
+	out := make([]MeritSurface, len(surfaces))
+	for i := range surfaces {
+		s := &surfaces[i]
+		out[i] = MeritSurface{
+			Curvature:    s.Curvature,
+			Conic:        s.Conic,
+			Thickness:    s.Thickness,
+			Index:        indices[i],
+			Diameter:     s.Diameter,
+			AutoAperture: s.AutoAperture,
+			Reflect:      s.Reflects(),
+			Coeffs:       append([]float64{}, s.Coefficients...),
+		}
+	}
+	return out, nil
+}
+
+func isFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
+
+const meritMaxCoeffs = 8
+
+// meritWGSL traces pre-launched rays through an on-axis spherical/conic/
+// polynomial-asphere system. It is the geometric hot path for optimization
+// exploration (FP32). The CPU remains the reference for clean/final results.
+const meritWGSL = `
+struct Params {
+    nRays: u32,
+    nSurfs: u32,
+    skipAperture: u32,
+    skipAutoAperture: u32,
+    skipGlassPath: u32,
+    maxCoeffs: u32,
+    pad0: u32,
+    pad1: u32,
+};
+
+// Surface layout (8 vec4 = 128 bytes, 32 f32):
+// v0: curvature, conic, thickness, n2
+// v1: diameter, flags(auto=1,reflect=2), coeffCount, pad
+// v2-v3: coeffs 0-7 (8 f32)
+@group(0) @binding(0) var<uniform> P: Params;
+@group(0) @binding(1) var<storage, read> surf: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> rays: array<vec4<f32>>; // 4 vec4 per ray
+@group(0) @binding(3) var<storage, read_write> out: array<vec4<f32>>; // 2 vec4 per ray
+@group(0) @binding(4) var<storage, read_write> heights: array<f32>; // nRays*nSurfs
+
+fn surfV(si: u32, row: u32) -> vec4<f32> {
+    return surf[si * 8u + row];
+}
+
+fn coeff(si: u32, idx: u32) -> f32 {
+    if (idx < 4u) {
+        return surfV(si, 2u)[idx];
+    }
+    return surfV(si, 3u)[idx - 4u];
+}
+
+fn sagEval(c: f32, conic: f32, coeffCount: u32, si: u32, h: f32) -> f32 {
+    let h2 = h * h;
+    var base: f32 = 0.0;
+    if (c != 0.0) {
+        let disc = 1.0 - (1.0 + conic) * c * c * h2;
+        if (disc < 0.0) {
+            return bitcast<f32>(0x7FC00000u); // NaN
+        }
+        base = c * h2 / (1.0 + sqrt(disc));
+    }
+    var asph: f32 = 0.0;
+    // Horner-like accumulation by powers of h2: sum A_{2i+4} * h^(2i+4)
+    var pwr: f32 = h2 * h2; // h^4
+    for (var i: u32 = 0u; i < coeffCount && i < 8u; i = i + 1u) {
+        asph = asph + coeff(si, i) * pwr;
+        pwr = pwr * h2;
+    }
+    return base + asph;
+}
+
+fn intersectAsphere(origin: vec3<f32>, dir: vec3<f32>, si: u32, c: f32, conic: f32, coeffCount: u32) -> f32 {
+    // Seed from base sphere if available, else t=0.
+    var t: f32 = 0.0;
+    if (c != 0.0) {
+        let R = 1.0 / c;
+        let oc = vec3<f32>(origin.x, origin.y, origin.z - R);
+        let b = dot(oc, dir);
+        let cc = dot(oc, oc) - R * R;
+        let disc = b * b - cc;
+        if (disc >= 0.0) {
+            let sq = sqrt(disc);
+            let t1 = -b - sq;
+            let t2 = -b + sq;
+            // Choose root closest to vertex plane (same rule as CPU).
+            var best: f32 = -1e30;
+            var bestZ: f32 = 1e30;
+            var found = false;
+            let z1 = abs(origin.z + t1 * dir.z);
+            let z2 = abs(origin.z + t2 * dir.z);
+            if (t1 >= -1e-6) { best = t1; bestZ = z1; found = true; }
+            if (t2 >= -1e-6 && (!found || z2 < bestZ)) { best = t2; bestZ = z2; found = true; }
+            if (found) { t = best; }
+        }
+    } else {
+        if (abs(dir.z) < 1e-12) { return -1.0; }
+        t = -origin.z / dir.z;
+        if (coeffCount == 0u) { return t; }
+    }
+
+    // Newton iteration in f32.
+    for (var it: u32 = 0u; it < 32u; it = it + 1u) {
+        let px = origin.x + dir.x * t;
+        let py = origin.y + dir.y * t;
+        let pz = origin.z + dir.z * t;
+        let h = sqrt(px * px + py * py);
+        let sag = sagEval(c, conic, coeffCount, si, h);
+        if (sag != sag) { return -1.0; } // NaN
+        let f = pz - sag;
+        // Derivative df/dt = dir.z - (dsag/dh)*(px*dir.x+py*dir.y)/h
+        var dsag: f32 = 0.0;
+        if (h > 1e-12) {
+            if (c != 0.0) {
+                let disc = 1.0 - (1.0 + conic) * c * c * h * h;
+                if (disc <= 0.0) { return -1.0; }
+                dsag = c * h / sqrt(disc);
+            }
+            var pwr: f32 = h * h * h; // h^3
+            // d/dh A_i * h^(2i+4) = A_i * (2i+4) * h^(2i+3)
+            for (var i: u32 = 0u; i < coeffCount && i < 8u; i = i + 1u) {
+                let power = f32(2u * i + 4u);
+                dsag = dsag + coeff(si, i) * power * pwr;
+                pwr = pwr * h * h;
+            }
+        }
+        let df = dir.z - dsag * (px * dir.x + py * dir.y) / max(h, 1e-12);
+        if (abs(df) < 1e-20) { break; }
+        let dt = f / df;
+        t = t - dt;
+        if (abs(dt) < 1e-7) {
+            return t;
+        }
+    }
+    // Accept if close enough.
+    let px = origin.x + dir.x * t;
+    let py = origin.y + dir.y * t;
+    let pz = origin.z + dir.z * t;
+    let h = sqrt(px * px + py * py);
+    let sag = sagEval(c, conic, coeffCount, si, h);
+    if (sag == sag && abs(pz - sag) < 1e-5) {
+        return t;
+    }
+    return -1.0;
+}
+
+fn normalAt(si: u32, c: f32, conic: f32, coeffCount: u32, hit: vec3<f32>) -> vec3<f32> {
+    let h = sqrt(hit.x * hit.x + hit.y * hit.y);
+    if (h < 1e-12) {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    var dsag: f32 = 0.0;
+    if (c != 0.0) {
+        let disc = 1.0 - (1.0 + conic) * c * c * h * h;
+        if (disc > 0.0) {
+            dsag = c * h / sqrt(disc);
+        }
+    }
+    var pwr: f32 = h * h * h;
+    for (var i: u32 = 0u; i < coeffCount && i < 8u; i = i + 1u) {
+        let power = f32(2u * i + 4u);
+        dsag = dsag + coeff(si, i) * power * pwr;
+        pwr = pwr * h * h;
+    }
+    let n = vec3<f32>(-dsag * hit.x / h, -dsag * hit.y / h, 1.0);
+    return normalize(n);
+}
+
+fn refractDir(d: vec3<f32>, n: vec3<f32>, n1: f32, n2: f32) -> vec4<f32> {
+    let cosi = -dot(d, n);
+    let eta = n1 / n2;
+    let k = 1.0 - eta * eta * (1.0 - cosi * cosi);
+    if (k < 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0); // TIR
+    }
+    let t = eta * d + (eta * cosi - sqrt(k)) * n;
+    return vec4<f32>(normalize(t), 1.0);
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let ri = gid.x;
+    if (ri >= P.nRays) { return; }
+    let r0 = rays[ri * 4u + 0u];
+    let r1 = rays[ri * 4u + 1u];
+    let r2 = rays[ri * 4u + 2u];
+    let r3 = rays[ri * 4u + 3u];
+    var o = r0.xyz;
+    var d = normalize(r1.xyz);
+    let pupilX = r2.x;
+    let pupilY = r2.y;
+    let area = r2.z;
+    let oplDelta = r2.w;
+    // r3: reserved
+
+    var opl: f32 = 0.0;
+    var n1: f32 = 1.0;
+    var ok: bool = true;
+    var zVertex: f32 = 0.0;
+    for (var k: u32 = 0u; k < P.nSurfs; k = k + 1u) { heights[ri * P.nSurfs + k] = -1.0; }
+
+    for (var si: u32 = 0u; si < P.nSurfs; si = si + 1u) {
+        let sv0 = surfV(si, 0u);
+        let sv1 = surfV(si, 1u);
+        let c = sv0.x;
+        let conic = sv0.y;
+        let thick = sv0.z;
+        let n2mat = sv0.w;
+        let diam = sv1.x;
+        let flags = u32(sv1.y);
+        let coeffCount = u32(sv1.z);
+        let isAuto = (flags & 1u) != 0u;
+        let isReflect = (flags & 2u) != 0u;
+
+        // Transform to local frame (on-axis: translate by -zVertex).
+        var lo = vec3<f32>(o.x, o.y, o.z - zVertex);
+        var ld = d;
+
+        var t: f32;
+        if (coeffCount == 0u && conic == 0.0) {
+            // Sphere/plane fast path.
+            if (c == 0.0) {
+                if (abs(ld.z) < 1e-12) { ok = false; break; }
+                t = -lo.z / ld.z;
+            } else {
+                let R = 1.0 / c;
+                let oc = vec3<f32>(lo.x, lo.y, lo.z - R);
+                let bq = dot(oc, ld);
+                let cq = dot(oc, oc) - R * R;
+                let disc = bq * bq - cq;
+                if (disc < 0.0) { ok = false; break; }
+                let sq = sqrt(disc);
+                let t1 = -bq - sq;
+                let t2 = -bq + sq;
+                var best: f32 = -1e30;
+                var bestZ: f32 = 1e30;
+                var found = false;
+                let z1 = abs(lo.z + t1 * ld.z);
+                let z2 = abs(lo.z + t2 * ld.z);
+                if (t1 >= -1e-6) { best = t1; bestZ = z1; found = true; }
+                if (t2 >= -1e-6 && (!found || z2 < bestZ)) { best = t2; bestZ = z2; found = true; }
+                if (!found) { ok = false; break; }
+                t = best;
+            }
+        } else {
+            t = intersectAsphere(lo, ld, si, c, conic, coeffCount);
+            if (t < -1e-6) { ok = false; break; }
+        }
+        if (t < -1e-6) { ok = false; break; }
+
+        let hit = lo + ld * t;
+        let hh = sqrt(hit.x * hit.x + hit.y * hit.y);
+        heights[ri * P.nSurfs + si] = hh;
+
+        // Aperture check.
+        let skipAp = (P.skipAperture != 0u) || (P.skipAutoAperture != 0u && isAuto);
+        if (diam > 0.0 && !skipAp) {
+            if (hh > diam * 0.5) { ok = false; break; }
+        }
+
+        // Normal.
+        var nrm = normalAt(si, c, conic, coeffCount, hit);
+        var cosi = -dot(ld, nrm);
+        if (cosi < 0.0) { nrm = -nrm; cosi = -cosi; }
+
+        if (isReflect) {
+            let rd = ld - 2.0 * dot(ld, nrm) * nrm;
+            d = normalize(rd);
+            opl = opl + n1 * t;
+            n1 = -n1;
+        } else {
+            let rr = refractDir(ld, nrm, n1, n2mat);
+            if (rr.w < 0.0) { ok = false; break; }
+            opl = opl + n1 * t;
+            d = rr.xyz;
+            n1 = n2mat;
+        }
+        // Update global origin (hit point in global frame).
+        o = vec3<f32>(hit.x, hit.y, hit.z + zVertex);
+
+        // Thickness transfer to next surface vertex.
+        if (si + 1u < P.nSurfs) {
+            o = o + d * thick;
+            zVertex = zVertex + thick;
+        }
+    }
+
+    // Final OPL adjustment.
+    let finalOPL = opl - oplDelta;
+
+    // Write output: 2 vec4 per ray.
+    // out0: x, y, opl, ok(1/0)
+    // out1: intensity, pupilX, pupilY, area
+    var out0 = vec4<f32>(o.x, o.y, finalOPL, 0.0);
+    if (ok) { out0.w = 1.0; }
+    out[ri * 2u + 0u] = out0;
+    out[ri * 2u + 1u] = vec4<f32>(1.0, pupilX, pupilY, area);
+}
+`
+
+type meritGPUResult struct {
+	X, Y, OPL            float64
+	OK                   bool
+	Intensity            float64
+	PupilX, PupilY, Area float64
+	Heights              []float64
+}
+
+func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipAperture, skipAutoAperture, skipGlassPath bool) ([]meritGPUResult, error) {
+	if d == nil || d.device == nil {
+		return nil, fmt.Errorf("merit trace: no GPU device")
+	}
+	nR := len(rays)
+	nS := len(surfaces)
+	if nR == 0 {
+		return nil, nil
+	}
+	if nS == 0 {
+		return nil, fmt.Errorf("merit trace: no surfaces")
+	}
+	for i := range surfaces {
+		if len(surfaces[i].Coeffs) > meritMaxCoeffs {
+			return nil, fmt.Errorf("merit trace: surface %d has %d asphere coeffs (max %d)", i, len(surfaces[i].Coeffs), meritMaxCoeffs)
+		}
+	}
+
+	// Pack surfaces: 8 vec4 per surface.
+	surfData := make([]float32, nS*8*4)
+	for i := range surfaces {
+		s := &surfaces[i]
+		base := i * 32
+		surfData[base+0] = float32(s.Curvature)
+		surfData[base+1] = float32(s.Conic)
+		surfData[base+2] = float32(s.Thickness)
+		surfData[base+3] = float32(s.Index)
+		surfData[base+4] = float32(s.Diameter)
+		flags := 0
+		if s.AutoAperture {
+			flags |= 1
+		}
+		if s.Reflect {
+			flags |= 2
+		}
+		surfData[base+5] = float32(flags)
+		surfData[base+6] = float32(len(s.Coeffs))
+		surfData[base+7] = 0
+		for j := 0; j < len(s.Coeffs) && j < meritMaxCoeffs; j++ {
+			surfData[base+8+j] = float32(s.Coeffs[j])
+		}
+	}
+
+	// Pack rays: 4 vec4 per ray.
+	rayData := make([]float32, nR*4*4)
+	for i := range rays {
+		r := &rays[i]
+		base := i * 16
+		rayData[base+0] = float32(r.Origin[0])
+		rayData[base+1] = float32(r.Origin[1])
+		rayData[base+2] = float32(r.Origin[2])
+		rayData[base+3] = 0
+		rayData[base+4] = float32(r.Dir[0])
+		rayData[base+5] = float32(r.Dir[1])
+		rayData[base+6] = float32(r.Dir[2])
+		rayData[base+7] = 0
+		rayData[base+8] = float32(r.PupilX)
+		rayData[base+9] = float32(r.PupilY)
+		rayData[base+10] = float32(r.Area)
+		rayData[base+11] = float32(r.OPLDelta)
+		rayData[base+12] = 0
+		rayData[base+13] = 0
+		rayData[base+14] = 0
+		rayData[base+15] = 0
+	}
+
+	outCount := nR * 2 * 4
+	heightCount := nR * nS
+	outDataSize := uint64(outCount * 4)
+	heightSize := uint64(heightCount * 4)
+	surfSize := uint64(len(surfData) * 4)
+	raySize := uint64(len(rayData) * 4)
+	paramsSize := uint64(32)
+
+	dev := d.device
+	paramsBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-params", Size: paramsSize, Usage: wgpu.BufferUsageUniform | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer paramsBuf.Release()
+	surfBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-surfaces", Size: surfSize, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer surfBuf.Release()
+	rayBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-rays", Size: raySize, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer rayBuf.Release()
+	outBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-out", Size: outDataSize, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopySrc})
+	if err != nil {
+		return nil, err
+	}
+	defer outBuf.Release()
+	heightBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-heights", Size: heightSize, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopySrc})
+	if err != nil {
+		return nil, err
+	}
+	defer heightBuf.Release()
+	readOut, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-read-out", Size: outDataSize, Usage: wgpu.BufferUsageMapRead | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer readOut.Release()
+	readH, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-read-h", Size: heightSize, Usage: wgpu.BufferUsageMapRead | wgpu.BufferUsageCopyDst})
+	if err != nil {
+		return nil, err
+	}
+	defer readH.Release()
+
+	params := make([]byte, 32)
+	putU32(params[0:], uint32(nR))
+	putU32(params[4:], uint32(nS))
+	if skipAperture {
+		putU32(params[8:], 1)
+	}
+	if skipAutoAperture {
+		putU32(params[12:], 1)
+	}
+	if skipGlassPath {
+		putU32(params[16:], 1)
+	}
+	putU32(params[20:], meritMaxCoeffs)
+
+	if err := dev.Queue().WriteBuffer(paramsBuf, 0, params); err != nil {
+		return nil, err
+	}
+	if err := dev.Queue().WriteBuffer(surfBuf, 0, floats32ToBytes(surfData)); err != nil {
+		return nil, err
+	}
+	if err := dev.Queue().WriteBuffer(rayBuf, 0, floats32ToBytes(rayData)); err != nil {
+		return nil, err
+	}
+
+	shader, err := dev.CreateShaderModule(&wgpu.ShaderModuleDescriptor{Label: "merit-trace", WGSL: meritWGSL})
+	if err != nil {
+		return nil, err
+	}
+	defer shader.Release()
+	layout, err := dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{Entries: []gputypes.BindGroupLayoutEntry{
+		{Binding: 0, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform}},
+		{Binding: 1, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
+		{Binding: 2, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
+		{Binding: 3, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
+		{Binding: 4, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	defer layout.Release()
+	pl, err := dev.CreatePipelineLayout(&wgpu.PipelineLayoutDescriptor{BindGroupLayouts: []*wgpu.BindGroupLayout{layout}})
+	if err != nil {
+		return nil, err
+	}
+	defer pl.Release()
+	pipe, err := dev.CreateComputePipeline(&wgpu.ComputePipelineDescriptor{Label: "merit-trace", Layout: pl, Module: shader, EntryPoint: "main"})
+	if err != nil {
+		return nil, err
+	}
+	defer pipe.Release()
+	bg, err := dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: layout, Entries: []wgpu.BindGroupEntry{
+		{Binding: 0, Buffer: paramsBuf, Size: paramsSize},
+		{Binding: 1, Buffer: surfBuf, Size: surfSize},
+		{Binding: 2, Buffer: rayBuf, Size: raySize},
+		{Binding: 3, Buffer: outBuf, Size: outDataSize},
+		{Binding: 4, Buffer: heightBuf, Size: heightSize},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	defer bg.Release()
+
+	enc, err := dev.CreateCommandEncoder(&wgpu.CommandEncoderDescriptor{Label: "merit-trace"})
+	if err != nil {
+		return nil, err
+	}
+	pass, err := enc.BeginComputePass(&wgpu.ComputePassDescriptor{Label: "merit-trace"})
+	if err != nil {
+		return nil, err
+	}
+	pass.SetPipeline(pipe)
+	pass.SetBindGroup(0, bg, nil)
+	pass.Dispatch(uint32((nR+63)/64), 1, 1)
+	pass.End()
+	enc.CopyBufferToBuffer(outBuf, 0, readOut, 0, outDataSize)
+	enc.CopyBufferToBuffer(heightBuf, 0, readH, 0, heightSize)
+	cmdBuf, err := enc.Finish()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := dev.Queue().Submit(cmdBuf); err != nil {
+		return nil, err
+	}
+
+	ctx, cancel := d.mapContext()
+	defer cancel()
+	if err := readOut.Map(ctx, wgpu.MapModeRead, 0, outDataSize); err != nil {
+		return nil, err
+	}
+	defer readOut.Unmap()
+	if err := readH.Map(ctx, wgpu.MapModeRead, 0, heightSize); err != nil {
+		return nil, err
+	}
+	defer readH.Unmap()
+	rngO, err := readOut.MappedRange(0, outDataSize)
+	if err != nil {
+		return nil, err
+	}
+	rngH, err := readH.MappedRange(0, heightSize)
+	if err != nil {
+		return nil, err
+	}
+	rawO := unsafe.Slice((*float32)(unsafe.Pointer(&rngO.Bytes()[0])), outCount)
+	rawH := unsafe.Slice((*float32)(unsafe.Pointer(&rngH.Bytes()[0])), heightCount)
+
+	res := make([]meritGPUResult, nR)
+	for i := 0; i < nR; i++ {
+		baseO := i * 8
+		res[i] = meritGPUResult{
+			X:         float64(rawO[baseO+0]),
+			Y:         float64(rawO[baseO+1]),
+			OPL:       float64(rawO[baseO+2]),
+			OK:        rawO[baseO+3] > 0.5,
+			Intensity: float64(rawO[baseO+4]),
+			PupilX:    float64(rawO[baseO+5]),
+			PupilY:    float64(rawO[baseO+6]),
+			Area:      float64(rawO[baseO+7]),
+			Heights:   make([]float64, nS),
+		}
+		for j := 0; j < nS; j++ {
+			res[i].Heights[j] = float64(rawH[i*nS+j])
+		}
+	}
+	return res, nil
+}
+
+func putU32(b []byte, v uint32) {
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+	b[2] = byte(v >> 16)
+	b[3] = byte(v >> 24)
+}
+
+func floats32ToBytes(v []float32) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(&v[0])), len(v)*4)
+}

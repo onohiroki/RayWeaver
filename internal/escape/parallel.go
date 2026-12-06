@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -84,6 +85,9 @@ type RunOptions struct {
 	// cycle installs no escape points and the params report omits the h/w
 	// fields.
 	Tuning *Tuning
+	// ExplorationGPU, when non-nil, is used for merit ray tracing during the
+	// exploration phase only. Clean and glass phases stay on CPU.
+	ExplorationGPU *seedgpu.Device
 }
 
 // BuildParams derives the cycle parameters from the shared YAML config, the
@@ -313,6 +317,9 @@ func ParallelEscape(newModel func() dls.Model, cfg types.GlobalConfig, opts RunO
 		}
 		wrapper := NewWrapper(inner, workerParams)
 		wrapper.SetGlassPhase(opts.GlassPhase)
+		if opts.ExplorationGPU != nil {
+			wrapper.SetExplorationGPU(opts.ExplorationGPU)
+		}
 		if opts.NewPhaseLog != nil {
 			wrapper.SetPhaseLog(opts.NewPhaseLog())
 		}

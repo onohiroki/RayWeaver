@@ -117,6 +117,10 @@ func main() {
 			optOptimizeMemProfile = o.String("memprofile")
 			optOptimizeGorProfile = o.String("gorprofile")
 			optOptimizeGOGC = o.Int("gogc")
+			optOptimizeDeviceCmd = o.String("device")
+			optOptimizeGPUAdapter = o.String("gpu-adapter")
+			optOptimizeAllowSoftware = o.Bool("allow-software")
+			optOptimizeGPUList = o.Bool("gpu-list")
 			args = append([]string{"optimize"}, fs.Args()...)
 		}
 	}
@@ -163,6 +167,10 @@ func main() {
 			optEscapeMemLimit = o.String("mem-limit")
 			optEscapePhases.cleanDLS = o.String("clean-dls")
 			optEscapePhases.cleanDLSSet = o.Set("clean-dls")
+			optEscapeDevice = o.String("device")
+			optEscapeGPUAdapter = o.String("gpu-adapter")
+			optEscapeAllowSoftware = o.Bool("allow-software")
+			optEscapeGPUList = o.Bool("gpu-list")
 			args = append([]string{"escape"}, fs.Args()...)
 		}
 	}
@@ -215,6 +223,10 @@ func main() {
 			optPSOMemLimit = o.String("mem-limit")
 			optPSOPhases.cleanDLS = o.String("clean-dls")
 			optPSOPhases.cleanDLSSet = o.Set("clean-dls")
+			optPSODevice = o.String("device")
+			optPSOGPUAdapter = o.String("gpu-adapter")
+			optPSOAllowSoftware = o.Bool("allow-software")
+			optPSOGPUList = o.Bool("gpu-list")
 			args = append([]string{"pso"}, fs.Args()...)
 		}
 	}
@@ -364,8 +376,20 @@ func applyGCPercent(gogc int) {
 // empty value falls back to optimization.mem_limit_mb.
 
 var (
-	optEscapeMemLimit string
-	optPSOMemLimit    string
+	optEscapeMemLimit        string
+	optEscapeDevice          string
+	optEscapeGPUAdapter      string
+	optEscapeAllowSoftware   bool
+	optEscapeGPUList         bool
+	optPSODevice             string
+	optPSOGPUAdapter         string
+	optPSOAllowSoftware      bool
+	optPSOGPUList            bool
+	optOptimizeDeviceCmd     string
+	optOptimizeGPUAdapter    string
+	optOptimizeAllowSoftware bool
+	optOptimizeGPUList       bool
+	optPSOMemLimit           string
 )
 
 // --stream (escape/pso) takes an explicit true/false value — the flag package's

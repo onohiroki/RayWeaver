@@ -373,6 +373,11 @@ Options:
   --glass-dir DIR  AGF glass catalog directory
   --exclude-param LIST  comma-separated target param names to drop from the
                    optimization variables (e.g. conic,a4,a6)
+  --device MODE    merit ray-trace device: auto | gpu | cpu | software
+                   (default: cpu)
+  --gpu-adapter S  GPU adapter index or name/vendor substring
+  --allow-software let --device auto use the software backend
+  --gpu-list       list WebGPU adapters and exit
   --cpuprofile FILE  write a CPU profile (pprof) to FILE
   --memprofile FILE  write a heap profile (pprof) to FILE at exit
   --gorprofile FILE  write a goroutine profile to FILE at exit
@@ -498,6 +503,12 @@ Options:
                    never loses already-found minima.
   --keep-infeasible include infeasible basins in stdout YAML and --save files
                    (default: feasible minima only)
+  --device MODE    merit ray-trace device for the exploration phase only:
+                   auto | gpu | cpu | software (default: auto). Glass and
+                   clean phases always use the CPU float64 path.
+  --gpu-adapter S  GPU adapter index or name/vendor substring
+  --allow-software let --device auto use the software backend
+  --gpu-list       list WebGPU adapters and exit
   --mem-limit VALUE  cap the Go heap: 2GiB, 2048MiB, 2048 (MB) or -1
                    (unlimited); default optimization.mem_limit_mb
   --stream BOOL     stream the pipeline document to stdout as the run progresses
@@ -618,6 +629,12 @@ Options:
   --log FILE       write the full JSONL progress stream to FILE
   --save FILE      save each discovered local minimum to FILE0.yaml, FILE1.yaml, ...
                    (use .svg extension for SVG with embedded document + marginal rays)
+  --device MODE    merit ray-trace device for the swarm exploration phase only:
+                   auto | gpu | cpu | software (default: auto). Glass and
+                   clean phases always use the CPU float64 path.
+  --gpu-adapter S  GPU adapter index or name/vendor substring
+  --allow-software let --device auto use the software backend
+  --gpu-list       list WebGPU adapters and exit
   --keep-infeasible include infeasible basins in stdout YAML (default: discard)
   --mem-limit VALUE  cap the Go heap: 2GiB, 2048MiB, 2048 (MB) or -1
                    (unlimited); default optimization.mem_limit_mb

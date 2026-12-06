@@ -3,6 +3,8 @@ package optimize
 import (
 	"math"
 
+	"github.com/hiroki/rayweaver/internal/seedgpu"
+
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/constraint"
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -19,6 +21,15 @@ import (
 func (o *Optimizer) SetLightApertureSizing(on bool) {
 	o.lightApertureSizing = on
 }
+
+// SetGPUDevice sets the WebGPU device used for the merit ray-trace hot path.
+// A nil device keeps the CPU path.
+func (o *Optimizer) SetGPUDevice(dev *seedgpu.Device) {
+	o.gpuDevice = dev
+}
+
+// GPUDevice returns the configured GPU device (nil for CPU-only).
+func (o *Optimizer) GPUDevice() *seedgpu.Device { return o.gpuDevice }
 
 // SetApertureMarginMM sets the physical clearance (mm) added to each
 // auto_aperture final diameter (matching chief --clear-aperture-margin-mm).

@@ -412,6 +412,27 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 	hullMargin, hullWeight := resolveGlassHull(input.Optimization.GlassHull, &hull, gc)
 
 	opt := optimize.NewMultiOptimizer(configs, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, apertureMargin, numRays, input.Optimization.MuConMax, input.Optimization.JacobianWorkers, logger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
+	if maybeListGPUs(optOptimizeGPUList) {
+		return
+	}
+	mode, adapter, allowSW := deviceConfigFromYAML(&input)
+	if optOptimizeDeviceCmd != "" {
+		mode = optOptimizeDeviceCmd
+	}
+	if optOptimizeGPUAdapter != "" {
+		adapter = optOptimizeGPUAdapter
+	}
+	if optOptimizeAllowSoftware {
+		allowSW = true
+	}
+	dev, err := resolveOptimizationDevice(mode, adapter, allowSW, "cpu")
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+	defer dev.Close()
+	if !dev.CPU() {
+		opt.SetGPUDevice(dev)
+	}
 	opt.SetApertureMarginMM(apertureMarginMM)
 	if input.Optimization.PowerSolve != nil && input.Optimization.PowerSolve.Enabled {
 		opt.SetPowerSolve(input.Optimization.PowerSolve.Surfaces)

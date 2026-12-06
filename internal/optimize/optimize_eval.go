@@ -293,6 +293,9 @@ func newEvalGridCache() *evalGridCache {
 func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	trace := func() []dls.IPoint {
+		if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, angle, term.wavelength, o.apertureMargin, o.numRays, o.gridRotation, p.dia, o.fieldVignetting(cfg, term), types.GridPolar, p); ok {
+			return pts
+		}
 		pupilZ := o.gridCentring(cfg, p, angle)
 		points, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.apertureMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term))
 		return points
@@ -318,6 +321,9 @@ func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surface
 func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	trace := func() []dls.IPoint {
+		if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, angle, term.wavelength, 1.0, o.numRays, o.gridRotation, p.dia, nil, types.GridHex, p); ok {
+			return pts
+		}
 		pupilZ := o.gridCentring(cfg, p, angle)
 		points, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, 1.0, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, nil, types.GridHex)
 		return points
@@ -419,15 +425,26 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 		go func() {
 			defer wg.Done()
 			for job := range ch {
-				gridTraceSem <- struct{}{}
-				pupilZ := o.gridCentring(cfg, p, job.angle)
 				var points []dls.IPoint
 				if job.prescribed {
-					points, _ = dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
+					if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, job.angle, job.wl, 1.0, o.numRays, o.gridRotation, p.dia, nil, types.GridHex, p); ok {
+						points = pts
+					} else {
+						gridTraceSem <- struct{}{}
+						pupilZ := o.gridCentring(cfg, p, job.angle)
+						points, _ = dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
+						<-gridTraceSem
+					}
 				} else {
-					points, _ = dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.apertureMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig)
+					if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, job.angle, job.wl, o.apertureMargin, o.numRays, o.gridRotation, p.dia, job.vig, types.GridPolar, p); ok {
+						points = pts
+					} else {
+						gridTraceSem <- struct{}{}
+						pupilZ := o.gridCentring(cfg, p, job.angle)
+						points, _ = dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.apertureMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig)
+						<-gridTraceSem
+					}
 				}
-				<-gridTraceSem
 				mu.Lock()
 				cache.spots[job.key] = points
 				mu.Unlock()
