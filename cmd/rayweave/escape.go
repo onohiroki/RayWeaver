@@ -131,7 +131,15 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 		allowSW = devAllowSW
 	}
 	writeBackOptimizationDevice(&input, devMode, devAdapter, devAllowSW, devModeSet, devAdapterSet, devAllowSWSet)
-	exploreDev, err := resolveOptimizationDevice(mode, adapter, allowSW, "cpu")
+	// PSO's swarm evaluates many independent particles per generation, so the
+	// coalesced GPU batch is large even at the default swarm and ray count;
+	// measured 1.4-1.9x faster than the parallel CPU. escape's DLS only has
+	// jacobian_workers columns in flight, so it stays cpu by default.
+	defaultMode := "cpu"
+	if command == "pso" {
+		defaultMode = "auto"
+	}
+	exploreDev, err := resolveOptimizationDevice(mode, adapter, allowSW, defaultMode)
 	if err != nil {
 		errExitf("Error: %v", err)
 	}

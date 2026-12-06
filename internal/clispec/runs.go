@@ -18,7 +18,7 @@ func runCommonFlags() []Flag {
 		{Name: "glass-variables", Kind: Bool, Role: RoleAction,
 			Help: "auto-generate nd/vd optimization variables for every refractive lens element"},
 		{Name: "device", Kind: String, Role: RoleSetting,
-			Help: "execution device for merit ray tracing: auto, gpu, cpu or software (default: cpu; gpu/auto opt in to the exploration-phase device)"},
+			Help: "execution device for merit ray tracing: auto, gpu, cpu or software (default: cpu, pso: auto; gpu/auto opt in to the exploration-phase device)"},
 		{Name: "gpu-adapter", Kind: String, Role: RoleSetting,
 			Help: "GPU adapter index or name/vendor substring"},
 		{Name: "allow-software", Kind: Bool, Role: RoleSetting,

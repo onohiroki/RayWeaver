@@ -51,10 +51,14 @@ Defaults:
 |---|---|---|
 | `optimize` | `cpu` | whole solve when `--device` asks for it |
 | `escape` | `cpu` | exploration phase when `--device` = `auto` or `gpu` asks for it |
-| `pso` | `cpu` | swarm exploration phase when `--device` = `auto` or `gpu` asks for it |
+| `pso` | `auto` | swarm exploration phase (measured faster than the CPU at the default swarm) |
 
-The device is **opt-in** because the measured end-to-end result on this class of
-machine does not justify it by default (see [Measured performance](#measured-performance)).
+`pso` defaults to `auto` because its swarm evaluates many independent particles
+per generation, so the coalesced batch is large even at the default swarm size
+and ray count. `escape` and `optimize` stay on `cpu` by default: a DLS only has
+`jacobian_workers` columns in flight, so the fixed dispatch cost is not
+amortised at the default 128-256 rays. The device is **opt-in** where the
+measured end-to-end result on this class of machine does not justify it (see [Measured performance](#measured-performance)).
 `--device auto` picks a hardware adapter when one exists and falls back to the
 CPU when there is none, so a document that never mentions `device` keeps
 working on a machine without a GPU. `--device gpu` never silently uses the CPU result: if no
@@ -133,6 +137,18 @@ the ratios, not the seconds):
 | 8 | 14.6–15.9 s | 14.0–15.1 s | ≈1.05× |
 | 16 | 32.5–36.0 s | 28.0–28.4 s | ≈1.2× |
 | 32 | 65.5–71.3 s | 46.3–48.2 s | ≈1.45× |
+
+PSO is the exception. Its generation evaluates `swarm_size` particles in
+parallel per worker, so the coalesced batch is large even at 128 rays. Measured
+on the same M4 (4 cycles, 20 iterations, 30 particles):
+
+| Workers | Rays | CPU | `--device auto` | GPU advantage |
+|---|---|---|---|---|
+| 4 | 128 | 4.6 s | 3.3 s | ≈1.4× |
+| 8 | 128 | 8.0 s | 5.4 s | ≈1.5× |
+| 8 | 256 | 20.1 s | 14.9 s | ≈1.35× |
+| 8 | 512 | 36.7 s | 26.7 s | ≈1.4× |
+| 8 (auto aperture) | 256 | 25.6 s | 13.4 s | ≈1.9× |
 
 The crossover is the point. A GPU dispatch pays a fixed cost of roughly
 250–300 µs (command submission plus the blocking read-back); a 128-ray CPU grid
