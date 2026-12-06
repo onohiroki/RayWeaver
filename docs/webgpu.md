@@ -111,6 +111,13 @@ This is what turns a sweep's several small batches into one large dispatch:
 | one request at a time | 5.3 ms |
 | all requests concurrently (coalesced) | **1.1 ms** |
 
+PSO goes one step further: its swarm evaluates the whole generation as **one
+explicit batch**. The model's `EvaluateMeritBatch` applies every particle's
+variables, collects all of their grid work, traces it in one submission and
+scores it, so the batch does not depend on the scheduler's grace window at all.
+A generation that is larger than the per-dispatch ray budget (200k rays) is
+split into a few submissions; the requests still travel together.
+
 The shader and compute pipeline are created once per device, and the buffers are
 kept per surface count and grown to the largest batch seen, so a run does not
 rebuild them as the coalesced batch size changes. None of this changes the

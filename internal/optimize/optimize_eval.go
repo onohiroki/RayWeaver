@@ -346,17 +346,23 @@ func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalo
 // same (field, wavelength) key, and the parallel trace overlaps the CPU-bound
 // ray-tracing across cores. The caller must have already called
 // sizeAutoApertures (which may also populate cache.extents).
-func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) {
-	// Collect unique grid keys from the scheduled terms.
-	type traceJob struct {
-		key        gridKey
-		angle      float64
-		wl         float64
-		vig        *types.VignettingDef
-		prescribed bool
-	}
+// gridJob is one unique pupil grid a merit evaluation needs: the cache key it
+// fills plus the launch parameters (field angle, wavelength, vignetting, and
+// whether the grid is the prescribed hex lattice).
+type gridJob struct {
+	key        gridKey
+	angle      float64
+	wl         float64
+	vig        *types.VignettingDef
+	prescribed bool
+}
+
+// collectGridJobs returns the unique grids the scheduled merit terms need for
+// cfg. It is separated from the trace so a batch evaluator can collect every
+// particle's grids first and trace them in one submission.
+func (o *Optimizer) collectGridJobs(cfg *config, surfaces []types.Surface, gc *glass.Catalog) []gridJob {
 	seen := make(map[gridKey]bool)
-	var jobs []traceJob
+	var jobs []gridJob
 	enqueue := func(t *meritTerm) {
 		angle := o.termFieldAngle(cfg, t, surfaces, gc)
 		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength}
@@ -364,7 +370,7 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 			return
 		}
 		seen[key] = true
-		jobs = append(jobs, traceJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t)})
+		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t)})
 	}
 	enqueuePrescribed := func(t *meritTerm) {
 		angle := o.termFieldAngle(cfg, t, surfaces, gc)
@@ -373,7 +379,7 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 			return
 		}
 		seen[key] = true
-		jobs = append(jobs, traceJob{key: key, angle: angle, wl: t.wavelength, prescribed: true})
+		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, prescribed: true})
 	}
 	for _, st := range o.scheduledTerms(cfg) {
 		if !isGridTraceKind(st.term.kind) {
@@ -404,47 +410,69 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 			}
 		}
 	}
+	return jobs
+}
+
+func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) {
+	jobs := o.collectGridJobs(cfg, surfaces, gc)
 	if len(jobs) == 0 {
 		return
 	}
-
-	// A GPU batch traces every grid of this evaluation in one dispatch: one
-	// pipeline, one submission and one read-back instead of a full setup per
-	// grid. That is what makes the device worth using for exploration; a
-	// per-grid dispatch is fixed-cost bound and slower than the CPU.
-	if o.gpuDevice != nil && !o.gpuDevice.CPU() {
-		systems := make([]seedgpu.MeritSystem, len(jobs))
-		allGPU := true
-		for i := range jobs {
-			j := &jobs[i]
-			margin, vig, gridType := o.apertureMargin, j.vig, types.GridPolar
-			if j.prescribed {
-				margin, vig, gridType = 1.0, nil, types.GridHex
-			}
-			sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, j.angle, j.wl, margin, o.numRays, o.gridRotation, p.dia, vig, gridType, p)
-			if !ok {
-				allGPU = false
-				break
-			}
-			systems[i] = sys
-		}
-		if allGPU {
-			if res, err := o.gpuDevice.TraceMeritBatch(systems, false, false, false); err == nil && len(res) == len(jobs) {
-				for i := range jobs {
-					points, _ := pointsFromMerit(res[i], surfaces)
-					cache.spots[jobs[i].key] = points
-				}
-				return
-			}
-		}
+	pending := o.fillGridJobsGPU(jobs, cfg, surfaces, gc, cache, p)
+	if len(pending) > 0 {
+		o.fillGridJobsCPU(pending, cfg, surfaces, gc, cache, p)
 	}
+}
 
-	// Trace in parallel with bounded concurrency.
+// fillGridJobsGPU traces every job the kernel can represent in one submission
+// and returns the jobs it could not. A batch that the device refuses outright
+// returns the whole list, so the caller CPU-traces everything.
+func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) []gridJob {
+	if o.gpuDevice == nil || o.gpuDevice.CPU() {
+		return jobs
+	}
+	systems := make([]seedgpu.MeritSystem, 0, len(jobs))
+	idx := make([]int, 0, len(jobs))
+	pending := make([]gridJob, 0, len(jobs))
+	for i := range jobs {
+		j := &jobs[i]
+		margin, vig, gridType := o.apertureMargin, j.vig, types.GridPolar
+		if j.prescribed {
+			margin, vig, gridType = 1.0, nil, types.GridHex
+		}
+		sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, j.angle, j.wl, margin, o.numRays, o.gridRotation, p.dia, vig, gridType, p)
+		if !ok {
+			pending = append(pending, *j)
+			continue
+		}
+		systems = append(systems, sys)
+		idx = append(idx, i)
+	}
+	if len(systems) == 0 {
+		return pending
+	}
+	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false, false)
+	if err != nil || len(res) != len(systems) {
+		return jobs
+	}
+	for k, i := range idx {
+		points, _ := pointsFromMerit(res[k], surfaces)
+		cache.spots[jobs[i].key] = points
+	}
+	return pending
+}
+
+// fillGridJobsCPU traces the jobs the device could not represent, in parallel
+// with bounded concurrency.
+func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) {
 	workers := o.gridWorkers()
 	if workers > len(jobs) {
 		workers = len(jobs)
 	}
-	ch := make(chan traceJob, len(jobs))
+	if workers < 1 {
+		workers = 1
+	}
+	ch := make(chan gridJob, len(jobs))
 	for _, j := range jobs {
 		ch <- j
 	}
@@ -457,26 +485,7 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 		go func() {
 			defer wg.Done()
 			for job := range ch {
-				var points []dls.IPoint
-				if job.prescribed {
-					if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, job.angle, job.wl, 1.0, o.numRays, o.gridRotation, p.dia, nil, types.GridHex, p); ok {
-						points = pts
-					} else {
-						gridTraceSem <- struct{}{}
-						pupilZ := o.gridCentring(cfg, p, job.angle)
-						points, _ = dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
-						<-gridTraceSem
-					}
-				} else {
-					if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, job.angle, job.wl, o.apertureMargin, o.numRays, o.gridRotation, p.dia, job.vig, types.GridPolar, p); ok {
-						points = pts
-					} else {
-						gridTraceSem <- struct{}{}
-						pupilZ := o.gridCentring(cfg, p, job.angle)
-						points, _ = dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.apertureMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig)
-						<-gridTraceSem
-					}
-				}
+				points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job)
 				mu.Lock()
 				cache.spots[job.key] = points
 				mu.Unlock()
@@ -484,6 +493,19 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 		}()
 	}
 	wg.Wait()
+}
+
+// traceGridJobCPU traces one grid on the CPU under the global trace semaphore.
+func (o *Optimizer) traceGridJobCPU(cfg *config, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil, job *gridJob) []dls.IPoint {
+	gridTraceSem <- struct{}{}
+	defer func() { <-gridTraceSem }()
+	pupilZ := o.gridCentring(cfg, p, job.angle)
+	if job.prescribed {
+		pts, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
+		return pts
+	}
+	pts, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.apertureMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig)
+	return pts
 }
 
 // isGridKind reports whether the merit kind is evaluated by evaluateGridKind
@@ -894,34 +916,41 @@ func (o *Optimizer) EndJacobian() {
 func (o *Optimizer) EvaluateMerit(x []float64) float64 {
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
-
 	merit := 0.0
 	cache := newEvalGridCache()
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
-
 		o.restoreDiameters(cfg, surfaces)
 		o.sizeAutoApertures(cfg, surfaces, gc, cache, p)
 		o.precomputeGrids(cfg, surfaces, gc, cache, p)
-
-		cfgMerit := 0.0
-		for _, st := range o.scheduledTerms(cfg) {
-			term := st.term
-			if isGridKind(term.kind) {
-				val := o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
-				diff := (val - term.residualTarget()) / term.normDivisor()
-				cfgMerit += st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
-			} else {
-				val := o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
-				diff := (val - term.residualTarget()) / term.normDivisor()
-				cfgMerit += st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
-			}
-		}
-		merit += cfg.weight * cfgMerit
+		merit += cfg.weight * o.configMerit(cfg, surfaces, gc, cache, p)
 	}
+	return o.outerMerit(x, merit)
+}
 
+// configMerit is the per-config term sum: the scoring half of EvaluateMerit.
+// The grids it reads must already be in cache.
+func (o *Optimizer) configMerit(cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) float64 {
+	cfgMerit := 0.0
+	for _, st := range o.scheduledTerms(cfg) {
+		term := st.term
+		var val float64
+		if isGridKind(term.kind) {
+			val = o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
+		} else {
+			val = o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
+		}
+		diff := (val - term.residualTarget()) / term.normDivisor()
+		cfgMerit += st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
+	}
+	return cfgMerit
+}
+
+// outerMerit adds the glass-hull and catalog-attraction penalties, which are
+// per-variable rather than per-config.
+func (o *Optimizer) outerMerit(x []float64, merit float64) float64 {
 	if o.hull != nil && !o.skipHull {
 		hf := o.hullPhaseFactor()
 		for _, pair := range o.hullPairs {

@@ -356,3 +356,40 @@ func TestGPUFieldExtentsMatchCPU(t *testing.T) {
 		}
 	}
 }
+
+// TestEvaluateMeritBatchMatchesSingles pins the whole batch path — prepare,
+// one device trace, score — against the per-point EvaluateMerit the swarm
+// falls back to. Every value must match exactly: the batch changes when the
+// grids are traced, not what is computed from them.
+func TestEvaluateMeritBatchMatchesSingles(t *testing.T) {
+	dev := openTestGPU(t)
+	gc := glass.NewCatalog()
+	surfs := benchSurfaces()
+	cfg := Config{
+		Surfaces:     surfs,
+		Variables:    []Variable{{SurfaceID: 1, Param: "curvature", Min: 0.005, Max: 0.03}},
+		Fields:       []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}, {ID: 1, AngleDeg: 10, Weight: 1}},
+		GlassCatalog: gc,
+		NumRays:      64,
+		StopSurface:  3,
+		MeritTerms: []MeritTerm{
+			{Kind: dls.MeritSpotRMS, FieldIndex: 0, FieldAngle: 0, Wavelength: testWavelength, Weight: 1, FieldWeight: 1, WavWeight: 1},
+			{Kind: dls.MeritSpotRMS, FieldIndex: 1, FieldAngle: 10, Wavelength: testWavelength, Weight: 1, FieldWeight: 1, WavWeight: 1},
+		},
+	}
+	opt := NewOptimizer(cfg)
+	opt.SetGPUDevice(dev)
+	opt.UpdatePupils(opt.InitialState())
+
+	xs := [][]float64{{0.02}, {0.019}, {0.021}, {0.02}}
+	batch, ok := opt.EvaluateMeritBatch(xs)
+	if !ok {
+		t.Fatalf("EvaluateMeritBatch fell back")
+	}
+	for i, x := range xs {
+		single := opt.EvaluateMerit(x)
+		if batch[i] != single {
+			t.Fatalf("x=%v: batch merit %.17g != single %.17g", x, batch[i], single)
+		}
+	}
+}

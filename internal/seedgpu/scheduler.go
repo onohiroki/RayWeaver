@@ -25,6 +25,11 @@ const (
 	meritCoalesceWindow = 50 * time.Microsecond
 	// meritQueueDepth bounds the in-flight requests. A batch never exceeds it.
 	meritQueueDepth = 4096
+	// meritMaxRaysPerDispatch bounds one submission. A large generation (many
+	// particles, many fields, a high ray count) is split into several
+	// dispatches so the buffer cache and the read-back latency stay bounded;
+	// the requests still travel together, so coalescing is preserved.
+	meritMaxRaysPerDispatch = 200_000
 )
 
 type meritScheduler struct {
@@ -134,24 +139,58 @@ func (s *meritScheduler) dispatch(batch []*meritRequest) {
 	}
 	for _, k := range order {
 		g := groups[k]
-		flat := make([]MeritSystem, 0, 8)
-		offsets := make([]int, len(g)+1)
-		for i, r := range g {
-			offsets[i] = len(flat)
-			flat = append(flat, r.systems...)
-		}
-		offsets[len(g)] = len(flat)
-		res, err := s.dev.traceMeritBatchDirect(flat, k.ap, k.auto, k.glass)
-		if err != nil {
-			for _, r := range g {
-				r.err = err
+		var chunk []*meritRequest
+		chunkRays := 0
+		flush := func() {
+			if len(chunk) == 0 {
+				return
+			}
+			err := s.traceRequests(chunk, k.ap, k.auto, k.glass)
+			for _, r := range chunk {
+				if err != nil {
+					r.err = err
+				}
 				close(r.done)
 			}
-			continue
+			chunk = chunk[:0]
+			chunkRays = 0
 		}
-		for i, r := range g {
-			r.res = res[offsets[i]:offsets[i+1]]
-			close(r.done)
+		for _, r := range g {
+			rRays := systemsRayCount(r.systems)
+			if len(chunk) > 0 && chunkRays+rRays > meritMaxRaysPerDispatch {
+				flush()
+			}
+			chunk = append(chunk, r)
+			chunkRays += rRays
 		}
+		flush()
 	}
+}
+
+func systemsRayCount(systems []MeritSystem) int {
+	n := 0
+	for i := range systems {
+		n += len(systems[i].Rays)
+	}
+	return n
+}
+
+// traceRequests flattens a chunk of requests into one system slice, traces it
+// in one dispatch and splits the result back per request.
+func (s *meritScheduler) traceRequests(g []*meritRequest, ap, auto, glass bool) error {
+	flat := make([]MeritSystem, 0, len(g))
+	offsets := make([]int, len(g)+1)
+	for i, r := range g {
+		offsets[i] = len(flat)
+		flat = append(flat, r.systems...)
+	}
+	offsets[len(g)] = len(flat)
+	res, err := s.dev.traceMeritBatchDirect(flat, ap, auto, glass)
+	if err != nil {
+		return err
+	}
+	for i, r := range g {
+		r.res = res[offsets[i]:offsets[i+1]]
+	}
+	return nil
 }

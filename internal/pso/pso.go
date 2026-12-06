@@ -29,6 +29,13 @@ type particleResult struct {
 // When skipConstraints is true, ComputeConstraints is skipped entirely (the
 // inner model has no active constraints, so the call would be a no-op that
 // still pays for applyVariables + sizeAutoApertures with a nil cache).
+// MeritBatchModel is implemented by a model that can evaluate several merit
+// points in one device batch. ok is false when the model cannot batch at this
+// state, in which case the swarm uses the per-particle path.
+type MeritBatchModel interface {
+	EvaluateMeritBatch(xs [][]float64) ([]float64, bool)
+}
+
 func (e *Explorer) evalSwarm(model dls.Model, pos [][]float64, variables []dls.VariableInfo, scales []float64, skipConstraints bool) []particleResult {
 	swarmSize := len(pos)
 	results := make([]particleResult, swarmSize)
@@ -36,6 +43,42 @@ func (e *Explorer) evalSwarm(model dls.Model, pos [][]float64, variables []dls.V
 	nw := runtime.GOMAXPROCS(0)
 	if nw < 1 {
 		nw = 1
+	}
+
+	xsPhys := make([][]float64, swarmSize)
+	for i := range xsPhys {
+		xsPhys[i] = denormalize(pos[i], variables, scales)
+	}
+
+	// A batch-capable model traces the whole generation in one device
+	// submission instead of one per particle. The constraint penalty is still
+	// per particle (the constraints have no batch kernel), so it runs here in
+	// parallel and only for the particles that need it.
+	if bm, ok := model.(MeritBatchModel); ok {
+		if merits, ok := bm.EvaluateMeritBatch(xsPhys); ok {
+			var wg sync.WaitGroup
+			sem := make(chan struct{}, nw)
+			for i := range xsPhys {
+				results[i].merit = merits[i]
+				results[i].f = merits[i]
+				if skipConstraints || e.cfg.ConstraintPenalty <= 0 {
+					continue
+				}
+				wg.Add(1)
+				sem <- struct{}{}
+				go func(i int) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					f := merits[i]
+					for _, c := range model.ComputeConstraints(xsPhys[i]) {
+						f += e.cfg.ConstraintPenalty * c * c
+					}
+					results[i].f = f
+				}(i)
+			}
+			wg.Wait()
+			return results
+		}
 	}
 
 	sem := make(chan struct{}, nw)
@@ -47,8 +90,7 @@ func (e *Explorer) evalSwarm(model dls.Model, pos [][]float64, variables []dls.V
 		go func(i int) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			xPhys := denormalize(pos[i], variables, scales)
-			results[i].merit, results[i].f = e.fitness(model, xPhys, skipConstraints)
+			results[i].merit, results[i].f = e.fitness(model, xsPhys[i], skipConstraints)
 		}(i)
 	}
 	wg.Wait()

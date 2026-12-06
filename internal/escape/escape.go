@@ -469,6 +469,22 @@ func (w *Wrapper) EvaluateMerit(x []float64) float64 {
 	return w.inner.EvaluateMerit(x) + w.EscapeMerit(x)
 }
 
+// EvaluateMeritBatch forwards a batched merit evaluation to the inner model
+// when there are no escape points to add. PSO's swarm uses it; the escape DLS
+// evaluates one point at a time and never calls it.
+func (w *Wrapper) EvaluateMeritBatch(xs [][]float64) ([]float64, bool) {
+	if len(w.escapes) != 0 {
+		return nil, false
+	}
+	bm, ok := w.inner.(interface {
+		EvaluateMeritBatch(xs [][]float64) ([]float64, bool)
+	})
+	if !ok {
+		return nil, false
+	}
+	return bm.EvaluateMeritBatch(xs)
+}
+
 // ComputeResiduals returns the inner residuals plus one residual per escape
 // point. Each residual is sqrt(H) * exp(-d² / (2 W²)) so that its square is
 // exactly the escape term H * exp(-d² / W²). The finite-difference Jacobian
