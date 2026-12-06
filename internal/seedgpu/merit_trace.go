@@ -2,7 +2,6 @@ package seedgpu
 
 import (
 	"fmt"
-	"math"
 	"sync"
 	"unsafe"
 
@@ -18,13 +17,13 @@ const MeritKernelReady = true
 // flattened, f32-friendly view of types.Surface. Decentered/tilted surfaces are
 // not representable here; CanTraceMerit rejects them.
 type MeritSurface struct {
-	Curvature    float64
-	Conic        float64
-	Thickness    float64
-	Index        float64 // refractive index after surface (image-side material)
-	Diameter     float64
-	Reflect      bool
-	Skip         bool // object surface: no intersection, no transfer
+	Curvature float64
+	Conic     float64
+	Thickness float64
+	Index     float64 // refractive index after surface (image-side material)
+	Diameter  float64
+	Reflect   bool
+	Skip      bool // object surface: no intersection, no transfer
 	// Polynomial asphere coefficients A4, A6, ... (index i -> r^(2*i+4)).
 	Coeffs []float64
 }
@@ -109,14 +108,14 @@ func FlattenMeritSurfaces(surfaces []types.Surface, indices []float64) ([]MeritS
 	for i := range surfaces {
 		s := &surfaces[i]
 		out[i] = MeritSurface{
-			Curvature:    s.Curvature,
-			Conic:        s.Conic,
-			Thickness:    s.Thickness,
-			Index:        indices[i],
-			Diameter:     s.ClipDiameter(false, false),
-			Reflect:      s.Reflects(),
-			Skip:         s.ID == 0 || s.Type == "object",
-			Coeffs:       append([]float64{}, s.Coefficients...),
+			Curvature: s.Curvature,
+			Conic:     s.Conic,
+			Thickness: s.Thickness,
+			Index:     indices[i],
+			Diameter:  s.ClipDiameter(false, false),
+			Reflect:   s.Reflects(),
+			Skip:      s.ID == 0 || s.Type == "object",
+			Coeffs:    append([]float64{}, s.Coefficients...),
 		}
 	}
 	return out, nil
@@ -607,6 +606,3 @@ func putU32(b []byte, v uint32) {
 func floats32ToBytes(v []float32) []byte {
 	return unsafe.Slice((*byte)(unsafe.Pointer(&v[0])), len(v)*4)
 }
-
-// isFinite is kept for callers that validate a GPU result before trusting it.
-func isFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
