@@ -22,6 +22,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/seed"
 	"github.com/hiroki/rayweaver/internal/surface"
+	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -387,7 +388,7 @@ func resolveSeedCampaignFile(dir, file string) (string, error) {
 	return paths[0], firstErr
 }
 
-var seedResultChunk = regexp.MustCompile(`^result-c(\d+)\.yaml$`)
+var seedResultChunk = regexp.MustCompile(`^result-c(\d+)\.(?:yaml|yml|svg)$`)
 
 // readSeedCampaigns concatenates the candidates of several campaign
 // directories, in the order given (a sharded campaign's nodes each write their
@@ -442,7 +443,7 @@ func readSeedCampaign(dir string) ([]seedCampaignCandidate, error) {
 }
 
 func readSeedCampaignSweepResult(path, dir string) ([]seedCampaignCandidate, error) {
-	data, err := os.ReadFile(path)
+	data, err := readSeedFileData(path)
 	if err != nil {
 		return nil, err
 	}
@@ -521,7 +522,7 @@ func readSeedCampaignLegacy(dir string) ([]seedCampaignCandidate, error) {
 	var out []seedCampaignCandidate
 	seen := make(map[string]bool)
 	for _, ch := range chunks {
-		data, err := os.ReadFile(ch.file)
+		data, err := readSeedFileData(ch.file)
 		if err != nil {
 			return nil, err
 		}
@@ -578,8 +579,30 @@ func descriptorsOf(items []seed.Candidate) [][]float64 {
 	return out
 }
 
-func readSeedDocument(path string) (*types.Input, error) {
+// readSeedFileData returns the pipeline YAML a stored seed or campaign file
+// carries. A seed saved as `.svg` embeds the document in the SVG metadata
+// (the same container plot writes), so it is unwrapped here; any other file is
+// read as YAML.
+func readSeedFileData(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if !svgmeta.LooksLikeXML(data) {
+		return data, nil
+	}
+	doc, err := svgmeta.Extract(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	if w := doc.HashWarning(); w != "" {
+		errOut("Warning: %s: %s", path, w)
+	}
+	return doc.YAML, nil
+}
+
+func readSeedDocument(path string) (*types.Input, error) {
+	data, err := readSeedFileData(path)
 	if err != nil {
 		return nil, err
 	}

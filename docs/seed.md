@@ -94,7 +94,7 @@ optimization:
     confirm: keep           # keep | drop
     device: {mode: auto, allow_software: false, adapter: ""}
     workers: 10
-    sweep: {chunks: 0, hours: 0, out: "", resume: true, chunk_start: 1}
+    sweep: {chunks: 0, hours: 0, out: "", save: "", resume: true, chunk_start: 1}
     select: {n: 300, max_score: 0, confirm: keep}
     output: {save: "", log: "", cpuprofile: "", memprofile: ""}
 ```
@@ -299,7 +299,7 @@ seed_result:
       max_spot_rms: 0.0298
       variables:
         - {name: s1_curvature, param: curvature, surf: 1, value: 0.00412}
-      file: seed0.yaml          # only with --save
+      file: seed0.yaml          # only with --save (seed0.svg for --save seed.svg)
 ```
 
 `funnel` counts samples that passed each stage (`rays` is the real-ray grid), and
@@ -318,8 +318,13 @@ If **no** candidate passes every gate, `kept` is 0, `candidates` is empty,
 is the input unchanged.
 
 `--save PREFIX` writes every kept seed to `PREFIX0.yaml`, `PREFIX1.yaml`, … and
-records the file in `seed_result.candidates[].file`. `--log FILE` writes a JSONL
-copy of the progress stream.
+records the file in `seed_result.candidates[].file`. A `.svg` PREFIX
+(`--save seeds/seed.svg`) writes `seed0.svg`, `seed1.svg`, … instead: each is a
+lens drawing with marginal rays and the pipeline document embedded in its
+`<metadata>` (the same container `plot` and `escape --save` write). Every tool
+that consumes a seed (including `seed select`) unwraps the embedded document, so
+the two forms are interchangeable. `--log FILE` writes a JSONL copy of the
+progress stream.
 
 ## `seed sweep`
 
@@ -335,6 +340,10 @@ rayweave seed sweep --chunks 200 --draws 500000 --keep 20 --out campaign \
   seeds, appends to `campaign.jsonl`, and keeps a single aggregate
   `sweep_result.yaml` under `--out`. Here `i` is the **global** chunk number: a
   run that starts at `chunk_start` numbers its chunks from there (see below).
+- `--save PREFIX` names the per-chunk seed prefix (default `c%d-s`, a template
+  whose `%d` is the global chunk number). `--save c%d-s.svg` writes
+  `cN-sM.svg` embedded-document drawings with rays; `seed select` reads either
+  form. The aggregate `sweep_result.yaml` stays YAML either way.
 - stdout is the aggregate pipeline document (the input plus `seed_sweep_result`
   — including the absolute `out_dir` — and the lightweight
   `seed_result.candidates` list), the same content written to `sweep_result.yaml`.
@@ -413,7 +422,8 @@ rayweave seed select --dir campaign --n 300 --max-score 5000 --confirm drop > ha
 - It reads `sweep_result.yaml` (or `campaign.jsonl` seed events, or legacy
   `result-cN.yaml`) in order, takes the kept candidates (their scores, element
   powers, wide gaps and patterns) and resolves each saved file against the
-  campaign directory.
+  campaign directory. A saved seed may be YAML or an embedded-document SVG
+  (`--save ...svg`); both are unwrapped to the same pipeline document.
 - `--dirs DIR` (repeatable) aggregates several campaign directories in the order
   given — the nodes of a sharded campaign. It overrides `--dir`. A directory
   that cannot be read is skipped while another one can; the run fails only when
@@ -528,6 +538,8 @@ rayweave seed run --draws 10000 --sampler uniform < zoom.yaml > uniform.yaml
 
 # Save the seeds and optimize them
 rayweave seed run --draws 10000 --keep 10 --save seed < zoom.yaml > seed.yaml
+# Save them as drawings with marginal rays (the document stays embedded)
+rayweave seed run --draws 10000 --keep 10 --save seeds/seed.svg < zoom.yaml > seed.yaml
 
 # Only the best-scoring seeds, no clustering
 rayweave seed run --draws 10000 --keep 10 --cluster false < zoom.yaml > best.yaml

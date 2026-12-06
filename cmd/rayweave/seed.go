@@ -396,8 +396,8 @@ func seedUsage() {
 
   run     draw once, repair and gate the samples, and write the augmented
           document to stdout
-  sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml and
-          campaign.log under --out
+  sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml (or
+          cN-sM.svg with --save ...svg) and campaign.log under --out
   select  cluster a sweep's seeds globally and write the handover document
 `)
 }
@@ -2344,7 +2344,7 @@ func seedCamTargetEFLs(input *types.Input) map[string]float64 {
 }
 
 // buildSeedCandidate materialises one kept seed: its metrics, variable values,
-// element powers and (with --save) its YAML file.
+// element powers and (with --save) its YAML or embedded-document SVG file.
 func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, saveStem, saveExt string, gc *glass.Catalog, cam *solvedCam) types.SeedCandidate {
 	m := types.SeedCandidate{
 		Index:         position,
@@ -2495,7 +2495,8 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 	}
 }
 
-// saveSeedCandidate writes one candidate as a pipeline-compatible input file.
+// saveSeedCandidate writes one candidate as a pipeline-compatible input file:
+// YAML, or an SVG that embeds the same document when path ends in .svg.
 func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, path string, cam *solvedCam, ctx *seedContext) {
 	clone := input
 	clone.Configs = make([]types.Config, len(input.Configs))
@@ -2549,9 +2550,34 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	if err != nil {
 		errExitf("Error marshaling seed candidate %s: %v", path, err)
 	}
+	if strings.EqualFold(filepath.Ext(path), ".svg") {
+		gcForSVG := ctx.gc
+		if gcForSVG != nil {
+			gcForSVG = catalogView(gcForSVG, glasses)
+		}
+		data, err = seedSVG(data, &clone, gcForSVG, path)
+		if err != nil {
+			errExitf("Error rendering seed candidate %s: %v", path, err)
+		}
+	}
 	if err := writeFileAtomic(path, data); err != nil {
 		errExitf("Error writing seed candidate %s: %v", path, err)
 	}
+}
+
+// seedSVG wraps a saved seed in an SVG with marginal rays, matching the
+// escape --save .svg files. A build failure is not a reason to lose the seed:
+// the cross-section fallback still embeds the document.
+func seedSVG(docYAML []byte, input *types.Input, gc *glass.Catalog, path string) ([]byte, error) {
+	if gc == nil {
+		return renderMinimumSVGPlain(*input, docYAML)
+	}
+	data, err := renderMinimumSVG(*input, docYAML, gc)
+	if err == nil {
+		return data, nil
+	}
+	errOut("Warning: seed save %s: SVG render failed (%v); saving cross-section without rays", path, err)
+	return renderMinimumSVGPlain(*input, docYAML)
 }
 
 // resolveSeedConfig applies the CLI overrides (CLI wins) and returns the
@@ -3081,6 +3107,26 @@ func seedConfirmKeepable(reason string) bool {
 	return strings.HasPrefix(reason, "throughput:") || strings.HasPrefix(reason, "rays:")
 }
 
+// sweepSavePrefix resolves the per-chunk seed prefix from --save. The template
+// may name the chunk with %d (the default is "c%d-s"); without it the global
+// chunk number is appended, so two chunks never write the same file. A
+// relative name lives in the campaign directory.
+func sweepSavePrefix(out, tmpl string, global int) string {
+	if tmpl == "" {
+		tmpl = "c%d-s"
+	}
+	var name string
+	if strings.Contains(tmpl, "%d") {
+		name = fmt.Sprintf(tmpl, global)
+	} else {
+		name = tmpl + strconv.Itoa(global)
+	}
+	if !filepath.IsAbs(name) {
+		name = filepath.Join(out, name)
+	}
+	return name
+}
+
 func runSeedSweep(data []byte, args []string) {
 	fs := flag.NewFlagSet("seed sweep", flag.ExitOnError)
 	opts := clispec.Bind(clispec.SeedSweep, fs)
@@ -3112,6 +3158,10 @@ func runSeedSweep(data []byte, args []string) {
 	chunks := opts.Int("chunks")
 	hours := opts.Float("hours")
 	chunkStart := opts.Int("chunk-start")
+	saveTemplate := opts.String("save")
+	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Sweep != nil && input.Optimization.Seed.Sweep.Save != "" {
+		saveTemplate = input.Optimization.Seed.Sweep.Save
+	}
 	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Sweep != nil {
 		sweep := input.Optimization.Seed.Sweep
 		if !opts.Set("out") {
@@ -3268,9 +3318,15 @@ func runSeedSweep(data []byte, args []string) {
 			}
 			continue
 		}
+		savePrefix := sweepSavePrefix(out, saveTemplate, global)
+		if dir := filepath.Dir(savePrefix); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				errExitf("Error: chunk %d: create %s: %v", global, dir, err)
+			}
+		}
 		chunkArgs := []string{
 			"--scramble", strconv.FormatInt(scramble+int64(global-1), 10),
-			"--save", filepath.Join(out, fmt.Sprintf("c%d-s", global)),
+			"--save", savePrefix,
 		}
 		if draws > 0 {
 			chunkArgs = append(chunkArgs, "--draws", strconv.Itoa(draws))

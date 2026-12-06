@@ -289,6 +289,10 @@ type SeedSweepConfig struct {
 	Hours float64 `yaml:"hours,omitempty"`
 	// Out is the directory for result-cN.yaml, cN-sM.yaml and campaign.log.
 	Out string `yaml:"out,omitempty"`
+	// Save is the per-chunk seed prefix template. "%d" is replaced by the
+	// global chunk number (default "c%d-s"); the saved seed files append their
+	// own index, and a .svg suffix makes them embedded-document SVGs.
+	Save string `yaml:"save,omitempty"`
 	// Resume skips a chunk whose result file is non-empty (default true).
 	Resume *bool `yaml:"resume,omitempty"`
 	// ChunkStart is the first global chunk number this run covers (default

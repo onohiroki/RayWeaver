@@ -1657,6 +1657,7 @@ Options:
   --gpu-list             list the WebGPU adapters and exit
   --workers N            evaluation workers (default GOMAXPROCS)
   --save PREFIX          save every kept seed to PREFIX0.yaml, PREFIX1.yaml, ...
+                         (a .svg PREFIX embeds the document and the rays)
   --verbose              print a search summary to stderr
   --log FILE             write the progress stream to FILE
   --glass-dir DIR        AGF glass catalog directory
@@ -1671,10 +1672,11 @@ Examples:
 Usage: rayweave seed sweep --chunks N --out DIR [options] < zoom.yaml
 
 Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digital shift
-(chunk i uses scramble + i - 1), and writes cN-sM.yaml, campaign.jsonl and a
-single sweep_result.yaml under DIR. Stdout is the aggregate pipeline document
-(seed_sweep_result including out_dir, plus seed_result.candidates); the same
-aggregate is written to sweep_result.yaml. SIGTERM stops after the chunk in
+(chunk i uses scramble + i - 1), and writes cN-sM.yaml (or cN-sM.svg with
+--save ...svg), campaign.jsonl and a single sweep_result.yaml under DIR.
+Stdout is the aggregate pipeline document (seed_sweep_result including out_dir,
+plus seed_result.candidates); the same aggregate is written to sweep_result.yaml.
+SIGTERM stops after the chunk in
 flight; --resume (default true) skips chunks already recorded in campaign.jsonl (legacy result-cN.yaml is also recognised).
 --append N, --chunk-start N and --node-index/--node-count extend or shard a
 campaign: the global chunk number fixes the shift, so disjoint ranges never
@@ -1694,6 +1696,9 @@ sample the same point twice.
   --draws N              draws per chunk (default: the document's)
   --keep N               seeds per chunk (default: the document's)
   --scramble N           first chunk's digital shift (default 1)
+  --save PREFIX          per-chunk seed prefix template (default cN-s, N = the
+                         chunk number) and a .svg suffix writes embedded SVG
+                         documents with rays instead of YAML
   --device MODE --workers N --verbose --log FILE --glass-dir DIR
 
 Usage: rayweave seed select --dir DIR [options]

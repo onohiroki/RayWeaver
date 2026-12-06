@@ -63,6 +63,16 @@ func splitSaveBase(base string) (string, string) {
 	}
 }
 
+// saveCommandLabel names the command a save warning belongs to. A seed save
+// runs inside `seed sweep` as well as `seed run`, so the tag follows the
+// active subcommand rather than a fixed word.
+func saveCommandLabel() string {
+	if currentCmd == "" {
+		return "rayweave"
+	}
+	return currentCmd
+}
+
 func saveFormat(ext string) string {
 	if strings.EqualFold(ext, ".svg") {
 		return "svg"
@@ -500,7 +510,7 @@ func buildMinimumPanels(input types.Input, gc *glass.Catalog, withRays bool) ([]
 		if withRays && gc != nil && input.Chief != nil {
 			chiefRays, rays, err := solveChiefMarginalForSave(input, cfg, surfaces, gc, pol)
 			if err != nil {
-				errOut("Warning: escape save: config %q: chief/marginal rays unavailable (%v); drawing cross-section without rays", configLabel(input.Configs, i), err)
+				errOut("Warning: %s save: config %q: chief/marginal rays unavailable (%v); drawing cross-section without rays", saveCommandLabel(), configLabel(input.Configs, i), err)
 			} else {
 				renderCfg.ChiefRays = chiefRays
 				rayList := gatherTraceRays(rays, chiefRays, pol)
