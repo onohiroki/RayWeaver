@@ -114,19 +114,39 @@ arithmetic: each ray is still traced independently and written to its own slot.
 ## Measured performance
 
 Numbers from an Apple M4 (10-core CPU, integrated 10-core GPU, Metal 4), a real
-`escape` run with 4 fields, 6 variables, 4 cycles and 8 workers:
+`escape` run with 4 fields and 6 variables.
+
+Rays decide the fixed-cost share (4 cycles, 8 workers):
 
 | Rays | CPU | `--device auto` (coalesced) |
 |---|---|---|
 | 256 | ≈8–10 s | ≈10–11 s |
 | 512 | 27–34 s | **15–16 s** |
 
+Workers decide how much of the device the CPU can bring to bear (2 cycles,
+256 rays; absolute times are from a busier host than the table above, so read
+the ratios, not the seconds):
+
+| Workers | CPU | `--device auto` | GPU advantage |
+|---|---|---|---|
+| 8 | 14.6–15.9 s | 14.0–15.1 s | ≈1.05× |
+| 16 | 32.5–36.0 s | 28.0–28.4 s | ≈1.2× |
+| 32 | 65.5–71.3 s | 46.3–48.2 s | ≈1.45× |
+
 The crossover is the point. A GPU dispatch pays a fixed cost of roughly
 250–300 µs (command submission plus the blocking read-back); a 128-ray CPU grid
-is about 220–330 µs. At 256 rays the coalesced batch still spends enough of its
-time in that fixed cost, and the CPU — which already parallelises grid traces
-across cores with `gridWorkers` — wins. At 512 rays the per-ray throughput of
-the device dominates and it is roughly 1.5–2× faster end to end.
+is about 220–330 µs. At 256 rays with few workers the coalesced batch still
+spends enough of its time in that fixed cost, and the CPU — which already
+parallelises grid traces across cores with `gridWorkers` and bounds them with
+`gridTraceSem` — wins or ties.
+
+More workers change that balance in the GPU's favour. Every extra worker adds
+another evaluation stream, so the coalesced batch grows while the CPU has to
+share the same cores, semaphore and heap; the GPU offloads the traces and
+degrades more slowly. Past the core count both get slower, so raising workers
+is not free — but if a run does raise them, the GPU is the one that scales.
+At 512 rays the per-ray throughput dominates and the device is roughly 1.5–2×
+faster even with 8 workers.
 
 So the device is **opt-in**: the default is `cpu` for every command, and
 `--device auto` / `--device gpu` selects it when the ray count is high (or the
