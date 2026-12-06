@@ -93,36 +93,45 @@ dispatch**: the surfaces of each grid and its launched rays are packed as one
 batch, a per-ray system index selects the right prescription, and a single
 read-back returns every ray's image point and per-surface height.
 
-The shader, pipeline layout and compute pipeline are created once per device,
-and the buffers are reused per batch shape. That matters: building a shader and
-a full buffer set per grid costs more than the CPU trace of a 128-ray grid, so a
-per-grid dispatch would be *slower* than the CPU. Batching and caching are what
-make the device worth using at all; they do not change the arithmetic, because
-each ray is still traced independently and written to its own slot.
+That batch is then **coalesced across callers**. The DLS evaluates its Jacobian
+columns concurrently and `escape` runs one optimizer per worker, so at any
+instant several evaluations want a grid batch. A per-device scheduler collects
+the requests that are in flight, traces them as one dispatch, and splits the
+result back per caller. Requests that arrive while a dispatch is running queue
+for the next one; a 50 µs grace window lets the first burst of a sweep gather.
+This is what turns a sweep's several small batches into one large dispatch:
+
+| Submission (10 requests × 4 grids, 128 rays) | Wall |
+|---|---|
+| one request at a time | 5.3 ms |
+| all requests concurrently (coalesced) | **1.1 ms** |
+
+The shader and compute pipeline are created once per device, and the buffers are
+kept per surface count and grown to the largest batch seen, so a run does not
+rebuild them as the coalesced batch size changes. None of this changes the
+arithmetic: each ray is still traced independently and written to its own slot.
 
 ## Measured performance
 
 Numbers from an Apple M4 (10-core CPU, integrated 10-core GPU, Metal 4), a real
-`escape` run with 4 fields, 256 rays, 6 variables and 4 cycles:
+`escape` run with 4 fields, 6 variables, 4 cycles and 8 workers:
 
-| Run | CPU | `--device auto` |
+| Rays | CPU | `--device auto` (coalesced) |
 |---|---|---|
-| `escape`, 1 worker | 1.34–1.39 s | 3.87–4.27 s |
-| `escape`, 8 workers | 8.03–9.37 s | 9.77–11.91 s |
+| 256 | ≈8–10 s | ≈10–11 s |
+| 512 | 27–34 s | **15–16 s** |
 
-The GPU is slower here, and the reason is informative. One GPU batch pays a
-fixed cost of roughly 250–480 µs (command submission plus the blocking
-read-back); a 128-ray CPU grid is about 220–330 µs. Batching all grids of one
-evaluation wins that micro-benchmark at 9 grids (GPU ~0.48 ms vs CPU parallel
-~0.78 ms), but a DLS evaluation issues several *small* batches — the Jacobian
-columns are separate evaluations, and in `escape` each worker batches only its
-own fields — so the fixed cost is paid many times. The CPU, by contrast,
-already parallelises grid traces across cores with `gridWorkers`.
+The crossover is the point. A GPU dispatch pays a fixed cost of roughly
+250–300 µs (command submission plus the blocking read-back); a 128-ray CPU grid
+is about 220–330 µs. At 256 rays the coalesced batch still spends enough of its
+time in that fixed cost, and the CPU — which already parallelises grid traces
+across cores with `gridWorkers` — wins. At 512 rays the per-ray throughput of
+the device dominates and it is roughly 1.5–2× faster end to end.
 
-The device still helps where that balance is different: a weaker CPU, a
-discrete GPU with a lower submission cost, a large ray count, or a caller that
-coalesces many grids into one dispatch. That is why the path is kept and
-`--device` = `auto` or `gpu` exists, but it is not the default.
+So the device is **opt-in**: the default is `cpu` for every command, and
+`--device auto` / `--device gpu` selects it when the ray count is high (or the
+CPU is weaker, the GPU discrete, and the submission cost lower). The measured
+numbers, not a principle, set the default.
 
 ## Determinism
 

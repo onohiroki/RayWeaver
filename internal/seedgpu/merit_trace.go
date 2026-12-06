@@ -421,7 +421,56 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 `
 
-// meritMu serialises TraceMeritBatch. The exploration phase runs one worker per
+// validateMeritSystems checks the shape a batch must share before it is queued
+// for coalescing: every request inside one group must have the same surface
+// count, and no surface may exceed the kernel's coefficient cap. A malformed
+// request fails on its own instead of taking its coalesced neighbours down.
+func validateMeritSystems(systems []MeritSystem) (int, error) {
+	if len(systems) == 0 {
+		return 0, nil
+	}
+	nS := len(systems[0].Surfaces)
+	if nS == 0 {
+		return 0, fmt.Errorf("merit trace: no surfaces")
+	}
+	for i := range systems {
+		if len(systems[i].Surfaces) != nS {
+			return 0, fmt.Errorf("merit trace: system %d has %d surfaces, want %d", i, len(systems[i].Surfaces), nS)
+		}
+		for j := range systems[i].Surfaces {
+			if len(systems[i].Surfaces[j].Coeffs) > meritMaxCoeffs {
+				return 0, fmt.Errorf("merit trace: system %d surface %d has %d coefficients (max %d)", i, j, len(systems[i].Surfaces[j].Coeffs), meritMaxCoeffs)
+			}
+		}
+	}
+	return nS, nil
+}
+
+// TraceMeritBatch traces a batch of systems. Concurrent calls are coalesced by
+// the device scheduler into one dispatch, which is what amortises the Metal
+// submission/read-back cost when the DLS evaluates its Jacobian columns and the
+// escape workers run side by side.
+func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipAutoAperture, skipGlassPath bool) ([][]MeritResult, error) {
+	if len(systems) == 0 {
+		return nil, nil
+	}
+	if d == nil || d.device == nil {
+		return nil, fmt.Errorf("merit trace: no GPU device")
+	}
+	if _, err := validateMeritSystems(systems); err != nil {
+		return nil, err
+	}
+	req := &meritRequest{
+		systems:   systems,
+		skipAp:    skipAperture,
+		skipAuto:  skipAutoAperture,
+		skipGlass: skipGlassPath,
+	}
+	d.meritScheduler().submit(req)
+	return req.res, req.err
+}
+
+// meritMu serialises the device dispatch. The exploration phase runs one worker per
 // core and every worker shares the run's device, but a WebGPU queue, its
 // mapped read-backs and the wgpu binding's internal state are not a
 // concurrency surface we want to rely on. A batch is short, and the GPU is one
@@ -446,7 +495,7 @@ func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipApertu
 // have the same surface count; its own rays, surfaces and hence refractive
 // indices are carried per system, which is what lets the exploration phase
 // trace a whole Jacobian column set and every merit field in one submission.
-func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipAutoAperture, skipGlassPath bool) ([][]MeritResult, error) {
+func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skipAutoAperture, skipGlassPath bool) ([][]MeritResult, error) {
 	meritMu.Lock()
 	defer meritMu.Unlock()
 	if d == nil || d.device == nil {
@@ -473,7 +522,9 @@ func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipAutoAp
 		totalRays += len(sys.Rays)
 	}
 	if totalRays == 0 {
-		return nil, nil
+		// Every system launched no rays: hand back one empty result slice per
+		// system so callers can index them without a nil check.
+		return make([][]MeritResult, len(systems)), nil
 	}
 
 	nSys := len(systems)

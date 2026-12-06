@@ -3,6 +3,7 @@ package optimize
 import (
 	"math"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -240,6 +241,82 @@ func TestPrecomputeGridsGPUBatchMatchesCPU(t *testing.T) {
 			}
 			if cpuPts[i].OK && (math.Abs(cpuPts[i].X-gpuPts[i].X) > 5e-4 || math.Abs(cpuPts[i].Y-gpuPts[i].Y) > 5e-4) {
 				t.Fatalf("field %v ray %d xy cpu=(%v,%v) gpu=(%v,%v)", key.fieldAngle, i, cpuPts[i].X, cpuPts[i].Y, gpuPts[i].X, gpuPts[i].Y)
+			}
+		}
+	}
+}
+
+// TestGPUTraceMeritCoalescedMatchesSingles submits several requests at once, as
+// a Jacobian sweep does, and checks that the scheduler splits the coalesced
+// result back per request exactly as each request traces on its own.
+func TestGPUTraceMeritCoalescedMatchesSingles(t *testing.T) {
+	dev := openTestGPU(t)
+	gc := glass.NewCatalog()
+
+	buildSurfs := func(curv float64) []types.Surface {
+		s := []types.Surface{
+			{ID: 1, Type: "sphere", Curvature: curv, Thickness: 5, Material: types.Material{ND: 1.5168, VD: 64.17}, Diameter: 50},
+			{ID: 2, Type: "sphere", Curvature: -0.01, Thickness: 100, Material: types.Material{}, Diameter: 50},
+			{ID: 3, Type: "image", Diameter: 50},
+		}
+		surface.Precompute(s)
+		return s
+	}
+	mk := func(surfs []types.Surface, angle float64) seedgpu.MeritSystem {
+		cfg := config{id: "t", surfaces: surfs, stopSurface: 1, pupilResolved: true, pupilZ: 0,
+			pupilZs: map[float64]float64{angle: 0}, fields: []types.FieldItem{{AngleDeg: angle}}}
+		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0}
+		sys, ok := o.gpuFieldGridInput(gc, surfs, &cfg, angle, testWavelength, 1.0, 64, 0, 0, nil, types.GridPolar, appliedPupil{})
+		if !ok {
+			t.Fatalf("prepare failed")
+		}
+		return sys
+	}
+
+	const nReq = 6
+	reqs := make([][]seedgpu.MeritSystem, nReq)
+	for k := range reqs {
+		surfs := buildSurfs(0.02 + float64(k)*0.0001)
+		reqs[k] = []seedgpu.MeritSystem{mk(surfs, 0), mk(surfs, 10)}
+	}
+
+	solo := make([][][]seedgpu.MeritResult, nReq)
+	for k := range reqs {
+		got, err := dev.TraceMeritBatch(reqs[k], false, false, false)
+		if err != nil {
+			t.Fatalf("solo %d: %v", k, err)
+		}
+		solo[k] = got
+	}
+
+	conc := make([][][]seedgpu.MeritResult, nReq)
+	errs := make([]error, nReq)
+	var wg sync.WaitGroup
+	for k := 0; k < nReq; k++ {
+		wg.Add(1)
+		go func(k int) {
+			defer wg.Done()
+			conc[k], errs[k] = dev.TraceMeritBatch(reqs[k], false, false, false)
+		}(k)
+	}
+	wg.Wait()
+
+	for k := 0; k < nReq; k++ {
+		if errs[k] != nil {
+			t.Fatalf("concurrent %d: %v", k, errs[k])
+		}
+		if len(conc[k]) != len(solo[k]) {
+			t.Fatalf("request %d: %d systems, want %d", k, len(conc[k]), len(solo[k]))
+		}
+		for s := range solo[k] {
+			if len(conc[k][s]) != len(solo[k][s]) {
+				t.Fatalf("request %d system %d: %d results, want %d", k, s, len(conc[k][s]), len(solo[k][s]))
+			}
+			for i := range solo[k][s] {
+				a, b := solo[k][s][i], conc[k][s][i]
+				if a.OK != b.OK || a.X != b.X || a.Y != b.Y || a.OPL != b.OPL {
+					t.Fatalf("request %d system %d ray %d: solo=(%v,%v,%v,%v) coalesced=(%v,%v,%v,%v)", k, s, i, a.OK, a.X, a.Y, a.OPL, b.OK, b.X, b.Y, b.OPL)
+				}
 			}
 		}
 	}

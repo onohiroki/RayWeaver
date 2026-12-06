@@ -10,10 +10,10 @@ import (
 
 // The merit kernel used to rebuild its shader, pipeline layout, bind group and
 // seven buffers on every grid trace. For a 64-512-ray grid that fixed cost
-// dwarfed the trace itself, so the GPU was slower than the CPU. The resources
-// below are cached per device for the life of the process (a CLI run opens one
-// device), and buffers are cached per (batch shape) so a run with a stable
-// field/wavelength set reuses one buffer set across evaluations.
+// dwarfed the trace itself, so the GPU was slower than the CPU. The pipeline is
+// created once per device, and the buffers are kept per surface count and grown
+// to the largest batch seen, so a run reuses them even while the coalescing
+// scheduler keeps changing the batch shape.
 //
 // Buffers hold GPU memory until the process exits; a RayWeaver run is short and
 // opens one device, so that is the intended lifetime rather than a leak.
@@ -24,13 +24,7 @@ type meritResources struct {
 	layout *wgpu.BindGroupLayout
 	pl     *wgpu.PipelineLayout
 	pipe   *wgpu.ComputePipeline
-	bufs   map[meritBufKey]*meritBuffers
-}
-
-type meritBufKey struct {
-	nSys  int
-	nSurf int
-	nRays int
+	bufs   map[int]*meritBuffers // keyed by surface count
 }
 
 type meritBuffers struct {
@@ -45,11 +39,11 @@ type meritBuffers struct {
 	read *wgpu.Buffer
 	bg   *wgpu.BindGroup
 
-	paramsSize uint64
-	surfSize   uint64
-	raySize    uint64
-	outSize    uint64
-	heightSize uint64
+	surfCap   uint64
+	rayCap    uint64
+	outCap    uint64
+	heightCap uint64
+	readCap   uint64
 }
 
 var meritResCache sync.Map // *wgpu.Device -> *meritResources
@@ -108,7 +102,7 @@ func newMeritResources(dev *wgpu.Device) (*meritResources, error) {
 		layout: layout,
 		pl:     pl,
 		pipe:   pipe,
-		bufs:   make(map[meritBufKey]*meritBuffers),
+		bufs:   make(map[int]*meritBuffers),
 	}, nil
 }
 
@@ -131,57 +125,82 @@ func (r *meritResources) release() {
 	}
 }
 
-func (r *meritResources) buffers(key meritBufKey, surfSize, raySize uint64) (*meritBuffers, error) {
-	if b, ok := r.bufs[key]; ok {
-		return b, nil
+func roundCap(need uint64) uint64 {
+	cap := uint64(4096)
+	for cap < need {
+		cap *= 2
 	}
-	b, err := newMeritBuffers(r.device, r.layout, key, surfSize, raySize)
-	if err != nil {
-		return nil, err
-	}
-	r.bufs[key] = b
-	return b, nil
+	return cap
 }
 
-func newMeritBuffers(dev *wgpu.Device, layout *wgpu.BindGroupLayout, key meritBufKey, surfSize, raySize uint64) (*meritBuffers, error) {
-	b := &meritBuffers{
-		paramsSize: 32,
-		surfSize:   surfSize,
-		raySize:    raySize,
-		outSize:    uint64(key.nRays) * 2 * 4 * 4,
-		heightSize: uint64(key.nRays) * uint64(key.nSurf) * 4,
+// buffers returns the reusable buffer set for nS surfaces, growing it to fit
+// this batch. All buffer bindings use the capacity, so the cached bind group
+// stays valid as long as the buffers do not grow; the shader bounds its work by
+// P.nRays and P.nSurfs, never by the binding length.
+func (r *meritResources) buffers(nS, nSys, nRays int) (*meritBuffers, error) {
+	b := r.bufs[nS]
+	if b == nil {
+		b = &meritBuffers{}
+		r.bufs[nS] = b
 	}
+	needSurf := uint64(nSys*nS*32) * 4
+	needRay := uint64(nRays*16) * 4
+	needOut := uint64(nRays*8) * 4
+	needH := uint64(nRays*nS) * 4
+
+	dev := r.device
 	var err error
-	mk := func(label string, size uint64, usage gputypes.BufferUsage) *wgpu.Buffer {
-		if err != nil {
-			return nil
+	dirty := false // a bound buffer changed, so the bind group must be rebuilt
+	grow := func(cur *wgpu.Buffer, curCap *uint64, need uint64, label string, usage gputypes.BufferUsage) *wgpu.Buffer {
+		if err != nil || *curCap >= need {
+			return cur
 		}
+		if cur != nil {
+			cur.Release()
+		}
+		*curCap = roundCap(need)
+		dirty = true
 		var buf *wgpu.Buffer
-		buf, err = dev.CreateBuffer(&wgpu.BufferDescriptor{Label: label, Size: size, Usage: usage})
+		buf, err = dev.CreateBuffer(&wgpu.BufferDescriptor{Label: label, Size: *curCap, Usage: usage})
 		return buf
 	}
-	b.params = mk("merit-params", b.paramsSize, gputypes.BufferUsageUniform|gputypes.BufferUsageCopyDst)
-	b.surf = mk("merit-surfaces", b.surfSize, gputypes.BufferUsageStorage|gputypes.BufferUsageCopyDst)
-	b.rays = mk("merit-rays", b.raySize, gputypes.BufferUsageStorage|gputypes.BufferUsageCopyDst)
-	b.out = mk("merit-out", b.outSize, gputypes.BufferUsageStorage|gputypes.BufferUsageCopySrc)
-	b.heights = mk("merit-heights", b.heightSize, gputypes.BufferUsageStorage|gputypes.BufferUsageCopySrc)
-	b.read = mk("merit-read", b.outSize+b.heightSize, gputypes.BufferUsageMapRead|gputypes.BufferUsageCopyDst)
+	if b.params == nil {
+		b.params, err = dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-params", Size: 32, Usage: gputypes.BufferUsageUniform | gputypes.BufferUsageCopyDst})
+		if err != nil {
+			return nil, err
+		}
+	}
+	b.surf = grow(b.surf, &b.surfCap, needSurf, "merit-surfaces", gputypes.BufferUsageStorage|gputypes.BufferUsageCopyDst)
+	b.rays = grow(b.rays, &b.rayCap, needRay, "merit-rays", gputypes.BufferUsageStorage|gputypes.BufferUsageCopyDst)
+	b.out = grow(b.out, &b.outCap, needOut, "merit-out", gputypes.BufferUsageStorage|gputypes.BufferUsageCopySrc)
+	b.heights = grow(b.heights, &b.heightCap, needH, "merit-heights", gputypes.BufferUsageStorage|gputypes.BufferUsageCopySrc)
+	needRead := b.outCap + b.heightCap
+	if b.read == nil || b.readCap < needRead {
+		if b.read != nil {
+			b.read.Release()
+		}
+		b.readCap = roundCap(needRead)
+		b.read, err = dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "merit-read", Size: b.readCap, Usage: gputypes.BufferUsageMapRead | gputypes.BufferUsageCopyDst})
+	}
 	if err != nil {
-		b.release()
 		return nil, err
 	}
-	bg, err := dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: layout, Entries: []wgpu.BindGroupEntry{
-		{Binding: 0, Buffer: b.params, Size: b.paramsSize},
-		{Binding: 1, Buffer: b.surf, Size: b.surfSize},
-		{Binding: 2, Buffer: b.rays, Size: b.raySize},
-		{Binding: 3, Buffer: b.out, Size: b.outSize},
-		{Binding: 4, Buffer: b.heights, Size: b.heightSize},
-	}})
-	if err != nil {
-		b.release()
-		return nil, err
+	if b.bg != nil && dirty {
+		b.bg.Release()
+		b.bg = nil
 	}
-	b.bg = bg
+	if b.bg == nil {
+		b.bg, err = dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Layout: r.layout, Entries: []wgpu.BindGroupEntry{
+			{Binding: 0, Buffer: b.params, Size: 32},
+			{Binding: 1, Buffer: b.surf, Size: b.surfCap},
+			{Binding: 2, Buffer: b.rays, Size: b.rayCap},
+			{Binding: 3, Buffer: b.out, Size: b.outCap},
+			{Binding: 4, Buffer: b.heights, Size: b.heightCap},
+		}})
+		if err != nil {
+			return nil, err
+		}
+	}
 	return b, nil
 }
 
@@ -203,11 +222,13 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 	if err != nil {
 		return nil, err
 	}
-	key := meritBufKey{nSys: nSys, nSurf: nS, nRays: nRays}
-	b, err := r.buffers(key, uint64(len(surfData)*4), uint64(len(rayData)*4))
+	b, err := r.buffers(nS, nSys, nRays)
 	if err != nil {
 		return nil, err
 	}
+	outSize := uint64(nRays*8) * 4
+	heightSize := uint64(nRays*nS) * 4
+	readSize := outSize + heightSize
 
 	params := make([]byte, 32)
 	putU32(params[0:], uint32(nRays))
@@ -247,9 +268,8 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 	pass.SetBindGroup(0, b.bg, nil)
 	pass.Dispatch(uint32((nRays+63)/64), 1, 1)
 	pass.End()
-	readSize := b.outSize + b.heightSize
-	enc.CopyBufferToBuffer(b.out, 0, b.read, 0, b.outSize)
-	enc.CopyBufferToBuffer(b.heights, 0, b.read, b.outSize, b.heightSize)
+	enc.CopyBufferToBuffer(b.out, 0, b.read, 0, outSize)
+	enc.CopyBufferToBuffer(b.heights, 0, b.read, outSize, heightSize)
 	cmdBuf, err := enc.Finish()
 	if err != nil {
 		return nil, err
@@ -271,7 +291,7 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 	bytes := rng.Bytes()
 	outCount := nRays * 8
 	rawO := unsafe.Slice((*float32)(unsafe.Pointer(&bytes[0])), outCount)
-	rawH := unsafe.Slice((*float32)(unsafe.Pointer(&bytes[b.outSize])), nRays*nS)
+	rawH := unsafe.Slice((*float32)(unsafe.Pointer(&bytes[outSize])), nRays*nS)
 
 	res := make([]MeritResult, nRays)
 	for i := 0; i < nRays; i++ {

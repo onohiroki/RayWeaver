@@ -131,6 +131,75 @@ func BenchmarkMeritTraceGPUBatch(b *testing.B) {
 	})
 }
 
+// BenchmarkMeritTraceGPUCoalesced submits the work a DLS Jacobian sweep
+// generates — cols requests of fields grids each — first one request at a time,
+// then all requests concurrently. The concurrent run is what the scheduler
+// coalesces into one dispatch.
+func BenchmarkMeritTraceGPUCoalesced(b *testing.B) {
+	if os.Getenv("RAYWEAVE_GPU_TESTS") != "1" {
+		b.Skip("set RAYWEAVE_GPU_TESTS=1 to benchmark the GPU merit trace")
+	}
+	dev, err := seedgpu.OpenWith(seedgpu.Options{Mode: "auto", AllowSoftware: true})
+	if err != nil || dev.CPU() {
+		b.Skip("no GPU adapter")
+	}
+	defer dev.Close()
+
+	gc := glass.NewCatalog()
+	surfs := benchSurfaces()
+	const fields = 4
+	const cols = 10
+	wls := []float64{0.0004861, 0.00058756, 0.0006563, 0.00058756}
+	angles := []float64{0, 5, 10, 14}
+
+	build := func(angle, wl float64) seedgpu.MeritSystem {
+		cfg := config{id: "b", surfaces: surfs, stopSurface: 3, pupilResolved: true, pupilZ: 0,
+			pupilZs: map[float64]float64{angle: 0}, fields: []types.FieldItem{{AngleDeg: angle}}}
+		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 128, apertureMargin: 1.0}
+		sys, ok := o.gpuFieldGridInput(gc, surfs, &cfg, angle, wl, 1.0, 128, 0, 0, nil, types.GridPolar, appliedPupil{})
+		if !ok {
+			b.Fatalf("prepare %v/%v failed", angle, wl)
+		}
+		return sys
+	}
+	reqs := make([][]seedgpu.MeritSystem, cols)
+	for c := range reqs {
+		for f := 0; f < fields; f++ {
+			reqs[c] = append(reqs[c], build(angles[f], wls[f]))
+		}
+	}
+	if _, err := dev.TraceMeritBatch(reqs[0], false, false, false); err != nil {
+		b.Skipf("GPU merit trace unavailable: %v", err)
+	}
+
+	b.Run("sequential", func(b *testing.B) {
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			for c := 0; c < cols; c++ {
+				if _, err := dev.TraceMeritBatch(reqs[c], false, false, false); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+	})
+	b.Run("concurrent", func(b *testing.B) {
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			var wg sync.WaitGroup
+			for c := 0; c < cols; c++ {
+				wg.Add(1)
+				go func(c int) {
+					defer wg.Done()
+					if _, err := dev.TraceMeritBatch(reqs[c], false, false, false); err != nil {
+						b.Error(err)
+					}
+				}(c)
+			}
+			wg.Wait()
+		}
+	})
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
