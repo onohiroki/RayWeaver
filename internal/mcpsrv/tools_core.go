@@ -237,12 +237,9 @@ type chiefIn struct {
 	RayFan              bool      `json:"ray_fan,omitempty" jsonschema:"compute the ray fan (transverse aberration) of every field"`
 	FanPlane            string    `json:"fan_plane,omitempty" jsonschema:"fan plane: yz or xz (implies ray_fan)"`
 	FanRotation         []float64 `json:"fan_rotation,omitempty" jsonschema:"fan planes rotated by DEG around Z (implies ray_fan)"`
-	EPD                 float64   `json:"epd,omitempty" jsonschema:"virtual entrance pupil diameter in mm"`
-	FNum                float64   `json:"fnum,omitempty" jsonschema:"virtual entrance pupil diameter = paraxial EFL / N"`
-	EPZ                 float64   `json:"epz,omitempty" jsonschema:"virtual entrance pupil axial position in mm"`
-	PupilAxial          float64   `json:"pupil_model_axial_position,omitempty" jsonschema:"virtual entrance pupil Z in mm (activates the pupil model)"`
-	PupilDiameter       float64   `json:"pupil_model_diameter,omitempty" jsonschema:"virtual entrance pupil diameter in mm"`
-	PupilMode           string    `json:"pupil_model_mode,omitempty" jsonschema:"pupil model mode"`
+	EPD                 float64   `json:"epd,omitempty" jsonschema:"entrance-pupil diameter in mm (sets chief.aperture; an aperture_stop's clear diameter is solved from it)"`
+	FNum                float64   `json:"fnum,omitempty" jsonschema:"F-number N; entrance-pupil diameter = |paraxial EFL| / N"`
+	EPZ                 float64   `json:"epz,omitempty" jsonschema:"entrance-pupil axial position in mm (switches chief.pupil to entrance_pupil_position)"`
 }
 
 func (s *server) addChief() {

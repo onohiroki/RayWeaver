@@ -2,7 +2,9 @@ glass_catalog:
   entries:
     - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}
 chief:
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   fields:
     - {angle: 0}
   num_rays: 32

@@ -48,17 +48,13 @@ Options:
   --fan-rotation DEG   compute fan(s) in planes rotated by DEG around Z
                          (0 = XZ, 90 = YZ; implies --ray-fan; repeatable or
                          space-separated: --fan-rotation 0 45 90)
-  --epd D              shorthand for --pupil-model-diameter (mm): virtual
-                         entrance pupil diameter
-  --fnum N             F-number; sets the virtual entrance pupil diameter to
-                         the paraxial EFL / N (mutually exclusive with --epd)
-  --epz Z              shorthand for a virtual entrance pupil at axial position
-                         Z (mm); activates virtual_entrance_pupil mode
-  --pupil-model-axial-position Z  virtual entrance pupil Z (mm; activates
-                         virtual pupil mode)
-  --pupil-model-diameter D        virtual entrance pupil diameter (mm)
-  --pupil-model-mode MODE         pupil model mode (default
-                         virtual_entrance_pupil)
+  --epd D              entrance-pupil diameter (mm): sets chief.aperture. An
+                         aperture_stop's clear diameter is solved from it; the
+                         pupil mode is unchanged
+  --fnum N             F-number N; sets chief.aperture.f_number, i.e. EPD =
+                         |paraxial EFL| / N
+  --epz Z              entrance-pupil axial position Z (mm); switches
+                         chief.pupil to mode entrance_pupil_position
   --wl 0.00058756      reference wavelength (mm; overrides chief.reference_wavelength)
   --wavelengths W1,... explicit per-wavelength stats list (custom set)
   --wavelength-set S   per-wavelength stats set: design | spectral | custom
@@ -82,13 +78,18 @@ Input YAML — chief section:
     surface: 3                 #   through a specific surface coordinate
     coordinate: [0, 0, 0]      #   (default [0, 0, 0] = surface centre)
 
-  pupil_model:                 # optional: virtual entrance pupil
-    mode: virtual_entrance_pupil
-    axial_position: 12.5       # pupil Z (mm); chief ray of every field passes
+  pupil:                       # optional: where the entrance pupil is
+    mode: aperture_stop        #   aperture_stop | entrance_pupil_position
+    stop_surface: 5            #   aperture_stop: the stop's paraxial image
+  # OR
+  pupil:
+    mode: entrance_pupil_position
+    axial_position: 12.5       #   pupil Z (mm); every field's chief ray passes
                                #   through (0,0,axial_position)
-    diameter: 12.5             # entrance pupil diameter (mm)
-                               # CLI shorthand: --epz Z + (--epd D | --fnum N)
-                               #   where --fnum sets diameter = EFL / N
+  aperture:                    # optional: the brightness specification
+    entrance_pupil_diameter: 12.5   # exactly one of
+    # f_number: 4.0                 #   EPD | F-number | numerical aperture
+    # numerical_aperture: 0.25
 
 Output: augmented YAML with chief_rays[] section.
   Pipe into "rayweave trace" to trace each chief ray through the system.
@@ -108,9 +109,14 @@ With pass_through, the chief ray is defined as the ray from the field
   that passes through the given coordinate on the given surface
   (traditional "stop-centre" definition).
 
-With pupil_model, the pupil is a fixed virtual plane: every field's chief
-  ray passes through its centre, the dynamic-pupil iteration and the
-  low-angle probe are skipped, and the grid radius is diameter/2.
+With chief.pupil, the entrance pupil is resolved once: aperture_stop images
+  the stop through the front group, entrance_pupil_position uses the given
+  plane, and every field's chief ray passes through that pupil centre. chief
+  and paraxial report the same pupil. Without chief.pupil, the preparation
+  pass derives one from the beam-limiting aperture (an explicit diameter in
+  chief.aperture only overrides its size). chief.aperture with an
+  aperture_stop re-solves the stop's clear diameter so the delivered EPD
+  matches the stated F-number or diameter.
 
 See also: samples/us2645157.yaml
 `)
@@ -786,21 +792,23 @@ Example:
 	case "stop":
 		printHelpText(`Usage: rayweave stop [--config ID] [--anchor rear|front] [--id N] [--wl MM]
                     [--glass-dir DIR] [--no-verify] [--dry-run]
-                    < lens-with-virtual-pupil.yaml > lens-with-stop.yaml
+                    < lens-with-entrance-pupil.yaml > lens-with-stop.yaml
 
-Materializes chief.pupil_model (mode virtual_entrance_pupil) as a real plane
-stop. The virtual pupil is an *entrance-pupil* specification, so the stop is
-not simply placed at the pupil plane: the surfaces in front of the stop image
-it, and a stop at the pupil plane with the pupil diameter would change the
-delivered beam. The command solves for the plane inside an air gap whose
-paraxial image is the requested entrance pupil and sets the clear diameter to
-the pupil diameter divided by the front-group magnification, so the beam,
-f-number and per-field vignetting definitions are unchanged. The virtual pupil
-model is then removed and chief.stop_surface points at the new surface.
+Materializes a declared entrance-pupil plane (chief.pupil mode
+entrance_pupil_position, or the derived pupil of a document that declares
+none) as a real plane stop. The entrance pupil is an object-space plane and
+diameter, so the stop is not simply placed at the pupil plane: the surfaces in
+front of the stop image it, and a stop at the pupil plane with the pupil
+diameter would change the delivered beam. The command solves for the plane
+inside an air gap whose paraxial image is the requested entrance pupil and sets
+the clear diameter to the pupil diameter divided by the front-group
+magnification, so the beam, F-number and per-field vignetting definitions are
+unchanged. chief.pupil is then rewritten to aperture_stop and chief.aperture
+(the brightness specification) is preserved.
 
 In a multi-config (zoom) document the reference config's stop plane is solved
 and the other configs follow the anchor rule, with the diameter computed from
-each config's entrance-pupil diameter. One physical stop cannot hold every
+each config's effective aperture. One physical stop cannot hold every
 zoom position's pupil position, so each config's resulting entrance pupil is
 reported.
 
@@ -809,8 +817,9 @@ Options:
   --anchor MODE    placement in the other configs: rear (default; keep the
                      distance to the surface behind the stop) | front (keep the
                      distance to the surface in front). front is an error when
-                     the reference stop becomes the first surface (the virtual
-                     pupil at Z <= 0), because there is no front surface then.
+                     the reference stop becomes the first surface (the
+                     entrance pupil at Z <= 0), because there is no front
+                     surface then.
   --id N           surface ID to insert (0 = one above the largest ID)
   --wl MM          reference wavelength for the paraxial pupil solve
   --glass-dir DIR  AGF glass catalog directory
@@ -826,11 +835,11 @@ values are written back):
 What is written:
   - the stop surface (plane, air, auto_aperture: false, role: stop) in every
     config's surface list;
-  - chief.stop_surface = the new ID, chief.pupil_model removed;
-  - optimisation variables that targeted the virtual pupil are removed;
+  - chief.pupil rewritten to {mode: aperture_stop, stop_surface: N};
+  - optimisation variables that targeted the entrance pupil are removed;
   - computed result sections (chief_rays, results, paraxial_result, ...) are
     stripped like 'clean' (stored rays describe the pre-conversion geometry);
-  - stop_insert_result: the virtual pupil, per-config stop plane/diameter,
+  - stop_insert_result: the entrance pupil, per-config stop plane/diameter,
     magnification, resulting entrance pupil and errors, the verification, and
     warnings.
 
@@ -1564,7 +1573,7 @@ Subcommands:
   escape     Escape-function global optimization (multiple local minima)
   pso        PSO global optimization (particle swarm, no escape bumps)
   scale      Scale a system so its EFL equals --efl TARGET
-  stop       Materialize the virtual entrance pupil as a real plane stop
+  stop       Materialize an entrance-pupil plane as a real plane stop
   cam        First-order cam solve of a zoom (airspaces, fixed image plane)
   asphere    Rank surfaces for asphere introduction, estimate initial coefficients
   psf        Point-spread function via direct vector Huygens integration

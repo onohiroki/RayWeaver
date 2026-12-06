@@ -24,6 +24,7 @@ func WriteCodeV(input *types.Input, configs []int, gc *glass.Catalog, warn Warn,
 	if len(configs) == 0 {
 		return nil, fmt.Errorf("no configs to export")
 	}
+	input = withMaterializedStop(input, configs, gc, warn)
 	baseCfg := &input.Configs[configs[0]]
 	base := baseCfg.Surfaces
 	if len(base) == 0 {

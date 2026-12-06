@@ -11,7 +11,7 @@ set -euo pipefail
 # clearly wasteful glass; because the base lens is optimized, the rays already
 # come to a tight focus (on-axis spot RMS ~0.06 mm) and the marginal rays draw
 # cleanly through the oversized glass. The chief rays are found through the
-# paraxial entrance pupil of the physical stop (chief.stop_surface: 7); the
+# paraxial entrance pupil of the physical stop (chief.pupil.stop_surface: 7); the
 # exit pupil is derived from the image-side chief-ray crossing. Vignetting
 # comes from the fixed aperture (surface 7) and the
 # glass-path (edge-thickness) check, and auto_aperture: true surfaces are
@@ -74,7 +74,7 @@ echo "  Lens: f/2.8 50 mm double-Gauss (DLS-optimized base), effective diameters
 echo "  deliberately inflated to 36 mm — the beam only fills the center of each element."
 echo
 
-echo "--- 1. Physical-stop chief (chief.stop_surface: 7 -> paraxial pupils) ---"
+echo "--- 1. Physical-stop chief (chief.pupil.stop_surface: 7 -> paraxial pupils) ---"
 $RAYWEAVE chief < "$YAML" > "$OUTDIR/${PREFIX}chief.yaml"
 echo "  Written: $OUTDIR/${PREFIX}chief.yaml"
 echo "  (entrance/exit pupils are reported in vignetting_result below)"

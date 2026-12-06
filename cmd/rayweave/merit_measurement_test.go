@@ -108,9 +108,8 @@ func TestMeritWavefrontMeasurementConsistency(t *testing.T) {
 	// Reproduce the optimizer's surfaces: variables applied + the terminal
 	// (wavefront) back-focus solve.
 	meritSurfaces, _ := applyEscapeX(surfaces, variables, x, gc)
-	stopSurface, refWl0 := 0, 0.0
+	stopSurface, refWl0 := declaredStopSurface(&input), 0.0
 	if input.Chief != nil {
-		stopSurface = input.Chief.StopSurface
 		refWl0 = input.Chief.ReferenceWavelength
 	}
 	optimize.ApplyBackFocusSolve(meritSurfaces, input.Optimization.BackFocusSolve,
@@ -137,7 +136,11 @@ func TestMeritWavefrontMeasurementConsistency(t *testing.T) {
 	if margin <= 0 {
 		margin = 1.0
 	}
-	pm := input.Chief.PupilModel
+	pupil, _ := preparePupilFor(&input, &input.Configs[0], input.Chief.Fields, effectiveReferenceWavelength(input.Chief), gc)
+	pm := (*types.ResolvedPupil)(nil)
+	if pupil.Diameter > 0 {
+		pm = &pupil
+	}
 
 	t.Logf("merit wavefront_sphere_rms (escape-faithful): %d fields", len(meritRMS))
 	for _, f := range input.Chief.Fields {

@@ -16,7 +16,9 @@ const brokenClearanceYAML = `glass_catalog:
     - {name: N-BK7, nd: 1.5168, vd: 64.17}
 
 chief:
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   reference_surface: 3
   num_rays: 16
 
@@ -55,7 +57,9 @@ const brokenClearanceScheduleYAML = `glass_catalog:
     - {name: N-BK7, nd: 1.5168, vd: 64.17}
 
 chief:
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   reference_surface: 3
   num_rays: 16
 

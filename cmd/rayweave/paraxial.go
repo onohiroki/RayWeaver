@@ -28,15 +28,6 @@ func runParaxial(data []byte) {
 
 	gc, _ := openGlass(&input, opts.String("glass-dir"))
 
-	surfaces := configSurfaces(input.Configs, &configFlag)
-	surface.Precompute(surfaces)
-
-	selectedSys := input.System
-	selectedSys.Surfaces = surfaces
-	if input.Chief != nil {
-		selectedSys.StopSurface = input.Chief.StopSurface
-	}
-
 	wavelength := types.DefaultWavelength
 	if input.Chief != nil && input.Chief.ReferenceWavelength > 0 {
 		wavelength = input.Chief.ReferenceWavelength
@@ -48,6 +39,20 @@ func runParaxial(data []byte) {
 		input.Chief = &types.ChiefInput{}
 	}
 	input.Chief.ReferenceWavelength = wavelength
+
+	// One prepared entrance pupil: paraxial must report the plane and diameter
+	// chief traces, including a stop diameter solved from chief.aperture.
+	fields := resolveConfigFieldDefs(input, &configFlag)
+	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, wavelength, gc)
+	if len(surfaces) == 0 {
+		errExitf("Error: 'configs' with surfaces is required")
+	}
+	surface.Precompute(surfaces)
+
+	selectedSys := input.System
+	selectedSys.Surfaces = surfaces
+	selectedSys.StopSurface = pupil.StopSurface
+	selectedSys.Pupil = &pupil
 	objectHeight := 0.0
 	if input.Paraxial != nil {
 		objectHeight = input.Paraxial.ObjectHeight
@@ -61,23 +66,6 @@ func runParaxial(data []byte) {
 	}
 	if err := yaml.Unmarshal(data, &temp); err == nil {
 		chiefRays = temp.ChiefRays
-	}
-
-	// Stop-free (dynamic-pupil) systems have no explicit stop surface for the
-	// paraxial pupil trace; derive the entrance pupil from the dynamic-pupil
-	// chief pass (selected config's fields under --config) so EPD is reported
-	// even when the document carries no chief_rays.
-	if selectedSys.StopSurface <= 0 && len(chiefRays) == 0 {
-		pupil, err := dynamicPupilForInput(input, &configFlag, surfaces, gc)
-		if err != nil {
-			// The pupil is derived from the first field only, and paraxial
-			// reports no field of its own, so an unreachable image_height is a
-			// warning here (chief/zoom/list fields are where it must stop).
-			errOut("Warning: %v", err)
-		}
-		if pupil != nil {
-			chiefRays = append(chiefRays, types.ChiefRayResult{EntrancePupil: pupil})
-		}
 	}
 
 	result := paraxial.Compute(selectedSys, wavelength, gc, objectHeight, chiefRays)

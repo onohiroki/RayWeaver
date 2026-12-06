@@ -63,6 +63,14 @@ Diameters export as semi-diameters (`DIAM`, `CIR`, `AP`), matching the import
 convention. The ZEMAX `SDIA` override row carries the full diameter to match
 the importer's reading.
 
+A document whose entrance pupil is a stated plane
+(`chief.pupil.mode: entrance_pupil_position`) or derived has no physical stop
+to encode. The exporters **materialize one in memory** (the same solver
+`rayweave stop` uses, so the inserted surface delivers the document's EPD) and
+report it through the warning channel; the pipeline YAML on stdout is
+unchanged. A geometry that cannot host the solved stop is exported without one,
+with a warning.
+
 ## CODE V glass names
 
 CODE V references glasses without the separators used in AGF names and with the

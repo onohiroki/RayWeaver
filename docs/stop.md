@@ -1,21 +1,25 @@
-# `rayweave stop` — materialize the virtual entrance pupil as a real stop
+# `rayweave stop` — materialize an entrance-pupil plane as a real stop
 
-`stop` converts `chief.pupil_model` (mode `virtual_entrance_pupil`) into a
-physical plane stop. The virtual pupil is an **entrance-pupil specification** —
-a plane in object space and a diameter — not a stop plane. The surfaces in
-front of a physical stop image it, so a stop placed at the pupil plane with the
-pupil diameter would change the delivered beam. The command solves for the
-plane inside an air gap whose paraxial image is the requested entrance pupil and
-sets the clear diameter to the pupil diameter divided by the front-group
-magnification. The beam, f-number and per-field vignetting definitions are then
-unchanged, which the command verifies with a chief-ray pass before and after.
+`stop` converts a declared `chief.pupil` (mode `entrance_pupil_position`, or
+the derived pupil of a document with no declaration) into a physical plane
+stop. An entrance pupil is a **plane in object space and a diameter**, not a
+stop plane. The surfaces in front of a physical stop image it, so a stop placed
+at the pupil plane with the pupil diameter would change the delivered beam. The
+command solves for the plane inside an air gap whose paraxial image is the
+requested entrance pupil and sets the clear diameter to the pupil diameter
+divided by the front-group magnification. The beam, F-number and per-field
+vignetting definitions are then unchanged, which the command verifies with a
+chief-ray pass before and after.
+
+`chief.aperture` is preserved: an `aperture_stop` re-solves its clear diameter
+from the stated brightness, so the delivered EPD stays the specified one.
 
 ## Usage
 
 ```sh
 rayweave stop [--config ID] [--anchor rear|front] [--id N] [--wl MM]
               [--glass-dir DIR] [--no-verify] [--dry-run]
-              < lens-with-virtual-pupil.yaml > lens-with-stop.yaml
+              < lens-with-entrance-pupil.yaml > lens-with-stop.yaml
 ```
 
 Typical workflow — pull a minimum out of a global search, clean it, then give it
@@ -32,7 +36,7 @@ rayweave escape extract --index 0 < run.yaml \
 |---|---|
 | `--config ID` | reference config (default: the first config). Its stop plane is solved; the other configs follow it. |
 | `--anchor rear` | (default) the other configs keep the distance to the surface **behind** the stop, so the stop moves with the rear group. |
-| `--anchor front` | the other configs keep the distance to the surface **in front** of the stop, so it moves with the front group. This is an error when the reference stop becomes the first surface (the virtual pupil is at or in front of the first surface), because there is no front surface then. |
+| `--anchor front` | the other configs keep the distance to the surface **in front** of the stop, so it moves with the front group. This is an error when the reference stop becomes the first surface (the entrance pupil is at or in front of the first surface), because there is no front surface then. |
 | `--id N` | surface ID for the inserted surface (default: one above the largest existing ID). |
 | `--wl MM` | reference wavelength for the paraxial solve (written back to `chief.reference_wavelength`). |
 | `--glass-dir DIR` | AGF glass catalog directory. |
@@ -41,12 +45,16 @@ rayweave escape extract --index 0 < run.yaml \
 
 ## Input requirements
 
-- `chief.pupil_model.mode: virtual_entrance_pupil` with a positive `diameter`.
-- `chief.stop_surface` must be unset: a document that already has a physical
-  stop has nothing to materialize.
+- `chief.pupil` must not be an `aperture_stop`: a document that already has a
+  physical stop has nothing to materialize.
+- The entrance pupil needs a position and a diameter. The position comes from
+  `chief.pupil` (`entrance_pupil_position` → `axial_position`), or from the
+  derived-preparation pass when no `chief.pupil` is declared. The diameter comes
+  from the config's effective `aperture` (its own `configs[].aperture`, else
+  `chief.aperture`), or from the derived pupil.
 - The stop plane must fall inside an **air gap** before the first fold (a stop
   cannot live inside glass, on an existing vertex, or in the image space).
-  A virtual pupil *position* that is inside glass is fine: the stop itself is
+  An entrance-pupil *position* that is inside glass is fine: the stop itself is
   solved into an air gap whose image is that pupil.
 - A folded system is rejected when the stop's entrance pupil would lie beyond
   the first fold, where the unfolded Z is no longer a global coordinate.
@@ -67,12 +75,13 @@ stop_insert:
 - A new plane surface in every config: `type: sphere`, `curvature: 0`,
   `material: AIR`, `auto_aperture: false`, `role: stop`, and the solved clear
   `diameter`.
-- `chief.stop_surface` set to the new ID; `chief.pupil_model` removed (the
-  legacy top-level `pupil_model` is removed too when present).
-- Optimisation variables that targeted the virtual pupil (params
-  `pupil_model_axial_position` / `pupil_model_diameter`, type `pupil_model`) are
-  removed, together with variable links sourced from them. A later
-  `optimize`/`escape` must not recreate the model.
+- `chief.pupil` rewritten to `{mode: aperture_stop, stop_surface: N}`;
+  `chief.aperture` is preserved (the brightness specification).
+- Optimisation variables that targeted the entrance pupil (type
+  `entrance_pupil` with params `axial_position` / `diameter`, or the flat
+  `entrance_pupil_axial_position` / `entrance_pupil_diameter`) are removed,
+  together with variable links sourced from them. A later `optimize`/`escape`
+  must not move a pupil that is now fixed by a physical stop.
 - Explicit ray paths (`rays[].path`, `configs[].rays[].path`,
   `chief.fields[].path`, `trace_single.path`) are updated to visit the new stop
   when they are forward traversals. A non-monotonic (ghost) path is left alone
@@ -86,8 +95,9 @@ stop_insert:
 
 ## Front-of-lens entrance pupil
 
-When `chief.pupil_model.axial_position <= 0`, the entrance pupil is at or in
-front of the first surface. There is no power in front of it, so the stop plane
+When the entrance-pupil position is at or in front of the first surface
+(`axial_position <= 0`, or a derived pupil that lands there), the pupil is at
+or in front of the first surface. There is no power in front of it, so the stop plane
 and diameter are the pupil's own: the stop is inserted as the **new first
 surface**, at the pupil plane, with the pupil diameter (magnification 1).
 
@@ -107,17 +117,19 @@ keep the same object distances and ray origins:
 
 ## Multi-config (zoom) documents
 
-The reference config's stop plane is solved so its entrance pupil is the virtual
-model's `(axial_position, diameter)`. The other configs insert the stop in the
+The reference config's stop plane is solved so its entrance pupil is the
+declared `(axial_position, diameter)`. The other configs insert the stop in the
 same surface gap with the anchor rule:
 
 - `rear`: `Z_stop' = Z_rear' − (Z_rear − Z_stop)`,
 - `front`: `Z_stop' = Z_front' + (Z_stop − Z_front)`.
 
-The clear diameter is computed per config from that config's entrance-pupil
-diameter: `diameter = EPD_target / m'`, where `m'` is the config's front-group
-magnification at the anchored plane. Every position therefore delivers the same
-EPD, but a single physical stop cannot make every zoom position's **entrance
+The clear diameter is computed per config from that config's effective
+entrance-pupil diameter (`configs[].aperture` when declared, else
+`chief.aperture`): `diameter = EPD_target / m'`, where `m'` is the config's
+front-group magnification at the anchored plane. Every position therefore
+delivers its stated EPD, but a single physical stop cannot make every zoom
+position's **entrance
 pupil position** equal the model's; each config's resulting position is reported
 and a material difference is warned about.
 
@@ -125,8 +137,8 @@ and a material difference is warned about.
 the first surface) is rejected: the other configs would have no surface in front
 of the stop to anchor to.
 
-All configs receive the stop: `chief.stop_surface` is one document-wide surface
-ID, so a stop present in only the reference config would leave the other
+All configs receive the stop: `chief.pupil.stop_surface` is one document-wide
+surface ID, so a stop present in only the reference config would leave the other
 positions pointing at a missing surface. Convert a single-config document when
 only one position should be affected. There is no barrel-absolute anchor: each
 config's Z origin is its own first surface, so "absolute" would be a third
@@ -136,7 +148,7 @@ placement rule with no cross-config frame to anchor to.
 
 ```yaml
 stop_insert_result:
-  pupil_model: {mode: virtual_entrance_pupil, axial_position: 15, diameter: 12.5}
+  entrance_pupil: {mode: entrance_pupil_position, axial_position: 15, diameter: 12.5}
   anchor: rear
   reference_config: config0
   frame_shift_mm: 0          # > 0 only for the front-of-lens case
@@ -165,19 +177,19 @@ stop_insert_result:
 
 `entrance_pupil_z` / `entrance_pupil_diameter` are the paraxial entrance pupil
 the inserted stop actually delivers; `ep_z_error_mm` / `epd_error_mm` are the
-residuals against the virtual model (zero for the reference config by
+residuals against the declared pupil (zero for the reference config by
 construction, and the EPD zero for every config). The verification compares the
-reference config's per-field chief-ray spot RMS in the virtual-pupil and
+reference config's per-field chief-ray spot RMS in the entrance-pupil and
 materialized systems; a large delta means the stop no longer selects the same
 rays (check the warning). Other configs deliver the same EPD but their entrance
 pupil position follows their own front group, as the warnings report.
 
 ## Errors
 
-- no `chief` section, no `chief.pupil_model`, or a mode other than
-  `virtual_entrance_pupil`,
+- no `chief` section, or `chief.pupil` already an `aperture_stop`,
+- no resolvable entrance pupil (no declared `entrance_pupil_position` and no
+  beam-limiting aperture to derive one from),
 - a non-positive pupil diameter,
-- `chief.stop_surface` already set,
 - no air gap yields the requested pupil (the message lists every air gap and the
   entrance-pupil range it can produce),
 - the solved plane falls outside a config's gap under the anchor rule,
@@ -187,8 +199,8 @@ pupil position follows their own front group, as the warnings report.
 
 ## Related
 
-- [chief.md](chief.md) — the virtual entrance pupil (`--epz` / `--epd` /
-  `--fnum`, `chief.pupil_model`) and the chief-ray definitions.
+- [chief.md](chief.md) — the entrance pupil (`chief.pupil`,
+  `chief.aperture`, `--epz` / `--epd` / `--fnum`) and the chief-ray definitions.
 - [paraxial.md](paraxial.md) — the entrance-pupil location and diameter the
   converted document reports.
 - [clean.md](clean.md) — the result stripping `stop` applies.

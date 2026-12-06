@@ -147,8 +147,15 @@ func resolveStop(cfg *types.Config, chief *types.ChiefInput) int {
 			}
 		}
 	}
-	if chief != nil && chief.StopSurface > 0 && cfg != nil {
-		return surfaceIndex(cfg.Surfaces, chief.StopSurface)
+	if chief != nil && chief.Pupil != nil &&
+		chief.Pupil.Mode == types.PupilModeApertureStop &&
+		chief.Pupil.StopSurface > 0 && cfg != nil {
+		return surfaceIndex(cfg.Surfaces, chief.Pupil.StopSurface)
+	}
+	// A config whose entrance pupil is materialised carries the stop on its
+	// resolved pupil even when chief.pupil declares no surface.
+	if cfg != nil && cfg.Pupil != nil && cfg.Pupil.StopSurface > 0 {
+		return surfaceIndex(cfg.Surfaces, cfg.Pupil.StopSurface)
 	}
 	return -1
 }

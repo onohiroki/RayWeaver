@@ -384,7 +384,7 @@ func (o *Optimizer) backFocusWarn(err error, action string) {
 // image plane to the wavefront best-focus position (see
 // wavefrontBackFocusShiftFor). An error means the wavefront could not be
 // evaluated for *any* field; the shift is then 0 and the caller falls back.
-// backFocusPupilModel resolves the virtual entrance pupil one back-focus solve
+// backFocusPupilModel resolves the entrance pupil one back-focus solve
 // must sample for a given evaluation: the config's declared model with that
 // evaluation's pupil-model variable values (appliedPupil) on top.
 //
@@ -400,18 +400,20 @@ func (o *Optimizer) backFocusWarn(err error, action string) {
 // on-axis MTF10 of the second-best minimum from 0.164 to 0.887.
 //
 // Returns nil only when the document declares no pupil model and this
-// evaluation has no active pupil (the "no virtual pupil" case), which keeps the
+// evaluation has no active pupil (the "no entrance pupil" case), which keeps the
 // solve's behaviour identical to a plain wavefront analysis.
-func backFocusPupilModel(cfg *config, p appliedPupil) *types.PupilModelConfig {
+func backFocusPupilModel(cfg *config, p appliedPupil) *types.ResolvedPupil {
 	if cfg.pupilModel == nil && !p.active {
 		return nil
 	}
-	var m types.PupilModelConfig
+	var m types.ResolvedPupil
 	if cfg.pupilModel != nil {
 		m = *cfg.pupilModel
 	}
 	if p.active {
-		m.Mode = "virtual_entrance_pupil"
+		if m.Mode == "" {
+			m.Mode = types.PupilModeEntrancePupilPosition
+		}
 		m.AxialPosition = p.z
 	}
 	if p.dia > 0 {
@@ -457,7 +459,7 @@ func backFocusWavelength(bfs *types.BackFocusSolveConfig, refWavelength float64)
 // total failure (every field degenerate) returns an error, which the caller
 // turns into a paraxial fallback.
 //
-// pupilModel is the virtual entrance pupil the analysis must sample: the
+// pupilModel is the entrance pupil the analysis must sample: the
 // document's model with the current pupil-model variables applied (see
 // backFocusPupilModel). It must be forwarded so the solve samples the same
 // bundle the merit grid, `psf`, `wavefront` and the gate evaluation use.
@@ -465,7 +467,7 @@ func backFocusWavelength(bfs *types.BackFocusSolveConfig, refWavelength float64)
 // stopped-down or tightly auto-apertured system clips down to a degenerate
 // sample set (observed as "paraboloid fit: singular normal matrix" on a
 // 6-element whose deliverable apertures were sized for the real pupil).
-func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.PupilModelConfig) (backFocusOutcome, error) {
+func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.ResolvedPupil) (backFocusOutcome, error) {
 	if bfs == nil || len(surfaces) < 2 {
 		return backFocusOutcome{}, nil
 	}
@@ -502,7 +504,7 @@ func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSo
 		Workers:          1,
 		ZernikeMaxOrder:  0,
 		BestFocus:        &focusCfg,
-		PupilModel:       pupilModel,
+		Pupil:            pupilModel,
 		RayDefinition:    rayDefinition,
 		// Field-tolerant: one degenerate field is dropped (and reported),
 		// not fatal. An error here therefore means every field failed.
@@ -552,7 +554,7 @@ func (o *Optimizer) spotBackFocusShift(cfg *config, surfaces []types.Surface, p 
 // caller falls back to the paraxial focus exactly as it does for a failed
 // wavefront solve. A field that cannot be sampled is otherwise dropped and
 // reported in the outcome's FieldsDropped (partial solve).
-func spotBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.PupilModelConfig) (backFocusOutcome, error) {
+func spotBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.ResolvedPupil) (backFocusOutcome, error) {
 	if bfs == nil || len(surfaces) < 2 {
 		return backFocusOutcome{}, nil
 	}
@@ -583,7 +585,7 @@ func spotBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveCo
 		ReferenceSurface: refSurf,
 		NumRays:          numRays,
 		Workers:          1,
-		PupilModel:       pupilModel,
+		Pupil:            pupilModel,
 		RayDefinition:    rayDefinition,
 	})
 	if err != nil {
@@ -612,7 +614,7 @@ func (o *Optimizer) whiteBackFocusShift(cfg *config, surfaces []types.Surface, p
 func whiteBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int,
 	refWavelength float64, fieldDefs []types.FieldDef, wavelengths []types.WavelengthItem,
 	spectrum *types.SpectralConfig, gc *glass.Catalog, rayDefinition string,
-	pupilModel *types.PupilModelConfig, optimize bool) (backFocusOutcome, error) {
+	pupilModel *types.ResolvedPupil, optimize bool) (backFocusOutcome, error) {
 	if bfs == nil || len(surfaces) < 2 {
 		return backFocusOutcome{}, nil
 	}
@@ -650,7 +652,7 @@ func whiteBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveC
 			ReferenceSurface:  refSurf,
 			NumRays:           numRays,
 			Workers:           1,
-			PupilModel:        pupilModel,
+			Pupil:             pupilModel,
 			RayDefinition:     rayDefinition,
 			WavelengthWeights: wavWeights,
 		})
@@ -747,7 +749,7 @@ func backFocusFieldsFor(fieldDefs []types.FieldDef, weightType string) []types.F
 // the image plane.
 // fields are the config's field definitions in order, wavelengths its
 // wavelength list, and stopSurface/refWavelength as in the optimizer.
-// pupilModel is the document's virtual entrance pupil (nil when unused); it is
+// pupilModel is the document's entrance pupil (nil when unused); it is
 // forwarded to the wavefront analysis so the solve samples the same bundle the
 // merit grid and the psf/wavefront commands do.
 //
@@ -756,7 +758,7 @@ func backFocusFieldsFor(fieldDefs []types.FieldDef, weightType string) []types.F
 // wavefront / spot analysis failed — a failure is reported through Warnf
 // instead of being silently swallowed, because the caller then ships the
 // unshifted image plane it was given.
-func ApplyBackFocusSolve(surfaces []types.Surface, cfg *types.BackFocusSolveConfig, bfType string, stopSurface int, refWavelength float64, fields []types.FieldItem, wavelengths []types.WavelengthItem, gc *glass.Catalog, rayDefinition string, pupilModel *types.PupilModelConfig) bool {
+func ApplyBackFocusSolve(surfaces []types.Surface, cfg *types.BackFocusSolveConfig, bfType string, stopSurface int, refWavelength float64, fields []types.FieldItem, wavelengths []types.WavelengthItem, gc *glass.Catalog, rayDefinition string, pupilModel *types.ResolvedPupil) bool {
 	if cfg == nil || !cfg.Enabled {
 		return false
 	}

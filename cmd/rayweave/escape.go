@@ -328,7 +328,7 @@ func meritTermKey(t types.MeritTerm) string {
 
 // singleEscapeConfig builds the optimizer configuration for the single-config
 // escape path. It is a function rather than an inline literal so tests can
-// construct the exact config the run uses: PupilModel in particular must be
+// construct the exact config the run uses: Pupil in particular must be
 // forwarded (pupilModelForConfig) or FinalPupilModels returns an empty map and
 // the feasibility validation silently falls back to the static input pupil,
 // rejecting nearly every minimum as insufficient_field_throughput.
@@ -353,7 +353,7 @@ func singleEscapeConfig(input types.Input, surfaces []types.Surface, variables [
 
 	stopSurface := 0
 	if input.Chief != nil {
-		stopSurface = input.Chief.StopSurface
+		stopSurface = preparedStopSurface(&input)
 	}
 
 	workers := input.Optimization.JacobianWorkers
@@ -376,7 +376,8 @@ func singleEscapeConfig(input types.Input, surfaces []types.Surface, variables [
 		StopSurface:             stopSurface,
 		RefSurface:              chiefRefSurface(input),
 		PupilZ:                  computePupilZ(input, surfaces, gc),
-		PupilModel:              pupilModelForConfig(input),
+		Pupil:                   ensurePreparedPupil(&input, &input.Configs[0], gc),
+		Aperture:                input.Configs[0].EffectiveAperture(input.Chief),
 		RayDefinition:           chiefRayDefinition(input),
 		MaxIter:                 input.Optimization.MaxIter,
 		Tol:                     input.Optimization.Tol,
@@ -439,8 +440,8 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 		validationNumRays = settings.config.ValidationNumRays
 	}
 	wl := effectiveReferenceWavelength(input.Chief)
-	pupilModel := input.Chief.PupilModel
-	stopSurface := input.Chief.StopSurface
+	pupilModel := ensurePreparedPupil(&input, &input.Configs[0], gc)
+	stopSurface := preparedStopSurface(&input)
 	rayDefinition := chiefRayDefinition(input)
 	throughputThreshold := 0.3
 	if settings.config.MinThroughputRatio > 0 {
@@ -469,7 +470,7 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 		// decide when it can report them (see checkThroughput).
 		if st, reason := checkThroughput(inner, x, validationNumRays, throughputThreshold, func() (escape.MinStatus, escape.InvalidReason) {
 			// Fallback for a model without the hook: trace pupil grids for each
-			// field and count valid rays. The virtual entrance pupil must use the
+			// field and count valid rays. The entrance pupil must use the
 			// optimised axial_position/diameter (not the static input model),
 			// otherwise the grid is centred on the initial pupil and most rays
 			// miss the aperture.
@@ -694,9 +695,9 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	// or evaluation failure by tracing the pupil grid for every field and
 	// checking that the fraction of valid rays exceeds the threshold (default
 	// 0.3, matching the field_alive merit term default, overridable via
-	// optimization.escape.min_throughput_ratio). The virtual entrance pupil
+	// optimization.escape.min_throughput_ratio). The entrance pupil
 	// model (if configured) is forwarded to the chief ray tracer with the
-	// optimised pupil_model_* values applied (effectivePupilModel), so the
+	// optimised entrance_pupil_* values applied (effectivePupilModel), so the
 	// validation grid matches the one the DLS merit traced.
 	var validateFn func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason)
 	if input.Chief != nil && len(input.Chief.Fields) > 0 {
@@ -722,7 +723,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		onRecord:        onRecord,
 		saver:           saver,
 		keepInfeasible:  keepInfeasible,
-		streamChief:     hasPupilModelVariables(variables),
+		streamChief:     hasEntrancePupilVariables(variables),
 		buildMinimum:    buildMinimum,
 		buildInfeasible: buildInfeasible,
 		applyBest: func(input *types.Input, res escape.Result) {
@@ -943,7 +944,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 		onRecord:        onRecord,
 		saver:           saver,
 		keepInfeasible:  keepInfeasible,
-		streamChief:     hasPupilModelVariablesMulti(input.Optimization),
+		streamChief:     hasEntrancePupilVariablesMulti(input.Optimization),
 		buildMinimum:    buildMinimum,
 		buildInfeasible: buildInfeasible,
 		applyBest: func(input *types.Input, res escape.Result) {
@@ -1052,22 +1053,22 @@ func checkThroughput(inner any, x []float64, validationNumRays int, threshold fl
 	return escape.MinStatusFeasibleLocalMinimum, escape.ReasonNone
 }
 
-// effectivePupilModel returns the virtual entrance pupil model that the
+// effectivePupilModel returns the entrance pupil model that the
 // optimizer applied to the point x: a copy of fallback carrying the optimised
-// pupil_model_* variable values (axial_position, diameter). The escape
+// entrance_pupil_* variable values (axial_position, diameter). The escape
 // feasibility grid must use this rather than the static input model — when the
-// virtual pupil is itself an optimisation variable, tracing the grid at the
+// entrance pupil is itself an optimisation variable, tracing the grid at the
 // initial pupil makes most rays miss the aperture and spuriously rejects every
 // minimum as insufficient_field_throughput. configID is the optimizer's config
 // key ("config1" in the single-config path, the config ID in the multi path).
 // It falls back to the static model when the optimizer does not expose the
-// applied pupils or the config has no virtual pupil.
-func effectivePupilModel(inner any, x []float64, configID string, fallback *types.PupilModelConfig) *types.PupilModelConfig {
+// applied pupils or the config has no entrance pupil.
+func effectivePupilModel(inner any, x []float64, configID string, fallback *types.ResolvedPupil) *types.ResolvedPupil {
 	if fallback == nil || inner == nil {
 		return fallback
 	}
 	pm, ok := inner.(interface {
-		FinalPupilModels([]float64) map[string]types.PupilModelConfig
+		FinalPupilModels([]float64) map[string]types.ResolvedPupil
 	})
 	if !ok {
 		return fallback

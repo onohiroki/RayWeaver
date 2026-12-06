@@ -2,10 +2,10 @@
 
 The `vignette` subcommand iteratively settles per-field vignetting and the
 clear diameters of `auto_aperture: true` surfaces using the **prescribed pupil**
-(an explicit stop, or a virtual entrance pupil). A stop-free document is
-prepared as a derived virtual entrance pupil before the pass: the estimator
-locates the aperture plane and images it through the front group, so sizing is
-no longer self-referential. Fixed (`auto_aperture: false`) surfaces act as hard
+(the stop's paraxial image, a declared entrance-pupil plane, or the derived
+pupil). A stop-free document is prepared as a derived entrance pupil before the
+pass: the estimator locates the aperture plane and images it through the front
+group, so sizing is no longer self-referential. Fixed (`auto_aperture: false`) surfaces act as hard
 limiters and are never re-sized.
 
 ```
@@ -57,10 +57,10 @@ The system must carry a `chief` section providing the fields (`fields` or
 `field_angles`) plus the grid parameters (`num_rays`, `grid_type`,
 `reference_surface`). `--config ID` (or, without it, `configs[0]`) supplies its
 own `fields` first, exactly as `chief` does, so a zoom position is analysed with
-its own field list. When `chief.stop_surface` is set, the pupil is its paraxial
-entrance image, shared by every field. A stop-free document is prepared as a
-derived virtual entrance pupil (the aperture plane imaged through the front
-group); **there is no implicit aperture stop**.
+its own field list. When the pupil is an `aperture_stop`, it is the stop's
+paraxial image, shared by every field. A stop-free document is prepared as a
+derived entrance pupil (the aperture plane imaged through the front group);
+**there is no implicit aperture stop**.
 
 ```yaml
 chief:
@@ -83,7 +83,7 @@ configs:
   at `D` and the beam beyond it is vignetted (the deliberate mechanical-envelope
   case). A capped surface is reported like any other diameter change.
 - `auto_aperture: false` surfaces are fixed limiters; rays exceeding their
-  clear aperture are vignetted. `chief.stop_surface` is never an
+  clear aperture are vignetted. The `aperture_stop` surface is never an
   `auto_aperture` surface and is also excluded from re-sizing (a physical stop
   aperture is a design input).
 - `min_glass_path` is applied to every glass element's entry surface that does
@@ -202,8 +202,8 @@ See `samples/vignette-demo.bash` (double-Gauss, physical stop 7) and
   settling tool. Both use `chief.BeamEnvelope` for the sizing measurement, so
   the diameters they settle agree.
 - The stop (`role: "stop"`) is inert metadata; the pupil is defined by
-  `chief.stop_surface` (or the prepared virtual entrance pupil), and the clear
-  apertures by the surfaces' `auto_aperture` flags.
+  `chief.pupil` (or the derived entrance pupil), and the clear apertures by the
+  surfaces' `auto_aperture` flags.
 - The entrance-pupil preparation and the interplay of the pupil with fixed
   surfaces / glass-path checks are described in
   [chief-rays-and-spot.md](methods/chief-rays-and-spot.md).

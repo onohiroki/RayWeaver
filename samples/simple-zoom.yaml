@@ -288,7 +288,9 @@ optimization:
   constraints: []
 
 chief:
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   reference_surface: 7
   reference_wavelength: 0.00058756
   num_rays: 256

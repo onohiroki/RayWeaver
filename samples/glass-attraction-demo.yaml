@@ -52,7 +52,9 @@ glass_catalog:
 # glasses (no catalogue key) so the glass variables touch only their own
 # surfaces.
 chief:
-  stop_surface: 4
+  pupil:
+    mode: aperture_stop
+    stop_surface: 4
   pass_through:
     surface: 4
   fields:

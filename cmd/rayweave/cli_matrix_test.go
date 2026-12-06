@@ -145,7 +145,7 @@ var cliCases = []cliCase{
 	{name: "stop", stdinFile: "testdata/cli/stop-input.yaml",
 		steps: [][]string{{"stop"}},
 		probes: [][]string{
-			{"-r", "chief.stop_surface"},
+			{"-r", "chief.pupil.stop_surface"},
 			{"-r", "stop_insert_result.configs[0].stop_surface"},
 			{"-r", "stop_insert_result.configs[0].stop_diameter"},
 			{"-r", "stop_insert_result.configs[0].entrance_pupil_z"},
@@ -154,7 +154,7 @@ var cliCases = []cliCase{
 			{"-r", "optimization.variables[0].name"},
 			{"--len", "configs[0].surfaces"},
 		}},
-	{name: "error-stop-no-pupil", stdin: "us2645157.yaml",
+	{name: "error-stop-already-stopped", stdin: "us2645157.yaml",
 		steps: [][]string{{"stop"}}},
 
 	{name: "asphere", stdin: "asphere-demo-init.yaml", steps: [][]string{{"asphere"}},

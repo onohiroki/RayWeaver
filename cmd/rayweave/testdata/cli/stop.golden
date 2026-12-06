@@ -1,11 +1,11 @@
 exit: 0
 stderr:
 === Stop materialized ===
-  virtual pupil: Z=6.0000 mm, diameter=10.0000 mm
+  entrance pupil: Z=6.0000 mm, diameter=10.0000 mm
   config cfg1: surface 5 at Z=7.2741 mm, diameter 9.2194 mm, magnification 1.08467 -> EP Z=6.0000 mm / EPD 10.0000 mm
   verification: max spot-RMS delta 0.0000 mm (0.00%)
-rayweave[stop]: Warning: removed 1 optimisation variable(s) targeting the virtual pupil: vp_z
-probe -r chief.stop_surface: 5
+rayweave[stop]: Warning: removed 1 optimisation variable(s) targeting the entrance pupil: vp_z
+probe -r chief.pupil.stop_surface: 5
 probe -r stop_insert_result.configs[0].stop_surface: 5
 probe -r stop_insert_result.configs[0].stop_diameter: 9.219422075821644
 probe -r stop_insert_result.configs[0].entrance_pupil_z: 6.000000052445195

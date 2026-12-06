@@ -53,7 +53,8 @@ type optimizeRun struct {
 // single-config fallback (optimize) or reject the document (global search).
 func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigInput {
 	var configs []optimize.ConfigInput
-	for _, cfg := range input.Configs {
+	for ci := range input.Configs {
+		cfg := &input.Configs[ci]
 		if !cfg.Active {
 			continue
 		}
@@ -120,17 +121,22 @@ func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigIn
 			constraints = cfg.Constraints
 		}
 
-		stopSurface := 0
-		if input.Chief != nil {
-			stopSurface = input.Chief.StopSurface
+		// Resolve this config's entrance pupil once: the optimiser re-resolves
+		// it each iteration, but the initial geometry and its stop must start
+		// from the same pupil chief and paraxial report.
+		pupilFields := fieldDefsFromItems(cfg.Fields)
+		if len(pupilFields) == 0 {
+			pupilFields = chiefFieldDefs(input)
 		}
+		pupil := prepareConfigPupil(&input, cfg, pupilFields, ref, gc)
+		surfaces = cfg.Surfaces
 
 		configs = append(configs, optimize.ConfigInput{
 			ID:                      cfg.ID,
 			Weight:                  cfg.Weight,
-			StopSurface:             stopSurface,
+			StopSurface:             pupil.StopSurface,
 			RefSurface:              chiefRefSurface(input),
-			PupilZ:                  computePupilZ(input, surfaces, gc),
+			PupilZ:                  pupil.AxialPosition,
 			ReferenceWavelength:     ref,
 			Surfaces:                surfaces,
 			Fields:                  fields,
@@ -140,7 +146,8 @@ func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigIn
 			MeritTerms:              meritTerms,
 			MeritModes:              meritModes,
 			Constraints:             constraints,
-			PupilModel:              pupilModelForConfig(input),
+			Pupil:                   &pupil,
+			Aperture:                cfg.EffectiveAperture(input.Chief),
 			Normalization:           input.Optimization.MeritNormalization,
 			RayDefinition:           chiefRayDefinition(input),
 			WavefrontReference:      input.Optimization.WavefrontReference,
@@ -282,7 +289,7 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 			Fields:              loadFields(input),
 			Spectrum:            input.Spectrum,
 			Constraints:         input.Optimization.Constraints,
-			PupilModel:          pupilModelForConfig(input),
+			Pupil:               pupilModelForConfig(input),
 			RayDefinition:       chiefRayDefinition(input),
 			WavefrontReference:  input.Optimization.WavefrontReference,
 		}}
@@ -302,7 +309,7 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 				continue
 			}
 			switch v.Target.Type {
-			case "surface", "pupil_model":
+			case "surface", "entrance_pupil":
 				localVars = append(localVars, types.LocalVariableDef{
 					Name:   v.Name,
 					Config: cfgID,
@@ -563,16 +570,22 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 	// optimised glasses.
 	configSurfaces, newGlasses := opt.FinalConfigs(finalX)
 
-	// Write the optimised virtual entrance pupil back into the chief section
-	// (no-op when no pupil model is in use).
+	// Write the optimised entrance pupil back into chief.pupil / chief.aperture.
+	// Only a variable the document actually declares is written: a resolved
+	// pupil that was never optimised must not turn a derived plane into an
+	// explicit position.
 	pupilModels := opt.FinalPupilModels(finalX)
 	if len(input.Configs) > 0 {
-		if pm, ok := pupilModels[input.Configs[0].ID]; ok {
-			if input.Chief == nil {
-				input.Chief = &types.ChiefInput{}
+		if pm, ok := pupilModels[input.Configs[0].ID]; ok && input.Optimization != nil {
+			if optimizationHasPupilPosition(input.Optimization) {
+				setEntrancePupilPosition(&input, pm.AxialPosition)
 			}
-			pmCopy := pm
-			input.Chief.PupilModel = &pmCopy
+			if optimizationHasPupilDiameter(input.Optimization) {
+				setEntrancePupilDiameter(&input, pm.Diameter)
+			}
+			if pmCopy := pm; input.Configs[0].Pupil != nil {
+				*input.Configs[0].Pupil = pmCopy
+			}
 		}
 	}
 
@@ -737,7 +750,7 @@ func warnApertureTargetConflicts(input types.Input) {
 	}
 	if input.Optimization != nil {
 		for _, v := range input.Optimization.Variables {
-			if v.Active && v.Target.Param == "diameter" {
+			if v.Active && v.Target.Type == "surface" && v.Target.Param == "diameter" {
 				diameterWarn(fmt.Sprintf("variable %q", v.Name), v.Target.Config, v.Target.ID)
 			}
 		}
@@ -752,7 +765,7 @@ func warnApertureTargetConflicts(input types.Input) {
 			}
 		}
 		for _, v := range input.Optimization.LocalVariables {
-			if v.Active && v.Target.Param == "diameter" {
+			if v.Active && v.Target.Type == "surface" && v.Target.Param == "diameter" {
 				diameterWarn(fmt.Sprintf("local variable %q", v.Name), v.Config, v.Target.ID)
 			}
 		}
@@ -1237,10 +1250,7 @@ func setUpCamCoupling(opt *optimize.Optimizer, input types.Input, gc *glass.Cata
 	if input.Cam.HoldImagePlane != nil {
 		hold = *input.Cam.HoldImagePlane
 	}
-	stop := 0
-	if input.Chief != nil {
-		stop = input.Chief.StopSurface
-	}
+	stop := preparedStopSurface(&input)
 	wavelength := types.DefaultWavelength
 	if input.Chief != nil && input.Chief.ReferenceWavelength > 0 {
 		wavelength = input.Chief.ReferenceWavelength

@@ -118,7 +118,7 @@ func TestWavefrontTermVirtualPupilDiameter(t *testing.T) {
 	const wl = 0.00058756
 	const epd = 6.0 // virtual entrance pupil diameter
 
-	pm := &types.PupilModelConfig{Mode: "virtual_entrance_pupil", AxialPosition: 0.0, Diameter: epd}
+	pm := &types.ResolvedPupil{Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 0.0, Diameter: epd}
 	ccfg := &config{id: "c", refSurface: 2, pupilModel: pm, fields: []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}}}
 	term := &meritTerm{kind: MeritWavefrontSphereRMS, fieldAngle: 0, fieldIndex: 0, wavelength: wl}
 

@@ -23,7 +23,9 @@ chief:
     - {angle: 0.0, direction: [0, 1]}
     - {image_height: 10.0, direction: [0, 1]}
   reference_surface: 2
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   num_rays: 16
 configs:
   - id: frontstop

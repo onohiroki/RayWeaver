@@ -460,7 +460,7 @@ func (o *Optimizer) fieldSizingAngle(cfg *config, i int, surfaces []types.Surfac
 
 // fieldExtents traces the per-surface max radial ray extent for one grid merit
 // term, centred on the per-field entrance pupil when one is resolved. When a
-// virtual entrance pupil is active (p.dia > 0), the override is forwarded so
+// entrance pupil is active (p.dia > 0), the override is forwarded so
 // the beam envelope matches the merit grid.
 //
 // Eight rays on the pupil edge (cardinal + diagonal) are enough for the sizing,

@@ -104,9 +104,10 @@ fields) are known. The analysed fields come from the `--config`-selected
 position, then `configs[0].fields`, then the top-level `chief.fields` /
 `chief.field_angles` — the same resolution order as `chief` and `vignette`
 (see [chief.md](chief.md)), so the fields always belong to the position whose
-surfaces are analysed. Without an explicit stop, each field's pupil is centred
-on the **derived virtual entrance pupil** (the estimated aperture plane imaged
-through the front group), the same convention as `chief`.
+surfaces are analysed. Without an `aperture_stop`, each field's pupil is the
+prepared entrance pupil (the declared plane, or the **derived** one — the
+estimated aperture plane imaged through the front group), the same convention
+as `chief`.
 
 ```yaml
 chief:

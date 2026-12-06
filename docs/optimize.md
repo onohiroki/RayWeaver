@@ -144,6 +144,35 @@ skipped by `power_solve`'s snapshot when both are declared, so the variable
 wins. Adaptive damping treats `power` like curvature (sensitivity power 1.20,
 multiplier 1.50).
 
+#### Entrance-pupil variables
+
+The entrance-pupil position and diameter are optimisation variables of their own
+(they are not surface parameters):
+
+```yaml
+  variables:
+    - name: ep_z
+      target: {type: entrance_pupil, param: axial_position}
+      min: -30
+      max: 0
+    - name: epd
+      target: {type: entrance_pupil, param: diameter}
+      min: 4
+      max: 20
+```
+
+`axial_position` requires `chief.pupil.mode: entrance_pupil_position` (a stop's
+position is its paraxial image, so a position variable on an `aperture_stop`
+document is rejected). `diameter` overrides the config's aperture
+specification: it becomes the delivered EPD, and with an `aperture_stop` the
+stop's clear diameter is re-solved. Multi-config documents use the same params
+in `local_variables` (or a `shared_variables` binding), and the optimised
+values are written back to `chief.pupil.axial_position` /
+`chief.aperture.entrance_pupil_diameter`.
+
+The former `type: pupil_model` / `pupil_model_*` spellings are rejected with a
+migration error.
+
 #### Glass (`nd` / `vd`) variables and catalogue write-back
 
 An `nd` or `vd` variable targets the surface's `material`
@@ -189,6 +218,15 @@ naming the surface and the configs it is absent from.
 
 Multi-config mode is auto-detected when `shared_variables`, `local_variables`,
 `variable_links`, or `configs[].merit` exist.
+
+A config may state its own brightness with `configs[].aperture` (the same
+one-of shape as `chief.aperture`: `entrance_pupil_diameter`, `f_number` or
+`numerical_aperture`). It overrides the document-wide specification for that
+position, so a zoom can hold F/# constant (each position states `f_number`)
+or hold the EPD constant (state `entrance_pupil_diameter`). With an
+`aperture_stop`, each config's stop clear diameter is solved from its own
+effective aperture; an `entrance_pupil_position` uses it as the diameter. The
+position itself stays document-wide (`configs[].pupil` is not implemented).
 
 ```yaml
 optimization:
@@ -710,9 +748,10 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   when the config has an explicit `stop_surface` — the pupil `chief` / `zoom`
   report for the design (the optimiser derives it directly now; it used to run a
   redundant chief pass to obtain the same plane); a **stop-free** config is
-  prepared as a derived virtual entrance pupil (the estimated aperture plane
-  imaged through the front group), and `virtual_entrance_pupil` mode uses the
-  model's `axial_position` / `diameter` directly.
+  prepared as a derived entrance pupil (the estimated aperture plane imaged
+  through the front group), and `entrance_pupil_position` uses the stated
+  `axial_position` / `chief.aperture` directly. An `entrance_pupil` position or
+  diameter variable overrides the declaration per evaluation.
   A config is skipped unless `chief.reference_surface`
   is set **and** it declares fields (`chief.fields` / `configs[].fields`).
 - **Image-height fields are frozen at the start geometry.** A field declared by

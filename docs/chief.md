@@ -20,21 +20,19 @@ rayweave chief [flags] < system.yaml
 | `--wavelength-set S` | per-wavelength stats set: `design` (config table), `spectral` (document `spectrum`) or `custom` |
 | `--wavelengths W1,...` | explicit per-wavelength stats list in mm (custom set; equal weights) |
 | `--pass-through N` | constrain the chief ray to pass through `(0,0,0)` (centre) of surface N; overrides the YAML `pass_through.surface` |
-| `--chief-ray MODE` | chief-ray definition `entrance_pupil_centre` \| `centroid` \| `vignetting_centre` (empty = `chief.chief_ray_definition`); written back into the output when given. A document with no prescribed pupil is prepared as a derived virtual entrance pupil, so every definition is honoured; an unknown name exits 1 |
+| `--chief-ray MODE` | chief-ray definition `entrance_pupil_centre` \| `centroid` \| `vignetting_centre` (empty = `chief.chief_ray_definition`); written back into the output when given. A document with no declared pupil is prepared as a derived entrance pupil, so every definition is honoured; an unknown name exits 1 |
 | `--marginal-rays` | extract marginal (max/min) rays from the grid points and append them for piping into trace/plot |
-| `--clear-aperture` | trace the chief pupil grid through every surface and **set** each `auto_aperture: true` surface's `diameter = 2 × max radial extent + 2 × margin`. The envelope is taken over the reference and every declared/evaluated wavelength (design table, `--wavelength-set`, or `chief.wavelengths`), so an off-design beam does not get clipped. Because it is an assignment, diameters both **grow and shrink** to the beam footprint. The footprint comes from `chief.BeamEnvelope`, traced with the auto-aperture checks skipped, so a stale/undersized input diameter never truncates the measurement; the extent is the **surface-local** radial height (the quantity the tracer clips on, not a global `max(\|X\|,\|Y\|)` bounding box, which under-reads an off-axis footprint by up to √2), and a ray that fails later in the system still contributes the surfaces it did reach (dropping the whole ray let one undersized aperture downstream starve the envelope of every surface before it). The **reference surface** (`chief.reference_surface`), the stop surface (when `chief.stop_surface` is set) and every `auto_aperture: false` surface are skipped — a document whose reference surface is the image plane therefore cannot be re-sized this way (use the optimizer's own sizing pass for that) |
+| `--clear-aperture` | trace the chief pupil grid through every surface and **set** each `auto_aperture: true` surface's `diameter = 2 × max radial extent + 2 × margin`. The envelope is taken over the reference and every declared/evaluated wavelength (design table, `--wavelength-set`, or `chief.wavelengths`), so an off-design beam does not get clipped. Because it is an assignment, diameters both **grow and shrink** to the beam footprint. The footprint comes from `chief.BeamEnvelope`, traced with the auto-aperture checks skipped, so a stale/undersized input diameter never truncates the measurement; the extent is the **surface-local** radial height (the quantity the tracer clips on, not a global `max(\|X\|,\|Y\|)` bounding box, which under-reads an off-axis footprint by up to √2), and a ray that fails later in the system still contributes the surfaces it did reach (dropping the whole ray let one undersized aperture downstream starve the envelope of every surface before it). The **reference surface** (`chief.reference_surface`), the stop surface (when `chief.pupil` is an `aperture_stop`) and every `auto_aperture: false` surface are skipped — a document whose reference surface is the image plane therefore cannot be re-sized this way (use the optimizer's own sizing pass for that) |
 | `--clear-aperture-margin-mm` | with `--clear-aperture`, extra clearance added to each side of the beam footprint (mm, default 0.2) |
 | `--clear-aperture-rays` | ray count for `--clear-aperture` beam tracing (0 = use `chief.num_rays`; use a dense grid for accurate footprints) |
 | `--preserve-rays` | with `--clear-aperture`, keep the existing `rays` section instead of replacing it with chief rays, and omit `chief_rays` from the output (aperture adjustment only) |
 | `--ray-fan` | compute ray fan (transverse aberration) for each field (YZ + XZ planes) |
 | `--fan-plane yz\|xz` | compute only the YZ (meridional) or XZ (sagittal) fan (implies `--ray-fan`) |
 | `--fan-rotation DEG` | compute fans in planes rotated by DEG around Z (0 = XZ, 90 = YZ; implies `--ray-fan`; repeatable or space-separated: `--fan-rotation 0 45 90`) |
-| `--epz Z` | shorthand for a virtual entrance pupil at axial position Z (mm); activates `virtual_entrance_pupil` mode |
-| `--epd D` | shorthand for `--pupil-model-diameter` (mm): virtual entrance pupil diameter |
-| `--fnum N` | F-number; sets the virtual entrance pupil diameter to the paraxial EFL / N (mutually exclusive with `--epd`; rejected with `--all-configs`, which has one EFL per position — use `--epd`) |
-| `--pupil-model-axial-position Z` | virtual entrance pupil Z (mm; activates virtual pupil mode) |
-| `--pupil-model-diameter D` | virtual entrance pupil diameter (mm) |
-| `--pupil-model-mode MODE` | pupil model mode (default `virtual_entrance_pupil`) |
+| `--epz Z` | entrance-pupil axial position Z (mm); switches `chief.pupil` to `entrance_pupil_position` (the stop designation is dropped; the surface and its clear diameter stay for clipping) |
+| `--epd D` | entrance-pupil diameter (mm): sets `chief.aperture`; an `aperture_stop`'s clear diameter is solved from it. Does not change the pupil mode |
+| `--fnum N` | F-number N; sets `chief.aperture.f_number` (EPD = `|paraxial EFL| / N`) |
+| `--pupil-model-*` | removed; use `chief.pupil` + `chief.aperture` (or `--epz` / `--epd` / `--fnum`) |
 | `--glass-dir DIR` | AGF glass catalog directory |
 
 `wavelength_set: spectral` samples the document `spectrum` (400–700 nm by
@@ -64,12 +62,22 @@ chief:
   pass_through:                # optional: constrain chief ray to pass
     surface: 3                 #   through a specific surface coordinate
     coordinate: [0, 0, 0]      #   (default [0, 0, 0] = surface centre)
-  pupil_model:                 # optional: virtual entrance pupil
-    mode: virtual_entrance_pupil
-    axial_position: 12.5       # pupil Z (mm); chief ray of every field passes
+  pupil:                       # optional: where the entrance pupil is
+    mode: aperture_stop        #   aperture_stop | entrance_pupil_position
+    stop_surface: 5            #   aperture_stop: the stop's paraxial image
+  # OR
+  pupil:
+    mode: entrance_pupil_position
+    axial_position: 12.5       #   pupil Z (mm); every field's chief ray passes
                                #   through (0,0,axial_position)
-    diameter: 12.5             # entrance pupil diameter (mm)
+  aperture:                    # optional: the brightness specification
+    entrance_pupil_diameter: 12.5   # exactly one of EPD, F-number, NA
 ```
+
+The entrance-pupil position and the brightness are separate settings: `pupil`
+says *where* the pupil is, `aperture` says *how large* it is. The mode is
+required when `pupil` is present, and exactly one unit may be set in
+`aperture`.
 
 `fields` may also be given as `field_angles: [0, 16, 24]`. Field direction is
 a unit vector in the pupil plane; the chief ray of each field lies in the plane
@@ -101,8 +109,9 @@ which this system cannot form (the closest reachable field delivers 2.741 mm at
 This covers `chief`, `zoom`, `psf`, `focus` and `wavefront`. Commands that
 *report* the field set instead of measuring it keep going and warn: `list
 fields` still shows the input/computed mismatch (see
-[docs/list.md](list.md)), and the paraxial pupil derivation — which only uses
-the first field — warns for `paraxial` / `list paraxial`. The search paths
+[docs/list.md](list.md)); `paraxial` uses the same prepared entrance pupil as
+`chief`, so it reports the same field set rather than a second guess. The
+search paths
 (`optimize`, `escape`, `pso`) cannot stop mid-run either: they warn once on
 stderr, keep the closest reachable angle and record every resolution in
 `optimization.field_resolution` (see [docs/optimize.md](optimize.md)). Either
@@ -123,17 +132,17 @@ over it.
 
 The default depends on whether the document **prescribes the pupil**:
 
-- **Explicit `stop_surface` or a virtual `pupil_model`** — the default is
-  `vignetting_centre`, so a field without a vignetting specification behaves
-  exactly like `entrance_pupil_centre` while a vignetted field's chief ray
-  follows the transmitted beam's centre.
-- **Neither (a stop-free document)** — the preparation pass estimates the
-  aperture plane and images it through the front group, producing a derived
-  virtual entrance pupil for the run. The default is still
-  `vignetting_centre`, and all three definitions are accepted. The derived
-  pupil is an in-memory preparation result, not a third pupil mode; declare
-  `chief.stop_surface` (or a virtual `pupil_model`) when the document should be
-  reproducible without the estimator.
+- **A declared `chief.pupil`** (`aperture_stop` or
+  `entrance_pupil_position`) — the default is `vignetting_centre`, so a field
+  without a vignetting specification behaves exactly like
+  `entrance_pupil_centre` while a vignetted field's chief ray follows the
+  transmitted beam's centre.
+- **No `chief.pupil` (a stop-free document)** — the preparation pass estimates
+  the aperture plane and images it through the front group, producing a derived
+  entrance pupil for the run. The default is still `vignetting_centre`, and all
+  three definitions are accepted. The derived pupil is an in-memory
+  preparation result, not a third pupil mode; declare `chief.pupil` when the
+  document should be reproducible without the estimator.
 
 The prescribed-pupil definitions aim the chief ray at the chosen pupil-plane
 point and trace it, so `image_height` is the image of the object-space chief ray
@@ -148,35 +157,47 @@ of the prescribed pupil rather than the centre of a (possibly vignetted) bundle.
 rayweave chief --chief-ray entrance_pupil_centre < lens.yaml | rayweave trace
 ```
 
-### Virtual entrance pupil
+### Entrance pupil: position and brightness
 
-With `chief.pupil_model.mode: virtual_entrance_pupil`, the pupil is a fixed
-virtual plane instead of a physical stop: every field's chief ray passes
-through `(0, 0, axial_position)` and the grid radius is `diameter / 2`. Use it
-to specify a beam by entrance-pupil position and diameter (or F-number) during
-initial exploration and escape optimisation.
+The entrance pupil is the stop's image through the front group, or a plane the
+document states outright. It has two independent properties:
 
-A document with neither a stop nor a pupil model is prepared by the same
-entrance-pupil calculation: the estimator finds the aperture plane (the unique
-fixed limiter, or the chief-ray crossing / low-angle probe), and the plane is
-imaged through the front group (`paraxial.EntrancePupil` /
-`EntrancePupilAtPlane`). The resulting `axial_position` and `diameter` are used
-as a derived virtual pupil for that run; the document is not rewritten. This is
-the retired dynamic-pupil path: the estimate is a preparation step, not a
-runtime mode.
+- **Position** — `chief.pupil`: mode `aperture_stop` (the paraxial image of
+  `stop_surface`) or mode `entrance_pupil_position` (the given
+  `axial_position`). The mode is required.
+- **Brightness** — `chief.aperture`: exactly one of `entrance_pupil_diameter`,
+  `f_number` (EPD = `|EFL| / N`) or `numerical_aperture`
+  (EPD = `2·|EFL|·NA`). These are the infinite-conjugate values
+  `paraxial_result` reports. An `aperture_stop` re-solves the stop's clear
+  diameter so the delivered EPD matches the stated brightness; the YAML's
+  stop diameter becomes the realised iris.
 
-The CLI shorthands are `--epz Z` (sets `axial_position` and activates virtual
-mode), `--epd D` (sets `diameter`), and `--fnum N` (sets `diameter = |EFL|/N`,
-with the EFL from a one-shot `paraxial` computation); `--epd` and `--fnum` are
-mutually exclusive, and virtual mode requires a positive diameter. The
-`paraxial` command honors the virtual pupil, so its entrance-pupil location,
-diameter and F-number reflect the fixed plane.
+A config may override the document's brightness with `configs[].aperture` (a
+zoom position may state its own F-number). The position stays document-wide.
 
-To turn the virtual pupil into a physical stop — solving the stop plane whose
-paraxial image is the requested entrance pupil and the clear diameter that keeps
-the EPD — run [`rayweave stop`](stop.md). `stop` removes `chief.pupil_model` and
-sets `chief.stop_surface`, so the design no longer depends on the virtual
-model.
+A document with no `chief.pupil` is prepared from the estimated aperture plane
+(`DeriveEntrancePupil`): the unique fixed limiter, or the chief-ray crossing
+imaged through the front group (`paraxial.EntrancePupilAtPlane`). A stated
+`chief.aperture` then only sets the diameter. The derived pupil is an in-memory
+preparation result, not a third pupil mode, and the document is not rewritten.
+This is the retired dynamic-pupil path: the estimate is a preparation step, not
+a runtime mode.
+
+`chief`, `paraxial`, `list paraxial`, `zoom`, the optimiser, the PSF and the
+constraints all read the same resolved pupil, so they cannot report different
+EPDs for one document.
+
+The CLI shorthands are `--epz Z` (switches to `entrance_pupil_position` and
+drops the stop designation), `--epd D` (sets `chief.aperture`), and `--fnum N`
+(sets `chief.aperture.f_number`). `--epd` and `--fnum` replace whichever unit
+`chief.aperture` stated; they do not change the pupil mode (an aperture stop
+keeps its stop and solves its clear diameter from the new brightness).
+
+To turn a given entrance-pupil plane into a physical stop — solving the stop
+plane whose paraxial image is the requested entrance pupil and the clear
+diameter that keeps the EPD — run [`rayweave stop`](stop.md). `stop` sets
+`chief.pupil` to `aperture_stop` and keeps `chief.aperture`, so the design no
+longer depends on the stated plane.
 
 Flags override the corresponding YAML values (`--wl` → `chief.reference_wavelength`,
 `--pass-through` → `pass_through.surface`); the effective values are written
@@ -189,9 +210,8 @@ Augmented YAML with a `chief_rays[]` section, one entry per field:
 - `field_angle`, `image_height` — the image point of the chief ray
 - `chief_ray` — the chief ray itself (single source of chief-ray geometry;
   `rayweave trace` reads it from here)
-- `entrance_pupil` — radius and centre: the paraxial entrance pupil of an
-  explicit stop, the prepared virtual entrance pupil, or an explicit virtual
-  pupil plane
+- `entrance_pupil` — radius and centre of the resolved pupil: the stop's
+  paraxial image, the derived preparation pupil, or the stated plane
 - `spot_stats` — `centroid`, `rms_x`/`rms_y`/`rms_r`, min/max extent,
   `traced_rays`/`missed_rays`. These are measured on the **delivered** pupil:
   the full-aperture grid when the beam is clear enough, else a reduced grid
@@ -224,8 +244,8 @@ Augmented YAML with a `chief_rays[]` section, one entry per field:
 - `lateral_color` — `reference`, `max_mm` and `rms_mm` of the chief-height
   spread relative to the reference wavelength
 - `pupil_probe` / `pupil_probe_z` — legacy diagnostic fields. The prepared
-  path uses the derived virtual pupil and leaves them at their zero values; a
-  stop or an explicit virtual pupil does not populate them either.
+  path uses the derived entrance pupil and leaves them at their zero values; an
+  `aperture_stop` or a declared plane does not populate them either.
 
 The top-level `rays` section carries only the extras needed for tracing
 (marginal rays with `--marginal-rays`) plus the polarization, so the chief-ray
@@ -261,7 +281,7 @@ configs:
   A later single-config command that selects another config should read
   `configs[<id>].chief_rays` (for example `trace --config tele` does).
 - `--fnum` is rejected with a multi-config run (each position has its own EFL);
-  `--epd` / `--epz` apply the same virtual pupil to every position.
+  `--epd` / `--epz` apply the same entrance pupil to every position.
 - With `--clear-aperture`, each position's `auto_aperture` surfaces are sized
   from that position's own beam, which is what a zoom needs.
 

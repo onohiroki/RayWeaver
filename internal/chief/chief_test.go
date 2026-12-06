@@ -1129,7 +1129,7 @@ func TestImageHeightFollowsDefinition(t *testing.T) {
 // names are rejected, and the library falls back to the prescribed-pupil
 // default for a stop-free document (the preparation pass supplies it).
 func TestValidateRayDefinition(t *testing.T) {
-	virtual := &types.PupilModelConfig{Mode: "virtual_entrance_pupil", Diameter: 10}
+	virtual := &types.ResolvedPupil{Mode: "virtual_entrance_pupil", Diameter: 10}
 	all := []string{"", RayDefinitionCentroid, RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre}
 	for _, def := range all {
 		if err := ValidateRayDefinition(2, nil, def); err != nil {
@@ -1313,9 +1313,9 @@ func TestStopFreeDerivationMatchesExplicitStop(t *testing.T) {
 		}
 	}
 
-	model, ok := DeriveVirtualPupil(types.System{Surfaces: surfaces}, fields, 4, 64, gc, wl)
+	model, ok := DeriveEntrancePupil(types.System{Surfaces: surfaces}, fields, 4, 64, gc, wl)
 	if !ok {
-		t.Fatal("DeriveVirtualPupil returned ok=false")
+		t.Fatal("DeriveEntrancePupil returned ok=false")
 	}
 	loc, rad, ok := paraxial.EntrancePupil(surfaces, 3, wl, gc)
 	if !ok {

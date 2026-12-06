@@ -16,6 +16,7 @@ func WriteOslo(input *types.Input, configIdx int, gc *glass.Catalog, warn Warn) 
 	if configIdx < 0 || configIdx >= len(input.Configs) {
 		return nil, fmt.Errorf("config index %d out of range", configIdx)
 	}
+	input = withMaterializedStop(input, []int{configIdx}, gc, warn)
 	cfg := &input.Configs[configIdx]
 	base := cfg.Surfaces
 	if len(base) == 0 {

@@ -24,7 +24,7 @@ surface.Precompute
 resolve candidate surfaces (default: every non-mirror surface)
         │
         ▼
-compute entrance-pupil Z (stop image, or prepared virtual pupil, or fixed-aperture fallback)
+compute entrance-pupil Z (stop image, declared plane, or derived pupil)
         │
         ▼
 GenerateFootprints ── polar pupil grid per (field, wavelength) → per-surface ray hits
@@ -62,11 +62,11 @@ For every (field, wavelength) the analysis traces a **polar pupil grid** with
 `pupil_samples_radial` radial samples (default 21). Each grid is centred on the
 field's **entrance pupil**:
 
-- With an explicit stop (`chief.stop_surface`) every grid is centred on the
-  stop surface's physical Z.
-- Without a stop the grid is centred on the **prepared virtual entrance
-  pupil**: the estimator locates the aperture plane (the tightest fixed limiter,
-  or the in-lens chief-ray crossing) and images it through the front group.
+- With an `aperture_stop` (`chief.pupil.stop_surface`) every grid is centred
+  on the stop's paraxial entrance-pupil image.
+- Without one the grid is centred on the **prepared entrance pupil**: the
+  estimator locates the aperture plane (the tightest fixed limiter, or the
+  in-lens chief-ray crossing) and images it through the front group.
   When the crossing is ill-conditioned (e.g. a heavily degraded starting system
   whose chief rays do not cross in-lens), the analysis falls back to the
   position of the tightest fixed aperture (`surface.FixedMinApertureRadiusZ`),

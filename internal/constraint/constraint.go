@@ -14,7 +14,7 @@ import (
 
 // Evaluate evaluates one constraint operand against the current system.
 // epd is the prescribed entrance-pupil diameter the caller already resolved
-// (the virtual entrance pupil's diameter, or 0 to fall back to the paraxial
+// (the prepared entrance-pupil diameter, or 0 to fall back to the paraxial
 // entrance pupil). It only feeds the edge_thickness measure, which needs to
 // know where the beam actually reaches the element.
 func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle float64, gc *glass.Catalog, numRays int, apertureMargin float64, stopSurface int, pupilZ float64, epd float64) float64 {
@@ -38,6 +38,16 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 	case types.MeasureSurfaceRange:
 		return evaluateSurfaceRange(surfaces, op.Surface, op.BackSurface)
 	case types.MeasureEntrancePupilDiameter:
+		// A physical stop is authoritative: the constraint must see the EPD the
+		// current geometry delivers, not the grid's frozen copy (otherwise it
+		// cannot drive the stop's clear diameter). A pupil with no stop reads
+		// the prepared diameter.
+		if stopSurface > 0 {
+			return evaluateEntrancePupilDiameter(surfaces, gc, stopSurface)
+		}
+		if epd > 0 {
+			return epd
+		}
 		return evaluateEntrancePupilDiameter(surfaces, gc, stopSurface)
 	case types.MeasureDiameter:
 		return evaluateDiameter(surfaces, op.Surface)
@@ -50,7 +60,7 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 		}
 		return evaluateEdgeThickness(surfaces, op.Surface, backID, gc, stopSurface, epd)
 	case types.MeasureFNumber:
-		return evaluateFNumber(surfaces, op.Wavelength, gc, stopSurface)
+		return evaluateFNumber(surfaces, op.Wavelength, gc, stopSurface, epd)
 	case types.MeasureBeamClearance:
 		return evaluateBeamClearance(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd)
 	case types.MeasureVignettingFactor:
@@ -244,7 +254,7 @@ func evaluateDiameter(surfaces []types.Surface, id int) float64 {
 
 // evaluateBeamClearance measures the beam envelope of the field's prescribed
 // pupil: the stop's paraxial entrance pupil (or the prescribed EPD when the
-// document carries a virtual pupil), so the constraint sees the same beam
+// document declares an aperture), so the constraint sees the same beam
 // `chief --clear-aperture` reports. Passing no stop fell back to the
 // stop-free beam-aware cap, i.e. a different pupil from every other grid.
 func evaluateBeamClearance(surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle, wavelength float64, gc *glass.Catalog, surfaceID int, numRays int, apertureMargin, epd float64) float64 {
@@ -379,13 +389,21 @@ func prescribedPupilRadius(surfaces []types.Surface, gc *glass.Catalog, stopSurf
 	return 0
 }
 
-func evaluateFNumber(surfaces []types.Surface, wavelength float64, gc *glass.Catalog, stopSurface int) float64 {
+func evaluateFNumber(surfaces []types.Surface, wavelength float64, gc *glass.Catalog, stopSurface int, preparedEPD float64) float64 {
 	if wavelength <= 0 {
 		wavelength = types.DefaultWavelength
 	}
 	sys := types.System{Surfaces: surfaces, StopSurface: stopSurface}
 	res := paraxial.Compute(sys, wavelength, gc, 0, nil)
-	if res.InfConjImageSpaceFNumber > 0 {
+	// A physical stop is authoritative (the geometry's current F/#); a
+	// stop-free document uses the prepared diameter, then the beam estimate.
+	if stopSurface > 0 && res.InfConjImageSpaceFNumber != 0 {
+		return res.InfConjImageSpaceFNumber
+	}
+	if preparedEPD > 0 && math.Abs(res.FocalLength) > 1e-15 {
+		return res.FocalLength / preparedEPD
+	}
+	if res.InfConjImageSpaceFNumber != 0 {
 		return res.InfConjImageSpaceFNumber
 	}
 	// No explicit stop: the beam is limited by the smallest fixed surface.

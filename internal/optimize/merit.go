@@ -250,7 +250,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 	fd := meritFieldDef(cfg, term, angle)
 	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
 
-	// Pupil Z for the term's own field: the per-call virtual-pupil position
+	// Pupil Z for the term's own field: the per-call entrance-pupil position
 	// when active, else the frozen per-field entrance pupil. Stop-free
 	// (dynamic-pupil) systems keep a PER-FIELD entrance pupil, so the
 	// config-level pupilZ (field 0's aperture) is wrong for off-axis terms: a
@@ -506,7 +506,7 @@ func (o *Optimizer) computeDiffractionMTF(cfg *config, term *meritTerm, surfaces
 		Polarizations:    sampling.polarizations,
 		ApertureMargin:   o.apertureMargin,
 		EPDOverride:      p.dia,
-		PupilModel:       cfg.pupilModel,
+		Pupil:            cfg.pupilModel,
 		RayDefinition:    cfg.rayDefinition,
 		Workers:          o.gridWorkers(),
 	}
@@ -600,11 +600,11 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 	radius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface,
 		effectiveReferenceWavelength(cfg.referenceWavelength), gc, o.apertureMargin, p.dia)
 	if radius > 0 {
-		pm := types.PupilModelConfig{}
+		pm := types.ResolvedPupil{}
 		if cfg.pupilModel != nil {
 			pm = *cfg.pupilModel
 		}
-		pm.Mode = "virtual_entrance_pupil"
+		pm.Mode = types.PupilModeEntrancePupilPosition
 		pm.AxialPosition = pupilZ
 		pm.Diameter = 2 * radius
 		pupilModel = &pm
@@ -616,7 +616,7 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 		MaxGrid:           sampling.maxGrid,
 		Polarizations:     sampling.polarizations,
 		WavelengthWeights: weights,
-		PupilModel:        pupilModel,
+		Pupil:             pupilModel,
 		RayDefinition:     cfg.rayDefinition,
 		Workers:           o.gridWorkers(),
 	}
@@ -740,7 +740,7 @@ func evaluateKindValue(kind string, term *meritTerm, surfaces []types.Surface, g
 // returns nil when no pupil has been resolved — no chief section / reference
 // surface, or the chief pass did not yield one — so the caller keeps the
 // historical axis launch instead of inventing a pupil. Presence is carried by
-// the pointer, never by the value: Z=0 mm is a valid virtual entrance pupil
+// the pointer, never by the value: Z=0 mm is a valid entrance pupil
 // and must be honoured.
 func resolvedPupilZ(cfg *config) *float64 {
 	if cfg == nil || !cfg.pupilResolved {
@@ -1058,7 +1058,7 @@ func evaluateSeidel(fieldAngle, wavelength float64, surfaces []types.Surface, gc
 // pupilZ, when non-nil, is the config's entrance-pupil Z and the ray is
 // launched through the pupil centre (the wavefront-plane launch the merit grid
 // uses). It is a pointer, not a float, because 0 mm is a legitimate pupil
-// position: a virtual entrance pupil at Z=0 must still aim the chief ray
+// position: a entrance pupil at Z=0 must still aim the chief ray
 // through the pupil centre, and only the nil case (no pupil resolved) may fall
 // back to the historical axis launch. Without the centre launch the ray starts
 // on the optical axis at zStart, which for any non-zero field angle arrives at

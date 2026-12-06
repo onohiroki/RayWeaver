@@ -106,7 +106,7 @@ func surfaceThickness(surfaces []types.Surface, id int) (float64, bool) {
 // despite being the run's best throughput-class basin. Three fixes must all be
 // present for it to pass min_throughput_ratio:
 //
-//  1. PupilModel forwarded into the optimizer config, so FinalPupilModels is
+//  1. Pupil forwarded into the optimizer config, so FinalPupilModels is
 //     populated and the grid is centred on the optimised virtual entrance
 //     pupil instead of falling back to the static input model;
 //  2. FinalApertures diameters overlaid, so the tool-sized auto apertures do
@@ -143,7 +143,7 @@ func TestEscapeValidationOnSavedMinimum(t *testing.T) {
 
 	// Mirror runEscapeSingle and its worker factory exactly.
 	cfg := singleEscapeConfig(input, surfaces, variables, meritTerms, gc, gctx, validationNopLogger{})
-	if cfg.PupilModel == nil {
+	if cfg.Pupil == nil {
 		t.Fatal("singleEscapeConfig dropped the virtual entrance pupil model: " +
 			"FinalPupilModels would be empty and validation would fall back to the stale static pupil")
 	}
@@ -168,18 +168,28 @@ func TestEscapeValidationOnSavedMinimum(t *testing.T) {
 		return nil
 	})
 
-	// Fix 1: the optimised virtual pupil, as a distinct copy from the static
-	// model (the fallback returns the input pointer itself).
-	pm := effectivePupilModel(opt, x, "config1", input.Chief.PupilModel)
-	if pm == input.Chief.PupilModel {
+	// Fix 1: the optimised entrance pupil, as a distinct copy from the static
+	// declaration (the fallback returns the input pointer itself).
+	staticPupil := &types.ResolvedPupil{}
+	if input.Chief.Pupil != nil {
+		staticPupil.Mode = input.Chief.Pupil.Mode
+		if input.Chief.Pupil.AxialPosition != nil {
+			staticPupil.AxialPosition = *input.Chief.Pupil.AxialPosition
+		}
+	}
+	if input.Chief.Aperture != nil {
+		staticPupil.Diameter = input.Chief.Aperture.EntrancePupilDiameter
+	}
+	pm := effectivePupilModel(opt, x, "config1", staticPupil)
+	if pm == staticPupil {
 		t.Fatal("effectivePupilModel fell back to the static input pupil (FinalPupilModels empty?)")
 	}
-	t.Logf("virtual pupil: axial_position=%.4f diameter=%.4f", pm.AxialPosition, pm.Diameter)
-	if math.Abs(pm.AxialPosition-input.Chief.PupilModel.AxialPosition) > 1e-9 ||
-		math.Abs(pm.Diameter-input.Chief.PupilModel.Diameter) > 1e-9 {
-		t.Errorf("optimised pupil (z=%v d=%v) does not match the pupil_model_* variables (z=%v d=%v)",
+	t.Logf("entrance pupil: axial_position=%.4f diameter=%.4f", pm.AxialPosition, pm.Diameter)
+	if math.Abs(pm.AxialPosition-staticPupil.AxialPosition) > 1e-9 ||
+		math.Abs(pm.Diameter-staticPupil.Diameter) > 1e-9 {
+		t.Errorf("optimised pupil (z=%v d=%v) does not match the entrance_pupil variables (z=%v d=%v)",
 			pm.AxialPosition, pm.Diameter,
-			input.Chief.PupilModel.AxialPosition, input.Chief.PupilModel.Diameter)
+			staticPupil.AxialPosition, staticPupil.Diameter)
 	}
 
 	// Fix 2: tool-sized auto apertures. The stored diameters max out at 36;
@@ -241,10 +251,7 @@ func TestEscapeValidationOnSavedMinimum(t *testing.T) {
 		}
 	}
 	wl := effectiveReferenceWavelength(input.Chief)
-	stopSurface := 0
-	if input.Chief.StopSurface != 0 {
-		stopSurface = input.Chief.StopSurface
-	}
+	stopSurface := declaredStopSurface(&input)
 	t.Logf("validation grid: %d rays/field, threshold %.2f, ref surface %d",
 		validationNumRays, threshold, refSurf)
 

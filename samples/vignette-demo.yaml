@@ -14,7 +14,7 @@
 # Surface 7 (fixed aperture D=17.5, the f/2.8 stop) and surface 14 (image
 # plane) are fixed (auto_aperture: false) and never re-sized.
 #
-# chief.stop_surface: 7 is set: the physical stop defines the pupil; the
+# chief.pupil.stop_surface: 7 is set: the physical stop defines the pupil; the
 # entrance/exit pupils are its paraxial image.
 #
 # The `rays` section carries hand-written marginal rays so the initial diagram
@@ -42,7 +42,7 @@ metadata:
     surviving-beam envelope (2x extent + margin), settles per-field vignetting,
     and applies the min_glass_path (>= 0.5 mm) edge-thickness constraint.
     Surface 7 (fixed stop D=17.5) and the image plane are fixed.
-    chief.stop_surface: 7; the pupil is the stop's paraxial entrance image.
+    chief.pupil.stop_surface: 7; the pupil is the stop's paraxial entrance image.
     The `rays` section carries hand-written marginal rays (12.5 mm
     bundles) so the initial diagram draws every field at the same width. Input
     of vignette-demo.bash.
@@ -52,7 +52,9 @@ metadata:
 #         - {type: model, name: SF12, nd: 1.64831, vd: 33.84}
 
 chief:
-    stop_surface: 7
+    pupil:
+      mode: aperture_stop
+      stop_surface: 7
     fields:
         - {angle: 0, direction: [0, 1]}
         - {angle: 10, direction: [0, 1]}

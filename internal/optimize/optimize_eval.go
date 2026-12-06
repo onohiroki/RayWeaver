@@ -610,7 +610,7 @@ func (o *Optimizer) spotFitFor(cfg *config, term *meritTerm, surfaces []types.Su
 // R and NA' come from the same paraxial marginal ray: paraxial.Compute defines
 // ImageSpaceNA as EntrancePupilDiameter/(2*|EFL|), so B evaluates to |EFL|;
 // the ratio form is kept because it stays correct should the NA ever become
-// the true finite-conjugate marginal angle. A virtual entrance pupil is
+// the true finite-conjugate marginal angle. A entrance pupil is
 // resolved exactly like airyRadiusMM does (EPD = diameter, NA = EPD/(2*EFL)),
 // so the scale follows the pupil the grid is actually launched from. The
 // focal length is the last resort; 0 means no scale is available and the term
@@ -639,7 +639,7 @@ func (o *Optimizer) spotFocusScale(cfg *config, surfaces []types.Surface, gc *gl
 	}
 	epd := pr.EntrancePupilDiameter
 	efl := math.Abs(pr.FocalLength)
-	if cfg.pupilModel != nil && cfg.pupilModel.Mode == "virtual_entrance_pupil" && cfg.pupilModel.Diameter > 0 {
+	if cfg.pupilModel != nil && cfg.pupilModel.Diameter > 0 {
 		epd = cfg.pupilModel.Diameter
 		if efl > 1e-9 {
 			na = epd / (2 * efl)

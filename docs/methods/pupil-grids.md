@@ -63,10 +63,9 @@ and left the `+x` rim unsampled (measured on a 3.448 mm pupil: x ∈ [−2.95,
 ray count changed (`zoom` vignetting read 0 → 0.91 → 0.99 as the same field was
 sampled with 32/64/128 rays).
 
-The `pupilZ` supplied to `GridCentre` is the entrance-pupil Z: the physical
-stop's paraxial image, or — when `chief.pupil_model.mode` is
-`virtual_entrance_pupil` (including the virtual pupil prepared for a stop-free
-document) — the fixed `axial_position` (with `ApertureRadius = diameter / 2`).
+The `pupilZ` supplied to `GridCentre` is the resolved entrance-pupil Z: the
+stop's paraxial image, `chief.pupil.axial_position`, or the derived pupil
+prepared for a stop-free document (with `ApertureRadius = diameter / 2`).
 The estimator inside `chief.DetermineChiefRaysGrid` runs only during
 preparation; `chief`, `paraxial`, `psf` and `wavefront` all see the same fixed
 plane.

@@ -273,6 +273,11 @@ func Compute(
 	chiefRays []types.ChiefRayResult,
 ) types.ParaxialResult {
 	surfaces := system.Surfaces
+	if len(surfaces) == 0 {
+		// A document without surfaces has no first order; return the zero
+		// result rather than indexing an empty trace.
+		return types.ParaxialResult{}
+	}
 	nIndex := resolveIndices(surfaces, wavelength, gc)
 
 	nObj := 1.0
@@ -360,43 +365,48 @@ func Compute(
 	}
 
 	// --- Entrance pupil ---
-	// With an explicit stop, the diameter comes from a paraxial trace through
-	// the stop aperture. Without a stop (dynamic-pupil systems), prefer the
-	// chief-ray entrance pupil when available; otherwise use the beam-aware
-	// fixed-aperture projection to estimate the entrance-pupil diameter
-	// internally.
-	var chiefPupil *types.Pupil
-	for _, cr := range chiefRays {
-		if cr.EntrancePupil != nil && cr.EntrancePupil.Radius > 0 {
-			r.EntrancePupilLocation = cr.EntrancePupil.Center.Z
-			chiefPupil = cr.EntrancePupil
-			break
-		}
-	}
-
-	if stopIdx >= 0 {
-		stopR := surfaces[stopIdx].Diameter / 2.0
-		if stopR > 0 {
-			pupilRay := tracePupilBackward(surfaces, nIndex, stopIdx, 0, 1.0)
-			if math.Abs(pupilRay.U) > 1e-15 {
-				if chiefPupil == nil {
-					r.EntrancePupilLocation = -pupilRay.Y / pupilRay.U
-				}
-				eRay := tracePupilBackward(surfaces, nIndex, stopIdx, stopR, 0)
-				epRad := math.Abs(eRay.Y + eRay.U*(r.EntrancePupilLocation))
-				r.EntrancePupilDiameter = 2 * epRad
+	// A prepared pupil (chief.pupil + chief.aperture) is authoritative: it is
+	// the plane chief traces and the diameter every consumer must report, so
+	// paraxial never re-derives a second one. Without it, an explicit stop
+	// supplies its paraxial image; a stop-free document prefers the chief-ray
+	// entrance pupil and falls back to the fixed-aperture estimate.
+	if system.Pupil != nil && system.Pupil.Diameter > 0 {
+		r.EntrancePupilLocation = system.Pupil.AxialPosition
+		r.EntrancePupilDiameter = system.Pupil.Diameter
+	} else {
+		var chiefPupil *types.Pupil
+		for _, cr := range chiefRays {
+			if cr.EntrancePupil != nil && cr.EntrancePupil.Radius > 0 {
+				r.EntrancePupilLocation = cr.EntrancePupil.Center.Z
+				chiefPupil = cr.EntrancePupil
+				break
 			}
 		}
-	} else if chiefPupil != nil {
-		r.EntrancePupilDiameter = 2 * chiefPupil.Radius
-	} else {
-		// Stop-free, no chief pupil: infer from the beam-aware fixed-aperture
-		// projection or first-glass/mirror surface estimate.
-		if epRad := EntrancePupilRadiusStopFree(surfaces, wavelength, gc); epRad > 0 {
-			r.EntrancePupilDiameter = 2 * epRad
-			// Use the Z of the tightest fixed aperture as the entrance-pupil location.
-			if z := surface.FixedMinApertureRadiusZ(surfaces); z != 0 {
-				r.EntrancePupilLocation = z
+
+		if stopIdx >= 0 {
+			stopR := surfaces[stopIdx].Diameter / 2.0
+			if stopR > 0 {
+				pupilRay := tracePupilBackward(surfaces, nIndex, stopIdx, 0, 1.0)
+				if math.Abs(pupilRay.U) > 1e-15 {
+					if chiefPupil == nil {
+						r.EntrancePupilLocation = -pupilRay.Y / pupilRay.U
+					}
+					eRay := tracePupilBackward(surfaces, nIndex, stopIdx, stopR, 0)
+					epRad := math.Abs(eRay.Y + eRay.U*(r.EntrancePupilLocation))
+					r.EntrancePupilDiameter = 2 * epRad
+				}
+			}
+		} else if chiefPupil != nil {
+			r.EntrancePupilDiameter = 2 * chiefPupil.Radius
+		} else {
+			// Stop-free, no chief pupil: infer from the beam-aware fixed-aperture
+			// projection or first-glass/mirror surface estimate.
+			if epRad := EntrancePupilRadiusStopFree(surfaces, wavelength, gc); epRad > 0 {
+				r.EntrancePupilDiameter = 2 * epRad
+				// Use the Z of the tightest fixed aperture as the entrance-pupil location.
+				if z := surface.FixedMinApertureRadiusZ(surfaces); z != 0 {
+					r.EntrancePupilLocation = z
+				}
 			}
 		}
 	}

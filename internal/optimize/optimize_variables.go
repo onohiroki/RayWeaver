@@ -199,22 +199,23 @@ func (o *Optimizer) applyVariables(x []float64) (map[string][]types.Surface, *gl
 		// not a surface (their SurfaceID is unset); apply to the per-call
 		// copy before the surface-index lookup.
 		switch v.Param {
-		case "pupil_model_axial_position":
+		case "entrance_pupil_axial_position":
 			if p, ok := pupils[v.Config]; ok {
-				// The variable exists to drive the virtual entrance pupil, so
-				// mark the per-call pupil active as well: presence must not be
-				// inferred from z. A config whose model is absent still gets
-				// its grid centred on the variable's value, exactly as before
-				// whenever that value was non-zero.
+				// The variable exists to drive the entrance pupil, so mark the
+				// per-call pupil active as well: presence must not be inferred
+				// from z. A config whose pupil is absent still gets its grid
+				// centred on the variable's value.
 				p.active = true
+				p.zSet = true
 				p.z = val
 				pupils[v.Config] = p
 			}
 			continue
-		case "pupil_model_diameter":
+		case "entrance_pupil_diameter":
 			if p, ok := pupils[v.Config]; ok {
 				if val > 0 {
 					p.dia = val
+					p.diaSet = true
 				}
 				pupils[v.Config] = p
 			}
@@ -291,21 +292,23 @@ func (o *Optimizer) applyVariables(x []float64) (map[string][]types.Surface, *gl
 		val := lk.Scale*sourceVal + lk.Offset
 		linkValues[lk.Name] = val
 
-		// Pupil-model linked variables.
+		// Entrance-pupil linked variables.
 		switch lk.Param {
-		case "pupil_model_axial_position":
+		case "entrance_pupil_axial_position":
 			if p, ok := pupils[lk.Config]; ok {
 				// Same contract as the direct variable: mark the per-call
 				// pupil active so z=0 stays a usable position.
 				p.active = true
+				p.zSet = true
 				p.z = val
 				pupils[lk.Config] = p
 			}
 			continue
-		case "pupil_model_diameter":
+		case "entrance_pupil_diameter":
 			if p, ok := pupils[lk.Config]; ok {
 				if val > 0 {
 					p.dia = val
+					p.diaSet = true
 				}
 				pupils[lk.Config] = p
 			}
@@ -521,9 +524,9 @@ func (o *Optimizer) buildVariableStates(x []float64) []VariableState {
 			st.SurfaceID = v.SurfaceID
 			st.Param = v.Param
 			st.GlassName = v.GlassName
-			if v.Param == "pupil_model_axial_position" || v.Param == "pupil_model_diameter" {
+			if v.Param == "entrance_pupil_axial_position" || v.Param == "entrance_pupil_diameter" {
 				if cfg := findConfigByID(o.configs, v.Config); cfg != nil && cfg.pupilModel != nil {
-					if v.Param == "pupil_model_diameter" {
+					if v.Param == "entrance_pupil_diameter" {
 						st.Before = cfg.pupilModel.Diameter
 					} else {
 						st.Before = cfg.pupilModel.AxialPosition

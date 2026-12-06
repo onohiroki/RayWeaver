@@ -1,5 +1,7 @@
 chief:
-    stop_surface: 7
+    pupil:
+      mode: aperture_stop
+      stop_surface: 7
     dump_map: true
     fields:
         - angle: 0

@@ -29,9 +29,12 @@ type Options struct {
 	Fields      []types.FieldDef
 	RefSurface  int
 	StopSurface int
-	NumRays     int
-	GridType    types.GridType
-	Wavelength  float64
+	// Pupil is the prepared entrance pupil (position and diameter). The
+	// vignetting grid must sample the same bundle chief and paraxial report.
+	Pupil      *types.ResolvedPupil
+	NumRays    int
+	GridType   types.GridType
+	Wavelength float64
 	// Wavelengths is the set the diameter sizing must envelope (default:
 	// Wavelength only). The per-field vignetting report stays at Wavelength.
 	Wavelengths  []float64
@@ -98,7 +101,7 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 	pol := types.NewCircularJones(true)
 
 	last := chief.DetermineChiefRaysGridMode(
-		types.System{Surfaces: work, StopSurface: opts.StopSurface},
+		types.System{Surfaces: work, StopSurface: opts.StopSurface, Pupil: opts.Pupil},
 		opts.Fields, opts.RefSurface, opts.NumRays, gc, pol, opts.Wavelength,
 		true, opts.GridType, nil, nil, nil, nil, 0, 0, opts.RayDefinition,
 	)
@@ -128,7 +131,7 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 	for it := 1; it < opts.Iterations; it++ {
 		used = it + 1
 		results := chief.DetermineChiefRaysGridMode(
-			types.System{Surfaces: work, StopSurface: opts.StopSurface},
+			types.System{Surfaces: work, StopSurface: opts.StopSurface, Pupil: opts.Pupil},
 			opts.Fields, opts.RefSurface, opts.NumRays, gc, pol, opts.Wavelength,
 			true, opts.GridType, nil, nil, nil, nil, 0, 0, opts.RayDefinition,
 		)

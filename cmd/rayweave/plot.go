@@ -227,7 +227,7 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 
 	stopSurfaceID := 0
 	if output.Chief != nil {
-		stopSurfaceID = output.Chief.StopSurface
+		stopSurfaceID = preparedStopSurface(&output.Input)
 	}
 	refSurface := chiefRefSurface(output.Input)
 

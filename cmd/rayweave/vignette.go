@@ -105,10 +105,12 @@ func runVignette(data []byte) {
 		}
 	}
 
+	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, wlEff, gc)
 	res := vignette.Run(surfaces, vignette.Options{
 		Fields:        fields,
 		RefSurface:    input.Chief.ReferenceSurface,
-		StopSurface:   input.Chief.StopSurface,
+		StopSurface:   pupil.StopSurface,
+		Pupil:         &pupil,
 		NumRays:       input.Chief.NumRays,
 		GridType:      input.Chief.GridType,
 		Wavelength:    wlEff,

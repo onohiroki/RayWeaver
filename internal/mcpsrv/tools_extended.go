@@ -145,8 +145,8 @@ type stopIn struct {
 }
 
 func (s *server) addStop() {
-	addStage(s, "stop", "Materialize the virtual entrance pupil",
-		"Insert a real plane stop that reproduces the document's virtual entrance pupil (position and diameter), remove the virtual model, and report the per-config stop plane, clear diameter and resulting pupil. The entrance pupil is the stop's image, so the stop plane and diameter are solved, not copied.",
+	addStage(s, "stop", "Materialize the entrance pupil",
+		"Insert a real plane stop that reproduces the document's entrance pupil (position and diameter), remove the declared pupil, and report the per-config stop plane, clear diameter and resulting pupil. The entrance pupil is the stop's image, so the stop plane and diameter are solved, not copied.",
 		"stop", func(in stopIn) []string {
 			return clispec.Args(clispec.Stop, in, map[string]string{"wavelength": "wl"})
 		})

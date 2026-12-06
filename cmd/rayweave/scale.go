@@ -73,9 +73,8 @@ func runScale(data []byte) {
 			scaleFieldItem(&input.Configs[ci].Fields[fi], s)
 		}
 	}
-	scalePupilModel(input.PupilModel, s)
 	if input.Chief != nil {
-		scalePupilModel(input.Chief.PupilModel, s)
+		scalePupil(input.Chief, s)
 		if input.Chief.PassThrough != nil {
 			input.Chief.PassThrough.Coordinate.X *= s
 			input.Chief.PassThrough.Coordinate.Y *= s
@@ -144,11 +143,18 @@ func scaleFieldLengths(c *types.ChiefInput, s float64) {
 	}
 }
 
-// scalePupilModel scales the virtual entrance pupil geometry.
-func scalePupilModel(p *types.PupilModelConfig, s float64) {
-	if p == nil {
+// scalePupil scales the entrance-pupil geometry with the system. An absolute
+// diameter scales; the F-number and the numerical aperture are dimensionless
+// and stay as they are (EPD/f_number would otherwise shrink by s²).
+func scalePupil(ch *types.ChiefInput, s float64) {
+	if ch == nil {
 		return
 	}
-	p.AxialPosition *= s
-	p.Diameter *= s
+	if ch.Pupil != nil && ch.Pupil.AxialPosition != nil {
+		pos := *ch.Pupil.AxialPosition * s
+		ch.Pupil.AxialPosition = &pos
+	}
+	if ch.Aperture != nil && ch.Aperture.EntrancePupilDiameter != 0 {
+		ch.Aperture.EntrancePupilDiameter *= s
+	}
 }

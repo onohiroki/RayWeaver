@@ -101,7 +101,9 @@ configs:
         role: "image"
 
 chief:
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   fields:
     - angle: 0.0
       direction: [0, 1]

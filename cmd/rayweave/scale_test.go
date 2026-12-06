@@ -116,10 +116,11 @@ chief:
     - {angle: 0}
     - {image_height: 10.0}
   reference_surface: 3
-  pupil_model:
-    mode: virtual_entrance_pupil
+  pupil:
+    mode: entrance_pupil_position
     axial_position: 20.0
-    diameter: 8.0
+  aperture:
+    entrance_pupil_diameter: 8.0
 `
 	out := runScaleWithArgs(t, []string{"--efl", "40"}, []byte(yamlData))
 
@@ -137,13 +138,16 @@ chief:
 	if got := doc.Chief.Fields[1].ImageHeight; math.Abs(got-10*s) > 1e-12 {
 		t.Errorf("chief field image_height = %g, want %g", got, 10*s)
 	}
-	if doc.Chief.PupilModel == nil {
-		t.Fatal("pupil_model missing")
+	if doc.Chief.Pupil == nil || doc.Chief.Pupil.AxialPosition == nil {
+		t.Fatal("chief.pupil missing")
 	}
-	if got := doc.Chief.PupilModel.AxialPosition; math.Abs(got-20*s) > 1e-12 {
+	if got := *doc.Chief.Pupil.AxialPosition; math.Abs(got-20*s) > 1e-12 {
 		t.Errorf("pupil axial_position = %g, want %g", got, 20*s)
 	}
-	if got := doc.Chief.PupilModel.Diameter; math.Abs(got-8*s) > 1e-12 {
+	if doc.Chief.Aperture == nil {
+		t.Fatal("chief.aperture missing")
+	}
+	if got := doc.Chief.Aperture.EntrancePupilDiameter; math.Abs(got-8*s) > 1e-12 {
 		t.Errorf("pupil diameter = %g, want %g", got, 8*s)
 	}
 }

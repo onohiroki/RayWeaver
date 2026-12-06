@@ -27,10 +27,20 @@ under `configs[]`, so at least one config is required. Optional:
 ```yaml
 chief:
   reference_surface: 16     # the image plane the spot and image height use
-  stop_surface: 1           # the aperture stop (omit only for a prepared stop-free document)
+  pupil:
+    mode: aperture_stop     # aperture_stop | entrance_pupil_position
+    stop_surface: 1         # omit only for a prepared stop-free document
+  aperture:                 # optional: document-wide brightness
+    entrance_pupil_diameter: 10.0
   reference_wavelength: 0.00058756
   num_rays: 64
   grid_type: polar          # polar | hex | square
+
+configs:
+  - id: wide
+    surfaces: [...]
+    aperture:               # optional: this position's brightness
+      f_number: 2.8
 ```
 
 Only **active** configs are summarised; each config's own `fields` and
@@ -139,5 +149,5 @@ The first order comes from the same paraxial trace as
 per-field columns come from the same chief-ray grid as [chief.md](chief.md)
 ([methods/chief-rays-and-spot.md](methods/chief-rays-and-spot.md)). Passing the
 config's own chief pass into the paraxial trace is what lets a stop-free
-position (prepared as a derived virtual entrance pupil) report an
-entrance-pupil diameter instead of an empty first order.
+position (prepared as a derived entrance pupil) report an entrance-pupil
+diameter instead of an empty first order.

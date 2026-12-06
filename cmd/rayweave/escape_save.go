@@ -152,7 +152,7 @@ func materializeSingleInput(input types.Input, surfaces []types.Surface, variabl
 	}
 	surf, newGlasses := applyEscapeX(surfaces, variables, x, gc)
 	applyApertures(surf, apertures)
-	// The solve focuses this minimum's own virtual pupil, not the declared one:
+	// The solve focuses this minimum's own entrance pupil, not the declared one:
 	// axial_position/diameter are optimisation variables, and a plane solved at
 	// the declared z lands up to 0.8 mm from the minimum's best focus (v50:
 	// restoring the declared 15 mm made the saved plane its fixed point to
@@ -176,7 +176,7 @@ func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x [
 	out := cloneChiefForOutput(input)
 	out.Configs = append([]types.Config{}, input.Configs...)
 	configSurfaces := applyEscapeMulti(input.Configs, opt, x)
-	// This minimum's own virtual pupil (see materializeSingleInput).
+	// This minimum's own entrance pupil (see materializeSingleInput).
 	pupil := pupilModelForXMulti(&out, opt, x)
 	for i := range out.Configs {
 		if s, ok := configSurfaces[out.Configs[i].ID]; ok {
@@ -196,13 +196,13 @@ func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x [
 // selection using the merit schedule's terminal phase (weight_to == 1), so the
 // saved minima land on the wavefront/spot best focus the run ends on.
 //
-// pupilModel is the minimum's own virtual entrance pupil — input's declared
+// pupilModel is the minimum's own entrance pupil — input's declared
 // model with that minimum's pupil-model variables applied (pupilModelForX /
 // pupilModelForInput). It is a parameter, not read from input, precisely
 // because the declared model is only the seed: taking it from input focused
 // every minimum's plane at the declared z while the document it ships carries
 // the optimised one (the v50 vp_z sweep, 15 declared against 7.7..28.8 saved).
-func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []types.Surface, gc *glass.Catalog, pupilModel *types.PupilModelConfig) {
+func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []types.Surface, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
 	if input.Optimization == nil || input.Optimization.BackFocusSolve == nil || !input.Optimization.BackFocusSolve.Enabled {
 		return
 	}
@@ -211,7 +211,7 @@ func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []t
 	}
 	stopSurface, refWavelength := 0, 0.0
 	if input.Chief != nil {
-		stopSurface = input.Chief.StopSurface
+		stopSurface = preparedStopSurface(&input)
 		refWavelength = input.Chief.ReferenceWavelength
 	}
 	bfType := savedBackFocusType(input.Optimization)
@@ -280,7 +280,7 @@ const backFocusMaxPasses = 3
 // materializeSingleInput) — so delivering the solve's fixed point rather than
 // its first shot is the same kind of correction: the recorded merit is a
 // search statistic, the document is the deliverable.
-func iterateBackFocusToFixedPoint(input types.Input, cfg *types.Config, surfaces []types.Surface, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.PupilModelConfig) {
+func iterateBackFocusToFixedPoint(input types.Input, cfg *types.Config, surfaces []types.Surface, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
 	shift := 0.0
 	settled := false
 	for pass := 1; pass <= backFocusMaxPasses; pass++ {
@@ -343,7 +343,7 @@ var backFocusSamplingWarned sync.Map
 // collapses). The spot solve is a closed-form quadratic of the traced rays and
 // is far more stable, but it reads the same sampling, so it is probed the same
 // way. This runs once per recorded minimum, so the extra solve is free.
-func warnIfBackFocusSamplingUnstable(input types.Input, cfg *types.Config, before []types.Surface, appliedShift float64, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.PupilModelConfig) {
+func warnIfBackFocusSamplingUnstable(input types.Input, cfg *types.Config, before []types.Surface, appliedShift float64, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
 	src := input.Optimization.BackFocusSolve
 	// Above this the doubling is too expensive to be worth probing, and a
 	// system that is unstable at 4000 rays has a different problem.

@@ -6,7 +6,7 @@ set -euo pipefail
 #
 # Purpose: compare a spherical-only optimisation with one that also varies the
 # asphere coefficients (conic, a4, a6) of the front surface of a singlet. The
-# front (aspheric) surface is the explicit aperture stop (chief.stop_surface: 1)
+# front (aspheric) surface is the explicit aperture stop (chief.pupil.stop_surface: 1)
 # and the chief ray of every field passes through its centre
 # (chief.pass_through.surface: 1), so the pupil sits at the first surface.
 #
@@ -80,7 +80,7 @@ cat >> "$RESULT_FILE" <<'EOF'
 - Two optimisation stages on a singlet with an aspheric front surface:
   spherical-opt varies only curvatures; asphere-opt also varies conic/a4/a6.
   The front (aspheric) surface is the explicit aperture stop
-  (chief.stop_surface: 1) and the chief ray passes through its centre
+  (chief.pupil.stop_surface: 1) and the chief ray passes through its centre
   (chief.pass_through.surface: 1), so the pupil sits at the first surface.
 - Coef table: the asphere coefficients stay 0 in the spherical stage (they
   are not variables) and pick up small non-zero values in the asphere stage;

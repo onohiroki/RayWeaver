@@ -34,18 +34,16 @@ var Chief = Spec{Command: "chief", Flags: []Flag{
 	{Name: "fan-rotation", Kind: FloatList, Role: RoleAction, Repeat: true,
 		Help: "fan planes rotated by DEG around Z (implies ray-fan)"},
 
-	// The virtual entrance pupil: --epd/--epz are the canonical spellings, the
-	// pupil_model_* long forms are aliases of the same value slots. Resolving
-	// them (activating the model, converting --fnum through the paraxial EFL)
-	// stays in the command, which has the surfaces and catalog it needs.
-	{Name: "epd", Kind: Float, Role: RoleSetting, Alias: "pupil-model-diameter",
-		Help: "virtual entrance pupil diameter in mm (activates the pupil model)"},
+	// Brightness and entrance-pupil position are separate settings. --epd and
+	// --fnum set the aperture specification and leave the pupil mode alone (an
+	// aperture_stop solves its clear diameter from them); --epz selects the
+	// entrance_pupil_position mode.
+	{Name: "epd", Kind: Float, Role: RoleSetting,
+		Help: "entrance-pupil diameter in mm (sets chief.aperture; an aperture_stop's clear diameter is solved from it)"},
 	{Name: "fnum", Kind: Float, Role: RoleSetting,
-		Help: "virtual entrance pupil diameter = paraxial EFL / N"},
-	{Name: "epz", Kind: Float, Role: RoleSetting, Alias: "pupil-model-axial-position",
-		Help: "virtual entrance pupil axial position Z in mm (activates the pupil model)"},
-	{Name: "pupil-model-mode", Kind: String, Default: "virtual_entrance_pupil", Role: RoleSetting,
-		Help: "pupil model mode (virtual_entrance_pupil)"},
+		Help: "F-number N; entrance-pupil diameter = |paraxial EFL| / N"},
+	{Name: "epz", Kind: Float, Role: RoleSetting,
+		Help: "entrance-pupil axial position Z in mm (switches chief.pupil to entrance_pupil_position)"},
 
 	{Name: "wl", Kind: Float, Default: types.DefaultWavelength, Role: RoleSetting, Always: true,
 		Help: "reference wavelength in mm for grid ray tracing"},

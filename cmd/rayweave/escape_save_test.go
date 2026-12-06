@@ -181,10 +181,11 @@ chief:
     - {angle: 16, direction: [0, 1]}
   reference_surface: 3
   num_rays: 24
-  pupil_model:
-    mode: virtual_entrance_pupil
+  pupil:
+    mode: entrance_pupil_position
     axial_position: -2.0
-    diameter: 10.0
+  aperture:
+    entrance_pupil_diameter: 10.0
 optimization:
   back_focus_solve:
     enabled: true
@@ -438,7 +439,7 @@ func TestSavedBackFocusLandsOnItsFixedPoint(t *testing.T) {
 // TestSavedMinimumSolvesWithItsOwnPupil pins the save path's pupil plumbing:
 // axial_position is an optimisation variable, so a materialised minimum must
 // have its image plane solved for *its* pupil, not for the document's declared
-// one. The pre-fix code read input.Chief.PupilModel inside
+// one. The pre-fix code read input.Chief.Pupil inside
 // applySavedBackFocusSolve, so every --save file was focused for the declared
 // z while the file itself carried the optimised one (v50: declared 15 against
 // saved 7.7..28.8 — the delivered plane sat 0.01..0.77 mm from its own best
@@ -457,19 +458,18 @@ func TestSavedMinimumSolvesWithItsOwnPupil(t *testing.T) {
 	surface.Precompute(surfaces)
 
 	variables := []optimize.Variable{
-		{Name: "pmz", SurfaceID: 0, Param: "pupil_model_axial_position", Min: -40, Max: 50},
+		{Name: "pmz", SurfaceID: 0, Param: "entrance_pupil_axial_position", Min: -40, Max: 50},
 	}
 	got := materializeSingleInput(input, surfaces, variables, []float64{variableZ}, gc, nil)
 
 	if pupilModelForInput(&got) == nil {
-		t.Fatal("the saved document carries no pupil model")
+		t.Fatal("the saved document carries no pupil")
 	}
-	if got.Chief.PupilModel.AxialPosition != variableZ {
-		t.Errorf("saved axial_position = %v, want the minimum's %v",
-			got.Chief.PupilModel.AxialPosition, variableZ)
+	if got.Chief.Pupil == nil || got.Chief.Pupil.AxialPosition == nil || *got.Chief.Pupil.AxialPosition != variableZ {
+		t.Errorf("saved axial_position = %+v, want the minimum's %v", got.Chief.Pupil, variableZ)
 	}
 
-	solveAgain := func(pupil *types.PupilModelConfig) (float64, bool) {
+	solveAgain := func(pupil *types.ResolvedPupil) (float64, bool) {
 		work := append([]types.Surface(nil), got.Configs[0].Surfaces...)
 		ok := optimize.ApplyBackFocusSolve(work, input.Optimization.BackFocusSolve, "wavefront", 0, 0,
 			input.Configs[0].Fields, input.Configs[0].Wavelengths, gc, chiefRayDefinition(input), pupil)
@@ -485,10 +485,10 @@ func TestSavedMinimumSolvesWithItsOwnPupil(t *testing.T) {
 			own, backFocusFixedPointToleranceMM)
 	}
 
-	declared, ok := solveAgain(&types.PupilModelConfig{
-		Mode:          "virtual_entrance_pupil",
+	declared, ok := solveAgain(&types.ResolvedPupil{
+		Mode:          types.PupilModeEntrancePupilPosition,
 		AxialPosition: declaredZ,
-		Diameter:      input.Chief.PupilModel.Diameter,
+		Diameter:      input.Chief.Aperture.EntrancePupilDiameter,
 	})
 	if !ok {
 		t.Fatal("test setup: the declared-pupil follow-up solve did not run")

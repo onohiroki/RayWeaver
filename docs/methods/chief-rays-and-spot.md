@@ -6,28 +6,34 @@ apertures and — via the optimizer — the merit function.
 
 ## 1. Aperture and entrance pupil
 
-There is no implicit aperture stop: the stop is used only when
-`chief.stop_surface` is set explicitly. With a stop, the **entrance-pupil
-radius** for sampling is the **paraxial entrance-pupil radius** (the stop's
-image), so the F-number is preserved and image-side fixed surfaces that
-comfortably exceed the local beam do not shrink the pupil, and the reported
-`entrance_pupil` centre sits on the **paraxial entrance-pupil plane**
-(`paraxial.EntrancePupilLocation`) — the stop's image, not the stop itself.
-That is the value the grid aim and `rayweave paraxial` agree on; reporting the
-stop plane here was a bug (`chief | paraxial` used to disagree with a
-standalone `paraxial` run).
+There is no implicit aperture stop. The pupil is resolved once from
+`chief.pupil` and `chief.aperture`:
 
-A document with no stop and no virtual pupil is **prepared once**, not run in
+- **`aperture_stop`** — the entrance-pupil radius for sampling is the paraxial
+  entrance-pupil radius (the stop's image), so the F-number is preserved and
+  image-side fixed surfaces that comfortably exceed the local beam do not
+  shrink the pupil. The reported `entrance_pupil` centre sits on the paraxial
+  entrance-pupil plane (`paraxial.EntrancePupil`) — the stop's image, not the
+  stop itself. `chief.aperture` re-solves the stop's clear diameter so the
+  delivered EPD is the stated one.
+- **`entrance_pupil_position`** — the pupil is the stated plane
+  (`axial_position`) and the stated diameter.
+- **no `chief.pupil`** — the document is prepared once (below).
+
+Because the resolver produces the pupil before the grid is launched, the grid
+aim, `chief`, `paraxial` and the optimiser all report the same EPD and
+location; reporting the stop plane or re-deriving per consumer was the old bug.
+
+A document with no declared pupil is **prepared once**, not run in
 a dynamic mode. The estimator locates the aperture plane (the first fixed
 aperture limiter, or the chief-ray crossing / low-angle probe), and the plane is
 imaged through the front group (`paraxial.EntrancePupil` or
 `EntrancePupilAtPlane`) to an object-space `(axial_position, diameter)`. Every
-field then uses that **derived virtual entrance pupil**: a single plane, a
-single radius, and the same construction as an explicit virtual pupil. The
-document is not rewritten; declare `chief.stop_surface` (or a virtual
-`pupil_model`) when the input itself should carry the prescription. The exit
-pupil is the image-side outgoing-segment crossing (omitted when
-ill-conditioned).
+field then uses that **derived entrance pupil**: a single plane, a single
+radius, and the same runtime representation as a declared one. The document is
+not rewritten; declare `chief.pupil` when the input itself should carry the
+prescription. The exit pupil is the image-side outgoing-segment crossing
+(omitted when ill-conditioned).
 
 ### Low-angle probe
 
@@ -44,31 +50,32 @@ only inside the estimator, never as a runtime pupil mode:
   estimate; the probe backs a field whose crossing is ill-conditioned.
 
 The estimator then images the resulting plane through the front group and uses
-the derived virtual entrance pupil for the run. `pupil_probe` /
+the derived entrance pupil for the run. `pupil_probe` /
 `pupil_probe_z` remain legacy diagnostic fields and are not populated by the
 prepared path. The probe is not computed for finite-conjugate-only field sets
 or when `pass_through` is set.
 
-### Virtual entrance pupil
+### Entrance-pupil specification
 
-When `chief.pupil_model.mode` is `virtual_entrance_pupil`, the pupil is a
-fixed virtual plane at `axial_position` (Z from the surface-0 vertex) with
-diameter `diameter`. The chief ray of **every** field is forced through its
-centre `(0, 0, axial_position)`, the grid radius is `diameter / 2`, and no
-stop-based sizing is used. This is the primary beam-specification origin for
-initial exploration and escape optimisation
-(`samples/escape-6elements-init.yaml`); the optimizer can vary
-`axial_position`/`diameter` as `pupil_model` variables. A stop-free document is
-prepared into the same representation by the estimator above, so downstream
-code sees one pupil form.
+`chief.pupil` states the position (`aperture_stop` or
+`entrance_pupil_position` + `axial_position`), and `chief.aperture` states the
+brightness (`entrance_pupil_diameter`, `f_number` or `numerical_aperture`;
+exactly one). With `entrance_pupil_position`, the chief ray of **every** field
+is forced through the plane centre `(0, 0, axial_position)`, the grid radius is
+`diameter / 2`, and no stop-based sizing is used. This is the primary
+beam-specification form for initial exploration and escape optimisation
+(`samples/escape-6elements-init.yaml`); the optimizer can vary the position
+and diameter as `entrance_pupil` variables. A stop-free document is prepared
+into the same representation by the estimator above, so downstream code sees
+one pupil form.
 
-The `chief` CLI exposes shorthands for this section: `--epz Z` (sets
-`axial_position` and activates virtual mode), `--epd D` (sets `diameter`) and
-`--fnum N` (sets `diameter = |EFL| / N`, with the EFL from a one-shot
-`paraxial.Compute`). `--fnum` and `--epd` are mutually exclusive. The
-`paraxial` command honors the virtual pupil too: it derives the entrance pupil
-from a virtual-mode chief pass, so `entrance_pupil_location`,
-`entrance_pupil_diameter` and the F-number all reflect the virtual plane.
+The `chief` CLI exposes shorthands: `--epz Z` (switches to
+`entrance_pupil_position`), `--epd D` (sets `chief.aperture`) and `--fnum N`
+(sets `chief.aperture.f_number` = `|EFL| / N`). `--epd` and `--fnum` replace the
+unit the document states; they do not change the position mode. The
+`paraxial` command reads the same resolved pupil, so
+`entrance_pupil_location`, `entrance_pupil_diameter` and the F-number all
+reflect it; `chief` and `paraxial` cannot disagree.
 
 ## 2. Field definitions
 
@@ -138,9 +145,9 @@ The chief ray is defined by `chief.chief_ray_definition` (`--chief-ray`), with
   centre, not the prescribed pupil, is wanted; it is not the default.
 - **`vignetting_centre` (the default):** the ray through the centre of the
   field's vignetting ellipse, which equals the entrance-pupil centre when the
-  field declares no vignetting. A stop-free document gets a derived virtual
-  entrance pupil in preparation, so this definition is available there too.
-- **`entrance_pupil_centre` (with a stop or a virtual pupil):** the ray through
+  field declares no vignetting. A stop-free document gets a derived entrance
+  pupil in preparation, so this definition is available there too.
+- **`entrance_pupil_centre` (with a declared pupil):** the ray through
   the entrance-pupil centre `(0, 0, z_EP)` — the object-space chief ray of a
   prescribed pupil, taken analytically (no search and no dependence on the
   trace).
@@ -285,7 +292,7 @@ assignment, so diameters both **grow and shrink** to the beam; the command
 re-traces and re-sizes until the diameters settle (≤ 4 passes, 0.01 mm), because
 the grid centring follows the surviving bundle and a nearly dead field
 re-centres once its own beam passes. Skipped: the reference surface
-(`chief.reference_surface`), the stop surface when `chief.stop_surface` is set,
+(`chief.reference_surface`), the stop surface when `chief.pupil.stop_surface` is set,
 and every `auto_aperture: false` surface.
 
 `--preserve-rays` keeps the user's existing `rays` section (aperture adjustment

@@ -245,13 +245,13 @@ func (o *Optimizer) finalAutoApertures(cfg *config, surfaces []types.Surface, gc
 		o.sizeAutoApertures(cfg, surfaces, gc, nil, p)
 		return
 	}
-	// With a virtual entrance pupil the envelope grid must trace the same
+	// With a entrance pupil the envelope grid must trace the same
 	// bundle the merit (sizeAutoApertures -> fieldExtents -> gridCentring) and
 	// the escape feasibility validation trace: passing nil would envelope the
 	// dynamic-pupil bundle instead, so the sized diameters would clip the real
 	// one and reject minima as insufficient_field_throughput. The x-applied
 	// model mirrors FinalPupilModels.
-	var pm *types.PupilModelConfig
+	var pm *types.ResolvedPupil
 	if cfg.pupilModel != nil && p.active {
 		m := *cfg.pupilModel
 		m.AxialPosition = p.z

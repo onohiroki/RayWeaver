@@ -21,7 +21,9 @@ metadata:
     Feed to `rayweave escape` to get global_result.minima[]; the bash script
     wraps it with --verbose + JSONL progress.
 chief:
-  stop_surface: 5
+  pupil:
+    mode: aperture_stop
+    stop_surface: 5
   fields:
     - angle: 0.0
       direction: [0, 1]

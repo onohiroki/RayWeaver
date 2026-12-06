@@ -11,7 +11,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/surface"
@@ -122,7 +121,7 @@ func runChief(data []byte) {
 		errOut("Warning: %s", w)
 	}
 	if multi && fnumSet {
-		errExitf("Error: --fnum cannot be combined with --all-configs/--configs (one EFL per document); use --epd or pupil_model.diameter")
+		errExitf("Error: --fnum cannot be combined with --all-configs/--configs (one EFL per document); use --epd, or declare configs[].aperture.f_number")
 	}
 
 	pt := input.Chief.PassThrough
@@ -132,7 +131,6 @@ func runChief(data []byte) {
 		} else {
 			pt.Surface = opts.Int("pass-through")
 		}
-		input.Chief.StopSurface = opts.Int("pass-through")
 	}
 
 	// Reference wavelength: --wl wins over chief.reference_wavelength, with
@@ -194,60 +192,65 @@ func runChief(data []byte) {
 
 	gc, _ := openGlass(&input, opts.String("glass-dir"))
 
-	firstSurfaces := input.Configs[targets[0]].Surfaces
-	surface.Precompute(firstSurfaces)
-
-	selectedSys := input.System
-	selectedSys.Surfaces = firstSurfaces
-	selectedSys.StopSurface = input.Chief.StopSurface
-
 	pol := types.NewCircularJones(true)
 	if input.Rays != nil {
 		pol = input.Rays.Polarization
 	}
 
-	// Virtual entrance pupil: CLI flags override YAML pupil_model settings.
-	// --epz sets the axial position and activates virtual mode; --epd sets the
-	// diameter; --fnum sets the diameter from the paraxial EFL (EPD = EFL/N).
-	if epdSet || fnumSet || epzSet ||
-		opts.Given("pupil-model-axial-position") || opts.Given("pupil-model-diameter") {
-		if input.Chief.PupilModel == nil {
-			input.Chief.PupilModel = &types.PupilModelConfig{}
-		}
-		if epzSet {
-			input.Chief.PupilModel.Mode = "virtual_entrance_pupil"
-			input.Chief.PupilModel.AxialPosition = opts.Float("epz")
-		} else {
-			input.Chief.PupilModel.Mode = opts.String("pupil-model-mode")
-			if opts.Given("pupil-model-axial-position") {
-				input.Chief.PupilModel.AxialPosition = opts.Float("epz")
-			}
-		}
-		switch {
-		case epdSet:
-			input.Chief.PupilModel.Diameter = opts.Float("epd")
-		case fnumSet:
-			pResult := paraxial.Compute(selectedSys, wavelength, gc, 0, nil)
-			if pResult.FocalLength == 0 {
-				errExitf("Error: cannot compute EFL for --fnum conversion")
-			}
-			input.Chief.PupilModel.Diameter = math.Abs(pResult.FocalLength) / opts.Float("fnum")
-		case opts.Given("pupil-model-diameter"):
-			input.Chief.PupilModel.Diameter = opts.Float("epd")
-		}
+	// Brightness and entrance-pupil position are independent settings. --epd
+	// and --fnum state the brightness; they leave the pupil mode alone, because
+	// an entrance-pupil diameter says nothing about where the pupil is. --epz
+	// selects entrance_pupil_position and drops the stop designation (the
+	// surface and its clear diameter stay for clipping).
+	if epdSet {
+		input.Chief.Aperture = &types.ApertureConfig{EntrancePupilDiameter: opts.Float("epd")}
+	} else if fnumSet {
+		input.Chief.Aperture = &types.ApertureConfig{FNumber: opts.Float("fnum")}
 	}
-	if input.Chief.PupilModel != nil &&
-		input.Chief.PupilModel.Mode == "virtual_entrance_pupil" &&
-		input.Chief.PupilModel.Diameter <= 0 {
-		errExitf("Error: virtual entrance pupil requires a positive diameter (use --epd, --fnum, or pupil_model.diameter)")
+	if epzSet {
+		oldStop := 0
+		if pm := input.Chief.Pupil; pm != nil && pm.Mode == types.PupilModeApertureStop {
+			oldStop = pm.StopSurface
+		}
+		seedCfg := &input.Configs[targets[0]]
+		if input.Chief.Aperture == nil && seedCfg.Aperture == nil {
+			// No brightness was stated: keep the diameter the document already
+			// delivers, so switching the position alone does not change f-number.
+			if seed, _, err := chief.PreparePupil(chief.PupilRequest{
+				Chief:            input.Chief,
+				Aperture:         nil,
+				Surfaces:         seedCfg.Surfaces,
+				Fields:           configPupilFields(&input, seedCfg),
+				ReferenceSurface: input.Chief.ReferenceSurface,
+				NumRays:          input.Chief.NumRays,
+				Wavelength:       wavelength,
+				Glass:            gc,
+			}); err == nil && seed.Diameter > 0 {
+				input.Chief.Aperture = &types.ApertureConfig{EntrancePupilDiameter: seed.Diameter}
+			}
+		}
+		pos := opts.Float("epz")
+		input.Chief.Pupil = &types.PupilConfig{
+			Mode:          types.PupilModeEntrancePupilPosition,
+			AxialPosition: &pos,
+		}
+		if oldStop > 0 {
+			for ci := range input.Configs {
+				for si := range input.Configs[ci].Surfaces {
+					s := &input.Configs[ci].Surfaces[si]
+					if s.ID == oldStop && s.Role == "stop" {
+						s.Role = ""
+					}
+				}
+			}
+		}
 	}
 
 	// Chief-ray definition: --chief-ray wins over chief.chief_ray_definition
-	// (principle 2), and is written back when given (principle 3). A value the
-	// system cannot honour — a prescribed-pupil definition without a stop or a
-	// virtual pupil model, or an unknown name — is an error rather than a
-	// silent fallback, so a document never means two different things.
-	if err := chief.ValidateRayDefinition(input.Chief.StopSurface, input.Chief.PupilModel, input.Chief.ChiefRayDefinition); err != nil {
+	// (principle 2), and is written back when given (principle 3). An unknown
+	// name is an error rather than a silent fallback, so a document never means
+	// two different things.
+	if err := chief.ValidateRayDefinition(0, nil, input.Chief.ChiefRayDefinition); err != nil {
 		errExitf("Error: %v", err)
 	}
 
@@ -350,9 +353,14 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 	surfaces := cfg.Surfaces
 	surface.Precompute(surfaces)
 
+	// One prepared entrance pupil for the whole pass: the grid launch, the
+	// reported pupil and every downstream command read the same plane.
+	pupil := prepareConfigPupil(input, cfg, fields, r.wavelength, r.gc)
+	surfaces = cfg.Surfaces
 	sys := input.System
 	sys.Surfaces = surfaces
-	sys.StopSurface = input.Chief.StopSurface
+	sys.StopSurface = pupil.StopSurface
+	sys.Pupil = &pupil
 
 	configWavelengths := make([]float64, len(samples))
 	for i, s := range samples {
@@ -388,7 +396,7 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 		r.pt,
 		r.fanCfg,
 		configWavelengths,
-		input.Chief.PupilModel,
+		&pupil,
 		input.Chief.NumRings, input.Chief.NumSpokes,
 		input.Chief.ChiefRayDefinition,
 	)
@@ -403,7 +411,7 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 		envelope := chief.BeamEnvelopeMax(results, envEngine, surfaces, path, clearWavelengths, r.pol)
 
 		refID := input.Chief.ReferenceSurface
-		stopID := input.Chief.StopSurface
+		stopID := pupil.StopSurface
 		for i := range surfaces {
 			if surfaces[i].ID == refID || (stopID > 0 && surfaces[i].ID == stopID) {
 				continue
@@ -425,7 +433,7 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 			clearRays = opts.Int("clear-aperture-rays")
 		}
 		refID := input.Chief.ReferenceSurface
-		stopID := input.Chief.StopSurface
+		stopID := pupil.StopSurface
 		margin := opts.Float("clear-aperture-margin-mm")
 
 		// Size, re-trace, size again. The grid centring follows the surviving
@@ -439,7 +447,7 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 					types.System{Surfaces: surfaces, StopSurface: stopID},
 					fields, refID, clearRays, r.gc, r.pol, r.wavelength, r.dumpMap,
 					input.Chief.GridType, r.pt, r.fanCfg, configWavelengths,
-					input.Chief.PupilModel, input.Chief.NumRings, input.Chief.NumSpokes,
+					&pupil, input.Chief.NumRings, input.Chief.NumSpokes,
 					input.Chief.ChiefRayDefinition,
 				)
 			}
@@ -502,11 +510,11 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 	var marginal []types.Ray
 	if opts.Bool("marginal-rays") && len(results) > 0 {
 		engine := ray.NewEngine(r.gc, nil)
-		marginal = extractMarginalRays(results, input.Chief.StopSurface, engine, r.wavelength, surfaces, r.pol)
+		marginal = extractMarginalRays(results, pupil.StopSurface, engine, r.wavelength, surfaces, r.pol)
 	}
 
 	var stop *types.StopInfo
-	stopID := input.Chief.StopSurface
+	stopID := pupil.StopSurface
 	if stopID > 0 {
 		for _, s := range surfaces {
 			if s.ID == stopID {

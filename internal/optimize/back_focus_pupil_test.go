@@ -51,8 +51,8 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 	}
 	fieldDefs := []types.FieldDef{{Angle: 0}}
 	fieldItems := []types.FieldItem{{ID: 0, AngleDeg: 0}}
-	pupil := &types.PupilModelConfig{
-		Mode: "virtual_entrance_pupil", AxialPosition: 0, Diameter: 8,
+	pupil := &types.ResolvedPupil{
+		Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 0, Diameter: 8,
 	}
 
 	// Premise: the pupil model changes what the wavefront analysis sees, so
@@ -70,7 +70,7 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 	}
 
 	// The exported solve must reproduce the model's shift exactly: a missing
-	// PupilModel would reproduce plain.ShiftMM instead.
+	// Pupil would reproduce plain.ShiftMM instead.
 	surfaces := backFocusApertureTriplet(40)
 	before := backFocusTargetThickness(surfaces, 7)
 	if !ApplyBackFocusSolve(surfaces, bf, "wavefront", 0, 0, fieldItems, nil, gc, "", pupil) {
@@ -98,8 +98,8 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 // declared model alone. axial_position/diameter are optimisation variables
 // (the vp_z demo sweeps -20..+50 mm), so the declared value is only the seed.
 func TestBackFocusPupilModelFollowsTheVariable(t *testing.T) {
-	declared := &types.PupilModelConfig{
-		Mode: "virtual_entrance_pupil", AxialPosition: 15, Diameter: 12.5,
+	declared := &types.ResolvedPupil{
+		Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 15, Diameter: 12.5,
 	}
 	cfg := &config{pupilModel: declared}
 
@@ -127,8 +127,8 @@ func TestBackFocusPupilModelFollowsTheVariable(t *testing.T) {
 	// An active variable with no declared model (a pupil model that exists
 	// only in the optimisation vector): build a virtual one.
 	bare := backFocusPupilModel(&config{}, appliedPupil{active: true, z: -7, dia: 9})
-	if bare == nil || bare.Mode != "virtual_entrance_pupil" || bare.AxialPosition != -7 || bare.Diameter != 9 {
-		t.Errorf("variable-only pupil = %+v, want a virtual model at -7/9", bare)
+	if bare == nil || bare.Mode != types.PupilModeEntrancePupilPosition || bare.AxialPosition != -7 || bare.Diameter != 9 {
+		t.Errorf("variable-only pupil = %+v, want an entrance-pupil model at -7/9", bare)
 	}
 
 	// Neither present: nil, so the solve falls back to the plain wavefront
@@ -166,7 +166,7 @@ func TestBackFocusSolveFollowsThePupilVariable(t *testing.T) {
 		work := append([]types.Surface(nil), base...)
 		surface.Precompute(work)
 		if !ApplyBackFocusSolve(work, bf, "wavefront", 0, 0, fields, nil, gc, "",
-			&types.PupilModelConfig{Mode: "virtual_entrance_pupil", AxialPosition: z, Diameter: 10}) {
+			&types.ResolvedPupil{Mode: types.PupilModeEntrancePupilPosition, AxialPosition: z, Diameter: 10}) {
 			t.Fatalf("test setup: the reference solve at pupil z=%v failed", z)
 		}
 		return backFocusTargetThickness(work, 2)
@@ -182,10 +182,10 @@ func TestBackFocusSolveFollowsThePupilVariable(t *testing.T) {
 		Surfaces:     base,
 		GlassCatalog: gc,
 		Variables: []Variable{
-			{Name: "pmz", SurfaceID: 0, Param: "pupil_model_axial_position", Min: -40, Max: 50},
+			{Name: "pmz", SurfaceID: 0, Param: "entrance_pupil_axial_position", Min: -40, Max: 50},
 		},
-		PupilModel: &types.PupilModelConfig{
-			Mode: "virtual_entrance_pupil", AxialPosition: declaredZ, Diameter: 10,
+		Pupil: &types.ResolvedPupil{
+			Mode: types.PupilModeEntrancePupilPosition, AxialPosition: declaredZ, Diameter: 10,
 		},
 		Fields: fields,
 		MeritTerms: []MeritTerm{{

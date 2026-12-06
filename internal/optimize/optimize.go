@@ -83,8 +83,13 @@ type Config struct {
 	RegionActive *types.RegionActiveConfig
 	// AdaptiveDamping configures per-variable adaptive damping (nil = built-in defaults).
 	AdaptiveDamping *types.AdaptiveDampingConfig
-	// PupilModel is the virtual entrance pupil configuration (nil when not in use).
-	PupilModel *types.PupilModelConfig
+	// Pupil is the prepared entrance pupil of the initial geometry (nil
+	// when the config resolved none).
+	Pupil *types.ResolvedPupil
+	// Aperture is the effective brightness specification. When it states an
+	// F-number or a numerical aperture, UpdatePupils re-solves the stop's
+	// clear diameter each iteration so the delivered EPD tracks the EFL.
+	Aperture *types.ApertureConfig
 	// RayDefinition is the document's chief-ray definition
 	// (chief.chief_ray_definition; "" = the per-system default).
 	RayDefinition string
@@ -114,7 +119,8 @@ type ConfigInput struct {
 	MeritModes              []types.MeritMode
 	Constraints             []types.ConstraintOperand
 	RegionActive            *types.RegionActiveConfig
-	PupilModel              *types.PupilModelConfig
+	Pupil                   *types.ResolvedPupil
+	Aperture                *types.ApertureConfig
 	Normalization           *types.MeritNormalizationConfig
 	// RayDefinition is the document's chief-ray definition
 	// (chief.chief_ray_definition; "" = the per-system default).
@@ -123,6 +129,26 @@ type ConfigInput struct {
 	// terms: "" / "best_focus" (default) or "image_plane" (see
 	// types.OptimizationConfig.WavefrontReference).
 	WavefrontReference string
+}
+
+// pupilVariableParam maps a declared variable target onto the flat param name
+// applyVariables keys on. Both the type+short-param form (entrance_pupil /
+// axial_position) and the fully qualified param form are accepted.
+func pupilVariableParam(t types.VariableTarget) (string, bool) {
+	switch t.Param {
+	case "entrance_pupil_axial_position", "entrance_pupil_diameter":
+		return t.Param, true
+	}
+	if t.Type != "entrance_pupil" {
+		return "", false
+	}
+	switch t.Param {
+	case "axial_position":
+		return "entrance_pupil_axial_position", true
+	case "diameter":
+		return "entrance_pupil_diameter", true
+	}
+	return "", false
 }
 
 // planeReference reports whether the wavefront merit terms must reference the
@@ -166,7 +192,7 @@ type config struct {
 	pupilZs map[float64]float64
 	// pupilResolved reports whether pupilZ (and pupilZs) hold a pupil actually
 	// resolved for this config rather than the struct's zero default. 0 mm is
-	// a legal entrance-pupil Z (the virtual pupil range crosses it), so
+	// a legal entrance-pupil Z (the entrance pupil range crosses it), so
 	// consumers test this flag — via resolvedPupilZ — and never the value.
 	pupilResolved bool
 	fieldDefs     []types.FieldDef
@@ -187,11 +213,15 @@ type config struct {
 	// configs[].merit_modes[].num_rays). Nil when no mode declares num_rays.
 	meritModeNumRays map[string]int
 	constraints      []types.ConstraintOperand
-	// pupilModel is the virtual entrance pupil config for this config (nil
-	// when not in use). When set, UpdatePupils uses its axial_position/
-	// diameter instead of running chief, and applyVariables handles
-	// pupil_model type variables targeting it.
-	pupilModel *types.PupilModelConfig
+	// pupilModel is the current resolved entrance pupil of this config (nil
+	// when the config has none). UpdatePupils refreshes its position and
+	// diameter each iteration; applyVariables handles the entrance-pupil
+	// variables targeting it.
+	pupilModel *types.ResolvedPupil
+	// aperture is the effective brightness specification. A ratio unit
+	// (F-number / numerical aperture) makes the stop's clear diameter a
+	// dependent quantity, re-solved in UpdatePupils.
+	aperture *types.ApertureConfig
 	// rayDefinition is the document's chief-ray definition
 	// (chief.chief_ray_definition; "" = the per-system default) passed to
 	// every chief pass this optimisation makes, so the pupil/chief ray the
@@ -275,7 +305,7 @@ func (o *Optimizer) SetEscapePhase(p float64) {
 // The displacement is s = ν·λ·R_ent/NA, and for an infinite conjugate the working
 // F-number is F# = EFL/EPD, so NA = R_ent/EFL and the scale collapses to the EFL.
 // It is therefore the EFL that is read, not a ratio of two pupil quantities: the
-// paraxial entrance-pupil radius is an estimate that ignores a virtual entrance
+// paraxial entrance-pupil radius is an estimate that ignores a entrance
 // pupil (a stop-free system reported an 118 mm EPD where the design prescribes
 // 12.5 mm, i.e. an NA nine times too large and a shear nine times too short), while
 // the EFL depends only on the powered surfaces. A finite conjugate picks up the
@@ -514,7 +544,7 @@ func NewOptimizer(cfg Config) *Optimizer {
 		stopSurface:         cfg.StopSurface,
 		refSurface:          cfg.RefSurface,
 		pupilZ:              resolvePupilZ(cfg.Surfaces, cfg.StopSurface, cfg.PupilZ),
-		pupilResolved:       seedPupilResolved(cfg.StopSurface, cfg.PupilZ, cfg.PupilModel),
+		pupilResolved:       seedPupilResolved(cfg.StopSurface, cfg.PupilZ, cfg.Pupil),
 		fieldDefs:           fieldDefsFromItems(cfg.Fields),
 		surfaces:            cfg.Surfaces,
 		fields:              cfg.Fields,
@@ -522,7 +552,8 @@ func NewOptimizer(cfg Config) *Optimizer {
 		spectrum:            cfg.Spectrum,
 		referenceWavelength: cfg.ReferenceWavelength,
 		constraints:         cfg.Constraints,
-		pupilModel:          cfg.PupilModel,
+		pupilModel:          cfg.Pupil,
+		aperture:            cfg.Aperture,
 		rayDefinition:       cfg.RayDefinition,
 
 		wavefrontPlaneRef: planeReference(cfg.WavefrontReference),
@@ -531,7 +562,7 @@ func NewOptimizer(cfg Config) *Optimizer {
 	// wavelength (0 = fall back to lambda). A single default-wavelength value
 	// biased the 486/656 nm spot terms by ~11%.
 	airyFor := func(wavelength float64) float64 {
-		return airyRadiusMM(cfg.Surfaces, cfg.StopSurface, cfg.PupilModel, cfg.GlassCatalog, wavelength)
+		return airyRadiusMM(cfg.Surfaces, cfg.StopSurface, cfg.Pupil, cfg.GlassCatalog, wavelength)
 	}
 	for _, t := range cfg.MeritTerms {
 		dx, dy := 0.0, 1.0
@@ -717,14 +748,15 @@ func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable,
 			stopSurface:   ci.StopSurface,
 			refSurface:    ci.RefSurface,
 			pupilZ:        resolvePupilZ(ci.Surfaces, ci.StopSurface, ci.PupilZ),
-			pupilResolved: seedPupilResolved(ci.StopSurface, ci.PupilZ, ci.PupilModel),
+			pupilResolved: seedPupilResolved(ci.StopSurface, ci.PupilZ, ci.Pupil),
 			fieldDefs:     fieldDefsFromItems(ci.Fields),
 			surfaces:      ci.Surfaces,
 			fields:        ci.Fields,
 			wavelengths:   ci.Wavelengths,
 			spectrum:      ci.Spectrum,
 			constraints:   ci.Constraints,
-			pupilModel:    ci.PupilModel,
+			pupilModel:    ci.Pupil,
+			aperture:      ci.Aperture,
 			rayDefinition: ci.RayDefinition,
 
 			wavefrontPlaneRef: planeReference(ci.WavefrontReference),
@@ -785,11 +817,11 @@ func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable,
 		if name == "" {
 			name = fmt.Sprintf("local_%d", li)
 		}
-		// Pupil-model variables target the config's virtual entrance pupil
+		// Entrance-pupil variables target the config's entrance pupil
 		// (applyVariables keys on the prefixed param name), not a surface.
 		param := lv.Target.Param
-		if lv.Target.Type == "pupil_model" {
-			param = "pupil_model_" + param
+		if p, ok := pupilVariableParam(lv.Target); ok {
+			param = p
 		}
 		vv := Variable{
 			Name:      name,
@@ -833,8 +865,8 @@ func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable,
 			sourceIdx = -1
 		}
 		param := lk.Target.Param
-		if lk.Target.Type == "pupil_model" {
-			param = "pupil_model_" + param
+		if p, ok := pupilVariableParam(lk.Target); ok {
+			param = p
 		}
 		scale := lk.Relation.Scale
 		offset := lk.Relation.Offset
@@ -869,7 +901,7 @@ func resolveNormScale(t types.MeritTerm, ci ConfigInput, gc *glass.Catalog) floa
 	if wl <= 0 {
 		wl = ci.ReferenceWavelength
 	}
-	airy := airyRadiusMM(ci.Surfaces, ci.StopSurface, ci.PupilModel, gc, wl)
+	airy := airyRadiusMM(ci.Surfaces, ci.StopSurface, ci.Pupil, gc, wl)
 	return normScaleFor(t.Kind, t.Scale, wl, airy, ci.Normalization)
 }
 
@@ -987,12 +1019,12 @@ func isWaveScaledKind(kind string) bool {
 
 // airyRadiusMM returns the diffraction-limited Airy disk radius 0.61·λ/NA for a
 // config, used to normalize spot-size merit terms. The paraxial NA is taken
-// from paraxial.Compute; when a virtual entrance pupil fixes the EPD
+// from paraxial.Compute; when a entrance pupil fixes the EPD
 // independently of the stop/beam, the NA is derived from that diameter
-// (EPD/(2·|EFL|)) so a stop-free virtual-pupil system is not mis-normalized by
+// (EPD/(2·|EFL|)) so a stop-free entrance-pupil system is not mis-normalized by
 // the beam-aware fallback pupil. Returns 0 when the NA cannot be computed, so
 // the caller falls back to the wavelength.
-func airyRadiusMM(surfaces []types.Surface, stopSurface int, pupilModel *types.PupilModelConfig, gc *glass.Catalog, wavelength float64) float64 {
+func airyRadiusMM(surfaces []types.Surface, stopSurface int, pupilModel *types.ResolvedPupil, gc *glass.Catalog, wavelength float64) float64 {
 	if wavelength <= 0 {
 		wavelength = types.DefaultWavelength
 	}
@@ -1008,7 +1040,7 @@ func airyRadiusMM(surfaces []types.Surface, stopSurface int, pupilModel *types.P
 	if na <= 0 {
 		na = pr.InfConjImageSpaceNA
 	}
-	if pupilModel != nil && pupilModel.Mode == "virtual_entrance_pupil" && pupilModel.Diameter > 0 {
+	if pupilModel != nil && pupilModel.Diameter > 0 {
 		if efl := math.Abs(pr.FocalLength); efl > 1e-9 {
 			na = pupilModel.Diameter / (2 * efl)
 		}
@@ -1475,9 +1507,9 @@ func (o *Optimizer) getInitialState() []float64 {
 			} else if x[i] > v.Max {
 				x[i] = v.Max
 			}
-		case "pupil_model_axial_position", "pupil_model_diameter":
+		case "entrance_pupil_axial_position", "entrance_pupil_diameter":
 			if cfg != nil && cfg.pupilModel != nil {
-				if v.Param == "pupil_model_diameter" {
+				if v.Param == "entrance_pupil_diameter" {
 					x[i] = cfg.pupilModel.Diameter
 				} else {
 					x[i] = cfg.pupilModel.AxialPosition
