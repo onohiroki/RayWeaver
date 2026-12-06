@@ -75,7 +75,7 @@ type vignetteIn struct {
 
 func (s *server) addVignette() {
 	addStage(s, "vignette", "Settle vignetting",
-		"Settle the per-field vignetting and auto_aperture diameters with the dynamic pupil.",
+		"Settle the per-field vignetting and auto_aperture diameters with the prescribed (or prepared virtual) pupil.",
 		"vignette", func(in vignetteIn) []string {
 			return clispec.Args(clispec.Vignette, in, map[string]string{"wavelength": "wl"})
 		})
