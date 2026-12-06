@@ -143,16 +143,20 @@ func seedKeepDrawnEPD(input *types.Input) {
 // is one shared variable bound across all configs (a real iris). The pupil
 // position is a geometry consequence, never a free ep variable.
 func seedHandoverStop(input *types.Input) {
-	if input == nil || input.Chief == nil || input.Chief.StopSurface <= 0 || input.Optimization == nil {
+	if input == nil || declaredStopSurface(input) <= 0 || input.Optimization == nil {
 		return
 	}
-	stopID := input.Chief.StopSurface
+	stopID := declaredStopSurface(input)
 	opt := input.Optimization
-	// No virtual pupil, no ep variable.
-	input.Chief.PupilModel = nil
+	// The stop is the iris: chief.pupil says so, and no entrance-pupil
+	// variable may reopen the position.
+	input.Chief.Pupil = &types.PupilConfig{
+		Mode:        types.PupilModeApertureStop,
+		StopSurface: stopID,
+	}
 	local := opt.LocalVariables[:0]
 	for _, lv := range opt.LocalVariables {
-		if lv.Target.Type == "pupil_model" {
+		if _, ok := types.PupilVariableParam(lv.Target); ok {
 			continue
 		}
 		// The stop plane itself is rigid: its thickness (rear offset) and

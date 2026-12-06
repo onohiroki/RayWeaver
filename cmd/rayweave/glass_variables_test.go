@@ -28,7 +28,9 @@ glass_catalog:
     nd: 1.64831
     vd: 33.84
 chief:
-  stop_surface: 4
+  pupil:
+    mode: aperture_stop
+    stop_surface: 4
   fields:
   - angle: 0.0
   - angle: 16.0

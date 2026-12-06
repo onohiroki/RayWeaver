@@ -55,15 +55,15 @@ func resolveSeedStop(sc types.SeedConfig, input *types.Input, configs []optimize
 	if ctx.stopAnchor == "" {
 		ctx.stopAnchor = stop.Rear
 	}
-	pm := ctx.pupilModelAt(ctx.initial)
+	pm := ctx.pupilsAt(ctx.initial)
 	fp := pm.For(configs[0].ID)
-	if fp != nil && pm.Mode == "virtual_entrance_pupil" && fp.Diameter > 0 {
+	if fp != nil && fp.Mode == types.PupilModeEntrancePupilPosition && fp.Diameter > 0 {
 		ctx.stopEnabled = stopCfg.Materialize == nil || *stopCfg.Materialize
 	} else if stopCfg.Materialize != nil && *stopCfg.Materialize {
-		return fmt.Errorf("optimization.seed.repair.stop.materialize needs a virtual entrance pupil on %q", configs[0].ID)
+		return fmt.Errorf("optimization.seed.repair.stop.materialize needs chief.pupil in entrance_pupil_position mode on %q", configs[0].ID)
 	}
-	if ctx.stopEnabled && input.Chief != nil && input.Chief.StopSurface != 0 {
-		return fmt.Errorf("optimization.seed.repair.stop.materialize needs chief.stop_surface unset (the document already has a physical stop)")
+	if ctx.stopEnabled && declaredStopSurface(input) != 0 {
+		return fmt.Errorf("optimization.seed.repair.stop.materialize needs chief.pupil without a stop_surface (the document already has a physical stop)")
 	}
 	return nil
 }
@@ -500,7 +500,7 @@ func (c *seedContext) focusBounds() (float64, float64) {
 // must already have run: the plane is derived from the repaired layout, and the
 // entrance pupil it delivers (which may lie inside the lens) is what the pass
 // then traces — the scored and the saved lens are the same.
-func (c *seedContext) firstPassStop(geo map[string][]types.Surface, pm *types.PupilModelConfig) (int, error) {
+func (c *seedContext) firstPassStop(geo map[string][]types.Surface, pm seedPupils) (int, error) {
 	if !c.stopGap {
 		return 0, nil
 	}
@@ -540,11 +540,19 @@ func (c *seedContext) firstPassStop(geo map[string][]types.Surface, pm *types.Pu
 			return 0, fmt.Errorf("no geometry for %s", ids[i])
 		}
 	}
+	epds := make([]float64, len(c.configs))
+	for i := range c.configs {
+		if p := pm.For(c.configs[i].ID); p != nil {
+			epds[i] = p.Diameter
+		}
+	}
 	out, rep, err := stop.Materialize(stop.Request{
 		ConfigIDs:  ids,
 		Surfaces:   surfaces,
 		Reference:  c.passFirst,
+		EPZ:        per.AxialPosition,
 		EPD:        per.Diameter,
+		EPDs:       epds,
 		Anchor:     c.stopAnchor,
 		Surface:    c.stopHost,
 		Plane:      plane,
@@ -964,17 +972,23 @@ func (c *seedContext) solveClosingCurvature(opt *optimize.Optimizer, x []float64
 //
 // The inserted plane has zero power and the seed never clips on a diameter, so
 // the first pass's traced rays are unchanged: only the document gains a stop.
-func (c *seedContext) materializePassStop(geo map[string][]types.Surface, pm *types.PupilModelConfig) (int, error) {
+func (c *seedContext) materializePassStop(geo map[string][]types.Surface, pm seedPupils) (int, error) {
 	return c.materializeStop(geo, pm, c.passFirst)
 }
 
 // materializeStop is the same conversion with an explicit reference config, so
 // a single-config seed can place its stop too.
-func (c *seedContext) materializeStop(geo map[string][]types.Surface, pm *types.PupilModelConfig, ref int) (int, error) {
+func (c *seedContext) materializeStop(geo map[string][]types.Surface, pm seedPupils, ref int) (int, error) {
 	first := c.configs[ref].ID
 	per := pm.For(first)
 	if per == nil || per.Diameter <= 0 {
-		return 0, fmt.Errorf("no virtual entrance pupil for %s", first)
+		return 0, fmt.Errorf("no entrance pupil for %s", first)
+	}
+	epds := make([]float64, len(c.configs))
+	for i := range c.configs {
+		if p := pm.For(c.configs[i].ID); p != nil {
+			epds[i] = p.Diameter
+		}
 	}
 	ids := make([]string, len(c.configs))
 	surfaces := make([][]types.Surface, len(c.configs))
@@ -991,6 +1005,7 @@ func (c *seedContext) materializeStop(geo map[string][]types.Surface, pm *types.
 		Reference:  ref,
 		EPZ:        per.AxialPosition,
 		EPD:        per.Diameter,
+		EPDs:       epds,
 		Anchor:     c.stopAnchor,
 		Surface:    c.stopHost,
 		Wavelength: c.wavelength,
@@ -1001,7 +1016,7 @@ func (c *seedContext) materializeStop(geo map[string][]types.Surface, pm *types.
 	}
 	repRef := rep.Configs[ref]
 	if math.Abs(repRef.EPZErrorMM) > 1e-3 || math.Abs(repRef.EPDErrorMM) > 1e-3*per.Diameter {
-		return 0, fmt.Errorf("the plane stop does not deliver the virtual pupil (Z error %.3g mm, diameter error %.3g mm)",
+		return 0, fmt.Errorf("the plane stop does not deliver the entrance pupil (Z error %.3g mm, diameter error %.3g mm)",
 			repRef.EPZErrorMM, repRef.EPDErrorMM)
 	}
 	for i := range c.configs {
@@ -1026,7 +1041,7 @@ func (c *seedContext) pass2Surfaces(opt *optimize.Optimizer, x []float64, solved
 	}
 	stopID := 0
 	if c.stopEnabled {
-		id, err := c.materializePassStop(out, c.pupilModelAt(x))
+		id, err := c.materializePassStop(out, c.pupilsAt(x))
 		if err != nil {
 			return nil, 0, err.Error()
 		}

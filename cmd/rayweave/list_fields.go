@@ -44,14 +44,14 @@ func listFields(input types.Input, format string, glassDir, configFlag string) {
 	// Run chief trace to get computed values against the same configuration
 	// and glass catalog the other targets use.
 	gc, _ := openGlass(&input, glassDir)
-	surfaces := configSurfaces(input.Configs, &configFlag)
-	surface.Precompute(surfaces)
-
 	wavelength := setReferenceWavelength(input.Chief)
+	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, wavelength, gc)
+	surface.Precompute(surfaces)
 
 	selectedSys := input.System
 	selectedSys.Surfaces = surfaces
-	selectedSys.StopSurface = input.Chief.StopSurface
+	selectedSys.StopSurface = pupil.StopSurface
+	selectedSys.Pupil = &pupil
 
 	pol := polarization(input)
 
@@ -68,7 +68,7 @@ func listFields(input types.Input, format string, glassDir, configFlag string) {
 		input.Chief.PassThrough,
 		nil,
 		nil,
-		input.Chief.PupilModel,
+		&pupil,
 		input.Chief.NumRings, input.Chief.NumSpokes,
 		chiefRayDefinition(input),
 	)

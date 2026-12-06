@@ -122,11 +122,12 @@ focus, so the reference campaign ran the CPU cam on the surviving samples.
 - The wide prescription, and the tele prescription with the cam's airspaces.
 - **One clear aperture per element**, the largest beam any position needs
   (`sharedBeam`): a zoom shares one piece of glass, so a per-position diameter
-  would describe a lens that cannot be built. The sized surfaces are marked
-  `auto_aperture`, so a later sizing pass may re-derive them and the seed's own
-  grid ignores them.
-- The sampled pupil model (one plane, one diameter for both positions in the
-  reference run).
+  would describe a lens that cannot be built. The sized surfaces get a fixed
+  `diameter`, so the handover is ordinary hardware; the seed's own grid ignores
+  a diameter it did not size.
+- The sampled entrance pupil, materialized as the physical stop
+  (`chief.pupil`, mode `aperture_stop`); the brightness stays in
+  `chief.aperture`.
 - The sampled variable values and the seed's score, in the chunk document's
   `seed_result.candidates[]`.
 

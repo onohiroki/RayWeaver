@@ -14,7 +14,7 @@ set -euo pipefail
 #                          -> optimize-demo-spotrms.yaml
 #   2. optimize off-axis : DLS with the off-axis spot merit kinds
 #                          -> optimize-demo-offaxis.yaml
-#   3. vignette      : settle auto_aperture diameters + per-field vignetting
+#   3. vignette      : settle fitted clear diameters + per-field vignetting
 #                      on the off-axis optimum
 #                      -> optimize-demo-vignette.yaml
 #   4. chief         : re-evaluate the RMS spot radius per field, before /
@@ -100,7 +100,7 @@ cat >> "$RESULT_FILE" <<'EOF'
   merit (us2645157-degraded.yaml), and after the off-axis optimum is passed
   through `vignette --iterations 3 --min-glass-path 0.5`
   (optimize-demo-vignette.yaml). Same pupil-grid sampling for every phase.
-- The vignette step re-sets auto_aperture surface diameters to the beam
+- The vignette step re-sets fitted clear diameters to the beam
   envelope and settles the per-field vignetting (glass-path edge-thickness
   >= 0.5 mm). It leaves the curvatures untouched, so the vignette column
   matches the off-axis column on-axis; off-axis the per-field vignetting
@@ -137,10 +137,10 @@ echo
 echo "=== DLS optimisation (off-axis spot merit kinds) ==="
 $RAYWEAVE optimize --verbose --log "$LOG_OFFAX" < "$OFFAX_YAML" > "$OPT_OFFAX"
 echo
-echo "=== Vignette: settle auto_aperture diameters + per-field vignetting ==="
+echo "=== Vignette: settle fitted clear diameters + per-field vignetting ==="
 $RAYWEAVE vignette --iterations 3 --min-glass-path 0.5 < "$OPT_OFFAX" > "$VIGN_YAML"
 echo "Written: $VIGN_YAML"
-echo "  auto_aperture diameter changes (before -> after):"
+echo "  fitted clear-diameter changes (before -> after):"
 $RAYWEAVE query --each 'vignetting_result.diameters[]:surface_id,before,after' \
   --printf '    s%-2d  %8.4f -> %8.4f' < "$VIGN_YAML"
 echo "  per-field vignetting (1.0 = no vignetting):"

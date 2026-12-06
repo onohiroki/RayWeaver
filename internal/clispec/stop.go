@@ -18,7 +18,7 @@ var Stop = Spec{Command: "stop", Flags: []Flag{
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
 		Help: "AGF glass catalog directory"},
 	{Name: "no-verify", Kind: Bool, Role: RoleAction,
-		Help: "skip the chief-ray spot-RMS comparison of the virtual-pupil and materialized systems"},
+		Help: "skip the chief-ray spot-RMS comparison of the entrance-pupil and materialized systems"},
 	{Name: "dry-run", Kind: Bool, Role: RoleAction,
 		Help: "report the planned stop without modifying the document"},
 }}

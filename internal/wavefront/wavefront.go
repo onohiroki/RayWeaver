@@ -27,10 +27,10 @@ type Options struct {
 	Polarizations []string
 	// BestFocus, when non-nil, enables the weighted best-focus shift.
 	BestFocus *FocusConfig
-	// PupilModel is the virtual entrance pupil configuration. When non-nil the
-	// entrance-pupil grid is centred on the virtual pupil instead of the
+	// Pupil is the entrance pupil configuration. When non-nil the
+	// entrance-pupil grid is centred on the entrance pupil instead of the
 	// dynamic-pupil / stop-based position.
-	PupilModel *types.PupilModelConfig
+	Pupil *types.ResolvedPupil
 	// RayDefinition is the document's chief-ray definition
 	// (chief.chief_ray_definition; "" = the per-system default). It selects
 	// how the chief ray — whose direction sets the polarization frame of the
@@ -243,7 +243,7 @@ func Compute(system types.System, gc *glass.Catalog, fields []types.FieldDef, wa
 		go func(idx int, t task) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			fr, err := computeField(engine, system, gc, t.fd, opts.ReferenceSurface, opts.NumRays, opts.ZernikeMaxOrder, t.wl, t.pol, rayWorkers, opts.PupilModel, opts.RayDefinition)
+			fr, err := computeField(engine, system, gc, t.fd, opts.ReferenceSurface, opts.NumRays, opts.ZernikeMaxOrder, t.wl, t.pol, rayWorkers, opts.Pupil, opts.RayDefinition)
 			if err != nil {
 				mu.Lock()
 				switch {
@@ -424,7 +424,7 @@ func whiteSummary(results []FieldResult, wavelengths, weights []float64) *types.
 // analysis (paraboloid, best-fit sphere, Zernike, statistics).
 func computeField(engine *ray.Engine, system types.System, gc *glass.Catalog, fd types.FieldDef,
 	refSurface, numRays, zernikeOrder int, wl float64, p polState, rayWorkers int,
-	pupilModel *types.PupilModelConfig, rayDefinition string) (FieldResult, error) {
+	pupilModel *types.ResolvedPupil, rayDefinition string) (FieldResult, error) {
 	var fr FieldResult
 
 	pg, err := psf.ComputeFieldGrid(system, gc, fd, refSurface, numRays, wl, types.GridPolar, pupilModel, rayDefinition)

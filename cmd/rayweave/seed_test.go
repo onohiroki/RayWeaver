@@ -24,7 +24,9 @@ chief:
   reference_wavelength: 0.00058756
   num_rays: 8
   grid_type: polar
-  stop_surface: 2
+  pupil:
+    mode: aperture_stop
+    stop_surface: 2
   fields:
     - {angle: 0, weight: 1}
     - {angle: 4, weight: 1}
@@ -150,7 +152,8 @@ chief:
   reference_wavelength: 0.00058756
   num_rays: 8
   grid_type: polar
-  pupil_model: {mode: virtual_entrance_pupil, axial_position: -20, diameter: 8}
+  pupil: {mode: entrance_pupil_position, axial_position: -20}
+  aperture: {entrance_pupil_diameter: 8}
   fields:
     - {angle: 0, weight: 1}
     - {angle: 4, weight: 1}
@@ -170,7 +173,7 @@ configs:
 optimization:
   variables:
     - {name: s1_curvature, target: {type: surface, id: 1, param: curvature}, min: 0.008, max: 0.022, active: true}
-    - {name: ep, target: {type: pupil_model, param: axial_position}, min: -30, max: -10, active: true}
+    - {name: ep, target: {type: entrance_pupil, param: axial_position}, min: -30, max: -10, active: true}
 `
 
 // TestSeedMaterializesTheSampledStop pins the handover of a virtual pupil: the
@@ -195,29 +198,29 @@ func TestSeedMaterializesTheSampledStop(t *testing.T) {
 	if out.Chief == nil {
 		t.Fatal("output lost the chief block")
 	}
-	if out.Chief.PupilModel != nil {
-		t.Fatalf("saved seed kept the virtual pupil: %+v", out.Chief.PupilModel)
+	if out.Chief.Pupil == nil || out.Chief.Pupil.Mode != types.PupilModeApertureStop {
+		t.Fatalf("saved seed did not declare its physical stop: %+v", out.Chief.Pupil)
 	}
-	if out.Chief.StopSurface <= 0 {
+	if out.Chief.Pupil.StopSurface <= 0 {
 		t.Fatal("saved seed has no physical stop")
 	}
-	if res.Candidates[0].StopSurface != out.Chief.StopSurface {
-		t.Fatalf("reported stop %d, written stop %d", res.Candidates[0].StopSurface, out.Chief.StopSurface)
+	if res.Candidates[0].StopSurface != out.Chief.Pupil.StopSurface {
+		t.Fatalf("reported stop %d, written stop %d", res.Candidates[0].StopSurface, out.Chief.Pupil.StopSurface)
 	}
 	// The stop is a real surface in an air gap (this pupil images in front of
 	// the lens, so it becomes the first surface).
 	surfaces := out.Configs[0].Surfaces
 	at := -1
 	for i := range surfaces {
-		if surfaces[i].ID == out.Chief.StopSurface {
+		if surfaces[i].ID == out.Chief.Pupil.StopSurface {
 			at = i
 		}
 	}
 	if at < 0 {
-		t.Fatalf("stop surface %d is not in the prescription", out.Chief.StopSurface)
+		t.Fatalf("stop surface %d is not in the prescription", out.Chief.Pupil.StopSurface)
 	}
 	if !surfaces[at].Material.IsAir() {
-		t.Fatalf("stop surface %d is not in air: %+v", out.Chief.StopSurface, surfaces[at].Material)
+		t.Fatalf("stop surface %d is not in air: %+v", out.Chief.Pupil.StopSurface, surfaces[at].Material)
 	}
 	// The family key carries the stop's gap: a front stop marks the pattern's
 	// start.
@@ -591,7 +594,7 @@ func TestSeedZoomHandover(t *testing.T) {
 	if out.Optimization == nil || out.Optimization.CamSolve {
 		t.Fatal("the saved seed still has optimization.cam_solve")
 	}
-	if out.Chief == nil || out.Chief.StopSurface <= 0 || out.Chief.PupilModel != nil {
+	if out.Chief == nil || out.Chief.Pupil == nil || out.Chief.Pupil.Mode != types.PupilModeApertureStop || out.Chief.Pupil.StopSurface <= 0 {
 		t.Fatalf("the saved seed has no physical stop: %+v", out.Chief)
 	}
 	local := func(cfg string, surface int) *types.LocalVariableDef {

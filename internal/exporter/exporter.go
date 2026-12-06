@@ -147,8 +147,17 @@ func resolveStop(cfg *types.Config, chief *types.ChiefInput) int {
 			}
 		}
 	}
-	if chief != nil && chief.StopSurface > 0 && cfg != nil {
-		return surfaceIndex(cfg.Surfaces, chief.StopSurface)
+	if cfg == nil {
+		return -1
+	}
+	// A prepared pupil (the command ran the resolver) knows the stop best.
+	if cfg.PreparedPupil != nil && cfg.PreparedPupil.StopSurface > 0 {
+		return surfaceIndex(cfg.Surfaces, cfg.PreparedPupil.StopSurface)
+	}
+	// Otherwise the config's own declaration wins over chief.pupil.
+	if p := cfg.EffectivePupil(chief); p != nil &&
+		p.Mode == types.PupilModeApertureStop && p.StopSurface > 0 {
+		return surfaceIndex(cfg.Surfaces, p.StopSurface)
 	}
 	return -1
 }

@@ -23,6 +23,10 @@ rayweave escape extract --index N < escape-output.yaml
 | Flag | Description |
 |---|---|
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--device MODE` | merit ray-trace device for the **exploration phase only**: `cpu` (default), `auto`, `gpu`, `software` — see [webgpu.md](webgpu.md). Glass and clean phases always run on the CPU float64 path |
+| `--gpu-adapter S` | GPU adapter index or name/vendor substring |
+| `--allow-software` | let `--device auto` use a software adapter |
+| `--gpu-list` | list the WebGPU adapters and exit |
 | `--stream BOOL` | stream the pipeline document to stdout as the run progresses: `true` (default) or `false` for the one-shot write performed after the run (see [Streaming output](#streaming-output)) |
 | `--clean-dls BOOL` | run the clean DLS that closes each cycle: `true` (default) or `false` (see [Switching the clean DLS off](#switching-the-clean-dls-off)) |
 | `--verbose` | print escape progress to stderr as **compact** JSONL (keys follow the fixed order `cycle`, `e`, `t`, `event`, `merit`, `worker`, `index`, `kind`, `dls_status`, `phase`, `distance_threshold`, `h`, `h_mult`, `w`, `w_mult`, `max_cycles`, `max_seconds`, `workers`, `explored`, `recorded`, `best_merit`, `cycles`, `explorations`, `minima`, `min_status`, `invalid_reason`, `file`, `infeasible_basins`, `infeasible`, `message`; floats are 6-significant-figure exponent notation, `e` is elapsed since run start as `HH:MM`, `t` is wall-clock `HH:MM:SS`; `status`, `signal`, `timed_out`, `interrupted` and the retirement `reason` are omitted — `status`/`timed_out`/`interrupted` are conveyed by the `cycle`/`timeout`/`interrupt`/`interrupted` events themselves. The minimum classification (`min_status`, `invalid_reason`), the `--save` file name (`file`) and the infeasible-basin list are kept, so `list global` recovers the basins and the file names from a `--verbose` capture too. While a stream is active the optimizer's and the glass package's non-fatal warnings are routed into it as `warn` events carrying `message`, instead of the tagged plain-text lines they would otherwise write to stderr next to the JSONL — so a captured `--verbose` stream stays pure JSON Lines and `list global`, `jq` and `query --jsonl` can all read it) |
@@ -58,9 +62,8 @@ Sub-commands:
   `N` is a position in the document's `minima` list, and the improved entry for
   that position (`minima_improvements`, when present) is applied, so the
   extracted lens is that minimum's final version. The minimum's pupil travels
-  with it: `pupil_model` variables are written into `chief.pupil_model`, and a
-  materialized `stop_surface` is restored, so an extracted solution keeps the
-  pupil it was found at.
+  with it: `entrance_pupil_*` variables are written into `chief.pupil` /
+  `chief.aperture`, so an extracted solution keeps the pupil it was found at.
 
 ### Diagnostics
 
@@ -476,8 +479,8 @@ only over-clipped points and lost no gate-passing design.
 
 Validation happens **post-DLS only** — after the clean DLS converges, the point's
 throughput is measured on the **optimizer's own grids**: the same launch
-(entrance-pupil centring), aperture margin, per-field vignetting and sized
-auto-aperture diameters the merit terms traced, at the validation ray count
+(entrance-pupil centring), grid margin, per-field vignetting and declared clear
+apertures the merit terms traced, at the validation ray count
 (`optimization.escape.validation_num_rays`, default `optimization.num_rays`;
 a higher value guards against statistical grid sampling at the DLS ray count).
 So "feasible" means exactly what the objective saw: a field the merit cannot
@@ -486,8 +489,9 @@ is validated (a chief-grid trace covers only the primary config, and its own
 sampling, which let a point be called feasible with a dead off-axis field while
 `list global` disagreed with a direct trace). Models without that capability —
 hand-built stubs in tests — fall back to a
-`chief.DetermineChiefRaysGrid` trace with the same pupil model (dynamic or
-virtual) the DLS used. If validation fails, the DLS result is still used for
+`chief.DetermineChiefRaysGrid` trace with the same prepared entrance pupil
+(aperture stop, derived, or declared plane) the DLS used. If validation
+fails, the DLS result is still used for
 the escape bump, so the search is pushed away from the broken basin.
 
 A run that ends with no feasible minimum writes `global_result.best_index: -1`
@@ -661,7 +665,7 @@ rayweave escape --stream false < lens.yaml > out.yaml   # one-shot, as before
 
 | # | When | Content |
 |---|---|---|
-| 1 | run start | header: every input key **except** those the run still computes — `configs` always (the best solution lands there), `chief` when a `pupil_model_*` variable rewrites `chief.pupil_model` — plus the literal `global_result:` with its `params` block (resolved before the search starts) and the `minima:` list opener |
+| 1 | run start | header: every input key **except** those the run still computes — `configs` always (the best solution lands there), `chief` when an `entrance_pupil` variable rewrites `chief.pupil` / `chief.aperture` — plus the literal `global_result:` with its `params` block (resolved before the search starts) and the `minima:` list opener |
 | 2 | each discovered minimum | one `minima` entry, appended under the store lock (infeasible points are never streamed, so they appear only with the completion) |
 | 3 | run end | the `global_result` completion: `best_index`, `best_merit`, `timed_out` / `interrupted` when true, `infeasible_basins` with `--keep-infeasible`, and `minima_improvements` |
 | 4 | run end | the deferred top-level keys: `configs` (best solution applied, back-focus solved, apertures sized) and `chief`, when it was deferred |

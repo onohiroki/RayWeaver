@@ -10,14 +10,13 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// backFocusApertureTriplet is the power-solve triplet with one auto_aperture
-// surface set to diameter (the ID-5 surface, the one the back-focus solve of
-// this fixture is aperture-sensitive to).
+// backFocusApertureTriplet is the power-solve triplet with the ID-5 stop
+// diameter set (the surface the back-focus solve of this fixture is
+// aperture-sensitive to).
 func backFocusApertureTriplet(diameter float64) []types.Surface {
 	s := powerSolveTripletSurfaces()
 	for i := range s {
 		if s[i].ID == 5 {
-			s[i].AutoAperture = true
 			s[i].Diameter = diameter
 		}
 	}
@@ -38,7 +37,7 @@ func backFocusTargetThickness(surfaces []types.Surface, id int) float64 {
 // recorded escape minima with a stale image plane: the exported solve dropped
 // the document's virtual entrance pupil, so it focused a different bundle than
 // the merit grid, `psf` and `wavefront` sample — and when that bundle was
-// clipped by a tight auto-aperture the wavefront fit failed ("singular normal
+// clipped by a tight computed aperture the wavefront fit failed ("singular normal
 // matrix"), which the caller swallowed as a 0 mm shift. The solve must forward
 // the pupil model (its result must match the wavefront analysis run with that
 // model) and must report a failure instead of silently keeping the plane it
@@ -51,8 +50,8 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 	}
 	fieldDefs := []types.FieldDef{{Angle: 0}}
 	fieldItems := []types.FieldItem{{ID: 0, AngleDeg: 0}}
-	pupil := &types.PupilModelConfig{
-		Mode: "virtual_entrance_pupil", AxialPosition: 0, Diameter: 8,
+	pupil := &types.ResolvedPupil{
+		Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 0, Diameter: 8,
 	}
 
 	// Premise: the pupil model changes what the wavefront analysis sees, so
@@ -70,7 +69,7 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 	}
 
 	// The exported solve must reproduce the model's shift exactly: a missing
-	// PupilModel would reproduce plain.ShiftMM instead.
+	// Pupil would reproduce plain.ShiftMM instead.
 	surfaces := backFocusApertureTriplet(40)
 	before := backFocusTargetThickness(surfaces, 7)
 	if !ApplyBackFocusSolve(surfaces, bf, "wavefront", 0, 0, fieldItems, nil, gc, "", pupil) {
@@ -84,7 +83,7 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 	// thickness it had and the caller learns why.
 	clipped := backFocusApertureTriplet(2.0)
 	warnings := captureOptimizeWarnings(t)
-	if ApplyBackFocusSolve(clipped, bf, "wavefront", 0, 0, fieldItems, nil, gc, "", pupil) {
+	if ApplyBackFocusSolve(clipped, bf, "wavefront", 5, 0, fieldItems, nil, gc, "", pupil) {
 		t.Error("ApplyBackFocusSolve reported success although the wavefront analysis failed")
 	}
 	if len(*warnings) == 0 || !strings.Contains(strings.Join(*warnings, "\n"), "back-focus wavefront solve") {
@@ -98,8 +97,8 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 // declared model alone. axial_position/diameter are optimisation variables
 // (the vp_z demo sweeps -20..+50 mm), so the declared value is only the seed.
 func TestBackFocusPupilModelFollowsTheVariable(t *testing.T) {
-	declared := &types.PupilModelConfig{
-		Mode: "virtual_entrance_pupil", AxialPosition: 15, Diameter: 12.5,
+	declared := &types.ResolvedPupil{
+		Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 15, Diameter: 12.5,
 	}
 	cfg := &config{pupilModel: declared}
 
@@ -127,8 +126,8 @@ func TestBackFocusPupilModelFollowsTheVariable(t *testing.T) {
 	// An active variable with no declared model (a pupil model that exists
 	// only in the optimisation vector): build a virtual one.
 	bare := backFocusPupilModel(&config{}, appliedPupil{active: true, z: -7, dia: 9})
-	if bare == nil || bare.Mode != "virtual_entrance_pupil" || bare.AxialPosition != -7 || bare.Diameter != 9 {
-		t.Errorf("variable-only pupil = %+v, want a virtual model at -7/9", bare)
+	if bare == nil || bare.Mode != types.PupilModeEntrancePupilPosition || bare.AxialPosition != -7 || bare.Diameter != 9 {
+		t.Errorf("variable-only pupil = %+v, want an entrance-pupil model at -7/9", bare)
 	}
 
 	// Neither present: nil, so the solve falls back to the plain wavefront
@@ -160,13 +159,13 @@ func TestBackFocusSolveFollowsThePupilVariable(t *testing.T) {
 	}
 
 	// Reference planes over the pre-solve surfaces: applyVariables performs
-	// exactly one solve and touches nothing else here (no auto_aperture, no
+	// exactly one solve and touches nothing else here (no aperture sizing, no
 	// power solve), so these are the values the solver must reproduce.
 	solveAt := func(z float64) float64 {
 		work := append([]types.Surface(nil), base...)
 		surface.Precompute(work)
 		if !ApplyBackFocusSolve(work, bf, "wavefront", 0, 0, fields, nil, gc, "",
-			&types.PupilModelConfig{Mode: "virtual_entrance_pupil", AxialPosition: z, Diameter: 10}) {
+			&types.ResolvedPupil{Mode: types.PupilModeEntrancePupilPosition, AxialPosition: z, Diameter: 10}) {
 			t.Fatalf("test setup: the reference solve at pupil z=%v failed", z)
 		}
 		return backFocusTargetThickness(work, 2)
@@ -182,10 +181,10 @@ func TestBackFocusSolveFollowsThePupilVariable(t *testing.T) {
 		Surfaces:     base,
 		GlassCatalog: gc,
 		Variables: []Variable{
-			{Name: "pmz", SurfaceID: 0, Param: "pupil_model_axial_position", Min: -40, Max: 50},
+			{Name: "pmz", SurfaceID: 0, Param: "entrance_pupil_axial_position", Min: -40, Max: 50},
 		},
-		PupilModel: &types.PupilModelConfig{
-			Mode: "virtual_entrance_pupil", AxialPosition: declaredZ, Diameter: 10,
+		Pupil: &types.ResolvedPupil{
+			Mode: types.PupilModeEntrancePupilPosition, AxialPosition: declaredZ, Diameter: 10,
 		},
 		Fields: fields,
 		MeritTerms: []MeritTerm{{
@@ -246,7 +245,7 @@ func TestBackFocusPartialSolveKeepsTheSurvivingFields(t *testing.T) {
 	both := []types.FieldDef{{Angle: 0}, {Angle: 16}}
 	surfaces := backFocusApertureTriplet(2.0)
 
-	out, err := wavefrontBackFocusShiftFor(surfaces, bf, 0, 0, both, gc, "", nil)
+	out, err := wavefrontBackFocusShiftFor(surfaces, bf, 5, 0, both, gc, "", nil)
 	if err != nil {
 		t.Fatalf("partial solve reported a total failure although one field may analyse: %v", err)
 	}
@@ -277,7 +276,7 @@ func TestBackFocusPartialSolveKeepsTheSurvivingFields(t *testing.T) {
 	if len(survivor) == 0 {
 		t.Fatalf("every field was dropped but the solve reported success: %v", out.FieldsDropped)
 	}
-	alone, err := wavefrontBackFocusShiftFor(surfaces, bf, 0, 0, survivor, gc, "", nil)
+	alone, err := wavefrontBackFocusShiftFor(surfaces, bf, 5, 0, survivor, gc, "", nil)
 	if err != nil {
 		t.Fatalf("surviving-field solve failed: %v", err)
 	}
@@ -289,7 +288,7 @@ func TestBackFocusPartialSolveKeepsTheSurvivingFields(t *testing.T) {
 	// The failure must stay visible on stderr rather than being swallowed.
 	warnings := captureOptimizeWarnings(t)
 	clipped := backFocusApertureTriplet(2.0)
-	ok := ApplyBackFocusSolve(clipped, bf, "wavefront", 0, 0,
+	ok := ApplyBackFocusSolve(clipped, bf, "wavefront", 5, 0,
 		[]types.FieldItem{{ID: 0, AngleDeg: 0}, {ID: 1, AngleDeg: 16}}, nil, gc, "", nil)
 	if !ok {
 		t.Fatal("ApplyBackFocusSolve failed although at least one field analyses")

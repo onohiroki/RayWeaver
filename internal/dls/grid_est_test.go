@@ -77,9 +77,9 @@ func TestEstimateNoCandidateReturnsZero(t *testing.T) {
 func TestApertureRadiusForGridUsesEstimateFallback(t *testing.T) {
 	// No fixed aperture, no stop -> should use 0.85*|R|
 	surfaces := []types.Surface{
-		{ID: 1, Curvature: 1.0 / 20.0, Material: types.Material{Key: "N-BK7"}, Diameter: 0, AutoAperture: true},
-		{ID: 2, Curvature: 1.0 / -30.0, Material: types.Material{}, Diameter: 0, AutoAperture: true},
-		{ID: 3, Curvature: 0, Material: types.Material{}, Diameter: 0, AutoAperture: true},
+		{ID: 1, Curvature: 1.0 / 20.0, Material: types.Material{Key: "N-BK7"}, ComputedDiameter: 0},
+		{ID: 2, Curvature: 1.0 / -30.0, Material: types.Material{}, ComputedDiameter: 0},
+		{ID: 3, Curvature: 0, Material: types.Material{}, ComputedDiameter: 0},
 	}
 	// Need PhysicalZ for some helpers but not for estimate path; keep zero
 	gc := &glass.Catalog{}
@@ -97,8 +97,8 @@ func TestApertureRadiusForGridUsesEstimateFallback(t *testing.T) {
 func TestApertureRadiusPrefersFixedOverEstimate(t *testing.T) {
 	// Fixed aperture present -> should prefer fixedApertureAtPupil over estimate
 	surfaces := []types.Surface{
-		{ID: 1, Curvature: 1.0 / 20.0, Material: types.Material{Key: "N-BK7"}, Diameter: 10, AutoAperture: false, PhysicalZ: 0},
-		{ID: 2, Curvature: 0, Material: types.Material{}, Diameter: 5, AutoAperture: false, PhysicalZ: 10},
+		{ID: 1, Curvature: 1.0 / 20.0, Material: types.Material{Key: "N-BK7"}, Diameter: 10, PhysicalZ: 0},
+		{ID: 2, Curvature: 0, Material: types.Material{}, Diameter: 5, PhysicalZ: 10},
 	}
 	gc := &glass.Catalog{}
 	r := ApertureRadiusForGrid(surfaces, 0, 0.00058756, gc, 1.0, 0)
@@ -116,9 +116,9 @@ func TestApertureRadiusPrefersFixedOverEstimate(t *testing.T) {
 // entrance-pupil radius as paraxial.Compute for stop-free systems.
 func TestApertureRadiusConsistentWithParaxial(t *testing.T) {
 	surfaces := []types.Surface{
-		{ID: 1, Type: types.Sphere, Curvature: 1.0 / 60.0, Thickness: 3.0, Material: types.Material{ND: 1.64, VD: 55.0}, Diameter: 36.0, AutoAperture: true},
+		{ID: 1, Type: types.Sphere, Curvature: 1.0 / 60.0, Thickness: 3.0, Material: types.Material{ND: 1.64, VD: 55.0}, ComputedDiameter: 36.0},
 		{ID: 2, Type: types.Sphere, Curvature: 0.0, Thickness: 10.0, Material: types.Material{}, Diameter: 15.8},
-		{ID: 3, Type: types.Sphere, Curvature: -1.0 / 60.0, Thickness: 0.5, Material: types.Material{}, Diameter: 36.0, AutoAperture: true},
+		{ID: 3, Type: types.Sphere, Curvature: -1.0 / 60.0, Thickness: 0.5, Material: types.Material{}, ComputedDiameter: 36.0},
 	}
 	surface.Precompute(surfaces)
 	gc := glass.NewCatalog()
@@ -161,9 +161,9 @@ func TestApertureRadiusConsistentWithParaxial(t *testing.T) {
 func TestEntrancePupilRadiusMatchesCompute(t *testing.T) {
 	// Stopped doublet: Surface 2 is the stop with a fixed aperture.
 	surfaces := []types.Surface{
-		{ID: 1, Type: types.Sphere, Curvature: 1.0 / 60.0, Thickness: 3.0, Material: types.Material{ND: 1.64, VD: 55.0}, Diameter: 36.0, AutoAperture: true},
+		{ID: 1, Type: types.Sphere, Curvature: 1.0 / 60.0, Thickness: 3.0, Material: types.Material{ND: 1.64, VD: 55.0}, ComputedDiameter: 36.0},
 		{ID: 2, Type: types.Sphere, Curvature: 0.0, Thickness: 10.0, Material: types.Material{}, Diameter: 15.8},
-		{ID: 3, Type: types.Sphere, Curvature: -1.0 / 60.0, Thickness: 0.5, Material: types.Material{}, Diameter: 36.0, AutoAperture: true},
+		{ID: 3, Type: types.Sphere, Curvature: -1.0 / 60.0, Thickness: 0.5, Material: types.Material{}, ComputedDiameter: 36.0},
 	}
 	surface.Precompute(surfaces)
 	gc := glass.NewCatalog()

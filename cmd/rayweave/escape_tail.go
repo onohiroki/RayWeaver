@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"os"
 
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -34,14 +35,15 @@ type escapeTail struct {
 	saver          *escapeFileSaver
 	keepInfeasible bool
 	// streamChief reports whether the streamed header carries a chief tail
-	// (the run optimises the virtual entrance pupil).
+	// (the run optimises the entrance pupil).
 	streamChief     bool
 	buildMinimum    func(position, storeIdx int, p escape.Point) types.GlobalMinimum
 	buildInfeasible func(position int, p escape.Point) types.GlobalMinimum
 	applyBest       func(input *types.Input, res escape.Result)
 	// seeds are the multi-start points in the model's variable order (nil keeps
 	// the document's single start).
-	seeds [][]float64
+	seeds          [][]float64
+	explorationGPU *seedgpu.Device
 }
 
 // runEscapeTail runs the search and writes the pipeline document.
@@ -70,18 +72,19 @@ func runEscapeTail(t escapeTail) {
 	}
 
 	res := escape.ParallelEscape(factory, *settings.config, escape.RunOptions{
-		Tuning:      settings.tuning,
-		Progress:    progress,
-		OnRecord:    onRecord,
-		Fingerprint: t.fingerprint,
-		ValidateFn:  t.validateFn,
-		Context:     t.ctx,
-		HardStop:    t.hardStop,
-		GlassPhase:  t.gctx.enabled,
-		Debug:       t.debug,
-		NewPhaseLog: newPhaseLogIfDebug(progress, t.debug),
-		NewExplorer: t.newExplorer,
-		Seeds:       t.seeds,
+		Tuning:         settings.tuning,
+		Progress:       progress,
+		OnRecord:       onRecord,
+		Fingerprint:    t.fingerprint,
+		ValidateFn:     t.validateFn,
+		Context:        t.ctx,
+		HardStop:       t.hardStop,
+		GlassPhase:     t.gctx.enabled,
+		Debug:          t.debug,
+		NewPhaseLog:    newPhaseLogIfDebug(progress, t.debug),
+		NewExplorer:    t.newExplorer,
+		ExplorationGPU: t.explorationGPU,
+		Seeds:          t.seeds,
 	})
 	progress.Event("done", map[string]any{
 		"workers":      res.Workers,

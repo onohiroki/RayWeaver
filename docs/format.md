@@ -102,6 +102,36 @@ line). A merit term or an evaluation command selects it with
 list). The definitions and weighting rules are in
 [methods/polychromatic.md](methods/polychromatic.md).
 
+### Surface clear-aperture fields
+
+Every surface carries one `diameter` (mm, a diameter — the tracer halves it
+internally) or none. The two states mean different things:
+
+| Field | State | Meaning |
+|---|---|---|
+| `diameter` | fixed | Declared hardware. The ray trace, the merit and every report clip at it, and no fit pass resizes it (a `diameter` optimisation variable is ordinary hardware optimisation). |
+| *(omitted)* | fit-managed | The clear aperture is decided by an explicit fit pass. The solver does **not** clip at the last fit result; only `max_diameter` binds during optimisation. |
+| `computed_diameter` | output | The value written by a fit pass (`chief --clear-aperture`, `vignette`). Reports, plots and exports clip with it (`diameter`, else `computed_diameter`, else `max_diameter`). It is a report, not hardware: a later fit overwrites it, and the optimiser ignores it. |
+| `max_diameter` | fixed cap | Mechanical upper bound for a surface without a `diameter`. It clips the solver and the reports. On a surface that also declares `diameter` it is ignored and dropped from the output. |
+
+A fit pass writes `computed_diameter` for every surface the beam reaches,
+except the stop: on a fit-managed surface it is the realised clear aperture,
+capped at `max_diameter`; on a fixed surface it is a bounded report
+(`<= diameter`). A surface the beam never reaches keeps its previous report,
+and the fit warns.
+The stop surface itself must declare a `diameter` — a fit-managed surface
+cannot be the aperture stop. The fit clearance defaults to 0.2 mm
+(`--clearance-mm`, `vignette.clearance_mm`).
+
+`--freeze` (on `chief --clear-aperture` and `vignette`) turns fit-managed
+surfaces into fixed ones: `computed_diameter` becomes `diameter`, and both
+`computed_diameter` and `max_diameter` are removed. A fixed surface's
+`computed_diameter` report is kept.
+
+`auto_aperture` was removed. It is a migration error that tells you to omit
+`diameter` for a fit-managed surface (there is no `aperture: fit` key), and
+to give `diameter` for fixed hardware.
+
 Output documents inline the full input (preserving every section and `metadata`)
 and append the computed result sections on top (e.g. `chief_rays`, `results`,
 `paraxial_result`, `zoom_summary`, `cam_result`, `global_result`,

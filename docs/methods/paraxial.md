@@ -56,8 +56,10 @@ first principal point = front focus + |FFL|
 
 ## 4. Pupils
 
-From the aperture stop (explicit stop ID, else the smallest fixed-diameter
-surface):
+From the prepared entrance pupil (the `aperture_stop`'s paraxial image, the
+declared plane, or the derived pupil for a stop-free document; the internal
+fallback is the smallest fixed-diameter surface when no preparation is
+available):
 
 - **Entrance pupil:** a ray traced backward from the stop to the object side
   (`tracePupilBackward`). A chief ray entering the stop at the axis gives the

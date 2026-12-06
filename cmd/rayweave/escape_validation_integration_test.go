@@ -106,12 +106,10 @@ func surfaceThickness(surfaces []types.Surface, id int) (float64, bool) {
 // despite being the run's best throughput-class basin. Three fixes must all be
 // present for it to pass min_throughput_ratio:
 //
-//  1. PupilModel forwarded into the optimizer config, so FinalPupilModels is
+//  1. Pupil forwarded into the optimizer config, so FinalPupilModels is
 //     populated and the grid is centred on the optimised virtual entrance
 //     pupil instead of falling back to the static input model;
-//  2. FinalApertures diameters overlaid, so the tool-sized auto apertures do
-//     not clip the beam the merit traced (the stored diameters do);
-//  3. FinalConfigs geometry, so the back-focus hard solve traces the same
+//  2. FinalConfigs geometry, so the back-focus hard solve traces the same
 //     image plane as the saved minimum (the raw variable projection keeps the
 //     stale template thickness on a freshly-degraded input).
 //
@@ -143,7 +141,7 @@ func TestEscapeValidationOnSavedMinimum(t *testing.T) {
 
 	// Mirror runEscapeSingle and its worker factory exactly.
 	cfg := singleEscapeConfig(input, surfaces, variables, meritTerms, gc, gctx, validationNopLogger{})
-	if cfg.PupilModel == nil {
+	if cfg.Pupil == nil {
 		t.Fatal("singleEscapeConfig dropped the virtual entrance pupil model: " +
 			"FinalPupilModels would be empty and validation would fall back to the stale static pupil")
 	}
@@ -164,50 +162,35 @@ func TestEscapeValidationOnSavedMinimum(t *testing.T) {
 	// validationSurfaces must take the final-state hooks; the variable-only
 	// fallback (what validation traced before the fixes) is a failure.
 	surf := validationSurfaces(opt, x, "config1", func() []types.Surface {
-		t.Fatal("optimizer does not expose FinalConfigs/FinalApertures")
+		t.Fatal("optimizer does not expose FinalConfigs")
 		return nil
 	})
 
-	// Fix 1: the optimised virtual pupil, as a distinct copy from the static
-	// model (the fallback returns the input pointer itself).
-	pm := effectivePupilModel(opt, x, "config1", input.Chief.PupilModel)
-	if pm == input.Chief.PupilModel {
+	// Fix 1: the optimised entrance pupil, as a distinct copy from the static
+	// declaration (the fallback returns the input pointer itself).
+	staticPupil := &types.ResolvedPupil{}
+	if input.Chief.Pupil != nil {
+		staticPupil.Mode = input.Chief.Pupil.Mode
+		if input.Chief.Pupil.AxialPosition != nil {
+			staticPupil.AxialPosition = *input.Chief.Pupil.AxialPosition
+		}
+	}
+	if input.Chief.Aperture != nil {
+		staticPupil.Diameter = input.Chief.Aperture.EntrancePupilDiameter
+	}
+	pm := effectivePupilModel(opt, x, "config1", staticPupil)
+	if pm == staticPupil {
 		t.Fatal("effectivePupilModel fell back to the static input pupil (FinalPupilModels empty?)")
 	}
-	t.Logf("virtual pupil: axial_position=%.4f diameter=%.4f", pm.AxialPosition, pm.Diameter)
-	if math.Abs(pm.AxialPosition-input.Chief.PupilModel.AxialPosition) > 1e-9 ||
-		math.Abs(pm.Diameter-input.Chief.PupilModel.Diameter) > 1e-9 {
-		t.Errorf("optimised pupil (z=%v d=%v) does not match the pupil_model_* variables (z=%v d=%v)",
+	t.Logf("entrance pupil: axial_position=%.4f diameter=%.4f", pm.AxialPosition, pm.Diameter)
+	if math.Abs(pm.AxialPosition-staticPupil.AxialPosition) > 1e-9 ||
+		math.Abs(pm.Diameter-staticPupil.Diameter) > 1e-9 {
+		t.Errorf("optimised pupil (z=%v d=%v) does not match the entrance_pupil variables (z=%v d=%v)",
 			pm.AxialPosition, pm.Diameter,
-			input.Chief.PupilModel.AxialPosition, input.Chief.PupilModel.Diameter)
+			staticPupil.AxialPosition, staticPupil.Diameter)
 	}
 
-	// Fix 2: tool-sized auto apertures. The stored diameters max out at 36;
-	// the beam envelope sizes sit near 44.
-	aps := opt.FinalApertures(x)["config1"]
-	sized := 0
-	for i := range surf {
-		if !surf[i].AutoAperture {
-			continue
-		}
-		want, ok := aps[surf[i].ID]
-		if !ok {
-			t.Errorf("surface %d: auto aperture missing from FinalApertures", surf[i].ID)
-			continue
-		}
-		if surf[i].Diameter != want {
-			t.Errorf("surface %d: diameter %v != sized aperture %v", surf[i].ID, surf[i].Diameter, want)
-		}
-		if want > 40 {
-			sized++
-		}
-	}
-	if sized == 0 {
-		t.Errorf("no auto aperture sized beyond the stored diameters (max 36): %v", aps)
-	}
-	t.Logf("sized auto apertures: %v", aps)
-
-	// Fix 3: the traced image plane matches the saved minimum. The saved file
+	// Fix 2: the traced image plane matches the saved minimum. The saved file
 	// carries the terminal wavefront solve; the fresh optimizer re-solves
 	// paraxially (the static type, as at validation setup), so allow a small
 	// method delta — but nothing like the 24 mm template divergence.
@@ -241,10 +224,7 @@ func TestEscapeValidationOnSavedMinimum(t *testing.T) {
 		}
 	}
 	wl := effectiveReferenceWavelength(input.Chief)
-	stopSurface := 0
-	if input.Chief.StopSurface != 0 {
-		stopSurface = input.Chief.StopSurface
-	}
+	stopSurface := declaredStopSurface(&input)
 	t.Logf("validation grid: %d rays/field, threshold %.2f, ref surface %d",
 		validationNumRays, threshold, refSurf)
 

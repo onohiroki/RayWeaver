@@ -6,7 +6,8 @@ chief:
   reference_wavelength: 0.00058756
   num_rays: 8
   grid_type: polar
-  pupil_model: {mode: virtual_entrance_pupil, axial_position: -10, diameter: 8}
+  pupil: {mode: entrance_pupil_position, axial_position: -10}
+  aperture: {entrance_pupil_diameter: 8}
   fields:
     - {angle: 0, weight: 1}
     - {angle: 4, weight: 1}

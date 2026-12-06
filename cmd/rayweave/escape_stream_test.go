@@ -266,14 +266,14 @@ func TestEscapeStreamImprovementsAbsentWhenNothingWasReplaced(t *testing.T) {
 	}
 }
 
-// TestEscapeStreamChiefTail checks that a pupil_model_* variable defers the
-// chief section to the completion write, so the tail carries the pupil model
-// the run optimised instead of the header's stale copy.
+// TestEscapeStreamChiefTail checks that an entrance-pupil variable defers the
+// chief section to the completion write, so the tail carries the pupil the run
+// optimised instead of the header's stale copy.
 func TestEscapeStreamChiefTail(t *testing.T) {
 	in := parseYAML[types.Output]([]byte(streamTestInput)).Input
 	optimised := parseYAML[types.Output]([]byte(strings.Replace(streamTestInput,
 		"  reference_surface: 8",
-		"  reference_surface: 8\n  pupil_model:\n    mode: virtual_entrance_pupil\n    axial_position: 6\n    diameter: 10",
+		"  reference_surface: 8\n  pupil:\n    mode: entrance_pupil_position\n    axial_position: 6\n  aperture:\n    entrance_pupil_diameter: 10",
 		1))).Input
 	params := escape.ReportParams(in.Optimization.Escape.GlobalConfig, escape.TuningFrom(*in.Optimization.Escape), nil)
 

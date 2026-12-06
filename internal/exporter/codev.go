@@ -24,6 +24,7 @@ func WriteCodeV(input *types.Input, configs []int, gc *glass.Catalog, warn Warn,
 	if len(configs) == 0 {
 		return nil, fmt.Errorf("no configs to export")
 	}
+	input = withMaterializedStop(input, configs, gc, warn)
 	baseCfg := &input.Configs[configs[0]]
 	base := baseCfg.Surfaces
 	if len(base) == 0 {
@@ -287,8 +288,8 @@ func writeCodeVSurface(b *strings.Builder, s *types.Surface, surfNum int, isImag
 		}
 	}
 
-	if s.Diameter > 0 {
-		fmt.Fprintf(b, "  CIR %s\n", num(semiDiameter(s.Diameter)))
+	if d := s.ReportDiameter(); d > 0 {
+		fmt.Fprintf(b, "  CIR %s\n", num(semiDiameter(d)))
 	}
 	if isStop {
 		b.WriteString("  STO\n")
@@ -514,7 +515,7 @@ func zoomConicValues(input *types.Input, configs []int, j int) ([]string, bool) 
 }
 
 func zoomDiameterValues(input *types.Input, configs []int, j int) ([]string, bool) {
-	return diffValues(input, configs, j, func(s *types.Surface) float64 { return semiDiameter(s.Diameter) })
+	return diffValues(input, configs, j, func(s *types.Surface) float64 { return semiDiameter(s.ReportDiameter()) })
 }
 
 func zoomAsphereOrders(input *types.Input, configs []int, j int) []int {

@@ -5,13 +5,15 @@ metadata:
     schema_version: 1
   notes: |
     Singlet whose first surface is `asphere_polynomial` (the explicit aperture
-    stop, chief.stop_surface: 1). DLS optimises the conic and a4/a6 asphere
+    stop, chief.pupil.stop_surface: 1). DLS optimises the conic and a4/a6 asphere
     coefficients (asphere variables) in addition to curvatures. Input of
     asphere-optimize-demo.bash, which compares a spherical-only optimisation
     against one that also varies the asphere.
 
 chief:
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   pass_through:
     surface: 1
   fields:
@@ -27,7 +29,7 @@ optimization:
   method: dls
   max_iter: 300
   num_rays: 256
-  aperture_margin: 1.0
+  grid_margin: 1.0
   variables:
     - {name: s1_curv, target: {type: surface, id: 1, param: curvature}, min: -0.08, max: 0.08, active: true}
     - {name: s1_conic, target: {type: surface, id: 1, param: conic}, min: -2.0, max: 2.0, active: true}

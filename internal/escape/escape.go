@@ -9,6 +9,7 @@ import (
 	"math"
 
 	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -221,6 +222,13 @@ type Wrapper struct {
 	inGlassPhase bool        // the inner model is currently in the glass phase
 	rescueMode   bool        // the next solve is the glass-hull rescue re-solve (reduced MaxIter)
 	phaseLog     PhaseSetter // optional DLS logger phase context forwarder
+	exploreGPU   any         // optional *seedgpu.Device used only during PhaseEscape
+}
+
+// gpuDeviceSetter is the optional capability an inner model may implement to
+// accept a WebGPU device for the merit ray-trace hot path.
+type gpuDeviceSetter interface {
+	SetGPUDevice(dev *seedgpu.Device)
 }
 
 // NewWrapper wraps an inner dls.Model with escape-function support.
@@ -377,6 +385,22 @@ func (w *Wrapper) SetPhase(p Phase) {
 	if pe, ok := w.inner.(interface{ SetEscapePhase(float64) }); ok {
 		pe.SetEscapePhase(w.phaseMetric())
 	}
+	// Exploration phase may use GPU for merit evaluation; clean/glass stay on CPU.
+	if gs, ok := w.inner.(gpuDeviceSetter); ok {
+		if p == PhaseEscape {
+			if dev, ok2 := w.exploreGPU.(*seedgpu.Device); ok2 {
+				gs.SetGPUDevice(dev)
+			}
+		} else {
+			gs.SetGPUDevice(nil)
+		}
+	}
+}
+
+// SetExplorationGPU sets the WebGPU device used during the escape/exploration
+// phase. Clean and glass phases always use the CPU path.
+func (w *Wrapper) SetExplorationGPU(dev *seedgpu.Device) {
+	w.exploreGPU = dev
 }
 
 // SetRescueMode marks the next solve as the glass-hull rescue re-solve, which
@@ -427,22 +451,25 @@ func (w *Wrapper) SettlePowerSolve(x []float64) []float64 {
 	return x
 }
 
-// SetLightApertureSizing enables or disables the light aperture sizing mode
-// on the inner Optimizer. When enabled, the hex-grid ray count for
-// auto-aperture beam-extent measurement is reduced from max(numRays, 256)
-// to numRays, trading aperture precision for speed during PSO exploration.
-func (w *Wrapper) SetLightApertureSizing(on bool) {
-	type setter interface {
-		SetLightApertureSizing(bool)
-	}
-	if s, ok := w.inner.(setter); ok {
-		s.SetLightApertureSizing(on)
-	}
-}
-
 // EvaluateMerit returns the inner merit plus all escape terms.
 func (w *Wrapper) EvaluateMerit(x []float64) float64 {
 	return w.inner.EvaluateMerit(x) + w.EscapeMerit(x)
+}
+
+// EvaluateMeritBatch forwards a batched merit evaluation to the inner model
+// when there are no escape points to add. PSO's swarm uses it; the escape DLS
+// evaluates one point at a time and never calls it.
+func (w *Wrapper) EvaluateMeritBatch(xs [][]float64) ([]float64, bool) {
+	if len(w.escapes) != 0 {
+		return nil, false
+	}
+	bm, ok := w.inner.(interface {
+		EvaluateMeritBatch(xs [][]float64) ([]float64, bool)
+	})
+	if !ok {
+		return nil, false
+	}
+	return bm.EvaluateMeritBatch(xs)
 }
 
 // ComputeResiduals returns the inner residuals plus one residual per escape
@@ -464,7 +491,7 @@ func (w *Wrapper) ComputeConstraints(x []float64) []float64 {
 
 // HasConstraints reports whether the inner model has any active constraints.
 // When false, the PSO fitness evaluator can skip the redundant
-// ComputeConstraints call (which re-runs applyVariables + sizeAutoApertures).
+// ComputeConstraints call (which re-runs applyVariables).
 func (w *Wrapper) HasConstraints() bool {
 	type constraintChecker interface {
 		HasConstraints() bool

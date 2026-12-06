@@ -315,3 +315,49 @@ func TestComputeFlatRefractiveSurface(t *testing.T) {
 			result.SecondPrincipalFocus, resultNoPlate.SecondPrincipalFocus)
 	}
 }
+
+// TestEntrancePupilAtPlaneMatchesInsertedPlane pins the dummy-plane back-trace
+// used by the stop-free preparation pass: imaging a plane between two surfaces
+// must agree with imaging an explicitly inserted zero-power plane at the same Z.
+func TestEntrancePupilAtPlaneMatchesInsertedPlane(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.02, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 30.0},
+		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 20.0, Material: types.Material{}, Diameter: 30.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0.0, Thickness: 0.0, Material: types.Material{}, Diameter: 44.0},
+	}
+	surface.Precompute(surfaces)
+	const wl = 0.00058756
+	z := surfaces[0].PhysicalZ + 2.5
+	const radius = 6.0
+
+	gotLoc, gotRad, ok := EntrancePupilAtPlane(surfaces, z, radius, wl, gc)
+	if !ok {
+		t.Fatal("EntrancePupilAtPlane returned ok=false")
+	}
+
+	work := append([]types.Surface{}, surfaces...)
+	work[0].Thickness = z - work[0].PhysicalZ
+	dummy := types.Surface{
+		ID:        99,
+		Type:      types.Sphere,
+		Curvature: 0.0,
+		Thickness: surfaces[1].PhysicalZ - z,
+		Material:  work[0].Material,
+		Diameter:  2 * radius,
+	}
+	inserted := []types.Surface{work[0], dummy, work[1], work[2]}
+	surface.Precompute(inserted)
+	wantLoc, wantRad, ok := EntrancePupil(inserted, dummy.ID, wl, gc)
+	if !ok {
+		t.Fatal("reference inserted-plane EntrancePupil returned ok=false")
+	}
+	if math.Abs(gotLoc-wantLoc) > 1e-9 || math.Abs(gotRad-wantRad) > 1e-9 {
+		t.Errorf("EntrancePupilAtPlane = (%v, %v), inserted plane = (%v, %v)", gotLoc, gotRad, wantLoc, wantRad)
+	}
+
+	if loc, r, ok := EntrancePupilAtPlane(surfaces, surfaces[0].PhysicalZ-5, radius, wl, gc); !ok || loc != surfaces[0].PhysicalZ-5 || r != radius {
+		t.Errorf("object-space plane = (%v, %v, %v), want the plane itself", loc, r, ok)
+	}
+}

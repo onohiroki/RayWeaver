@@ -135,10 +135,8 @@ func TestWriteFileAtomicReplacesAndCleansTemp(t *testing.T) {
 }
 
 // backFocusOrderInput is a singlet whose image plane sits far from focus, with
-// a wavefront back-focus solve configured and an auto_aperture surface the
-// caller resizes. It exercises the aperture -> back-focus ordering: solving
-// before the sized aperture is applied freezes the plane on the stored-diameter
-// bundle.
+// a wavefront back-focus solve configured and a small fixed aperture. It
+// exercises the saved back-focus solve and spot/wavefront save paths.
 func backFocusOrderInput() string {
 	return `glass_catalog:
   entries:
@@ -160,7 +158,7 @@ configs:
     fields:
       - {id: 0, angle_deg: 0, weight: 1}
     surfaces:
-      - {id: 1, type: sphere, radius: 50.0, thickness: 5.0, material: N-BK7, diameter: 6.0, auto_aperture: true}
+      - {id: 1, type: sphere, radius: 50.0, thickness: 5.0, material: N-BK7, diameter: 6.0}
       - {id: 2, type: sphere, radius: -50.0, thickness: 100.0, material: AIR, diameter: 40.0}
       - {id: 3, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 40.0}
 `
@@ -183,10 +181,11 @@ chief:
     - {angle: 16, direction: [0, 1]}
   reference_surface: 3
   num_rays: 24
-  pupil_model:
-    mode: virtual_entrance_pupil
+  pupil:
+    mode: entrance_pupil_position
     axial_position: -2.0
-    diameter: 10.0
+  aperture:
+    entrance_pupil_diameter: 10.0
 optimization:
   back_focus_solve:
     enabled: true
@@ -214,54 +213,6 @@ func targetThickness(surfaces []types.Surface) float64 {
 		}
 	}
 	return math.NaN()
-}
-
-// TestMaterializeSizesAperturesBeforeBackFocus pins the ordering in
-// materializeSingleInput: the sized auto_aperture diameters must be applied
-// before the back-focus solve so the saved plane is the best focus of the same
-// (sized) beam the optimizer evaluated. It compares materializeSingleInput
-// against the two explicit orderings.
-func TestMaterializeSizesAperturesBeforeBackFocus(t *testing.T) {
-	input := parseYAML[types.Input]([]byte(backFocusOrderInput()))
-	gc, _ := loadCatalogs(&input, "")
-	empty := ""
-	surfaces := configSurfaces(input.Configs, &empty)
-	surface.Precompute(surfaces)
-
-	// The sized diameter the optimizer would persist (larger than the stored
-	// 6 mm, so the two orderings sample different beams).
-	sized := map[int]float64{1: 40.0}
-
-	got := materializeSingleInput(input, surfaces, nil, nil, gc, sized)
-	gotThk := targetThickness(got.Configs[0].Surfaces)
-
-	// Correct order: size, then solve.
-	right := append([]types.Surface(nil), surfaces...)
-	applyApertures(right, sized)
-	applySavedBackFocusSolve(input, &input.Configs[0], right, gc, pupilModelForInput(&input))
-	rightThk := targetThickness(right)
-
-	// Legacy order: solve, then size.
-	wrong := append([]types.Surface(nil), surfaces...)
-	applySavedBackFocusSolve(input, &input.Configs[0], wrong, gc, pupilModelForInput(&input))
-	applyApertures(wrong, sized)
-	wrongThk := targetThickness(wrong)
-
-	if rightThk == wrongThk {
-		t.Fatalf("test setup: the two orderings coincide (%.6f); the system is not aperture-sensitive", rightThk)
-	}
-	if math.Abs(gotThk-rightThk) > 1e-9 {
-		t.Errorf("materializeSingleInput target thickness = %.6f, want %.6f (size before solve)", gotThk, rightThk)
-	}
-	if math.Abs(gotThk-wrongThk) <= 1e-9 {
-		t.Errorf("materializeSingleInput target thickness = %.6f matches the solve-before-size ordering", gotThk)
-	}
-	// The sized diameter must survive into the saved surfaces.
-	for _, s := range got.Configs[0].Surfaces {
-		if s.ID == 1 && math.Abs(s.Diameter-40.0) > 1e-9 {
-			t.Errorf("surface 1 diameter = %v, want the sized 40.0", s.Diameter)
-		}
-	}
 }
 
 // TestApplySavedBackFocusSolveSpotType covers the save path for the spot solve:
@@ -337,7 +288,7 @@ func captureOptimizeWarnings(t *testing.T) *[]string {
 // TestSavedMinimumNeverShipsAStaleImagePlane covers the save-path half of the
 // silent back-focus failure: when the wavefront analysis cannot be evaluated
 // (a pupil grid clipped down to a degenerate fit - the "singular normal
-// matrix" a tight auto-aperture produced on the 6-element v44 minima), the
+// matrix" a tight computed aperture produced on the 6-element v44 minima), the
 // save path must still move the image plane using the paraxial focus and say
 // so. The pre-fix behaviour applied a 0 mm shift in silence, so the recorded
 // minimum kept the input image plane while the merit had solved another one -
@@ -345,9 +296,12 @@ func captureOptimizeWarnings(t *testing.T) *[]string {
 func TestSavedMinimumNeverShipsAStaleImagePlane(t *testing.T) {
 	input := parseYAML[types.Input](([]byte)(backFocusOrderInput()))
 	for i := range input.Configs[0].Surfaces {
-		if input.Configs[0].Surfaces[i].ID == 1 {
-			// Close the entrance down until the wavefront fit cannot run.
-			input.Configs[0].Surfaces[i].Diameter = 0.4
+		if input.Configs[0].Surfaces[i].ID == 2 {
+			// A fit-managed interior surface whose computed aperture closes
+			// down until the wavefront fit cannot run. It is not the stop, so
+			// the entrance pupil is still the 6 mm front aperture.
+			input.Configs[0].Surfaces[i].Diameter = 0
+			input.Configs[0].Surfaces[i].ComputedDiameter = 0.4
 		}
 	}
 	gc, _ := loadCatalogs(&input, "")
@@ -440,7 +394,7 @@ func TestSavedBackFocusLandsOnItsFixedPoint(t *testing.T) {
 // TestSavedMinimumSolvesWithItsOwnPupil pins the save path's pupil plumbing:
 // axial_position is an optimisation variable, so a materialised minimum must
 // have its image plane solved for *its* pupil, not for the document's declared
-// one. The pre-fix code read input.Chief.PupilModel inside
+// one. The pre-fix code read input.Chief.Pupil inside
 // applySavedBackFocusSolve, so every --save file was focused for the declared
 // z while the file itself carried the optimised one (v50: declared 15 against
 // saved 7.7..28.8 — the delivered plane sat 0.01..0.77 mm from its own best
@@ -459,19 +413,18 @@ func TestSavedMinimumSolvesWithItsOwnPupil(t *testing.T) {
 	surface.Precompute(surfaces)
 
 	variables := []optimize.Variable{
-		{Name: "pmz", SurfaceID: 0, Param: "pupil_model_axial_position", Min: -40, Max: 50},
+		{Name: "pmz", SurfaceID: 0, Param: "entrance_pupil_axial_position", Min: -40, Max: 50},
 	}
-	got := materializeSingleInput(input, surfaces, variables, []float64{variableZ}, gc, nil)
+	got := materializeSingleInput(input, surfaces, variables, []float64{variableZ}, gc)
 
 	if pupilModelForInput(&got) == nil {
-		t.Fatal("the saved document carries no pupil model")
+		t.Fatal("the saved document carries no pupil")
 	}
-	if got.Chief.PupilModel.AxialPosition != variableZ {
-		t.Errorf("saved axial_position = %v, want the minimum's %v",
-			got.Chief.PupilModel.AxialPosition, variableZ)
+	if got.Chief.Pupil == nil || got.Chief.Pupil.AxialPosition == nil || *got.Chief.Pupil.AxialPosition != variableZ {
+		t.Errorf("saved axial_position = %+v, want the minimum's %v", got.Chief.Pupil, variableZ)
 	}
 
-	solveAgain := func(pupil *types.PupilModelConfig) (float64, bool) {
+	solveAgain := func(pupil *types.ResolvedPupil) (float64, bool) {
 		work := append([]types.Surface(nil), got.Configs[0].Surfaces...)
 		ok := optimize.ApplyBackFocusSolve(work, input.Optimization.BackFocusSolve, "wavefront", 0, 0,
 			input.Configs[0].Fields, input.Configs[0].Wavelengths, gc, chiefRayDefinition(input), pupil)
@@ -487,10 +440,10 @@ func TestSavedMinimumSolvesWithItsOwnPupil(t *testing.T) {
 			own, backFocusFixedPointToleranceMM)
 	}
 
-	declared, ok := solveAgain(&types.PupilModelConfig{
-		Mode:          "virtual_entrance_pupil",
+	declared, ok := solveAgain(&types.ResolvedPupil{
+		Mode:          types.PupilModeEntrancePupilPosition,
 		AxialPosition: declaredZ,
-		Diameter:      input.Chief.PupilModel.Diameter,
+		Diameter:      input.Chief.Aperture.EntrancePupilDiameter,
 	})
 	if !ok {
 		t.Fatal("test setup: the declared-pupil follow-up solve did not run")

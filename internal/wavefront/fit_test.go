@@ -19,7 +19,7 @@ func wavefrontTestSystem(gc *glass.Catalog) types.System {
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 30.0},
 	}
 	surface.Precompute(surfaces)
-	return types.System{Surfaces: surfaces}
+	return types.System{Surfaces: surfaces, StopSurface: 1}
 }
 
 func wavefrontTestGC() *glass.Catalog {

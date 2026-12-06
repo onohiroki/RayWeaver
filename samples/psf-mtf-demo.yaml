@@ -69,16 +69,14 @@ configs:
           thickness: 1.524
           material:
             key: SK18
-          diameter: 9.743125216956289
-          auto_aperture: true
+          computed_diameter: 9.743125216956289
         - id: 2
           type: sphere
           radius: -239.39679547519998
           conic: 0
           thickness: 2.3368
           material: AIR
-          diameter: 9.480197075618014
-          auto_aperture: true
+          computed_diameter: 9.480197075618014
         - id: 3
           type: sphere
           curvature: -0.07749141534421253
@@ -86,16 +84,14 @@ configs:
           thickness: 0.508
           material:
             key: SF12
-          diameter: 5.199332339708295
-          auto_aperture: true
+          computed_diameter: 5.199332339708295
         - id: 4
           type: sphere
           radius: 10.5917184406
           conic: 0
           thickness: 1.4986
           material: AIR
-          diameter: 4.481962830742521
-          auto_aperture: true
+          computed_diameter: 4.481962830742521
         - id: 5
           type: sphere
           conic: 0
@@ -109,22 +105,23 @@ configs:
           thickness: 1.524
           material:
             key: SK18
-          diameter: 3.3706523126634833
-          auto_aperture: true
+          computed_diameter: 3.3706523126634833
         - id: 7
           type: sphere
           curvature: -0.09769148146620998
           conic: 0
           thickness: 21.36695183553
           material: AIR
-          diameter: 4.1831974215913545
-          auto_aperture: true
+          computed_diameter: 4.1831974215913545
         - id: 8
           type: sphere
           conic: 0
           thickness: 0
           material: AIR
 chief:
+    pupil:
+      mode: aperture_stop
+      stop_surface: 5
     fields:
         - angle: 0
           direction:

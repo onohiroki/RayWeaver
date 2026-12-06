@@ -101,7 +101,7 @@ func SpotFocusShift(system types.System, gc *glass.Catalog, fields []types.Field
 			if wlWeight <= 0 {
 				continue
 			}
-			pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, opts.NumRays, wl, opts.GridType, opts.PupilModel, opts.RayDefinition)
+			pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, opts.NumRays, wl, opts.GridType, opts.Pupil, opts.RayDefinition)
 			if err != nil {
 				out.FieldsDropped = append(out.FieldsDropped, focusDrop(fi, wl, err))
 				continue

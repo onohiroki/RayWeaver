@@ -9,7 +9,9 @@ import (
 // configs[].fields (no top-level chief.fields), so which configuration is
 // selected decides what `list fields` reports.
 const listFieldsTwoConfigYAML = `chief:
-  stop_surface: 2
+  pupil:
+    mode: aperture_stop
+    stop_surface: 2
 glass_catalog:
   entries:
     - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}

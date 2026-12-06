@@ -62,7 +62,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		}
 		geo, _ = opt.FinalConfigs(x)
 		if ctx.stopGap {
-			id, err := ctx.firstPassStop(geo, ctx.pupilModelAt(x))
+			id, err := ctx.firstPassStop(geo, ctx.pupilsAt(x))
 			if err != nil {
 				return seedSampleResult{stage: 2, reason: "stop:" + ctx.configs[ctx.passFirst].ID, violation: 5}
 			}
@@ -84,8 +84,8 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	// The virtual entrance pupil fixes the beam by construction, so the stop
 	// repair (and the EPD gate) have nothing to solve there. A materialized stop
 	// fixes it the same way.
-	pm := ctx.pupilModelAt(x)
-	virtualPupil := (pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0) || (stage2 && stopID > 0)
+	pm := ctx.pupilsAt(x)
+	virtualPupil := pm.declared(ctx.configs[0].ID) || (stage2 && stopID > 0)
 
 	// Stop repair: EPD is linear in the stop diameter for a fixed layout, so
 	// one paraxial trace per config gives the exact scale factor. The loop is a
@@ -146,7 +146,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		surfaces  []types.Surface
 		sys       types.System
 		fields    []types.FieldDef
-		pupil     *types.PupilModelConfig
+		pupil     *types.ResolvedPupil
 		rayGate   bool
 		epdTarget float64
 		deferEPD  bool
@@ -257,15 +257,8 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		}
 	}
 
-	// Auto apertures are sized before the edge gate: the rim sagitta that sets
-	// the glass edge depends on the clear diameter, so a stale diameter would
-	// judge an edge the sample will not actually have.
-	if ctx.hasAutoAperture {
-		aps := opt.FinalApertures(x)
-		for ei := range evals {
-			applyApertures(evals[ei].surfaces, aps[evals[ei].cfg.ID])
-		}
-	}
+	// The solver never sizes a clear aperture, so the edge gate measures the
+	// declared diameters (or the prescribed pupil when none is declared).
 	if !beamEdgeJudged {
 		for ei := range evals {
 			e := &evals[ei]
@@ -462,7 +455,7 @@ func (c *seedContext) candidateSurfaces(opt *optimize.Optimizer, x []float64, ca
 	if c.passFirst >= 0 {
 		if c.stopGap {
 			geo, _ := opt.FinalConfigs(x)
-			if id, err := c.firstPassStop(geo, c.pupilModelAt(x)); err == nil {
+			if id, err := c.firstPassStop(geo, c.pupilsAt(x)); err == nil {
 				return geo, nil, id
 			}
 		}
@@ -507,27 +500,29 @@ func (c *seedContext) candidateSurfaces(opt *optimize.Optimizer, x []float64, ca
 		// is the same specification, and the stage after the seed should not
 		// need `stop` to see a physical stop. The conversion is the same solver,
 		// so the delivered beam is unchanged.
-		if id, err := c.materializeStop(geo, c.pupilModelAt(x), 0); err == nil {
+		if id, err := c.materializeStop(geo, c.pupilsAt(x), 0); err == nil {
 			return geo, glasses, id
 		}
 	}
 	return geo, glasses, 0
 }
 
-// applySeedStop writes the materialized stop into the document and drops the
-// virtual pupil it replaces, so the saved file cannot describe both beams.
+// applySeedStop writes the materialized stop into the document and rewrites
+// chief.pupil to aperture_stop, so the saved file cannot describe both beams.
+// chief.aperture (the brightness) is kept: the stop's solved diameter is the
+// hardware that delivers it.
 func applySeedStop(input *types.Input, stopID int) {
 	if stopID <= 0 || input == nil {
 		return
 	}
-	if input.Chief != nil {
-		input.Chief.StopSurface = stopID
-		input.Chief.PupilModel = nil
+	if input.Chief == nil {
+		input.Chief = &types.ChiefInput{}
 	}
-	if input.PupilModel != nil {
-		input.PupilModel = nil
+	input.Chief.Pupil = &types.PupilConfig{
+		Mode:        types.PupilModeApertureStop,
+		StopSurface: stopID,
 	}
-	dropPupilModelVariables(input.Optimization)
+	dropEntrancePupilVariables(input.Optimization)
 }
 
 // fieldWeightOf is the field's weight (1 when the document leaves it unset).
@@ -540,11 +535,11 @@ func (c *seedContext) fieldWeightOf(ci, fi int) float64 {
 
 // seedGridSurfaces drops every clear diameter except the physical stop's: the
 // seed never clips a ray on a diameter, so its grid must see the beam a shape
-// carries, not the rims an aperture sizing will draw around it later. This
-// includes the air surfaces, whose diameters a previous seed's sizing writes
-// without `auto_aperture`: a saved document is a valid seed input, and its own
-// frame must not clip the field the seed then measures. A physical stop keeps
-// its diameter, because that is the aperture the document declares.
+// carries, not the rims a previous fit or handover wrote. This includes the
+// air surfaces, whose diameters a saved seed carries: a saved document is a
+// valid seed input, and its own frame must not clip the field the seed then
+// measures. A physical stop keeps its diameter, because that is the aperture
+// the document declares.
 func seedGridSurfaces(surfaces []types.Surface, stop int) []types.Surface {
 	out := make([]types.Surface, len(surfaces))
 	copy(out, surfaces)
@@ -590,7 +585,7 @@ func (c *seedContext) singleConfigStop(geo map[string][]types.Surface, x []float
 	for id, s := range geo {
 		probe[id] = append([]types.Surface{}, s...)
 	}
-	_, err := c.materializeStop(probe, c.pupilModelAt(x), 0)
+	_, err := c.materializeStop(probe, c.pupilsAt(x), 0)
 	return err == nil
 }
 

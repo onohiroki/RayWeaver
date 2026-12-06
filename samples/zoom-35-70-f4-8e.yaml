@@ -53,7 +53,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 2
           type: sphere
@@ -70,7 +69,6 @@ configs:
           material:
             nd: 1.64831
             vd: 33.84
-          auto_aperture: true
           diffraction_order: 1
         - id: 4
           type: sphere
@@ -87,7 +85,6 @@ configs:
           material:
             nd: 1.64831
             vd: 33.84
-          auto_aperture: true
           diffraction_order: 1
         - id: 6
           type: sphere
@@ -104,7 +101,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 8
           type: sphere
@@ -121,7 +117,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 10
           type: sphere
@@ -138,7 +133,6 @@ configs:
           material:
             nd: 1.64831
             vd: 33.84
-          auto_aperture: true
           diffraction_order: 1
         - id: 12
           type: sphere
@@ -155,7 +149,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 14
           type: sphere
@@ -172,7 +165,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 16
           type: sphere
@@ -309,7 +301,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 2
           type: sphere
@@ -326,7 +317,6 @@ configs:
           material:
             nd: 1.64831
             vd: 33.84
-          auto_aperture: true
           diffraction_order: 1
         - id: 4
           type: sphere
@@ -343,7 +333,6 @@ configs:
           material:
             nd: 1.64831
             vd: 33.84
-          auto_aperture: true
           diffraction_order: 1
         - id: 6
           type: sphere
@@ -360,7 +349,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 8
           type: sphere
@@ -377,7 +365,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 10
           type: sphere
@@ -394,7 +381,6 @@ configs:
           material:
             nd: 1.64831
             vd: 33.84
-          auto_aperture: true
           diffraction_order: 1
         - id: 12
           type: sphere
@@ -411,7 +397,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 14
           type: sphere
@@ -428,7 +413,6 @@ configs:
           material:
             nd: 1.63854
             vd: 55.42
-          auto_aperture: true
           diffraction_order: 1
         - id: 16
           type: sphere
@@ -927,12 +911,11 @@ chief:
             compression_x: 0.5
             compression_y: 0.5
     reference_surface: 17
-    pupil_model:
-        mode: virtual_entrance_pupil
-        reference_surface: 0
+    pupil:
+        mode: entrance_pupil_position
         axial_position: -10
-        diameter: 8.75
-        plane_orientation: ""
+    aperture:
+        entrance_pupil_diameter: 8.75
     num_rays: 64
     grid_type: polar
     reference_wavelength: 0.00058756

@@ -37,11 +37,12 @@ func MinApertureRadius(surfaces []types.Surface) float64 {
 }
 
 // FixedMinApertureRadius returns the smallest aperture radius over surfaces
-// with a positive diameter that are not auto_aperture, or 0 when none exists.
+// with a fixed diameter, or 0 when none exists. A fit-managed surface has no
+// diameter and is therefore never a fixed limiter.
 func FixedMinApertureRadius(surfaces []types.Surface) float64 {
 	minR := math.MaxFloat64
 	for _, s := range surfaces {
-		if !s.AutoAperture && s.Diameter > 0 && s.Diameter/2 < minR {
+		if s.Diameter > 0 && s.Diameter/2 < minR {
 			minR = s.Diameter / 2
 		}
 	}
@@ -51,14 +52,14 @@ func FixedMinApertureRadius(surfaces []types.Surface) float64 {
 	return minR
 }
 
-// FixedMinApertureRadiusZ returns the physical Z of the fixed (auto_aperture:
-// false) surface with the smallest aperture radius — the position where the
-// beam is physically limited. Returns 0 when no such surface exists.
+// FixedMinApertureRadiusZ returns the physical Z of the fixed-diameter
+// surface with the smallest aperture radius — the position where the beam is
+// physically limited. Returns 0 when no such surface exists.
 func FixedMinApertureRadiusZ(surfaces []types.Surface) float64 {
 	minR := math.MaxFloat64
 	z := 0.0
 	for _, s := range surfaces {
-		if !s.AutoAperture && s.Diameter > 0 && s.Diameter/2 < minR {
+		if s.Diameter > 0 && s.Diameter/2 < minR {
 			minR = s.Diameter / 2
 			z = s.PhysicalZ
 		}

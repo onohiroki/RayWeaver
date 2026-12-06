@@ -195,6 +195,13 @@ func main() {
 			optOptimizeMemProfile = o.String("memprofile")
 			optOptimizeGorProfile = o.String("gorprofile")
 			optOptimizeGOGC = o.Int("gogc")
+			optOptimizeDeviceCmd = o.String("device")
+			optOptimizeDeviceSet = o.Set("device")
+			optOptimizeGPUAdapter = o.String("gpu-adapter")
+			optOptimizeGPUAdapterSet = o.Set("gpu-adapter")
+			optOptimizeAllowSoftware = o.Bool("allow-software")
+			optOptimizeAllowSoftwareSet = o.Set("allow-software")
+			optOptimizeGPUList = o.Bool("gpu-list")
 			args = append([]string{"optimize"}, fs.Args()...)
 		}
 	}
@@ -245,6 +252,13 @@ func main() {
 			optEscapePhases.cleanDLSSet = o.Set("clean-dls")
 			optEscapeSeedLimit = o.Int("seeds")
 			optEscapeNoSeeds = o.Bool("no-seeds")
+			optEscapeDevice = o.String("device")
+			optEscapeDeviceSet = o.Set("device")
+			optEscapeGPUAdapter = o.String("gpu-adapter")
+			optEscapeGPUAdapterSet = o.Set("gpu-adapter")
+			optEscapeAllowSoftware = o.Bool("allow-software")
+			optEscapeAllowSoftwareSet = o.Set("allow-software")
+			optEscapeGPUList = o.Bool("gpu-list")
 			args = append([]string{"escape"}, fs.Args()...)
 		}
 	}
@@ -301,6 +315,13 @@ func main() {
 			optPSOPhases.cleanDLSSet = o.Set("clean-dls")
 			optPSOSeedLimit = o.Int("seeds")
 			optPSONoSeeds = o.Bool("no-seeds")
+			optPSODevice = o.String("device")
+			optPSODeviceSet = o.Set("device")
+			optPSOGPUAdapter = o.String("gpu-adapter")
+			optPSOGPUAdapterSet = o.Set("gpu-adapter")
+			optPSOAllowSoftware = o.Bool("allow-software")
+			optPSOAllowSoftwareSet = o.Set("allow-software")
+			optPSOGPUList = o.Bool("gpu-list")
 			args = append([]string{"pso"}, fs.Args()...)
 		}
 	}
@@ -459,8 +480,29 @@ func applyGCPercent(gogc int) {
 // empty value falls back to optimization.mem_limit_mb.
 
 var (
-	optEscapeMemLimit string
-	optPSOMemLimit    string
+	optEscapeMemLimit           string
+	optEscapeDevice             string
+	optEscapeDeviceSet          bool
+	optEscapeGPUAdapter         string
+	optEscapeGPUAdapterSet      bool
+	optEscapeAllowSoftware      bool
+	optEscapeAllowSoftwareSet   bool
+	optEscapeGPUList            bool
+	optPSODevice                string
+	optPSODeviceSet             bool
+	optPSOGPUAdapter            string
+	optPSOGPUAdapterSet         bool
+	optPSOAllowSoftware         bool
+	optPSOAllowSoftwareSet      bool
+	optPSOGPUList               bool
+	optOptimizeDeviceCmd        string
+	optOptimizeDeviceSet        bool
+	optOptimizeGPUAdapter       string
+	optOptimizeGPUAdapterSet    bool
+	optOptimizeAllowSoftware    bool
+	optOptimizeAllowSoftwareSet bool
+	optOptimizeGPUList          bool
+	optPSOMemLimit              string
 )
 
 // --stream (escape/pso) takes an explicit true/false value — the flag package's

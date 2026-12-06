@@ -25,7 +25,7 @@ optimization:
   tol: 1e-07
   epsilon: 1e-06
   num_rays: 256
-  aperture_margin: 1.2
+  grid_margin: 1.2
   variables:
     - name: s1_c
       target:
@@ -460,16 +460,14 @@ configs:
         material:
           nd: 1.6371956474698723
           vd: 55.63544934027395
-        diameter: 30.296889806073857
-        auto_aperture: true
+        computed_diameter: 30.296889806073857
       - id: 2
         type: sphere
         radius: 109.12265722246056
         conic: 0
         thickness: 1.3710839445529723
         material: AIR
-        diameter: 28.862422164339225
-        auto_aperture: true
+        computed_diameter: 28.862422164339225
       - id: 3
         type: sphere
         radius: -323.64649154701016
@@ -478,16 +476,14 @@ configs:
         material:
           nd: 1.648138117766265
           vd: 33.704769307904634
-        diameter: 28.748227649451827
-        auto_aperture: true
+        computed_diameter: 28.748227649451827
       - id: 4
         type: sphere
         radius: 66.68277601457545
         conic: 0
         thickness: 3.812726735963935
         material: AIR
-        diameter: 26.305253642510873
-        auto_aperture: true
+        computed_diameter: 26.305253642510873
       - id: 5
         type: sphere
         radius: 51.203042890002074
@@ -496,16 +492,14 @@ configs:
         material:
           nd: 1.6371956474698723
           vd: 55.63544934027395
-        diameter: 22.85582626118981
-        auto_aperture: true
+        computed_diameter: 22.85582626118981
       - id: 6
         type: sphere
         radius: 71.33291637193408
         conic: 0
         thickness: 3.977839833671402
         material: AIR
-        diameter: 21.062802022711868
-        auto_aperture: true
+        computed_diameter: 21.062802022711868
       - id: 7
         type: sphere
         conic: 0
@@ -520,16 +514,14 @@ configs:
         material:
           nd: 1.6371956474698723
           vd: 55.63544934027395
-        diameter: 16.21952195746271
-        auto_aperture: true
+        computed_diameter: 16.21952195746271
       - id: 9
         type: sphere
         radius: -99.44322523585522
         conic: 0
         thickness: 3.510872567889333
         material: AIR
-        diameter: 15.36421216438556
-        auto_aperture: true
+        computed_diameter: 15.36421216438556
       - id: 10
         type: sphere
         radius: -58.487921589214984
@@ -538,16 +530,14 @@ configs:
         material:
           nd: 1.648138117766265
           vd: 33.704769307904634
-        diameter: 18.443808613965498
-        auto_aperture: true
+        computed_diameter: 18.443808613965498
       - id: 11
         type: sphere
         radius: -81.03040146390943
         conic: 0
         thickness: 0.5
         material: AIR
-        diameter: 19.89551048619595
-        auto_aperture: true
+        computed_diameter: 19.89551048619595
       - id: 12
         type: sphere
         radius: 208.33718995367641
@@ -556,16 +546,14 @@ configs:
         material:
           nd: 1.6371956474698723
           vd: 55.63544934027395
-        diameter: 21.394219919934656
-        auto_aperture: true
+        computed_diameter: 21.394219919934656
       - id: 13
         type: sphere
         radius: -29.227968135154462
         conic: 0
         thickness: 41.440671726298206
         material: AIR
-        diameter: 22.20001426808098
-        auto_aperture: true
+        computed_diameter: 22.20001426808098
       - id: 14
         type: sphere
         conic: 0
@@ -687,6 +675,9 @@ configs:
         weight: 3
         active: true
 chief:
+  pupil:
+    mode: aperture_stop
+    stop_surface: 7
   fields:
     - angle: 0
       direction:

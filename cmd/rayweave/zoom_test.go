@@ -20,7 +20,9 @@ chief:
   reference_wavelength: 0.00058756
   num_rays: 16
   grid_type: polar
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
 configs:
   - id: wide
     active: true
@@ -251,7 +253,9 @@ chief:
   reference_wavelength: 0.00058756
   num_rays: 64
   grid_type: hex
-  stop_surface: 2
+  pupil:
+    mode: aperture_stop
+    stop_surface: 2
 configs:
   - id: clip
     active: true

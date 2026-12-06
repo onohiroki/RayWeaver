@@ -12,10 +12,10 @@ import (
 // validation relies on, so effectivePupilModel can be tested without a full
 // optimizer.
 type stubPupilSource struct {
-	models map[string]types.PupilModelConfig
+	models map[string]types.ResolvedPupil
 }
 
-func (s stubPupilSource) FinalPupilModels([]float64) map[string]types.PupilModelConfig {
+func (s stubPupilSource) FinalPupilModels([]float64) map[string]types.ResolvedPupil {
 	return s.models
 }
 
@@ -23,13 +23,13 @@ func (s stubPupilSource) FinalPupilModels([]float64) map[string]types.PupilModel
 // optimised virtual-pupil variables (axial_position/diameter) instead of the
 // static input model, and falls back safely otherwise.
 func TestEffectivePupilModel(t *testing.T) {
-	base := &types.PupilModelConfig{
+	base := &types.ResolvedPupil{
 		Mode:          "virtual_entrance_pupil",
 		AxialPosition: 12.5,
 		Diameter:      12.5,
 	}
-	stub := stubPupilSource{models: map[string]types.PupilModelConfig{
-		"config1": {Mode: "virtual_entrance_pupil", AxialPosition: 40.0, Diameter: 20.0},
+	stub := stubPupilSource{models: map[string]types.ResolvedPupil{
+		"config1": {Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 40.0, Diameter: 20.0},
 	}}
 
 	got := effectivePupilModel(stub, nil, "config1", base)
@@ -70,15 +70,15 @@ func TestEffectivePupilModelWithOptimizer(t *testing.T) {
 	}
 	surface.Precompute(surfaces)
 
-	model := &types.PupilModelConfig{Mode: "virtual_entrance_pupil", AxialPosition: -2.0, Diameter: 8.0}
+	model := &types.ResolvedPupil{Mode: types.PupilModeEntrancePupilPosition, AxialPosition: -2.0, Diameter: 8.0}
 	opt := optimize.NewOptimizer(optimize.Config{
 		Surfaces: surfaces,
 		Variables: []optimize.Variable{
-			{Name: "vpz", SurfaceID: 0, Param: "pupil_model_axial_position", Min: -5, Max: 5},
-			{Name: "vpd", SurfaceID: 0, Param: "pupil_model_diameter", Min: 4, Max: 20},
+			{Name: "vpz", SurfaceID: 0, Param: "entrance_pupil_axial_position", Min: -5, Max: 5},
+			{Name: "vpd", SurfaceID: 0, Param: "entrance_pupil_diameter", Min: 4, Max: 20},
 		},
-		PupilModel: model,
-		NumRays:    16,
+		Pupil:   model,
+		NumRays: 16,
 	})
 
 	got := effectivePupilModel(opt, []float64{3.5, 15.0}, "config1", model)

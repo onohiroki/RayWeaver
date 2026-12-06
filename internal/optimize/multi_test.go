@@ -169,50 +169,6 @@ func TestMultiOptimizerApplyLocalVariables(t *testing.T) {
 	}
 }
 
-func TestMultiOptimizerSizeAutoAperturesGeometric(t *testing.T) {
-	surfaces := []types.Surface{
-		{ID: 1, Type: types.Sphere, Curvature: 0, Thickness: 10.0, Material: types.Material{}, Diameter: 20.0, AutoAperture: true},
-		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 10.0, Material: types.Material{}, Diameter: 10.0, AutoAperture: true},
-		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 100.0, Material: types.Material{}, Diameter: 8.0},
-	}
-	gc := glass.NewCatalog()
-	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
-
-	configs := []ConfigInput{
-		{
-			ID:          "wide",
-			Weight:      1.0,
-			Surfaces:    surfaces,
-			Fields:      []types.FieldItem{{ID: 0, AngleDeg: 0.0, Weight: 1.0}, {ID: 1, AngleDeg: 16.0, Weight: 1.0}},
-			Wavelengths: []types.WavelengthItem{{ID: 0, Value: 0.00058756, Weight: 1.0}},
-			MeritTerms: []types.MeritTerm{
-				{Field: 0, Wavelength: 0.00058756, Weight: 1.0},
-				{Field: 1, Wavelength: 0.00058756, Weight: 1.0},
-			},
-		},
-	}
-
-	opt := NewMultiOptimizer(configs, nil, nil, nil, gc, 10, 1.0, 1e-6, 1e-6, 1.0, 64, 100.0, 0, nil, nil, 0, 0, false, false, nil, nil)
-
-	// True geometric beam extent at surface 2 for the extreme (16deg) field,
-	// measured without aperture clipping.
-	surface.Precompute(surfaces)
-	ext := dls.TraceFieldGridExtents(gc, surfaces, 0, 0, 16.0, []float64{0, 1}, 0.00058756, 1.0, 64, 0, 1, 0)
-	geoExtent2 := ext[2]
-	if geoExtent2 <= 5.0 {
-		t.Fatalf("test setup: geometric extent at surface 2 = %.3f, want > 5.0 (initial aperture radius)", geoExtent2)
-	}
-
-	aps := opt.FinalApertures([]float64{})
-	dia2 := aps["wide"][2]
-	if dia2/2 < geoExtent2-1e-9 {
-		t.Errorf("auto aperture surface 2 diameter %.3f does not cover geometric beam extent %.3f", dia2, geoExtent2)
-	}
-	if dia2 <= 10.0 {
-		t.Errorf("auto aperture surface 2 diameter %.3f, want > initial 10.0 (aperture-checked sizing)", dia2)
-	}
-}
-
 func TestMultiOptimizerEvaluateMerit(t *testing.T) {
 	sharedVars := []types.SharedVariable{
 		{
@@ -566,11 +522,11 @@ func TestMultiOptimizerUnsatisfiableConstraintWarns(t *testing.T) {
 	}
 }
 
-// TestMultiOptimizerApertureMarginClamp is a regression test for the DLS
-// stall reported in the improvement report (3.2): aperture_margin < 1.0
+// TestMultiOptimizerGridMarginClamp is a regression test for the DLS
+// stall reported in the improvement report (3.2): grid_margin < 1.0
 // makes the pupil grid smaller than the aperture and stalls convergence.
 // The constructor must clamp it to 1.0.
-func TestMultiOptimizerApertureMarginClamp(t *testing.T) {
+func TestMultiOptimizerGridMarginClamp(t *testing.T) {
 	configs := []ConfigInput{{
 		ID:          "cfg1",
 		Weight:      1.0,
@@ -584,7 +540,7 @@ func TestMultiOptimizerApertureMarginClamp(t *testing.T) {
 
 	opt := NewMultiOptimizer(configs, nil, nil, nil, gc, 10, 0.01, 1e-6, 1e-6, 0.8, 64, 100, 0, nil, nil, 0, 0, false, false, nil, nil)
 	if got := opt.Options().ApertureMargin; got != 1.0 {
-		t.Errorf("ApertureMargin = %v, want 1.0 (clamped)", got)
+		t.Errorf("grid margin = %v, want 1.0 (clamped)", got)
 	}
 }
 

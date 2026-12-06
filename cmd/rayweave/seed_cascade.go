@@ -77,8 +77,7 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 		return 10
 	}
 	geo, _ := opt.FinalConfigs(x)
-	pm := c.pupilModelAt(x)
-	virtualPupil := pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0
+	virtualPupil := c.pupilsAt(x).declared(c.configs[0].ID)
 
 	// The gates themselves live in seed_gates.go so this ranking and the
 	// evaluator's verdict cannot drift. Auto apertures are not sized here: the

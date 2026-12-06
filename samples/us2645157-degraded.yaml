@@ -18,7 +18,9 @@ glass_catalog:
     vd: 33.84
 
 chief:
-  stop_surface: 4
+  pupil:
+    mode: aperture_stop
+    stop_surface: 4
   pass_through:
     surface: 4
   fields:
@@ -100,29 +102,25 @@ configs:
     curvature: 0.12
     thickness: 1.524
     material: { key: SK18 }
-    diameter: 10.0
-    auto_aperture: true
+    computed_diameter: 10.0
   - id: 2
     type: "sphere"
     radius: -239.3967954752
     thickness: 2.3368
     material: AIR
-    diameter: 10.0
-    auto_aperture: true
+    computed_diameter: 10.0
   - id: 3
     type: "sphere"
     curvature: -0.05
     thickness: 0.508
     material: { key: SF12 }
-    diameter: 6.0
-    auto_aperture: true
+    computed_diameter: 6.0
   - id: 4
     type: "sphere"
     radius: 10.5917184406
     thickness: 1.4986
     material: AIR
     diameter: 6.0
-    auto_aperture: true
   - id: 5
     type: "sphere"
     radius: 0.0
@@ -134,15 +132,13 @@ configs:
     curvature: 0.025
     thickness: 1.524
     material: { key: SK18 }
-    diameter: 6.0
-    auto_aperture: true
+    computed_diameter: 6.0
   - id: 7
     type: "sphere"
     curvature: -0.15
     thickness: 21.36695183553
     material: AIR
-    diameter: 6.0
-    auto_aperture: true
+    computed_diameter: 6.0
   - id: 8
     type: "sphere"
     radius: 0.0

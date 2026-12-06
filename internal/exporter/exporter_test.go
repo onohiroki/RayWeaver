@@ -1,6 +1,7 @@
 package exporter
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -15,7 +16,10 @@ import (
 func testInput() *types.Input {
 	return &types.Input{
 		Metadata: &types.Metadata{Tool: types.ToolInfo{Name: "RayWeaver", URL: "https://github.com/onohiroki/RayWeaver", SchemaVersion: 1}},
-		Chief:    &types.ChiefInput{StopSurface: 2, ReferenceWavelength: 0.00058756},
+		Chief: &types.ChiefInput{
+			Pupil:               &types.PupilConfig{Mode: types.PupilModeApertureStop, StopSurface: 2},
+			ReferenceWavelength: 0.00058756,
+		},
 		Configs: []types.Config{
 			{
 				ID: "config1", Name: "Config1", Weight: 1, Active: true,
@@ -35,6 +39,40 @@ func testInput() *types.Input {
 				},
 			},
 		},
+	}
+}
+
+// TestExportMaterializesAStatedEntrancePupil: ZEMAX/CODE V/OSLO encode a stop
+// on a surface, so a document whose pupil is a stated plane gets a physical
+// stop inserted for the export (without mutating the input).
+func TestExportMaterializesAStatedEntrancePupil(t *testing.T) {
+	in := testInput()
+	pos := 6.0
+	in.Chief.Pupil = &types.PupilConfig{Mode: types.PupilModeEntrancePupilPosition, AxialPosition: &pos}
+	in.Chief.Aperture = &types.ApertureConfig{EntrancePupilDiameter: 8}
+	before := len(in.Configs[0].Surfaces)
+
+	var warns []string
+	out, err := WriteZemax(in, []int{0}, nil, func(f string, a ...any) {
+		warns = append(warns, fmt.Sprintf(f, a...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "STOP") {
+		t.Error("exported ZEMAX has no STOP marker")
+	}
+	if got := len(in.Configs[0].Surfaces); got != before {
+		t.Errorf("input surfaces = %d, want the original %d (the export must not mutate the document)", got, before)
+	}
+	inserted := false
+	for _, w := range warns {
+		if strings.Contains(w, "inserted a physical stop") {
+			inserted = true
+		}
+	}
+	if !inserted {
+		t.Errorf("warnings = %v, want the inserted-stop notice", warns)
 	}
 }
 

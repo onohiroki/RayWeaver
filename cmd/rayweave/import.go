@@ -89,15 +89,21 @@ func runImport(data []byte) {
 		stopSurface = surfaces[0].ID
 	}
 
-	if result.FNO > 0 {
-		hasDiam := false
-		for _, s := range surfaces {
-			if s.Diameter > 0 {
-				hasDiam = true
-				break
-			}
+	// Brightness: a file that states an F-number or an entrance-pupil diameter
+	// is imported as that specification (chief.aperture), so the stop diameter
+	// is re-solved for the imported EFL rather than frozen from a one-time
+	// conversion. Files that carry per-surface apertures keep those instead.
+	var importedAperture *types.ApertureConfig
+	hasDiam := false
+	for _, s := range surfaces {
+		if s.Diameter > 0 {
+			hasDiam = true
+			break
 		}
-		if !hasDiam {
+	}
+	if !hasDiam {
+		switch {
+		case result.FNO > 0:
 			wl := importedReferenceWavelength(result)
 			pr := paraxial.Compute(types.System{Surfaces: surfaces}, wl, gc, 0, nil)
 			if pr.FocalLength > 0 {
@@ -108,25 +114,16 @@ func runImport(data []byte) {
 						break
 					}
 				}
+				importedAperture = &types.ApertureConfig{FNumber: result.FNO}
 			}
-		}
-	} else if result.EntrancePupilDiameter > 0 {
-		// Explicit entrance-pupil diameter (ZEMAX ENPD/ENVD, CODE V EPD):
-		// applied to the stop surface when the file carries no diameters.
-		hasDiam := false
-		for _, s := range surfaces {
-			if s.Diameter > 0 {
-				hasDiam = true
-				break
-			}
-		}
-		if !hasDiam {
+		case result.EntrancePupilDiameter > 0:
 			for i := range surfaces {
 				if surfaces[i].ID == stopSurface {
 					surfaces[i].Diameter = result.EntrancePupilDiameter
 					break
 				}
 			}
+			importedAperture = &types.ApertureConfig{EntrancePupilDiameter: result.EntrancePupilDiameter}
 		}
 	}
 
@@ -206,8 +203,12 @@ func runImport(data []byte) {
 			Constraints:     []types.ConstraintOperand{},
 		},
 		Chief: &types.ChiefInput{
-			ReferenceSurface:    lastID,
-			StopSurface:         stopSurface,
+			ReferenceSurface: lastID,
+			Pupil: &types.PupilConfig{
+				Mode:        types.PupilModeApertureStop,
+				StopSurface: stopSurface,
+			},
+			Aperture:            importedAperture,
 			NumRays:             128,
 			ReferenceWavelength: importedReferenceWavelength(result),
 		},
@@ -306,7 +307,11 @@ func runImport(data []byte) {
 		}
 
 		outputOut.Chief.ReferenceSurface = lastID
-		outputOut.Chief.StopSurface = stopSurface
+		outputOut.Chief.Pupil = &types.PupilConfig{
+			Mode:        types.PupilModeApertureStop,
+			StopSurface: stopSurface,
+		}
+		outputOut.Chief.Aperture = importedAperture
 		outputOut.Chief.NumRays = 128
 		outputOut.Chief.Fields = chiefFields
 		outputOut.Chief.PassThrough = pt

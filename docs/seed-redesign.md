@@ -15,8 +15,8 @@ Two implementation notes that differ from the text below:
   targets the image plane's Z, so solving the cam first would aim it off the
   plane the stop's frame declares. The stop is still the one the second pass
   gates and the one saved.
-- The stop is now kept rigid through the handover (no virtual pupil restore, no
-  free `ep`): its rear offset is constant, the diameter is a shared variable,
+- The stop is now kept rigid through the handover (no free entrance-pupil
+  restore): its rear offset is constant, the diameter is a shared variable,
   and the wide `entrance_pupil_diameter` is the only pupil constraint. The seed
   stage gates the physical stop in pass 2 (wide throughput on the materialized
   iris) and rejects a stop that no longer fits its host gap after cam.
@@ -111,7 +111,7 @@ optimization:
     repair:
       close_curvature: 0    # 0 = the last active curvature of config 0
       stop:
-        materialize: true   # a virtual pupil becomes a real stop at save
+        materialize: true   # a declared entrance-pupil plane becomes a real stop at save
         place: pupil        # pupil | gap
         anchor: rear        # rear | front
         surface: 0          # 0 = search every air gap
@@ -167,12 +167,14 @@ sections are unchanged); only `seed` owns this schema.
    config are kept in the document (they are the next stage's design freedom)
    but never sampled by `seed`. This is what lets a saved seed carry the tele
    gaps as variables without a re-seed disturbing them.
-4. **The stop is physical in the output.** When `chief.pupil_model` is a virtual
-   entrance pupil, `seed` materializes it with the same solver as
-   `rayweave stop` (`internal/stop`), after the cam: cam → stop → save. The
-   saved document has the stop surface inside an air gap, `chief.stop_surface`
-   set and no pupil model. A sample whose pupil cannot be materialized (no air
-   gap, a fold, an image-space pupil) is rejected (`stop:<config>`).
+4. **The stop is physical in the output.** When `chief.pupil` declares
+   `mode: entrance_pupil_position`, `seed` materializes it with the same solver
+   as `rayweave stop` (`internal/stop`), after the cam: cam → stop → save. The
+   saved document has the stop surface inside an air gap and
+   `chief.pupil` rewritten to `{mode: aperture_stop, stop_surface: N}`; the
+   entrance-pupil variables are dropped. A sample whose pupil cannot be
+   materialized (no air gap, a fold, an image-space pupil) is rejected
+   (`stop:<config>`).
 
 ## What the saved seed contains
 
@@ -183,7 +185,8 @@ sections are unchanged); only `seed` owns this schema.
 - `optimization.cam_solve: false`, because the cam's result is now a variable
   value; a later `optimize`/`escape` must not re-solve over it.
 - The physical stop (above) and one clear aperture per element (the largest beam
-  any position needs), marked `auto_aperture`.
+  any position needs), written as a fixed `diameter` on every fit-managed
+  surface; a diameter the input already declares is hardware and is kept.
 - `seed_result` with the candidates, families and the power pattern below.
 
 ## The power pattern carries the stop
@@ -218,7 +221,7 @@ seed_selection_result:
       variables:                 # the same shape as global_result.minima[].variables
         - {name: r1, config: wide, surf: 1, param: curvature, after: -0.0110}
         - {name: t_a2, config: tele, surf: 2, param: thickness, after: 11.90}
-        - {name: ep, param: pupil_model_axial_position, after: 19.9}
+        - {name: ep, param: entrance_pupil_axial_position, after: 19.9}
 ```
 
 `select` adds what the next stage needs and removes what would fight it:

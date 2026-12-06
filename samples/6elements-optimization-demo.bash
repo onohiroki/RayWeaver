@@ -8,16 +8,17 @@ set -euo pipefail
 # Purpose: optimise a realistic standard lens (48 variables including glass
 # nd/vd and all surface diameters) from a synthesised starting point and
 # report the key performance figures — EFL, f-number, spot RMS and distortion
-# — before and after. After the DLS solve, the auto_aperture surface diameters
-# are re-set to the beam footprint and per-field vignetting is re-settled with
-# `vignette`, so the "after" figures reflect the real, vignetted system.
+# — before and after. The optimized diameters are fixed hardware; after the
+# DLS solve `vignette` settles per-field vignetting and records the beam
+# footprint in computed_diameter, so the "after" figures reflect the real,
+# vignetted system.
 #
 # Steps
 #   1. paraxial           : EFL / f# before
 #   2. chief              : spot RMS + distortion per field before
 #   3. optimize --verbose : DLS (256 rays, 500 iterations)
-#   4. vignette           : re-set auto_aperture diameters to the beam
-#                           footprint + settle per-field vignetting
+#   4. vignette           : settle per-field vignetting and record the beam
+#                           footprint (fixed diameters are reported, not resized)
 #   5. paraxial + chief   : the same figures after (on the vignetted result)
 #   6. plot               : raytrace diagrams before/after
 #
@@ -137,13 +138,15 @@ $RAYWEAVE optimize --verbose --log "$OPT_LOG" < "$YAML" > "$OPT_RESULT"
 echo "  Written: $OPT_RESULT"
 echo
 
-# ── Re-set effective diameters + settle vignetting on the optimized result ──
-echo "=== Vignette: re-set auto_aperture diameters + settle vignetting ==="
+# ── Settle vignetting + record the beam footprint on the optimized result ──
+echo "=== Vignette: settle vignetting + record clear-diameter reports ==="
 $RAYWEAVE vignette --iterations 3 --min-glass-path 0.5 < "$OPT_RESULT" > "$VIGNETTE_RESULT"
 echo "  Written: $VIGNETTE_RESULT"
-echo "  auto_aperture diameter changes (before -> after):"
+echo "  fitted clear-diameter changes (fit-managed surfaces only):"
 $RAYWEAVE query --each 'vignetting_result.diameters[]:surface_id,before,after' \
   --printf '    s%-2d  %8.4f -> %8.4f' < "$VIGNETTE_RESULT"
+echo "  (no rows = every surface declares a fixed diameter; the fit writes"
+echo "   computed_diameter reports capped at those diameters)"
 echo "  per-field vignetting (1.0 = no vignetting):"
 $RAYWEAVE query --each 'vignetting_result.fields[]:field_index,angle_deg,vignetting' \
   --printf '    f%d  %5.1f deg  vig=%5.3f' < "$VIGNETTE_RESULT"
@@ -209,7 +212,7 @@ echo
     printf "  %-6s %5s°  %9.2f%%  %9.2f%%\n" "f$fi" "$ang" "$d1" "$d2"
   done
   echo
-  echo "--- Vignetting (auto_aperture diameters re-set after optimization) ---"
+  echo "--- Vignetting (beam-footprint reports after optimization) ---"
   $RAYWEAVE query --each 'vignetting_result.diameters[]:surface_id,before,after' \
     --printf '  s%-2d  %8.4f -> %8.4f' < "$VIGNETTE_RESULT"
   echo

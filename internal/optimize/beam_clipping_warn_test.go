@@ -48,17 +48,16 @@ func beamClipProbe(surface2Diameter float64, vig *types.VignettingDef, cons []ty
 	return opt, warns
 }
 
-// TestWarnBeamClippingMeasuresSizedAutoAperture pins the wrong-diameter bug it
-// used to have: the warning read the stored input diameter, so an
-// auto_aperture surface whose placeholder was small was reported as clipping
-// and told to "enable auto_aperture on it". The sizing covers the beam, so the
-// delivered document is clean and the diagnostic must be silent.
-func TestWarnBeamClippingMeasuresSizedAutoAperture(t *testing.T) {
+// TestWarnBeamClippingSkipsUncappedFitSurface: a fit-managed surface without
+// a fixed diameter is sized by a fit pass later, so it has no prescription to
+// check; the solver ignores its computed report and the diagnostic must be
+// silent.
+func TestWarnBeamClippingSkipsUncappedFitSurface(t *testing.T) {
 	gc := glass.NewCatalog()
 	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
 	surfs := []types.Surface{
 		{ID: 1, Type: types.Sphere, Curvature: 0, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 20.0, Role: "stop"},
-		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 40.0, Material: types.Material{}, Diameter: 1.0, AutoAperture: true},
+		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 40.0, Material: types.Material{}, ComputedDiameter: 10.0},
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 80.0},
 	}
 	surface.Precompute(surfs)
@@ -82,7 +81,49 @@ func TestWarnBeamClippingMeasuresSizedAutoAperture(t *testing.T) {
 	defer func() { Warnf = prev }()
 	opt.WarnBeamClipping(opt.getInitialState())
 	if len(warns) != 0 {
-		t.Errorf("auto_aperture surface warned against its stored placeholder: %v", warns)
+		t.Errorf("uncapped fit surface warned against its report: %v", warns)
+	}
+}
+
+// TestWarnBeamClippingWarnsForFitCap: max_diameter is hardware and clips the
+// solver, so a beam that leaves it is a real delivery loss and is reported as
+// a cap, not as a fixed aperture.
+func TestWarnBeamClippingWarnsForFitCap(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	surfs := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 20.0, Role: "stop"},
+		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 40.0, Material: types.Material{}, MaxDiameter: 1.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 80.0},
+	}
+	surface.Precompute(surfs)
+	opt := NewOptimizer(Config{
+		Surfaces: surfs,
+		Fields: []types.FieldItem{
+			{ID: 0, AngleDeg: 0, Weight: 1},
+			{ID: 1, AngleDeg: 10, Weight: 1},
+		},
+		MeritTerms: []MeritTerm{
+			{Kind: MeritSpotRMS, FieldAngle: 0, FieldIndex: 0, FieldWeight: 1, Wavelength: 0.00058756, WavWeight: 1, Weight: 1},
+		},
+		GlassCatalog: gc,
+		StopSurface:  1,
+		RefSurface:   3,
+		NumRays:      64,
+	})
+	var warns []string
+	prev := Warnf
+	Warnf = func(format string, args ...interface{}) { warns = append(warns, fmt.Sprintf(format, args...)) }
+	defer func() { Warnf = prev }()
+	opt.WarnBeamClipping(opt.getInitialState())
+	found := false
+	for _, w := range warns {
+		if strings.Contains(w, "fit surface 2 is capped at max_diameter") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no fit-cap warning: %v", warns)
 	}
 }
 
@@ -136,7 +177,7 @@ func TestWarnBeamClippingExemptsStopFreeCap(t *testing.T) {
 	surfs := []types.Surface{
 		{ID: 1, Type: types.Sphere, Curvature: 0, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 80.0},
 		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 40.0, Material: types.Material{}, Diameter: 20.0},
-		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 20.0, Material: types.Material{}, Diameter: 1.0, AutoAperture: true},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 20.0, Material: types.Material{}, ComputedDiameter: 1.0},
 		{ID: 4, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 80.0},
 	}
 	surface.Precompute(surfs)

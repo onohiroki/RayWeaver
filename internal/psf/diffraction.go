@@ -18,9 +18,9 @@ import (
 // grid: parallel rays at the field angle, laterally offset so the aperture sits
 // at pupilZ. Unlike ComputeFieldGrid the dynamic pupil is NOT re-settled.
 //
-// epdOverride is the virtual entrance-pupil diameter (mm) the optimizer has
+// epdOverride is the entrance-pupil diameter (mm) the optimizer has
 // applied for this evaluation; 0 derives the radius from the surfaces (the
-// historical behaviour, which for a virtual-pupil system is the paraxial /
+// historical behaviour, which for a entrance-pupil system is the paraxial /
 // fixed-aperture radius instead of the prescribed pupil).
 func FrozenPupilGrid(system types.System, gc *glass.Catalog, fd types.FieldDef,
 	refSurface, numRays int, wavelength float64, apertureMargin, pupilZ, epdOverride float64) (*PupilGrid, error) {
@@ -115,11 +115,11 @@ type DiffractionMTFOptions struct {
 	// Polarizations lists the input polarization labels whose intensities are
 	// averaged incoherently ("RCP+LCP" resolves to two states); nil = RCP.
 	Polarizations []string
-	// ApertureMargin, EPDOverride, PupilModel and RayDefinition feed the pupil
+	// ApertureMargin, EPDOverride, Pupil and RayDefinition feed the pupil
 	// grid builders exactly as in ComputeFieldGrid / FrozenPupilGrid.
 	ApertureMargin float64
 	EPDOverride    float64
-	PupilModel     *types.PupilModelConfig
+	Pupil          *types.ResolvedPupil
 	RayDefinition  string
 	// Workers bounds the trace and the row-parallel Huygens pool (0 = NumCPU).
 	Workers int
@@ -144,7 +144,7 @@ type DiffractionMTF struct {
 }
 
 // ComputeDiffractionMTF traces one field's entrance pupil — on the frozen pupil
-// Z when frozenPupilZ is non-nil, else through the chief dynamic/virtual pupil —
+// Z when frozenPupilZ is non-nil, else through the chief dynamic/entrance pupil —
 // propagates the polarized wavefront to the reference surface, integrates it on
 // the delivered (flat) image plane with the direct vector Huygens integral and
 // reads the MTF at opts.Frequency off that PSF.
@@ -192,7 +192,7 @@ func ComputeDiffractionMTF(system types.System, gc *glass.Catalog, fd types.Fiel
 	if frozenPupilZ != nil {
 		fg, err = FrozenPupilGrid(system, gc, fd, refSurface, numRays, wl, apertureMargin, *frozenPupilZ, opts.EPDOverride)
 	} else {
-		fg, err = ComputeFieldGrid(system, gc, fd, refSurface, numRays, wl, types.GridPolar, opts.PupilModel, opts.RayDefinition)
+		fg, err = ComputeFieldGrid(system, gc, fd, refSurface, numRays, wl, types.GridPolar, opts.Pupil, opts.RayDefinition)
 	}
 	if err != nil {
 		return out, err

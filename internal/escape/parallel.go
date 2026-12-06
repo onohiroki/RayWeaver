@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -115,6 +116,9 @@ type RunOptions struct {
 	// cycle in order, so a campaign's starts are all visited. Empty keeps the
 	// document's single start.
 	Seeds [][]float64
+	// ExplorationGPU, when non-nil, is used for merit ray tracing during the
+	// exploration phase only. Clean and glass phases stay on CPU.
+	ExplorationGPU *seedgpu.Device
 }
 
 // BuildParams derives the cycle parameters from the shared YAML config, the
@@ -358,6 +362,9 @@ func ParallelEscape(newModel func() dls.Model, cfg types.GlobalConfig, opts RunO
 		}
 		wrapper := NewWrapper(inner, workerParams)
 		wrapper.SetGlassPhase(opts.GlassPhase)
+		if opts.ExplorationGPU != nil {
+			wrapper.SetExplorationGPU(opts.ExplorationGPU)
+		}
 		if opts.NewPhaseLog != nil {
 			wrapper.SetPhaseLog(opts.NewPhaseLog())
 		}

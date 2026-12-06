@@ -18,7 +18,9 @@ spectrum:
   optimize_step: 10   # nm, optimisation
 glass_catalog: {}
 chief:
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   reference_surface: 3
   reference_wavelength: 0.00058756
   num_rays: 64
@@ -54,21 +56,18 @@ configs:
         thickness: 8
         material: {nd: 1.5168, vd: 64.17}
         diameter: 20
-        auto_aperture: false
       - id: 2
         type: sphere
         radius: -50
         thickness: 42
         material: AIR
         diameter: 20
-        auto_aperture: false
       - id: 3
         type: sphere
         radius: 0
         thickness: 10
         material: AIR
-        diameter: 40
-        auto_aperture: true
+        computed_diameter: 40
 optimization:
   method: dls
   max_iter: 2

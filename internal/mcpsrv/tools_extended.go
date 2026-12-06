@@ -69,13 +69,14 @@ type vignetteIn struct {
 	settings
 	Iterations   int     `json:"iterations,omitempty" jsonschema:"diameter/pupil passes (default 3)"`
 	MinGlassPath float64 `json:"min_glass_path,omitempty" jsonschema:"minimum glass path (edge thickness) in mm"`
-	MarginMM     float64 `json:"margin_mm,omitempty" jsonschema:"clearance added to each side of the beam footprint"`
+	ClearanceMM  float64 `json:"clearance_mm,omitempty" jsonschema:"clearance added to each side of the fitted clear diameter in mm"`
+	Freeze       bool    `json:"freeze,omitempty" jsonschema:"turn fit-managed surfaces into fixed ones (computed_diameter -> diameter)"`
 	Wavelength   float64 `json:"wavelength,omitempty" jsonschema:"reference wavelength in mm"`
 }
 
 func (s *server) addVignette() {
 	addStage(s, "vignette", "Settle vignetting",
-		"Settle the per-field vignetting and auto_aperture diameters with the dynamic pupil.",
+		"Settle the per-field vignetting and fit the clear diameter of surfaces without a fixed diameter, using the prescribed (or prepared virtual) pupil.",
 		"vignette", func(in vignetteIn) []string {
 			return clispec.Args(clispec.Vignette, in, map[string]string{"wavelength": "wl"})
 		})
@@ -145,8 +146,8 @@ type stopIn struct {
 }
 
 func (s *server) addStop() {
-	addStage(s, "stop", "Materialize the virtual entrance pupil",
-		"Insert a real plane stop that reproduces the document's virtual entrance pupil (position and diameter), remove the virtual model, and report the per-config stop plane, clear diameter and resulting pupil. The entrance pupil is the stop's image, so the stop plane and diameter are solved, not copied.",
+	addStage(s, "stop", "Materialize the entrance pupil",
+		"Insert a real plane stop that reproduces the document's entrance pupil (position and diameter), remove the declared pupil, and report the per-config stop plane, clear diameter and resulting pupil. The entrance pupil is the stop's image, so the stop plane and diameter are solved, not copied.",
 		"stop", func(in stopIn) []string {
 			return clispec.Args(clispec.Stop, in, map[string]string{"wavelength": "wl"})
 		})

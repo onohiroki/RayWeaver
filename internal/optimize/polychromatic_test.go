@@ -75,7 +75,7 @@ func TestFocalLengthUsesTermWavelength(t *testing.T) {
 func TestWhiteBackFocusSpotSolve(t *testing.T) {
 	surfaces := append(polyLens(), types.Surface{
 		ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 10,
-		Material: types.Material{}, Diameter: 40, AutoAperture: true,
+		Material: types.Material{}, ComputedDiameter: 40,
 	})
 	surface.Precompute(surfaces)
 	gc := polyGlass()
@@ -121,7 +121,7 @@ func polyWavelengths() []types.WavelengthItem {
 func TestWhiteDiffractionTermsEvaluate(t *testing.T) {
 	surfaces := append(polyLens(), types.Surface{
 		ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 10,
-		Material: types.Material{}, Diameter: 40, AutoAperture: true,
+		Material: types.Material{}, ComputedDiameter: 40,
 	})
 	surface.Precompute(surfaces)
 	gc := polyGlass()

@@ -160,10 +160,11 @@ func writeSVGBody(b *strings.Builder, sc scene) {
 	// Mirror surfaces (drawn as curved lines above the rays)
 	for i := 0; i < len(cfg.Surfaces); i++ {
 		s := cfg.Surfaces[i]
-		if !s.Reflects() || s.Diameter <= 0 {
+		d := s.ReportDiameter()
+		if !s.Reflects() || d <= 0 {
 			continue
 		}
-		h := s.Diameter / 2
+		h := d / 2
 		var path strings.Builder
 		path.WriteString("M ")
 		path.WriteString(f64str(sc.zPos[i] + globalSag(s, h)))
@@ -246,8 +247,8 @@ func maxSurfaceZ(surfaces []types.Surface) float64 {
 func computeMaxYInRange(surfaces []types.Surface, results []types.RayResult, minZ, maxZ float64) float64 {
 	maxY := 1.0
 	for _, s := range surfaces {
-		if s.Diameter > 0 {
-			h := s.Diameter / 2
+		if d := s.ReportDiameter(); d > 0 {
+			h := d / 2
 			if h > maxY {
 				maxY = h
 			}

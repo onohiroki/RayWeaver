@@ -7,17 +7,17 @@ import (
 // SurfaceListRow is one row of the `list surfaces` table. Radius is nil for a
 // flat surface (infinite radius) and Curvature is set instead under
 // --curvature; the pointers keep flat surfaces visible as null/empty rather
-// than a misleading 0. AutoAperture is set only when --auto-aperture is given
+// than a misleading 0. ComputedDiameter is set only when --computed-aperture is given
 // (nil = field absent from the structured output).
 type SurfaceListRow struct {
-	ID           int      `json:"id" yaml:"id"`
-	Type         string   `json:"type" yaml:"type"`
-	Radius       *float64 `json:"radius,omitempty" yaml:"radius,omitempty"`
-	Curvature    *float64 `json:"curvature,omitempty" yaml:"curvature,omitempty"`
-	Thickness    float64  `json:"thickness" yaml:"thickness"`
-	Material     string   `json:"material" yaml:"material"`
-	Diameter     float64  `json:"diameter" yaml:"diameter"`
-	AutoAperture *bool    `json:"auto_aperture,omitempty" yaml:"auto_aperture,omitempty"`
+	ID               int      `json:"id" yaml:"id"`
+	Type             string   `json:"type" yaml:"type"`
+	Radius           *float64 `json:"radius,omitempty" yaml:"radius,omitempty"`
+	Curvature        *float64 `json:"curvature,omitempty" yaml:"curvature,omitempty"`
+	Thickness        float64  `json:"thickness" yaml:"thickness"`
+	Material         string   `json:"material" yaml:"material"`
+	Diameter         float64  `json:"diameter" yaml:"diameter"`
+	ComputedDiameter *float64 `json:"computed_diameter,omitempty" yaml:"computed_diameter,omitempty"`
 }
 
 // AsphereCoefRow is one row of the separate Asphere Coefficients table: the

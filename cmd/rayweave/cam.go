@@ -161,7 +161,7 @@ func runCam(data []byte) {
 
 	stopSurface := 0
 	if input.Chief != nil {
-		stopSurface = input.Chief.StopSurface
+		stopSurface = preparedStopSurface(&input)
 	}
 
 	opts := cam.Options{

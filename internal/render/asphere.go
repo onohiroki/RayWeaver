@@ -217,8 +217,8 @@ func catmullRomCurve(pts []vec2, firstCmd string) string {
 // root). globalMaxH is the fallback when the surface has no clear aperture.
 func surfaceSemiDiameter(surf types.Surface, globalMaxH float64) float64 {
 	h := globalMaxH
-	if surf.Diameter > 0 {
-		h = surf.Diameter / 2
+	if d := surf.ReportDiameter(); d > 0 {
+		h = d / 2
 	}
 	if r := math.Abs(surf.Radius()); r > 0 && h > r {
 		h = r

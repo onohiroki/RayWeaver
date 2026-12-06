@@ -10,9 +10,10 @@ import (
 )
 
 // BeamEnvelope traces every grid point of the given chief results through all
-// surfaces with auto-aperture checks disabled and returns the maximum radial
-// beam extent per surface, keyed by surface ID: the footprint of the prescribed
-// bundle at that surface, which is what an aperture has to cover.
+// surfaces with the computed aperture and cap opened on fit surfaces, and
+// returns the maximum radial beam extent per surface, keyed by surface ID: the
+// footprint of the prescribed bundle at that surface, which is what a clear
+// aperture has to cover.
 //
 // Three properties make it usable as a sizing target:
 //
@@ -30,7 +31,7 @@ import (
 //     every surface before it (39/74 rays still clipped at one surface after
 //     five `chief --clear-aperture` passes).
 //
-// Fixed apertures (the stop, `auto_aperture: false` surfaces) stay closed, so
+// Fixed apertures (a declared diameter, including the stop) stay closed, so
 // they still bound the bundle.
 func BeamEnvelopeMax(results []Result, engine *ray.Engine, surfaces []types.Surface, path []int, wavelengths []float64, pol types.JonesVector) map[int]float64 {
 	if len(wavelengths) == 0 {
@@ -82,11 +83,12 @@ func BeamEnvelope(results []Result, engine *ray.Engine, surfaces []types.Surface
 			for i := range jobCh {
 				gp := jobs[i]
 				ray := types.Ray{
-					Wavelength:            wavelength,
-					Initial:               types.RayState{Origin: gp.origin, Direction: gp.direction},
-					Path:                  path,
-					Jones:                 pol,
-					SkipAutoApertureCheck: true,
+					Wavelength:                wavelength,
+					Initial:                   types.RayState{Origin: gp.origin, Direction: gp.direction},
+					Path:                      path,
+					Jones:                     pol,
+					SkipComputedApertureCheck: true,
+					IgnoreOpenApertureCaps:    true,
 				}
 				// The reached prefix counts even when the ray fails later: the
 				// heights it did reach are real measurements of this bundle.

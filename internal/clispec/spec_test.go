@@ -132,7 +132,7 @@ func TestArgsRendersToolInput(t *testing.T) {
 		PassThrough   int       `json:"pass_through"`
 		ClearAperture bool      `json:"clear_aperture"`
 		FanRotation   []float64 `json:"fan_rotation"`
-		PupilDiameter float64   `json:"pupil_model_diameter"`
+		PupilDiameter float64   `json:"epd"`
 		Config        string    `json:"config"`
 		Document      string    `json:"document"`
 	}

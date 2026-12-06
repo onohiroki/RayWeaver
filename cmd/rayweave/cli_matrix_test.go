@@ -145,7 +145,7 @@ var cliCases = []cliCase{
 	{name: "stop", stdinFile: "testdata/cli/stop-input.yaml",
 		steps: [][]string{{"stop"}},
 		probes: [][]string{
-			{"-r", "chief.stop_surface"},
+			{"-r", "chief.pupil.stop_surface"},
 			{"-r", "stop_insert_result.configs[0].stop_surface"},
 			{"-r", "stop_insert_result.configs[0].stop_diameter"},
 			{"-r", "stop_insert_result.configs[0].entrance_pupil_z"},
@@ -154,7 +154,7 @@ var cliCases = []cliCase{
 			{"-r", "optimization.variables[0].name"},
 			{"--len", "configs[0].surfaces"},
 		}},
-	{name: "error-stop-no-pupil", stdin: "us2645157.yaml",
+	{name: "error-stop-already-stopped", stdin: "us2645157.yaml",
 		steps: [][]string{{"stop"}}},
 
 	{name: "asphere", stdin: "asphere-demo-init.yaml", steps: [][]string{{"asphere"}},
@@ -266,14 +266,14 @@ var cliCases = []cliCase{
 	// With --stream false and one worker its document is deterministic, so a
 	// probe-pinned smoke run is cheap enough (about two seconds) to keep here.
 	{name: "escape-single", stdinFile: "testdata/cli/escape-input.yaml",
-		steps: [][]string{{"escape", "--stream", "false"}},
+		steps: [][]string{{"escape", "--stream", "false", "--device", "cpu"}},
 		probes: [][]string{
 			{"-r", "global_result.best_merit"},
 			{"--len", "global_result.minima"},
 			{"-r", "global_result.minima[0].index"},
 		}},
 	{name: "escape-clean-dls-off", stdinFile: "testdata/cli/escape-input.yaml",
-		steps: [][]string{{"escape", "--stream", "false", "--clean-dls", "false"}},
+		steps: [][]string{{"escape", "--stream", "false", "--clean-dls", "false", "--device", "cpu"}},
 		probes: [][]string{
 			{"-r", "global_result.best_merit"},
 			{"--len", "global_result.minima"},

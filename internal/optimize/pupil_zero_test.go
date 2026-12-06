@@ -31,8 +31,8 @@ func zeroPupilGC() *glass.Catalog {
 }
 
 func TestPupilFromModelActiveAtZero(t *testing.T) {
-	p := pupilFromModel(&types.PupilModelConfig{
-		Mode: "virtual_entrance_pupil", AxialPosition: 0, Diameter: 8,
+	p := pupilFromModel(&types.ResolvedPupil{
+		Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 0, Diameter: 8,
 	})
 	if !p.active {
 		t.Error("a virtual entrance pupil at Z=0 must be active: z must not signal presence")
@@ -46,8 +46,8 @@ func TestPupilFromModelActiveAtZero(t *testing.T) {
 	if pupilFromModel(nil).active {
 		t.Error("an absent pupil model must not activate the applied pupil")
 	}
-	if pupilFromModel(&types.PupilModelConfig{Mode: "dynamic"}).active {
-		t.Error("only virtual_entrance_pupil activates the applied pupil")
+	if !pupilFromModel(&types.ResolvedPupil{Mode: types.PupilModeDerived}).active {
+		t.Error("a derived pupil is still a resolved pupil and must activate the applied pupil")
 	}
 }
 
@@ -57,8 +57,8 @@ func TestGridCentringUsesVirtualPupilAtZero(t *testing.T) {
 	o := NewOptimizer(Config{
 		Surfaces: zeroPupilSurfaces(),
 		PupilZ:   7.0,
-		PupilModel: &types.PupilModelConfig{
-			Mode: "virtual_entrance_pupil", AxialPosition: 0, Diameter: 8,
+		Pupil: &types.ResolvedPupil{
+			Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 0, Diameter: 8,
 		},
 		MeritTerms: []MeritTerm{{
 			FieldAngle: 0.0, FieldWeight: 1.0, Wavelength: 0.00058756, WavWeight: 1.0, Weight: 1.0,
@@ -108,10 +108,10 @@ func TestFinalPupilModelsReportsZero(t *testing.T) {
 	o := NewOptimizer(Config{
 		Surfaces: zeroPupilSurfaces(),
 		Variables: []Variable{
-			{Name: "pmz", SurfaceID: 0, Param: "pupil_model_axial_position", Min: -20, Max: 50},
+			{Name: "pmz", SurfaceID: 0, Param: "entrance_pupil_axial_position", Min: -20, Max: 50},
 		},
-		PupilModel: &types.PupilModelConfig{
-			Mode: "virtual_entrance_pupil", AxialPosition: 8, Diameter: 12.5,
+		Pupil: &types.ResolvedPupil{
+			Mode: types.PupilModeEntrancePupilPosition, AxialPosition: 8, Diameter: 12.5,
 		},
 		MeritTerms: []MeritTerm{{
 			FieldAngle: 0.0, FieldWeight: 1.0, Wavelength: 0.00058756, WavWeight: 1.0, Weight: 1.0,

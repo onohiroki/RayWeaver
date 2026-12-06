@@ -28,6 +28,7 @@ func WriteZemax(input *types.Input, configs []int, gc *glass.Catalog, warn Warn)
 	if len(configs) == 0 {
 		return nil, fmt.Errorf("no configs to export")
 	}
+	input = withMaterializedStop(input, configs, gc, warn)
 	baseCfg := &input.Configs[configs[0]]
 	base := baseCfg.Surfaces
 	if len(base) == 0 {
@@ -249,8 +250,8 @@ func writeZemaxSurface(b *strings.Builder, znum int, s types.Surface, isStop boo
 		label := fmt.Sprintf("%s,%s", num(g.nd), num(g.vd))
 		fmt.Fprintf(b, " GLAS %s 1 0 %s %s 0 0 0 0\n", label, num(g.nd), num(g.vd))
 	}
-	if s.Diameter > 0 {
-		fmt.Fprintf(b, " DIAM %s 1 0\n", num(semiDiameter(s.Diameter)))
+	if d := s.ReportDiameter(); d > 0 {
+		fmt.Fprintf(b, " DIAM %s 1 0\n", num(semiDiameter(d)))
 	}
 	if s.Type == types.AspherePolynomial {
 		for i, c := range s.Coefficients {
@@ -307,8 +308,8 @@ func writeZemaxMultiConfig(b *strings.Builder, input *types.Input, configs []int
 				fmt.Fprintf(b, "THIC %d %d %s\n", znum, k+1, num(cs[j].Thickness))
 				wroteRow = true
 			}
-			if cs[j].Diameter != base[j].Diameter {
-				fmt.Fprintf(b, "SDIA %d %d %s\n", znum, k+1, num(cs[j].Diameter))
+			if cd, bd := cs[j].ReportDiameter(), base[j].ReportDiameter(); cd != bd {
+				fmt.Fprintf(b, "SDIA %d %d %s\n", znum, k+1, num(cd))
 				wroteRow = true
 			}
 			if cs[j].Curvature != base[j].Curvature || cs[j].Conic != base[j].Conic ||

@@ -391,13 +391,13 @@ chief:
 vignette:
   iterations: 1
   min_glass_path: 0.3
-  margin_mm: 0.1
+  clearance_mm: 0.1
 configs:
   - id: cfg1
     active: true
     surfaces:
-      - {id: 1, type: sphere, radius: 50.0, thickness: 5.0, material: N-BK7, diameter: 20.0, auto_aperture: true}
-      - {id: 2, type: sphere, radius: -50.0, thickness: 100.0, material: AIR, diameter: 20.0, auto_aperture: true}
+      - {id: 1, type: sphere, radius: 50.0, thickness: 5.0, material: N-BK7, diameter: 20.0}
+      - {id: 2, type: sphere, radius: -50.0, thickness: 100.0, material: AIR, diameter: 20.0}
       - {id: 3, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 30.0}
 `
 
@@ -407,8 +407,8 @@ configs:
 	if err := yaml.Unmarshal(out, &res); err != nil {
 		t.Fatalf("unmarshal output: %v", err)
 	}
-	if res.Vignette == nil || res.Vignette.Iterations != 1 || res.Vignette.MinGlassPath != 0.3 || res.Vignette.MarginMM != 0.1 {
-		t.Errorf("vignette section = %+v, want iterations 1 / min_glass_path 0.3 / margin_mm 0.1", res.Vignette)
+	if res.Vignette == nil || res.Vignette.Iterations != 1 || res.Vignette.MinGlassPath != 0.3 || res.Vignette.ClearanceMM != 0.1 {
+		t.Errorf("vignette section = %+v, want iterations 1 / min_glass_path 0.3 / clearance_mm 0.1", res.Vignette)
 	}
 	if res.Vignetting == nil || res.Vignetting.Iterations != 1 {
 		t.Errorf("vignetting_result.iterations = %+v, want 1", res.Vignetting)

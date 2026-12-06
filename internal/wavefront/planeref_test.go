@@ -27,7 +27,7 @@ func TestPlaneReferenceDefocusCarriesFocusError(t *testing.T) {
 			{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 30.0},
 		}
 		surface.Precompute(surfaces)
-		e, err := AnalyzeField(types.System{Surfaces: surfaces}, gc, fd, refSurface, 128, wl, 1.0,
+		e, err := AnalyzeField(types.System{Surfaces: surfaces, StopSurface: 1}, gc, fd, refSurface, 128, wl, 1.0,
 			nil, nil, "", FieldOptions{PlaneReference: planeRef})
 		if err != nil {
 			t.Fatalf("backFocus=%v planeRef=%v: %v", backFocus, planeRef, err)
@@ -76,7 +76,7 @@ func TestPlaneReferenceScaleMatchesFocusShift(t *testing.T) {
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 30.0},
 	}
 	surface.Precompute(surfaces)
-	sys := types.System{Surfaces: surfaces}
+	sys := types.System{Surfaces: surfaces, StopSurface: 1}
 
 	plane, err := AnalyzeField(sys, gc, fd, refSurface, 128, wl, 1.0, nil, nil, "", FieldOptions{PlaneReference: true})
 	if err != nil {

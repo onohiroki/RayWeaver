@@ -51,8 +51,6 @@ func runWavefront(data []byte) {
 	input := parseFieldInput(data, "(for fields)")
 
 	gc, _ := openGlass(&input, flags.String("glass-dir"))
-	surfaces := surfacesFor(input.Configs, &configFlag)
-	system := types.System{Surfaces: surfaces, StopSurface: input.Chief.StopSurface}
 
 	// Field definitions: the --config-selected position supplies its own
 	// fields, then configs[0], then the top-level chief section — the same
@@ -122,6 +120,9 @@ func runWavefront(data []byte) {
 		polLabels = []string{string(types.PolRCP)}
 	}
 
+	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, effectiveReferenceWavelength(input.Chief), gc)
+	system := types.System{Surfaces: surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
+
 	refSurfaceID := intOrYAML(refSurface, wavefrontSetting(input, func(c *types.WavefrontConfig) int { return c.ReferenceSurface }))
 	numRaysVal := intOrYAML(numRays, wavefrontSetting(input, func(c *types.WavefrontConfig) int { return c.NumRays }))
 	workers := intOrYAML(wfWorkers, wavefrontSetting(input, func(c *types.WavefrontConfig) int { return c.Workers }))
@@ -134,7 +135,7 @@ func runWavefront(data []byte) {
 		ZernikeMaxOrder:   zOrder,
 		Polarizations:     polLabels,
 		WavelengthWeights: wavelengthWeights,
-		PupilModel:        input.Chief.PupilModel,
+		Pupil:             &pupil,
 		RayDefinition:     chiefRayDefinition(input),
 	}
 	opts.BestFocus = resolveBestFocus(input, flags, bestFocus, focusWeight, focusWeights, len(fields))

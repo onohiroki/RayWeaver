@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"fmt"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"math"
 	"runtime"
 	"sort"
@@ -293,8 +294,11 @@ func newEvalGridCache() *evalGridCache {
 func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	trace := func() []dls.IPoint {
+		if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, angle, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, p.dia, o.fieldVignetting(cfg, term), types.GridPolar, p); ok {
+			return pts
+		}
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.apertureMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term))
+		points, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term))
 		return points
 	}
 	if cache == nil {
@@ -318,6 +322,9 @@ func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surface
 func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	trace := func() []dls.IPoint {
+		if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, angle, term.wavelength, 1.0, o.numRays, o.gridRotation, p.dia, nil, types.GridHex, p); ok {
+			return pts
+		}
 		pupilZ := o.gridCentring(cfg, p, angle)
 		points, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, 1.0, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, nil, types.GridHex)
 		return points
@@ -337,19 +344,25 @@ func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalo
 // precomputeGrids traces all grid merit terms for cfg in parallel, storing the
 // results in cache. This avoids redundant traces when multiple terms share the
 // same (field, wavelength) key, and the parallel trace overlaps the CPU-bound
-// ray-tracing across cores. The caller must have already called
-// sizeAutoApertures (which may also populate cache.extents).
-func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) {
-	// Collect unique grid keys from the scheduled terms.
-	type traceJob struct {
-		key        gridKey
-		angle      float64
-		wl         float64
-		vig        *types.VignettingDef
-		prescribed bool
-	}
+// ray-tracing across cores.
+//
+// gridJob is one unique pupil grid a merit evaluation needs: the cache key it
+// fills plus the launch parameters (field angle, wavelength, vignetting, and
+// whether the grid is the prescribed hex lattice).
+type gridJob struct {
+	key        gridKey
+	angle      float64
+	wl         float64
+	vig        *types.VignettingDef
+	prescribed bool
+}
+
+// collectGridJobs returns the unique grids the scheduled merit terms need for
+// cfg. It is separated from the trace so a batch evaluator can collect every
+// particle's grids first and trace them in one submission.
+func (o *Optimizer) collectGridJobs(cfg *config, surfaces []types.Surface, gc *glass.Catalog) []gridJob {
 	seen := make(map[gridKey]bool)
-	var jobs []traceJob
+	var jobs []gridJob
 	enqueue := func(t *meritTerm) {
 		angle := o.termFieldAngle(cfg, t, surfaces, gc)
 		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength}
@@ -357,7 +370,7 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 			return
 		}
 		seen[key] = true
-		jobs = append(jobs, traceJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t)})
+		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t)})
 	}
 	enqueuePrescribed := func(t *meritTerm) {
 		angle := o.termFieldAngle(cfg, t, surfaces, gc)
@@ -366,7 +379,7 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 			return
 		}
 		seen[key] = true
-		jobs = append(jobs, traceJob{key: key, angle: angle, wl: t.wavelength, prescribed: true})
+		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, prescribed: true})
 	}
 	for _, st := range o.scheduledTerms(cfg) {
 		if !isGridTraceKind(st.term.kind) {
@@ -397,16 +410,69 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 			}
 		}
 	}
+	return jobs
+}
+
+func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) {
+	jobs := o.collectGridJobs(cfg, surfaces, gc)
 	if len(jobs) == 0 {
 		return
 	}
+	pending := o.fillGridJobsGPU(jobs, cfg, surfaces, gc, cache, p)
+	if len(pending) > 0 {
+		o.fillGridJobsCPU(pending, cfg, surfaces, gc, cache, p)
+	}
+}
 
-	// Trace in parallel with bounded concurrency.
+// fillGridJobsGPU traces every job the kernel can represent in one submission
+// and returns the jobs it could not. A batch that the device refuses outright
+// returns the whole list, so the caller CPU-traces everything.
+func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) []gridJob {
+	if o.gpuDevice == nil || o.gpuDevice.CPU() {
+		return jobs
+	}
+	systems := make([]seedgpu.MeritSystem, 0, len(jobs))
+	idx := make([]int, 0, len(jobs))
+	pending := make([]gridJob, 0, len(jobs))
+	for i := range jobs {
+		j := &jobs[i]
+		margin, vig, gridType := o.gridMargin, j.vig, types.GridPolar
+		if j.prescribed {
+			margin, vig, gridType = 1.0, nil, types.GridHex
+		}
+		sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, j.angle, j.wl, margin, o.numRays, o.gridRotation, p.dia, vig, gridType, p)
+		if !ok {
+			pending = append(pending, *j)
+			continue
+		}
+		systems = append(systems, sys)
+		idx = append(idx, i)
+	}
+	if len(systems) == 0 {
+		return pending
+	}
+	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false, false)
+	if err != nil || len(res) != len(systems) {
+		return jobs
+	}
+	for k, i := range idx {
+		points, _ := pointsFromMerit(res[k], surfaces)
+		cache.spots[jobs[i].key] = points
+	}
+	return pending
+}
+
+// fillGridJobsCPU traces the jobs the device could not represent, in parallel
+// with bounded concurrency.
+func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) {
 	workers := o.gridWorkers()
 	if workers > len(jobs) {
 		workers = len(jobs)
 	}
-	ch := make(chan traceJob, len(jobs))
+	if workers < 1 {
+		workers = 1
+	}
+	ch := make(chan gridJob, len(jobs))
 	for _, j := range jobs {
 		ch <- j
 	}
@@ -419,15 +485,7 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 		go func() {
 			defer wg.Done()
 			for job := range ch {
-				gridTraceSem <- struct{}{}
-				pupilZ := o.gridCentring(cfg, p, job.angle)
-				var points []dls.IPoint
-				if job.prescribed {
-					points, _ = dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
-				} else {
-					points, _ = dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.apertureMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig)
-				}
-				<-gridTraceSem
+				points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job)
 				mu.Lock()
 				cache.spots[job.key] = points
 				mu.Unlock()
@@ -435,6 +493,19 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 		}()
 	}
 	wg.Wait()
+}
+
+// traceGridJobCPU traces one grid on the CPU under the global trace semaphore.
+func (o *Optimizer) traceGridJobCPU(cfg *config, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil, job *gridJob) []dls.IPoint {
+	gridTraceSem <- struct{}{}
+	defer func() { <-gridTraceSem }()
+	pupilZ := o.gridCentring(cfg, p, job.angle)
+	if job.prescribed {
+		pts, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
+		return pts
+	}
+	pts, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig)
+	return pts
 }
 
 // isGridKind reports whether the merit kind is evaluated by evaluateGridKind
@@ -610,7 +681,7 @@ func (o *Optimizer) spotFitFor(cfg *config, term *meritTerm, surfaces []types.Su
 // R and NA' come from the same paraxial marginal ray: paraxial.Compute defines
 // ImageSpaceNA as EntrancePupilDiameter/(2*|EFL|), so B evaluates to |EFL|;
 // the ratio form is kept because it stays correct should the NA ever become
-// the true finite-conjugate marginal angle. A virtual entrance pupil is
+// the true finite-conjugate marginal angle. A entrance pupil is
 // resolved exactly like airyRadiusMM does (EPD = diameter, NA = EPD/(2*EFL)),
 // so the scale follows the pupil the grid is actually launched from. The
 // focal length is the last resort; 0 means no scale is available and the term
@@ -639,7 +710,7 @@ func (o *Optimizer) spotFocusScale(cfg *config, surfaces []types.Surface, gc *gl
 	}
 	epd := pr.EntrancePupilDiameter
 	efl := math.Abs(pr.FocalLength)
-	if cfg.pupilModel != nil && cfg.pupilModel.Mode == "virtual_entrance_pupil" && cfg.pupilModel.Diameter > 0 {
+	if cfg.pupilModel != nil && cfg.pupilModel.Diameter > 0 {
 		epd = cfg.pupilModel.Diameter
 		if efl > 1e-9 {
 			na = epd / (2 * efl)
@@ -756,8 +827,6 @@ func (o *Optimizer) SpotFlatnessDiagnostics(x []float64) []types.SpotFlatnessRow
 		cfg := n.cfg
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, cache, p)
 		for _, wl := range n.wls {
 			base := meritTerm{kind: dls.MeritSpotFlatness, fieldIndex: -1, wavelength: wl}
 			mean := o.spotFlatMean(cfg, &base, 0, surfaces, gc, cache, p)
@@ -808,44 +877,16 @@ func (o *Optimizer) gridWorkers() int {
 // busy while bounding the in-flight memory and the GC pressure.
 var gridTraceSem = make(chan struct{}, runtime.GOMAXPROCS(0))
 
-// BeginJacobian computes the auto-aperture sizing once at the base variable
-// state so that the expensive column evaluations reuse the cached diameters
-// instead of re-tracing beam extents. The model calls this with the physical
-// (denormalised) variable vector before ComputeResiduals(x).
-func (o *Optimizer) BeginJacobian(x []float64) {
-	if len(o.initialDiameters) == 0 {
-		return
-	}
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
-	gc := effectiveGC(o.gc, tempGC)
-	o.reuseDiameters = make(map[string]map[int]float64, len(o.configs))
-	for ci := range o.configs {
-		cfg := &o.configs[ci]
-		surfaces := configSurfaces[cfg.id]
-		p := pupils[cfg.id]
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, nil, p)
-		m := make(map[int]float64)
-		for i := range surfaces {
-			if surfaces[i].AutoAperture {
-				m[surfaces[i].ID] = surfaces[i].Diameter
-			}
-		}
-		o.reuseDiameters[cfg.id] = m
-	}
-	o.jacobianActive = true
-}
+// BeginJacobian / EndJacobian bracket a Jacobian sweep. Clear apertures are
+// fixed data: the solver never resizes one, so the hooks are no-ops (kept
+// because the DLS model calls them).
+func (o *Optimizer) BeginJacobian(x []float64) {}
 
-// EndJacobian releases the cached auto-aperture diameters and resets the flag.
-func (o *Optimizer) EndJacobian() {
-	o.jacobianActive = false
-	o.reuseDiameters = nil
-}
+func (o *Optimizer) EndJacobian() {}
 
 func (o *Optimizer) EvaluateMerit(x []float64) float64 {
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
-
 	merit := 0.0
 	cache := newEvalGridCache()
 	for ci := range o.configs {
@@ -853,26 +894,33 @@ func (o *Optimizer) EvaluateMerit(x []float64) float64 {
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
 
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, cache, p)
 		o.precomputeGrids(cfg, surfaces, gc, cache, p)
-
-		cfgMerit := 0.0
-		for _, st := range o.scheduledTerms(cfg) {
-			term := st.term
-			if isGridKind(term.kind) {
-				val := o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
-				diff := (val - term.residualTarget()) / term.normDivisor()
-				cfgMerit += st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
-			} else {
-				val := o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
-				diff := (val - term.residualTarget()) / term.normDivisor()
-				cfgMerit += st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
-			}
-		}
-		merit += cfg.weight * cfgMerit
+		merit += cfg.weight * o.configMerit(cfg, surfaces, gc, cache, p)
 	}
+	return o.outerMerit(x, merit)
+}
 
+// configMerit is the per-config term sum: the scoring half of EvaluateMerit.
+// The grids it reads must already be in cache.
+func (o *Optimizer) configMerit(cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) float64 {
+	cfgMerit := 0.0
+	for _, st := range o.scheduledTerms(cfg) {
+		term := st.term
+		var val float64
+		if isGridKind(term.kind) {
+			val = o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
+		} else {
+			val = o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
+		}
+		diff := (val - term.residualTarget()) / term.normDivisor()
+		cfgMerit += st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
+	}
+	return cfgMerit
+}
+
+// outerMerit adds the glass-hull and catalog-attraction penalties, which are
+// per-variable rather than per-config.
+func (o *Optimizer) outerMerit(x []float64, merit float64) float64 {
 	if o.hull != nil && !o.skipHull {
 		hf := o.hullPhaseFactor()
 		for _, pair := range o.hullPairs {
@@ -905,9 +953,6 @@ func (o *Optimizer) MeritBreakdown(x []float64) map[string]float64 {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
-
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, cache, p)
 
 		for _, st := range o.scheduledTerms(cfg) {
 			term := st.term
@@ -1026,8 +1071,6 @@ func (o *Optimizer) WavelengthBreakdown(x []float64) []types.WavelengthSummaryRo
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, cache, p)
 		o.precomputeGrids(cfg, surfaces, gc, cache, p)
 		design := spectral.DesignSamples(cfg.wavelengths)
 		labelFor := func(wavelength float64) (string, float64) {
@@ -1094,8 +1137,6 @@ func (o *Optimizer) ComputeResiduals(x []float64) []float64 {
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
 
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, cache, p)
 		o.precomputeGrids(cfg, surfaces, gc, cache, p)
 
 		for _, st := range o.scheduledTerms(cfg) {
@@ -1134,19 +1175,18 @@ func (o *Optimizer) ComputeResiduals(x []float64) []float64 {
 // WarnBeamClipping reports the fixed clear apertures the prescribed beam leaves
 // at x, as a deficit in mm per surface.
 //
-// A fixed (non-auto_aperture) diameter is the user's prescription, so nothing
-// sizes it to the beam: the merit grid simply loses the rays it clips, which
-// lowers a spot-only residual (the same incentive the G4 field warning
-// describes) without anyone seeing the cause. The envelope is measured with the
-// auto-aperture check disabled at margin 1.0 — the physical marginal beam, not
+// A declared diameter is the user's prescription, so nothing sizes it to the
+// beam: the merit grid simply loses the rays it clips, which lowers a
+// spot-only residual (the same incentive the G4 field warning describes)
+// without anyone seeing the cause. The envelope is measured with the
+// computed-aperture check disabled at margin 1.0 — the physical marginal beam, not
 // the merit grid's deliberately inflated launch — on a dense grid of the
 // field's prescribed (vignetted) pupil, with the fixed apertures, the stop and
 // the glass path kept closed; the measurement is the one the beam_clearance
 // constraint and chief --clear-aperture use, for every config field and every
-// sizing wavelength. An auto_aperture diameter is the sizing's own output (the
-// delivered value comes from the denser chief envelope), so those surfaces are
-// skipped: reporting a sampling difference as "enable auto_aperture on it" told
-// the user to raise a diameter the run had just sized. The stop is skipped (it
+// sizing wavelength. A fit surface without a cap has no prescription to check
+// (its computed report is not a clip), so those surfaces are skipped; a
+// max_diameter cap is hardware and is reported when it binds. The stop is skipped (it
 // defines the beam) and so is the reference/image surface (a wide field is
 // supposed to spread there), matching ray_validity. A config that already
 // constrains beam_clearance / beam_diameter is left alone — the user is
@@ -1168,7 +1208,7 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 	// which lies at rings/(rings+1) of the launched radius, while a hex grid
 	// reaches 1-1/n: n >= rings+1 keeps the envelope inside that ring. 128 rays
 	// (n = 12) does so for every merit grid up to 121 rays.
-	rays := o.extentRays(128)
+	rays := 128
 	var findings []finding
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
@@ -1177,11 +1217,6 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 		}
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
-		// Size the auto apertures first: a max_diameter cap is applied there,
-		// and the diagnostic has to measure the cap (the stored diameter is the
-		// input placeholder).
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, nil, p)
 		// A stop-free config has an implicit aperture: the tightest fixed
 		// surface is the dynamic-pupil cap, and the grid is launched at its
 		// edge, so the off-axis rim landing outside the projected circle is
@@ -1191,7 +1226,7 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 		if cfg.stopSurface == 0 {
 			for i := range surfaces {
 				s := &surfaces[i]
-				if s.AutoAperture || s.Diameter <= 0 || s.ID == cfg.refSurface {
+				if s.Diameter <= 0 || s.ID == cfg.refSurface {
 					continue
 				}
 				if r := s.Diameter / 2; r < capR {
@@ -1199,7 +1234,7 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 				}
 			}
 		}
-		wls := apertureSizingWavelengths(cfg)
+		wls := evalWavelengths(cfg)
 		for fi := range cfg.fields {
 			f := &cfg.fields[fi]
 			angle := o.fieldSizingAngle(cfg, fi, surfaces, gc, wls[0])
@@ -1215,30 +1250,31 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 			}
 			for i := range surfaces {
 				s := &surfaces[i]
-				// The stop defines the beam, the reference surface is the
+				// The stop defines the beam and the reference surface is the
 				// sensor (a wide field is supposed to spread there; ray_validity
-				// excludes both), and an auto_aperture diameter is the sizing's
-				// own output, not a prescription: the delivered value comes from
-				// the denser chief envelope, and the 128-ray check here differs
-				// from it by sampling alone. Reporting that as clipping told the
-				// user to raise a diameter the run had just sized. A surface
-				// whose max_diameter caps the sizing is the exception: the cap
-				// is a deliberate limiter and the run says when it binds.
-				if s.ID == cfg.stopSurface || s.ID == cfg.refSurface || s.Diameter <= 0 {
+				// excludes both). A fit surface without a cap is sized by a fit
+				// pass later, so it has no prescription to check yet; a cap is a
+				// deliberate hardware limit and the run says when it binds.
+				if s.ID == cfg.stopSurface || s.ID == cfg.refSurface {
 					continue
 				}
-				capped := s.AutoAperture && s.MaxDiameter > 0 && math.Abs(s.Diameter-s.MaxDiameter) < 1e-12
-				if s.AutoAperture && !capped {
+				clip := s.Diameter
+				capped := false
+				if clip <= 0 {
+					clip = s.MaxDiameter
+					capped = true
+				}
+				if clip <= 0 {
 					continue
 				}
-				if math.Abs(s.Diameter/2-capR) < 1e-9 {
+				if math.Abs(clip/2-capR) < 1e-9 {
 					// The implicit (stop-free) aperture: same role as the stop.
 					continue
 				}
-				if deficit := worst[s.ID] - s.Diameter/2; deficit > beamClipTolerance {
+				if deficit := worst[s.ID] - clip/2; deficit > beamClipTolerance {
 					findings = append(findings, finding{
 						config: cfg.id, field: fi, angle: angle,
-						surface: s.ID, diameter: s.Diameter, needs: worst[s.ID],
+						surface: s.ID, diameter: clip, needs: worst[s.ID],
 						capped: capped,
 					})
 				}
@@ -1251,7 +1287,7 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 	sort.SliceStable(findings, func(i, j int) bool {
 		return findings[i].needs-findings[i].diameter/2 > findings[j].needs-findings[j].diameter/2
 	})
-	Warnf("warning: the prescribed beam leaves a fixed clear aperture, so the merit grid loses those rays and a spot-only residual is lowered by the clipping (the stop, the image surface and size-driven auto_aperture surfaces are exempt):")
+	Warnf("warning: the prescribed beam leaves a fixed clear aperture or a fit surface's max_diameter cap, so the merit grid loses those rays and a spot-only residual is lowered by the clipping (the stop, the image surface and uncapped fit surfaces are exempt):")
 	shown := 0
 	for _, f := range findings {
 		if shown == beamClipWarnMax {
@@ -1259,10 +1295,10 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 			break
 		}
 		if f.capped {
-			Warnf("  config %q field %d (%.2f deg): auto_aperture surface %d is capped at max_diameter %.4f mm, the beam needs %.4f mm (over by %.4f mm) — the cap vignettes by design; raise max_diameter or add a beam_clearance constraint",
+			Warnf("  config %q field %d (%.2f deg): fit surface %d is capped at max_diameter %.4f mm, the beam needs %.4f mm (over by %.4f mm) — the cap vignettes by design; raise max_diameter or add a beam_clearance constraint",
 				f.config, f.field, f.angle, f.surface, f.diameter, 2*f.needs, f.needs-f.diameter/2)
 		} else {
-			Warnf("  config %q field %d (%.2f deg): surface %d has diameter %.4f mm, the beam needs %.4f mm (over by %.4f mm) — raise the diameter, enable auto_aperture on it, or add a beam_clearance constraint",
+			Warnf("  config %q field %d (%.2f deg): surface %d has fixed diameter %.4f mm, the beam needs %.4f mm (over by %.4f mm) — raise the diameter or add a beam_clearance constraint",
 				f.config, f.field, f.angle, f.surface, f.diameter, 2*f.needs, f.needs-f.diameter/2)
 		}
 		shown++

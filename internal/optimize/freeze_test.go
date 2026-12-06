@@ -26,9 +26,9 @@ func freezeTestModel(t *testing.T, imageHeight float64) *Optimizer {
 			Kind: MeritSpotRMS, FieldIndex: 0, FieldWeight: 1,
 			Wavelength: freezeTestWavelength, WavWeight: 1, Weight: 1,
 		}},
-		Variables:      []Variable{{Name: "c2", SurfaceID: 2, Param: "curvature", Min: -0.1, Max: 0.1}},
-		NumRays:        16,
-		ApertureMargin: 0.2,
+		Variables:  []Variable{{Name: "c2", SurfaceID: 2, Param: "curvature", Min: -0.1, Max: 0.1}},
+		NumRays:    16,
+		GridMargin: 0.2,
 	})
 	if len(opt.configs) != 1 || len(opt.configs[0].fieldResolutions) != 1 || len(opt.configs[0].meritTerms) != 1 {
 		t.Fatalf("setup: %d configs, %d resolutions, %d terms",

@@ -151,4 +151,20 @@ func TestBeamClearance(t *testing.T) {
 	if _, ok := BeamClearance(map[int]float64{2: 4}, surfaces, 99); ok {
 		t.Error("BeamClearance reported an unknown surface as reached")
 	}
+	// A fit-managed surface with no cap is open to the solver: there is no
+	// aperture to clear, so the clearance is unbounded rather than negative.
+	open := []types.Surface{{ID: 3}}
+	if c, ok := BeamClearance(map[int]float64{3: 4}, open, 3); !ok || c != UnboundedClearance {
+		t.Errorf("open fit surface BeamClearance = (%v, %v), want (%v, true)", c, ok, UnboundedClearance)
+	}
+	// A report-policy surface with a computed diameter measures against it.
+	report := []types.Surface{{ID: 5, ComputedDiameter: 10}}
+	if c, ok := BeamClearance(map[int]float64{5: 4}, report, 5); !ok || math.Abs(c-1) > 1e-12 {
+		t.Errorf("computed report BeamClearance = (%v, %v), want (1, true)", c, ok)
+	}
+	// A cap is hardware and still measures a real clearance.
+	capped := []types.Surface{{ID: 4, MaxDiameter: 10}}
+	if c, ok := BeamClearance(map[int]float64{4: 4}, capped, 4); !ok || math.Abs(c-1) > 1e-12 {
+		t.Errorf("capped fit surface BeamClearance = (%v, %v), want (1, true)", c, ok)
+	}
 }

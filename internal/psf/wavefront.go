@@ -47,12 +47,12 @@ type WavefrontStats struct {
 
 // ComputeFieldGrid builds the entrance-pupil grid for one field using the
 // chief command's pupil logic (dynamic pupil, explicit stop, image-height
-// search, or virtual entrance pupil). GridPoints carry the ray launch
+// search, or entrance pupil). GridPoints carry the ray launch
 // Origin/Direction and a non-nil ImageX/ImageY for rays that reached the
 // reference surface.
 func ComputeFieldGrid(system types.System, gc *glass.Catalog, fd types.FieldDef,
 	refSurface, numRays int, wavelength float64, gridType types.GridType,
-	pupilModel *types.PupilModelConfig, rayDefinition string) (*PupilGrid, error) {
+	pupilModel *types.ResolvedPupil, rayDefinition string) (*PupilGrid, error) {
 	if gridType == "" {
 		gridType = types.GridPolar
 	}

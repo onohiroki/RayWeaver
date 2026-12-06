@@ -17,10 +17,13 @@ Options:
   --chief-ray NAME     chief-ray definition: entrance_pupil_centre | centroid |
                          vignetting_centre (empty = chief.chief_ray_definition)
   --clear-aperture     trace grid rays (all fields) through every surface and
-                         set auto_aperture: true surfaces' diameter = 2x max
-                         radial extent + 2x --clear-aperture-margin-mm
-  --clear-aperture-margin-mm 0.2   clearance added to each side of the beam
-                         footprint (mm, default 0.2)
+                         write computed_diameter = 2x max radial extent +
+                         2x --clearance-mm on every surface except the stop
+                         (a fixed surface's report is capped at its diameter)
+  --clearance-mm 0.2   clearance added to each side of the fitted clear
+                         diameter (mm, default 0.2)
+  --freeze             with --clear-aperture, turn fit-managed surfaces into
+                         fixed ones (computed_diameter -> diameter)
   --clear-aperture-rays N  ray count for --clear-aperture beam tracing
                          (default: chief.num_rays); use a dense grid for
                          accurate footprints
@@ -36,17 +39,13 @@ Options:
   --fan-rotation DEG   compute fan(s) in planes rotated by DEG around Z
                          (0 = XZ, 90 = YZ; implies --ray-fan; repeatable or
                          space-separated: --fan-rotation 0 45 90)
-  --epd D              shorthand for --pupil-model-diameter (mm): virtual
-                         entrance pupil diameter
-  --fnum N             F-number; sets the virtual entrance pupil diameter to
-                         the paraxial EFL / N (mutually exclusive with --epd)
-  --epz Z              shorthand for a virtual entrance pupil at axial position
-                         Z (mm); activates virtual_entrance_pupil mode
-  --pupil-model-axial-position Z  virtual entrance pupil Z (mm; activates
-                         virtual pupil mode)
-  --pupil-model-diameter D        virtual entrance pupil diameter (mm)
-  --pupil-model-mode MODE         pupil model mode (default
-                         virtual_entrance_pupil)
+  --epd D              entrance-pupil diameter (mm): sets chief.aperture. An
+                         aperture_stop's clear diameter is solved from it; the
+                         pupil mode is unchanged
+  --fnum N             F-number N; sets chief.aperture.f_number, i.e. EPD =
+                         |paraxial EFL| / N
+  --epz Z              entrance-pupil axial position Z (mm); switches
+                         chief.pupil to mode entrance_pupil_position
   --wl 0.00058756      reference wavelength (mm; overrides chief.reference_wavelength)
   --wavelengths W1,... explicit per-wavelength stats list (custom set)
   --wavelength-set S   per-wavelength stats set: design | spectral | custom
@@ -70,13 +69,18 @@ Input YAML — chief section:
     surface: 3                 #   through a specific surface coordinate
     coordinate: [0, 0, 0]      #   (default [0, 0, 0] = surface centre)
 
-  pupil_model:                 # optional: virtual entrance pupil
-    mode: virtual_entrance_pupil
-    axial_position: 12.5       # pupil Z (mm); chief ray of every field passes
+  pupil:                       # optional: where the entrance pupil is
+    mode: aperture_stop        #   aperture_stop | entrance_pupil_position
+    stop_surface: 5            #   aperture_stop: the stop's paraxial image
+  # OR
+  pupil:
+    mode: entrance_pupil_position
+    axial_position: 12.5       #   pupil Z (mm); every field's chief ray passes
                                #   through (0,0,axial_position)
-    diameter: 12.5             # entrance pupil diameter (mm)
-                               # CLI shorthand: --epz Z + (--epd D | --fnum N)
-                               #   where --fnum sets diameter = EFL / N
+  aperture:                    # optional: the brightness specification
+    entrance_pupil_diameter: 12.5   # exactly one of
+    # f_number: 4.0                 #   EPD | F-number | numerical aperture
+    # numerical_aperture: 0.25
 
 Output: augmented YAML with chief_rays[] section.
   Pipe into "rayweave trace" to trace each chief ray through the system.
@@ -96,8 +100,13 @@ With pass_through, the chief ray is defined as the ray from the field
   that passes through the given coordinate on the given surface
   (traditional "stop-centre" definition).
 
-With pupil_model, the pupil is a fixed virtual plane: every field's chief
-  ray passes through its centre, the dynamic-pupil iteration and the
-  low-angle probe are skipped, and the grid radius is diameter/2.
+With chief.pupil, the entrance pupil is resolved once: aperture_stop images
+  the stop through the front group, entrance_pupil_position uses the given
+  plane, and every field's chief ray passes through that pupil centre. chief
+  and paraxial report the same pupil. Without chief.pupil, the preparation
+  pass derives one from the beam-limiting aperture (an explicit diameter in
+  chief.aperture only overrides its size). chief.aperture with an
+  aperture_stop re-solves the stop's clear diameter so the delivered EPD
+  matches the stated F-number or diameter.
 
 See also: samples/us2645157.yaml

@@ -73,14 +73,17 @@ func runScale(data []byte) {
 			scaleFieldItem(&input.Configs[ci].Fields[fi], s)
 		}
 	}
-	scalePupilModel(input.PupilModel, s)
 	if input.Chief != nil {
-		scalePupilModel(input.Chief.PupilModel, s)
+		scalePupil(input.Chief, s)
 		if input.Chief.PassThrough != nil {
 			input.Chief.PassThrough.Coordinate.X *= s
 			input.Chief.PassThrough.Coordinate.Y *= s
 			input.Chief.PassThrough.Coordinate.Z *= s
 		}
+	}
+	for ci := range input.Configs {
+		scalePupilConfig(input.Configs[ci].Pupil, s)
+		scaleAperture(input.Configs[ci].Aperture, s)
 	}
 
 	output := types.Output{
@@ -102,6 +105,12 @@ func scaleSurface(sf types.Surface, s float64) types.Surface {
 	sf.Thickness *= s
 	if sf.Diameter > 0 {
 		sf.Diameter *= s
+	}
+	if sf.ComputedDiameter > 0 {
+		sf.ComputedDiameter *= s
+	}
+	if sf.MaxDiameter > 0 {
+		sf.MaxDiameter *= s
 	}
 	if sf.NormRadius > 0 {
 		sf.NormRadius *= s
@@ -144,11 +153,32 @@ func scaleFieldLengths(c *types.ChiefInput, s float64) {
 	}
 }
 
-// scalePupilModel scales the virtual entrance pupil geometry.
-func scalePupilModel(p *types.PupilModelConfig, s float64) {
-	if p == nil {
+// scalePupil scales the entrance-pupil geometry with the system. An absolute
+// diameter scales; the F-number and the numerical aperture are dimensionless
+// and stay as they are (EPD/f_number would otherwise shrink by s²).
+func scalePupil(ch *types.ChiefInput, s float64) {
+	if ch == nil {
 		return
 	}
-	p.AxialPosition *= s
-	p.Diameter *= s
+	scalePupilConfig(ch.Pupil, s)
+	scaleAperture(ch.Aperture, s)
+}
+
+// scalePupilConfig scales a declared pupil plane (a diameter does not live
+// here: the brightness is in ApertureConfig).
+func scalePupilConfig(p *types.PupilConfig, s float64) {
+	if p == nil || p.AxialPosition == nil {
+		return
+	}
+	pos := *p.AxialPosition * s
+	p.AxialPosition = &pos
+}
+
+// scaleAperture scales an absolute entrance-pupil diameter; the F-number and
+// the numerical aperture are dimensionless and stay as they are.
+func scaleAperture(a *types.ApertureConfig, s float64) {
+	if a == nil || a.EntrancePupilDiameter == 0 {
+		return
+	}
+	a.EntrancePupilDiameter *= s
 }

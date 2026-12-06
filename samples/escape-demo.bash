@@ -12,7 +12,7 @@ set -euo pipefail
 #   escape-demo.bash                           : degraded US2645157 triplet (default)
 #   escape-demo.bash --lens 6elements          : 6-element double-Gauss
 # The 6-element run uses the escape section baked into
-# samples/escape-6elements-init.yaml (virtual pupil, 37 variables, 256 rays,
+# samples/escape-6elements-init.yaml (stated entrance pupil, 37 variables, 256 rays,
 # spot merit plus one pupil_fill term per field (weight 1000) in BOTH merit
 # modes, min_throughput_ratio 0.9, back_focus type spot, 4 cycles). Those are
 # the measured optimum for this system, which reached best recorded merit 4.9
@@ -99,7 +99,7 @@ case "$LENS" in
   6elements)
     YAML="$SCRIPT_DIR/escape-6elements-init.yaml"
     PREFIX="escape-demo-6elements-"
-    LENS_NAME="6-element double-Gauss (spot merit + pupil_fill, virtual pupil, 4 cycles)"
+    LENS_NAME="6-element double-Gauss (spot merit + pupil_fill, stated entrance pupil, 4 cycles)"
     SAVE_BASE="$OUTDIR/${PREFIX}min"
     LOG_FILE="$OUTDIR/${PREFIX}progress.jsonl"
     ;;

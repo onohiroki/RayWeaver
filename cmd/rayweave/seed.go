@@ -97,7 +97,7 @@ type seedContext struct {
 	rayDefinition string
 	refSurface    int
 	objectHeight  float64
-	pupilModel    *types.PupilModelConfig
+	pupils        seedPupils
 
 	maxTrack       float64
 	minGap         float64
@@ -120,7 +120,6 @@ type seedContext struct {
 	backFocus       float64
 	backFocusTol    float64
 	backFocusMin    bool
-	hasAutoAperture bool
 	fieldWeights    [][]float64
 	// initial and active are the full starting vector and the active-subset
 	// indices, so a cascade stage can scatter a subset vector the same way the
@@ -500,11 +499,10 @@ func runSeed(data []byte, args []string) {
 		configsCopy := make([]optimize.ConfigInput, len(configs))
 		copy(configsCopy, configs)
 		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc,
-			tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.apertureMargin, sc.Score.GridRays,
+			tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.gridMargin, sc.Score.GridRays,
 			input.Optimization.MuConMax, jacobianWorkers, nil, hull, hullMargin, hullWeight,
 			input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping,
 			input.Optimization.RegionActive)
-		opt.SetApertureMarginMM(tuning.apertureMarginMM)
 		applyDegenerate(opt, input.Optimization.Degenerate)
 		if input.Optimization.BackFocusSolve != nil && input.Optimization.BackFocusSolve.Enabled {
 			opt.SetBackFocusSolve(input.Optimization.BackFocusSolve)
@@ -590,7 +588,7 @@ func runSeed(data []byte, args []string) {
 
 	stopSurface := 0
 	if input.Chief != nil {
-		stopSurface = input.Chief.StopSurface
+		stopSurface = declaredStopSurface(&input)
 	}
 	soleConfig := ""
 	if len(configs) == 1 {
@@ -725,7 +723,7 @@ func runSeed(data []byte, args []string) {
 		rayDefinition:    chiefRayDefinition(input),
 		refSurface:       chiefRefSurface(input),
 		objectHeight:     objectHeight,
-		pupilModel:       pupilModelForConfig(input),
+		pupils:           seedPupilsFor(&input, configs, gc),
 		maxTrack:         sc.Gates.Track.Max,
 		minGap:           sc.Gates.Gap.Min,
 		maxGap:           sc.Gates.Gap.Max,
@@ -762,13 +760,6 @@ func runSeed(data []byte, args []string) {
 		repairBFL:        repairBFL,
 		configID:         configs[0].ID,
 		repairBFDMin:     backFocusMin,
-	}
-	for ci := range configs {
-		for si := range configs[ci].Surfaces {
-			if configs[ci].Surfaces[si].AutoAperture {
-				ctx.hasAutoAperture = true
-			}
-		}
 	}
 	if err := resolveSeedPass(sc, &input, configs, vars, gc, ctx); err != nil {
 		errExitf("Error: %v", err)
@@ -1596,26 +1587,22 @@ func filterSavedSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 // outermost field with the same chief-ray gate the pass uses.
 func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam *solvedCam) string {
 	geo, _, stopID := ctx.candidateSurfaces(opt, x, cam)
-	// FinalApertures describes the sampled virtual pupil, not the materialized
-	// stop. A saved stop is sized from the beam measured on that stop; only a
-	// document without a physical stop still uses the optimizer's own sizing.
-	var apertures map[string]map[int]float64
-	if stopID <= 0 {
-		apertures = opt.FinalApertures(x)
-	}
+	// The solver never sizes a clear aperture; the saved document's diameters
+	// come from the beam measured on the saved geometry, so the scored lens and
+	// the written lens describe the same bundle.
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	shared := beam[ctx.wideConfig]
 	if len(shared) == 0 {
 		shared = sharedBeam(beam)
 	}
-	pm := ctx.pupilModelAt(x)
+	pm := ctx.pupilsAt(x)
 	for ci := range ctx.configs {
 		cfg := &ctx.configs[ci]
 		surfaces := geo[cfg.ID]
 		if len(surfaces) == 0 {
 			return "no_geometry:" + cfg.ID
 		}
-		if !applySavedApertures(surfaces, shared, apertures[cfg.ID], stopID) {
+		if !applySavedApertures(surfaces, shared, stopID) {
 			return "beam:" + cfg.ID
 		}
 		fields := fieldDefsFromItems(cfg.Fields)
@@ -1624,10 +1611,10 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 			continue
 		}
 		stop := cfg.StopSurface
-		var pupil *types.PupilModelConfig
+		var pupil *types.ResolvedPupil
 		if stopID > 0 {
 			stop = stopID
-		} else if pm != nil {
+		} else {
 			pupil = pm.For(cfg.ID)
 		}
 		surface.Precompute(surfaces)
@@ -1654,21 +1641,17 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 	return ""
 }
 
-// applySavedApertures writes one config's saved clear diameters. A materialized
-// stop changes the delivered beam, so the diameters come from the envelope
-// measured on the saved geometry; without one the optimizer's virtual-pupil
-// sizing still applies. A materialized stop with no measurable beam is a failed
-// handover: the document cannot describe the bundle it would save.
-func applySavedApertures(surfaces []types.Surface, heights map[int]float64, apertures map[int]float64, stopID int) bool {
+// applySavedApertures writes one config's saved clear diameters from the beam
+// envelope measured on the saved geometry. A materialized stop with no
+// measurable beam is a failed handover: the document cannot describe the
+// bundle it would save. A document without a stop keeps its declared diameters
+// when no beam could be measured.
+func applySavedApertures(surfaces []types.Surface, heights map[int]float64, stopID int) bool {
 	if len(heights) > 0 {
 		applyBeamDiameters(surfaces, heights, stopID)
 		return true
 	}
-	if stopID > 0 {
-		return false
-	}
-	applyApertures(surfaces, apertures)
-	return true
+	return stopID <= 0
 }
 
 // seedEdgeVars finds the active thickness variable that controls each edge
@@ -1749,22 +1732,66 @@ func (c *seedContext) repairThickness(opt *optimize.Optimizer, x []float64) {
 	}
 }
 
-// pupilModelAt returns the virtual entrance pupil a sample declares: the
-// document's model with the sampled axial position on top. A nil model and no
-// pupil variable stay nil (the dynamic pupil).
-func (c *seedContext) pupilModelAt(x []float64) *types.PupilModelConfig {
-	pm := c.pupilModel
+// seedPupils is every config's entrance pupil as the seed traces it: the
+// document's prepared pupil, with the sampled entrance-pupil position applied.
+type seedPupils map[string]types.ResolvedPupil
+
+// For returns the config's pupil (nil when the config has none).
+func (p seedPupils) For(configID string) *types.ResolvedPupil {
+	if rp, ok := p[configID]; ok {
+		cp := rp
+		return &cp
+	}
+	return nil
+}
+
+// declared reports whether the config's pupil is fixed by the document (a
+// declared stop or entrance-pupil plane) rather than derived from the geometry.
+func (p seedPupils) declared(configID string) bool {
+	rp, ok := p[configID]
+	return ok && rp.Mode != types.PupilModeDerived && rp.Diameter > 0
+}
+
+// seedPupilsFor resolves the entrance pupil of every config the seed scores.
+// The optimizer's config inputs already carry the prepared pupil; a config
+// without one is prepared here, so a caller that built its configs by hand
+// still traces the same pupil the command would report.
+func seedPupilsFor(input *types.Input, configs []optimize.ConfigInput, gc *glass.Catalog) seedPupils {
+	out := make(seedPupils, len(configs))
+	wl := effectiveReferenceWavelength(input.Chief)
+	for i := range configs {
+		if configs[i].Pupil != nil {
+			out[configs[i].ID] = *configs[i].Pupil
+			continue
+		}
+		for j := range input.Configs {
+			if input.Configs[j].ID != configs[i].ID {
+				continue
+			}
+			if rp, ok := preparePupilFor(input, &input.Configs[j], fieldDefsFromItems(configs[i].Fields), wl, gc); ok {
+				out[configs[i].ID] = rp
+			}
+			break
+		}
+	}
+	return out
+}
+
+// pupilsAt returns the per-config pupils with the sampled axial position on
+// top. A sample without a pupil variable keeps the document's pupils.
+func (c *seedContext) pupilsAt(x []float64) seedPupils {
 	if c.pupilVar < 0 || c.pupilVar >= len(x) {
-		return pm
+		return c.pupils
 	}
-	if pm == nil {
-		pm = &types.PupilModelConfig{Mode: "virtual_entrance_pupil"}
-	} else {
-		cp := *pm
-		pm = &cp
+	out := make(seedPupils, len(c.pupils))
+	for id, rp := range c.pupils {
+		rp.AxialPosition = x[c.pupilVar]
+		if rp.Mode == types.PupilModeDerived {
+			rp.Mode = types.PupilModeEntrancePupilPosition
+		}
+		out[id] = rp
 	}
-	pm.AxialPosition = x[c.pupilVar]
-	return pm
+	return out
 }
 
 // seedPupilVarIndex finds the sampled variable that drives the virtual
@@ -1774,14 +1801,14 @@ func seedPupilVarIndex(oc *types.OptimizationConfig, vars []dls.VariableInfo) in
 	if oc == nil {
 		return -1
 	}
-	// The document spells the target as `type: pupil_model, param:
+	// The document spells the target as `type: entrance_pupil, param:
 	// axial_position`; the optimizer's VariableInfo normalises it to
-	// `pupil_model_axial_position`. Both spellings have to match here, or the
-	// variable is sampled but never applied (the pupil stays at the document's
-	// value and the sampled dimension is inert).
+	// `entrance_pupil_axial_position`. Both spellings have to match here, or
+	// the variable is sampled but never applied (the pupil stays at the
+	// document's value and the sampled dimension is inert).
 	isPupil := func(typ, param string) bool {
-		return param == "pupil_model_axial_position" ||
-			(typ == "pupil_model" && param == "axial_position")
+		return param == "entrance_pupil_axial_position" ||
+			(typ == "entrance_pupil" && param == "axial_position")
 	}
 	names := make(map[string]bool)
 	for i := range oc.SharedVariables {
@@ -2035,10 +2062,10 @@ func stopDiameter(surfaces []types.Surface, id int) float64 {
 // pupil, 0.5 = the half-diameter field). ok is false when any of the three rays
 // fails to reach the reference surface: a fan needs all three points, and a
 // clipped marginal is a rejected sample rather than a two-point "spot".
-func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, configID string, pupilModel *types.PupilModelConfig, ctx *seedContext, idx map[types.Material]float64, outermost bool) (float64, types.ChiefRayResult, string, bool) {
+func seedFanField(engine *ray.Engine, sys types.System, field types.FieldDef, configID string, pupil *types.ResolvedPupil, ctx *seedContext, idx map[types.Material]float64, outermost bool) (float64, types.ChiefRayResult, string, bool) {
 	results := chief.DetermineChiefRaysGridMode(
 		sys, []types.FieldDef{field}, ctx.refSurface, seedFanRays, ctx.gc, ctx.pol, ctx.wavelength,
-		false, ctx.gridType, nil, nil, nil, pupilModel, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
+		false, ctx.gridType, nil, nil, nil, pupil, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
 	)
 	if len(results) == 0 {
 		return 0, types.ChiefRayResult{}, "unresolved", false
@@ -2157,10 +2184,7 @@ func seedConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigInp
 	if len(surfaces) == 0 {
 		return nil
 	}
-	stop := 0
-	if input.Chief != nil {
-		stop = input.Chief.StopSurface
-	}
+	stop := declaredStopSurface(&input)
 	return []optimize.ConfigInput{{
 		ID:                  "config1",
 		Weight:              1.0,
@@ -2172,7 +2196,7 @@ func seedConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigInp
 		Fields:              loadFields(input),
 		Spectrum:            input.Spectrum,
 		Constraints:         input.Optimization.Constraints,
-		PupilModel:          pupilModelForConfig(input),
+		Pupil:               pupilModelForConfig(input),
 		RayDefinition:       chiefRayDefinition(input),
 		WavefrontReference:  input.Optimization.WavefrontReference,
 	}}
@@ -2202,7 +2226,7 @@ func seedVariables(input types.Input, configs []optimize.ConfigInput) ([]types.S
 				continue
 			}
 			switch v.Target.Type {
-			case "surface", "pupil_model":
+			case "surface", "entrance_pupil":
 				local = append(local, types.LocalVariableDef{
 					Name: v.Name, Config: configs[0].ID, Target: v.Target,
 					Min: v.Min, Max: v.Max, Active: true,
@@ -2405,30 +2429,27 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 	return m
 }
 
-// applySeedPupil writes the sampled virtual entrance-pupil plane into the
-// document. It is a variable, not part of the surfaces, so it has no other
-// write-back path; without it a saved seed would carry the document's plane and
-// describe a different lens from the one that was scored.
+// applySeedPupil writes the sampled entrance-pupil plane into the document. It
+// is a variable, not part of the surfaces, so it has no other write-back path;
+// without it a saved seed would carry the document's plane and describe a
+// different lens from the one that was scored.
 func applySeedPupil(input *types.Input, ctx *seedContext, x []float64) {
 	if ctx == nil || ctx.pupilVar < 0 || ctx.pupilVar >= len(x) {
 		return
 	}
-	if input.Chief == nil || input.Chief.PupilModel == nil {
-		return
-	}
-	input.Chief.PupilModel.AxialPosition = x[ctx.pupilVar]
+	setEntrancePupilPosition(input, x[ctx.pupilVar])
 }
 
-// saveBeamPupil is the pupil model the saved document will carry: the sample's
-// virtual pupil, or nil once a physical stop was materialized (applySeedStop
-// clears the model, and the grid then uses the stop). The beam is measured with
-// exactly this model, or the sized diameters describe a different bundle from
-// the one the saved document traces.
-func saveBeamPupil(ctx *seedContext, x []float64, stopID int) *types.PupilModelConfig {
+// saveBeamPupil is the pupil the saved document will carry: the sample's
+// entrance pupil, or nil once a physical stop was materialized (applySeedStop
+// rewrites chief.pupil to aperture_stop, and the grid then uses the stop). The
+// beam is measured with exactly this pupil, or the sized diameters describe a
+// different bundle from the one the saved document traces.
+func saveBeamPupil(ctx *seedContext, x []float64, stopID int) seedPupils {
 	if stopID > 0 {
 		return nil
 	}
-	return ctx.pupilModelAt(x)
+	return ctx.pupilsAt(x)
 }
 
 // sharedBeam folds the per-config beam envelopes into one keyed by surface,
@@ -2450,10 +2471,6 @@ func sharedBeam(beam map[string]map[int]float64) map[int]float64 {
 func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
 	applySeedPupil(input, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
-	var apertures map[string]map[int]float64
-	if stopID <= 0 {
-		apertures = opt.FinalApertures(x)
-	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	// A zoom shares one piece of glass: size every config from the wide
 	// position's beam so no surface gets a per-config diameter.
@@ -2466,8 +2483,8 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 		if s, ok := geo[id]; ok {
 			// filterSavedSeeds already rejected a materialized stop with no
 			// measurable beam; if one ever reaches here, keep the surfaces
-			// unchanged rather than fall back to the virtual-pupil sizing.
-			applySavedApertures(s, shared, apertures[id], stopID)
+			// unchanged rather than size them from an absent beam.
+			applySavedApertures(s, shared, stopID)
 			input.Configs[i].Surfaces = s
 		}
 	}
@@ -2487,18 +2504,18 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	// not leak into the caller's document.
 	if clone.Chief != nil {
 		chief := *clone.Chief
-		clone.Chief = &chief
-		if chief.PupilModel != nil {
-			pm := *chief.PupilModel
-			clone.Chief.PupilModel = &pm
+		if chief.Pupil != nil {
+			p := *chief.Pupil
+			if p.AxialPosition != nil {
+				z := *p.AxialPosition
+				p.AxialPosition = &z
+			}
+			chief.Pupil = &p
 		}
+		clone.Chief = &chief
 	}
 	applySeedPupil(&clone, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
-	var apertures map[string]map[int]float64
-	if stopID <= 0 {
-		apertures = opt.FinalApertures(x)
-	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	shared := beam[ctx.wideConfig]
 	if len(shared) == 0 {
@@ -2509,8 +2526,8 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		if s, ok := geo[id]; ok {
 			// filterSavedSeeds already rejected a materialized stop with no
 			// measurable beam; if one ever reaches here, keep the surfaces
-			// unchanged rather than fall back to the virtual-pupil sizing.
-			applySavedApertures(s, shared, apertures[id], stopID)
+			// unchanged rather than size them from an absent beam.
+			applySavedApertures(s, shared, stopID)
 			clone.Configs[i].Surfaces = s
 		}
 	}

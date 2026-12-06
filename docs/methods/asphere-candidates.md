@@ -24,7 +24,7 @@ surface.Precompute
 resolve candidate surfaces (default: every non-mirror surface)
         │
         ▼
-compute per-field entrance-pupil Z (stop Z, or dynamic pupil, or fixed-aperture fallback)
+compute entrance-pupil Z (stop image, declared plane, or derived pupil)
         │
         ▼
 GenerateFootprints ── polar pupil grid per (field, wavelength) → per-surface ray hits
@@ -62,14 +62,15 @@ For every (field, wavelength) the analysis traces a **polar pupil grid** with
 `pupil_samples_radial` radial samples (default 21). Each grid is centred on the
 field's **entrance pupil**:
 
-- With an explicit stop (`chief.stop_surface`) every grid is centred on the
-  stop surface's physical Z.
-- Without a stop the grid is centred on the **dynamic pupil**: the in-lens
-  crossing of the field's chief ray with field 0's chief ray (the aperture
-  position), computed by a cheap `chief`-style pass. When that crossing is
-  ill-conditioned (e.g. a heavily degraded starting system whose chief rays do
-  not cross in-lens), the analysis falls back to the position of the tightest
-  fixed aperture (`surface.FixedMinApertureRadiusZ`), where the beam is
+- With an `aperture_stop` (`chief.pupil.stop_surface`) every grid is centred
+  on the stop's paraxial entrance-pupil image.
+- Without one the grid is centred on the **prepared entrance pupil**: the
+  estimator locates the aperture plane (the tightest fixed limiter, or the
+  in-lens chief-ray crossing) and images it through the front group.
+  When the crossing is ill-conditioned (e.g. a heavily degraded starting system
+  whose chief rays do not cross in-lens), the analysis falls back to the
+  position of the tightest fixed aperture (`surface.FixedMinApertureRadiusZ`),
+  where the beam is
   physically limited.
 
 Each ray is traced through the system and recorded as a **RayHit**: the ray's
@@ -341,8 +342,8 @@ For each fitted top-K surface, `--validate` runs an isolated short DLS:
 - The merit is **spot RMS** — one term per (field × wavelength) — the same
   geometric spot the `chief` `spot_stats.rms_r` reports, so the improvement is
   coherent with the before/after spot comparison.
-- The dynamic pupil is recomputed against the asphered system before the solve
-  so the initial grid hits the new surface.
+- The prepared entrance pupil is recomputed against the asphered system before
+  the solve so the initial grid hits the new surface.
 - `--dls-iter` defaults to 20 iterations over a `--num-rays` (default 64)-ray
   grid.
 

@@ -24,7 +24,9 @@ glass_catalog:
 # glasses (no catalogue key) so the glass variables touch only their own
 # surfaces.
 chief:
-  stop_surface: 4
+  pupil:
+    mode: aperture_stop
+    stop_surface: 4
   pass_through:
     surface: 4
   fields:
@@ -48,7 +50,7 @@ optimization:
   epsilon: 1e-4
   num_rays: 256
   mu_con_max: 50.0
-  aperture_margin: 1.0
+  grid_margin: 1.0
   # Smooth merit blend: while the colour-only merit is still large the glass is
   # driven by the colour terms alone (imagery not yet converged); as the colour
   # errors collapse the full merit (spot RMS included) fades in.

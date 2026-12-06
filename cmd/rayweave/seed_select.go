@@ -590,6 +590,19 @@ func readSeedDocument(path string) (*types.Input, error) {
 	return &doc, nil
 }
 
+// seedConfirmPupil resolves the config's entrance pupil for the handover
+// check: the prepared pupil the optimiser already resolved, else one prepared
+// here so the check reads the same pupil the command would report.
+func seedConfirmPupil(input *types.Input, cfg types.Config, gc *glass.Catalog, wl float64) *types.ResolvedPupil {
+	if cfg.PreparedPupil != nil {
+		return cfg.PreparedPupil
+	}
+	if rp, ok := preparePupilFor(input, &cfg, fieldDefsFromItems(cfg.Fields), wl, gc); ok {
+		return &rp
+	}
+	return nil
+}
+
 // seedConfirmStart runs the chief solver over every active config, which is
 // what `chief --all-configs` reports as an error.
 func seedConfirmStart(input *types.Input, gc *glass.Catalog) error {
@@ -611,7 +624,7 @@ func seedConfirmStart(input *types.Input, gc *glass.Catalog) error {
 		}
 		cfgCopy := cfg
 		surface.Precompute(cfgCopy.Surfaces)
-		sys := types.System{Surfaces: cfgCopy.Surfaces, StopSurface: input.Chief.StopSurface}
+		sys := types.System{Surfaces: cfgCopy.Surfaces, StopSurface: declaredStopSurface(input)}
 		results := chief.DetermineChiefRaysGridMode(
 			sys,
 			fieldDefsFromItems(cfgCopy.Fields),
@@ -623,7 +636,7 @@ func seedConfirmStart(input *types.Input, gc *glass.Catalog) error {
 			false,
 			input.Chief.GridType,
 			nil, nil, nil,
-			input.Chief.PupilModel.For(cfg.ID),
+			seedConfirmPupil(input, *cfgCopy, gc, wl),
 			input.Chief.NumRings, input.Chief.NumSpokes,
 			input.Chief.ChiefRayDefinition,
 		)
@@ -662,7 +675,7 @@ func seedDocumentModel(input *types.Input, gc *glass.Catalog) (dls.Model, error)
 	}
 	tuning := resolveDLSTuning(oc, false)
 	return optimize.NewMultiOptimizer(configs, shared, local, oc.VariableLinks, gc,
-		tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.apertureMargin,
+		tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.gridMargin,
 		tuning.numRays, oc.MuConMax, 2, nil, nil, 0, 0, false, false,
 		oc.AdaptiveDamping, oc.RegionActive), nil
 }
@@ -805,10 +818,7 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 	// the shared stop diameter away from the wide aperture.
 	seedKeepDrawnEPD(input)
 	oc := input.Optimization
-	stop := 0
-	if input.Chief != nil {
-		stop = input.Chief.StopSurface
-	}
+	stop := declaredStopSurface(input)
 	// Every config shares one prescription, so the air gaps of config 0 are the
 	// air gaps of the document. A materialized stop is a plane inside an air
 	// gap, not an element: look past it for the next glass, or the gap it

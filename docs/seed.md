@@ -60,7 +60,7 @@ optimization:
     repair:
       close_curvature: 0    # 0 = the last active curvature of config 0
       stop:
-        materialize: true   # materialize the virtual pupil as a rigid physical stop
+        materialize: true   # materialize the declared entrance pupil as a rigid stop
         place: pupil        # pupil | gap
         anchor: rear        # rear | front
         surface: 0          # 0 = search every air gap
@@ -126,8 +126,8 @@ this section, so the check is local to the command rather than a global
      plane. Samples whose paraxial focus would form in front of the image
      plane, or cannot be placed on the image plane within the gap bounds, are
      rejected (`repair.paraxial`).
-3. **Stop** — a virtual entrance pupil becomes a real plane stop on the sampled
-   layout, and the cam then solves the remaining positions on that answer
+3. **Stop** — a declared entrance-pupil plane becomes a real plane stop on the
+   sampled layout, and the cam then solves the remaining positions on that answer
    (`repair.stop`). The stop is materialized first because it shifts the document
    frame (a front stop becomes the new first surface), and the cam targets the
    image plane's Z; the stop the pass gates is the stop the save writes.
@@ -160,13 +160,14 @@ already the next stage's input:
   values. Element thicknesses stay shared — one piece of glass has one thickness.
 - **The cam is gone.** `cam:` is dropped and `optimization.cam_solve` is off, so
   a following `optimize` cannot re-solve over the airspaces the seed chose.
-- **The stop is physical and rigid.** When the drawn config declares a virtual
-  entrance pupil, the seed converts it with the same solver as `rayweave stop`:
-  `chief.stop_surface` names a plane inside an air gap and the pupil model is
-  removed. The stop is one piece of hardware: its rear offset is constant in
+- **The stop is physical and rigid.** When the drawn config declares
+  `chief.pupil` in `entrance_pupil_position` mode, the seed converts it with the
+  same solver as `rayweave stop`: `chief.pupil` is rewritten to
+  `aperture_stop` naming a plane inside an air gap. The stop is one piece of
+  hardware: its rear offset is constant in
   every config, its diameter is one shared variable bound across configs, and the
   front air gap carries the position freedom. The handover keeps that stop (it
-  does **not** restore a virtual pupil or a free `ep` variable): the pupil
+  does **not** restore a free entrance-pupil variable): the pupil
   position is a consequence of the geometry the seed chose, so `escape`/`pso`
   cannot search unreachable pupils. The wide position gets an
   `entrance_pupil_diameter = 8.75` equality constraint (weight 1000); the tele
@@ -178,10 +179,10 @@ already the next stage's input:
   (`stop:<config>` / `stop_fit:<config>`). The `rim_gap` constraint measures
   the element clearance across the stop (see
   [merit-and-constraints.md](merit-and-constraints.md)).
-- **Sized clear apertures.** Every `auto_aperture` surface (the elements and
-  the air gaps between them) is set from the saved beam envelope, not only grown
-  from the template; fixed rims and the materialized stop keep their declared
-  diameters.
+- **Sized clear apertures.** Every fit-managed surface (the elements and the
+  air gaps between them) gets a fixed `diameter` from the saved beam envelope,
+  not only grown from the template; a surface whose input already declares a
+  diameter and the materialized stop keep their declared diameters.
 
 ## Families: the element-power pattern
 
@@ -198,8 +199,8 @@ key when a form alone does not separate lenses:
   identical prescriptions whose iris sits in a different airspace are different
   families. The marker is the element count in front of the gated stop
   (`paraxial.ElementCountBefore`); a front stop puts `S` first, a rear stop last.
-  A document whose stop is not materialized (no virtual pupil, no physical stop)
-  has no `S`.
+  A document whose stop is not materialized (no declared entrance-pupil plane,
+  no physical stop) has no `S`.
 
 Inside each pattern group, HDBSCAN (`cluster.*`) splits the group; a family is
 reported with its size, best member, centre, spread and stability.
@@ -493,16 +494,17 @@ through with the CPU.
 
 A sample's clear apertures are *measured* from its own beam, not required to be
 present in the document: the seed's job is to find a form, and a form whose
-aperture would need to grow is still a valid start. The output writes one
-`auto_aperture` per element, the largest beam any position needs.
+aperture would need to grow is still a valid start. The output writes one fixed
+`diameter` per fit-managed element, the largest beam any position needs.
 
 The saved diameters are assigned from the beam the *saved* document carries, not
-only grown from the template. When a virtual entrance pupil is materialized as a
-real stop, the envelope is measured on the stopped geometry (fixed stop, every
-field, a 256-ray grid) and every `auto_aperture` surface is set to twice the
-envelope plus the seed clearance (20% + 1 mm, capped by `max_diameter`). Fixed
-surfaces (the stop and `auto_aperture: false` rims) are left alone, and a
-materialized seed whose beam cannot be measured is rejected as `beam:<config>`.
+only grown from the template. When a declared entrance pupil is materialized as
+a real stop, the envelope is measured on the stopped geometry (fixed stop, every
+field, a 256-ray grid) and every surface without a fixed `diameter` is set to
+twice the envelope plus the seed clearance (20% + 1 mm, capped by
+`max_diameter`). Declared diameters (the stop and any user-set rim) are left
+alone, and a materialized seed whose beam cannot be measured is rejected as
+`beam:<config>`.
 
 ## Performance
 

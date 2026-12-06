@@ -80,7 +80,7 @@ func TestSeedSelect(t *testing.T) {
 	if out.Cam != nil || (out.Optimization != nil && out.Optimization.CamSolve) {
 		t.Fatal("the handover document still carries a cam")
 	}
-	if out.Chief == nil || out.Chief.StopSurface <= 0 || out.Chief.PupilModel != nil {
+	if out.Chief == nil || out.Chief.Pupil == nil || out.Chief.Pupil.Mode != types.PupilModeApertureStop || out.Chief.Pupil.StopSurface <= 0 {
 		t.Fatalf("the handover document has no physical stop: %+v", out.Chief)
 	}
 	// The rim floor lives in every position's own list: a config that declares
@@ -93,7 +93,7 @@ func TestSeedSelect(t *testing.T) {
 				if c.Kind != types.ConstraintInequalityLower || c.Lower != 0.2 || c.Weight != 1000 {
 					t.Fatalf("config %s rim_gap constraint %+v, want inequality_lower 0.2 weight 1000", out.Configs[ci].ID, c)
 				}
-				if c.Surface == out.Chief.StopSurface {
+				if c.Surface == out.Chief.Pupil.StopSurface {
 					t.Fatalf("config %s: the stop plane was given a rim gap", out.Configs[ci].ID)
 				}
 			}

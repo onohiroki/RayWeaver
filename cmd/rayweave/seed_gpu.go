@@ -144,12 +144,9 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 		if reflections%2 == 1 {
 			sc.camTarget = -sc.camTarget
 		}
-		if pm := ctx.pupilModel; pm != nil && pm.Mode == "virtual_entrance_pupil" {
-			per := pm.For(cfg.ID)
-			if per != nil && per.Diameter > 0 {
-				sc.virtual = true
-				sc.pupilR = per.Diameter / 2
-			}
+		if per := ctx.pupils.For(cfg.ID); per != nil && per.Mode != types.PupilModeDerived && per.Diameter > 0 {
+			sc.virtual = true
+			sc.pupilR = per.Diameter / 2
 		}
 		if stopper := cfg.StopSurface; stopper > 0 {
 			if at, found := index[stopper]; found {
@@ -287,7 +284,7 @@ func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gp
 		return nil, why
 	}
 	geo, _ := opt.FinalConfigs(x)
-	return flattenPrepared(geo, s, ctx.pupilModelAt(x), ctx, 0), ""
+	return flattenPrepared(geo, s, ctx.pupilsAt(x), ctx, 0), ""
 }
 
 // prepareSamplePass2 flattens the second pass's geometry: the materialized stop
@@ -304,12 +301,8 @@ func prepareSamplePass2(opt *optimize.Optimizer, x []float64, ctx *seedContext, 
 // flattenPrepared turns the config surfaces into the kernels' layout. A
 // materialized stop replaces the virtual pupil: the beam is then the stop's
 // paraxial entrance pupil in each config.
-func flattenPrepared(geo map[string][]types.Surface, s *gpuScreen, pm *types.PupilModelConfig, ctx *seedContext, stopID int) *preparedSample {
+func flattenPrepared(geo map[string][]types.Surface, s *gpuScreen, pm seedPupils, ctx *seedContext, stopID int) *preparedSample {
 	out := &preparedSample{cfg: make(map[string]preparedCfg, len(s.cfgs)), stopID: stopID}
-	pupilZ := 0.0
-	if pm != nil {
-		pupilZ = pm.AxialPosition
-	}
 	for _, c := range s.cfgs {
 		surfaces := geo[c.id]
 		if len(surfaces) == 0 {
@@ -318,6 +311,10 @@ func flattenPrepared(geo map[string][]types.Surface, s *gpuScreen, pm *types.Pup
 		ids := make([]int, len(surfaces))
 		for i := range surfaces {
 			ids[i] = surfaces[i].ID
+		}
+		pupilZ := 0.0
+		if per := pm.For(c.id); per != nil {
+			pupilZ = per.AxialPosition
 		}
 		pc := preparedCfg{
 			para:   paraxialSurfaces(surfaces),
@@ -721,7 +718,7 @@ const camKernelAirspaces = 6
 // was materialized). It must be the same one the screen used: measuring with
 // the dynamic pupil instead shifts the beam inside the lens, and the diameters
 // written from it then clip the virtual-pupil bundle.
-func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int, pm *types.PupilModelConfig) map[string]map[int]float64 {
+func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int, pm seedPupils) map[string]map[int]float64 {
 	out := make(map[string]map[int]float64, len(c.configs))
 	engine := ray.NewEngine(c.gc, nil)
 	rays := c.coarseRays
@@ -750,7 +747,7 @@ func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int, 
 		for fi := range fields {
 			res := chief.DetermineChiefRaysGridMode(
 				sys, []types.FieldDef{fields[fi]}, c.refSurface, rays, c.gc, c.pol, c.wavelength,
-				false, c.gridType, nil, nil, nil, pm, c.numRings, c.numSpokes, c.rayDefinition,
+				false, c.gridType, nil, nil, nil, pm.For(cfg.ID), c.numRings, c.numSpokes, c.rayDefinition,
 			)
 			results = append(results, res...)
 		}
@@ -763,20 +760,21 @@ func (c *seedContext) beamDiameters(geo map[string][]types.Surface, stopID int, 
 	return out
 }
 
-// applyBeamDiameters sets every auto_aperture surface's clear diameter to the
-// measured beam plus a clearance. The air surfaces are sized too: an element is
-// drawn between its two surfaces, and a surface left at zero makes the renderer
-// fall back to the largest semi-diameter in the system. The clearance is larger
-// than the 0.2 mm a `chief --clear-aperture` pass adds: the envelope is sampled
-// on a finite grid, and the saved document's own grid must not clip it.
+// applyBeamDiameters freezes every fit-managed surface's clear diameter from
+// the measured beam plus a clearance. A declared diameter is hardware and is
+// left to the designer, and the stop's diameter is the iris. The air surfaces
+// are sized too: an element is drawn between its two surfaces, and a surface
+// left at zero makes the renderer fall back to the largest semi-diameter in
+// the system. The clearance is larger than the 0.2 mm a
+// `chief --clear-aperture` pass adds: the envelope is sampled on a finite grid,
+// and the saved document's own grid must not clip it.
 //
-// The diameter is assigned, not only grown: the neutral template starts at
-// 100 mm, far wider than the beam, and a grow-only rule left that placeholder
-// in the saved document. Fixed surfaces (the stop, auto_aperture:false rims)
-// are left to the designer; a MaxDiameter cap still applies.
+// The diameter is assigned, not only grown: the neutral template starts wide,
+// far wider than the beam, and a grow-only rule left that placeholder in the
+// saved document. A MaxDiameter cap still applies.
 func applyBeamDiameters(surfaces []types.Surface, heights map[int]float64, stopID int) {
 	for i := range surfaces {
-		if !surfaces[i].AutoAperture || surfaces[i].ID == stopID {
+		if surfaces[i].Diameter > 0 || surfaces[i].ID == stopID {
 			continue
 		}
 		h, ok := heights[surfaces[i].ID]

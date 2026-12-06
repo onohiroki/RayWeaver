@@ -152,25 +152,25 @@ func TestSeedHandoverWidensExistingBounds(t *testing.T) {
 // bound across all configs.
 func TestSeedHandoverStop(t *testing.T) {
 	in := &types.Input{
-		Chief: &types.ChiefInput{StopSurface: 3, PupilModel: &types.PupilModelConfig{Mode: "virtual_entrance_pupil"}},
+		Chief: &types.ChiefInput{Pupil: &types.PupilConfig{Mode: types.PupilModeApertureStop, StopSurface: 3}},
 		Configs: []types.Config{
 			{ID: "wide", Surfaces: []types.Surface{{ID: 2, Thickness: 1}, {ID: 3, Role: "stop", Diameter: 10, Thickness: 2}, {ID: 4}}},
 			{ID: "tele", Surfaces: []types.Surface{{ID: 2, Thickness: 3}, {ID: 3, Role: "stop", Diameter: 7, Thickness: 0.5}, {ID: 4}}},
 		},
 		Optimization: &types.OptimizationConfig{
 			LocalVariables: []types.LocalVariableDef{
-				{Name: "ep", Config: "wide", Target: types.VariableTarget{Type: "pupil_model", Param: "axial_position"}, Min: -10, Max: 100, Active: true},
+				{Name: "ep", Config: "wide", Target: types.VariableTarget{Type: "entrance_pupil", Param: "axial_position"}, Min: -10, Max: 100, Active: true},
 				{Name: "st", Config: "wide", Target: types.VariableTarget{Type: "surface", ID: 3, Param: "thickness"}, Min: 0.2, Max: 20, Active: true},
 			},
 		},
 	}
 	seedHandoverStop(in)
-	if in.Chief.PupilModel != nil {
-		t.Fatal("handover kept the virtual pupil model")
+	if in.Chief.Pupil == nil || in.Chief.Pupil.Mode != types.PupilModeApertureStop || in.Chief.Pupil.StopSurface != 3 {
+		t.Fatalf("handover did not keep the physical stop: %+v", in.Chief.Pupil)
 	}
 	for _, lv := range in.Optimization.LocalVariables {
-		if lv.Target.Type == "pupil_model" {
-			t.Fatalf("ep variable survived: %+v", lv)
+		if _, ok := types.PupilVariableParam(lv.Target); ok {
+			t.Fatalf("entrance-pupil variable survived: %+v", lv)
 		}
 		if lv.Target.Type == "surface" && lv.Target.ID == 3 {
 			t.Fatalf("stop surface variable survived: %+v", lv)
@@ -212,7 +212,7 @@ func TestSeedHandoverKeepsOnlyDrawnEPD(t *testing.T) {
 		}
 	}
 	in := &types.Input{
-		Chief: &types.ChiefInput{StopSurface: 3},
+		Chief: &types.ChiefInput{Pupil: &types.PupilConfig{Mode: types.PupilModeApertureStop, StopSurface: 3}},
 		Configs: []types.Config{
 			{ID: "wide", Surfaces: surfaces(), Constraints: []types.ConstraintOperand{
 				{Kind: types.ConstraintEquality, Measure: types.MeasureEFL, Target: 35, Weight: 1000, Active: true},

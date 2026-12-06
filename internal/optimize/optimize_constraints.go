@@ -51,7 +51,7 @@ func (o *Optimizer) UpdateRegionActiveSet(x []float64) {
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.apertureMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
+			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
 			err := constraint.ComputeError(c.Kind, value, c)
 			violations[i] = err // raw violation (before weighting)
 		}
@@ -146,16 +146,13 @@ func (o *Optimizer) ComputeConstraints(x []float64) []float64 {
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
 
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, nil, p)
-
 		for _, c := range cfg.constraints {
 			if !c.Active {
 				allC = append(allC, 0)
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.apertureMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
+			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
 			err := constraint.ComputeError(c.Kind, value, c)
 			w := c.Weight
 			if w <= 0 {
@@ -202,15 +199,12 @@ func (o *Optimizer) FinalConstraintViolations(x []float64, tol float64) []Constr
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
 
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, nil, p)
-
 		for _, c := range cfg.constraints {
 			if !c.Active {
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.apertureMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
+			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
 			err := constraint.ComputeError(c.Kind, value, c)
 			w := c.Weight
 			if w <= 0 {
@@ -250,15 +244,12 @@ func (o *Optimizer) FeasibilityConstraintViolations(x []float64) []ConstraintVio
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
 
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, nil, p)
-
 		for _, c := range cfg.constraints {
 			if !c.Active {
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.apertureMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
+			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
 			err := constraint.ComputeError(c.Kind, value, c)
 			scale := constraint.Scale(c)
 			if scale <= 0 {
@@ -291,15 +282,12 @@ func (o *Optimizer) FinalConstraintMeasurements(x []float64) []types.ConstraintM
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
 
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, nil, p)
-
 		for _, c := range cfg.constraints {
 			if !c.Active {
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.apertureMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
+			value := constraint.Evaluate(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia)
 			err := constraint.ComputeError(c.Kind, value, c)
 			w := c.Weight
 			if w <= 0 {

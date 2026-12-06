@@ -63,13 +63,13 @@ func resolveSeedStarts(sel *types.SeedSelectionResult, model dls.Model, limit in
 			v := vars[i]
 			// A pupil variable is reported by its document target
 			// (axial_position / diameter) and named by the model's vector
-			// (pupil_model_axial_position / pupil_model_diameter): both spell
-			// the same variable.
+			// (entrance_pupil_axial_position / entrance_pupil_diameter): both
+			// spell the same variable.
 			param := st.Param
 			switch {
-			case v.Param == "pupil_model_axial_position" && param == "axial_position":
+			case v.Param == "entrance_pupil_axial_position" && param == "axial_position":
 				param = v.Param
-			case v.Param == "pupil_model_diameter" && param == "diameter":
+			case v.Param == "entrance_pupil_diameter" && param == "diameter":
 				param = v.Param
 			}
 			if param != v.Param {
