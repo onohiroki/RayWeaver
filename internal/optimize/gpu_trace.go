@@ -37,19 +37,19 @@ func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surfac
 	cx, cy := pupil.GridCentre(rayDir, pupilZ, zStart)
 
 	samples := pupil.Launch(pupil.LaunchSpec{
-		NumRays:               numRays,
-		GridType:              gridType,
-		RotationOffset:        rotationOffset,
-		ApertureRadius:        apertureRadius,
-		RayDir:                rayDir,
-		CentreX:               cx,
-		CentreY:               cy,
-		ZStart:                zStart,
-		OPLMode:               pupil.OPLScalar,
-		SkipApertureCheck:     false,
-		SkipGlassPath:         angle == 0,
-		VirtualMiss:           false,
-		Vig:                   vig,
+		NumRays:           numRays,
+		GridType:          gridType,
+		RotationOffset:    rotationOffset,
+		ApertureRadius:    apertureRadius,
+		RayDir:            rayDir,
+		CentreX:           cx,
+		CentreY:           cy,
+		ZStart:            zStart,
+		OPLMode:           pupil.OPLScalar,
+		SkipApertureCheck: false,
+		SkipGlassPath:     angle == 0,
+		VirtualMiss:       false,
+		Vig:               vig,
 	})
 
 	// Resolve refractive indices (n2 per surface) for this wavelength.
