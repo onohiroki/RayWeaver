@@ -83,6 +83,22 @@ is traced on the CPU for that evaluation while the rest of the run is unchanged.
 Because the exploration phase never produces the final answer, a fallback only
 costs speed, not correctness.
 
+## How a batch runs
+
+The exploration merit is not traced one grid at a time. One merit evaluation
+schedules a handful of grids (every field and wavelength of the active terms),
+and the evaluator prepares all of them and traces them in **one compute
+dispatch**: the surfaces of each grid and its launched rays are packed as one
+batch, a per-ray system index selects the right prescription, and a single
+read-back returns every ray's image point and per-surface height.
+
+The shader, pipeline layout and compute pipeline are created once per device,
+and the buffers are reused per batch shape. That matters: building a shader and
+a full buffer set per grid costs more than the CPU trace of a 128-ray grid, so a
+per-grid dispatch would be *slower* than the CPU. Batching and caching are what
+make the device worth using at all; they do not change the arithmetic, because
+each ray is still traced independently and written to its own slot.
+
 ## Determinism
 
 Determinism is still a contract. The kernel has no atomics and no accumulation

@@ -24,7 +24,13 @@ func openTestGPU(t *testing.T) *seedgpu.Device {
 	if os.Getenv("RAYWEAVE_GPU_TESTS") != "1" {
 		t.Skip("set RAYWEAVE_GPU_TESTS=1 to run the CPU/GPU comparison tests")
 	}
-	dev, err := seedgpu.OpenWith(seedgpu.Options{Mode: "auto", AllowSoftware: true})
+	// RAYWEAVE_GPU_SOFTWARE=1 runs the same comparison on the SPIR-V interpreter,
+	// which validates the kernel on a host whose platform compiler is unavailable.
+	mode := "auto"
+	if os.Getenv("RAYWEAVE_GPU_SOFTWARE") == "1" {
+		mode = "software"
+	}
+	dev, err := seedgpu.OpenWith(seedgpu.Options{Mode: mode, AllowSoftware: true})
 	if err != nil {
 		t.Skipf("no WebGPU device: %v", err)
 	}
@@ -132,4 +138,109 @@ func TestGPUTraceFieldGridConicAsphereMatchesCPU(t *testing.T) {
 		t.Fatalf("gpu trace not used")
 	}
 	compareGridPoints(t, cpu, gpu, 3e-3, 3e-2)
+}
+
+// TestGPUTraceMeritBatchMatchesSingles pins the batching contract: a system
+// traced in a batch must produce exactly the same ray results as the same
+// system traced alone. The kernel is deterministic per ray, and each ray
+// carries its own system index, so batching cannot change arithmetic order.
+func TestGPUTraceMeritBatchMatchesSingles(t *testing.T) {
+	dev := openTestGPU(t)
+	gc := glass.NewCatalog()
+
+	build := func(curv float64) []types.Surface {
+		s := []types.Surface{
+			{ID: 1, Type: "sphere", Curvature: curv, Thickness: 5, Material: types.Material{ND: 1.5168, VD: 64.17}, Diameter: 50},
+			{ID: 2, Type: "sphere", Curvature: -0.01, Thickness: 100, Material: types.Material{}, Diameter: 50},
+			{ID: 3, Type: "image", Diameter: 50},
+		}
+		surface.Precompute(s)
+		return s
+	}
+	surfsA := build(0.02)
+	surfsB := build(0.021)
+
+	mk := func(surfs []types.Surface, angle float64) seedgpu.MeritSystem {
+		cfg := config{id: "t", surfaces: surfs, stopSurface: 1, pupilResolved: true, pupilZ: 0,
+			pupilZs: map[float64]float64{angle: 0}, fields: []types.FieldItem{{AngleDeg: angle}}}
+		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0}
+		sys, ok := o.gpuFieldGridInput(gc, surfs, &cfg, angle, testWavelength, 1.0, 64, 0, 0, nil, types.GridPolar, appliedPupil{})
+		if !ok {
+			t.Fatalf("prepare system at angle %v failed", angle)
+		}
+		return sys
+	}
+	sysA := mk(surfsA, 0)
+	sysB := mk(surfsB, 10)
+
+	soloA, err := dev.TraceMerit(sysA.Surfaces, sysA.Rays, false, false, true)
+	if err != nil {
+		t.Fatalf("solo A: %v", err)
+	}
+	soloB, err := dev.TraceMerit(sysB.Surfaces, sysB.Rays, false, false, true)
+	if err != nil {
+		t.Fatalf("solo B: %v", err)
+	}
+	batch, err := dev.TraceMeritBatch([]seedgpu.MeritSystem{sysA, sysB}, false, false, false)
+	if err != nil {
+		t.Fatalf("batch: %v", err)
+	}
+	if len(batch) != 2 || len(batch[0]) != len(soloA) || len(batch[1]) != len(soloB) {
+		t.Fatalf("batch shape = %d systems", len(batch))
+	}
+	checkSame := func(label string, want, got []seedgpu.MeritResult) {
+		for i := range want {
+			if want[i].OK != got[i].OK || want[i].X != got[i].X || want[i].Y != got[i].Y || want[i].OPL != got[i].OPL {
+				t.Fatalf("%s ray %d differs: solo=(%v,%v,%v,%v) batch=(%v,%v,%v,%v)", label, i,
+					want[i].OK, want[i].X, want[i].Y, want[i].OPL,
+					got[i].OK, got[i].X, got[i].Y, got[i].OPL)
+			}
+		}
+	}
+	checkSame("A", soloA, batch[0])
+	checkSame("B", soloB, batch[1])
+}
+
+// TestPrecomputeGridsGPUBatchMatchesCPU drives the real batching glue: every
+// scheduled grid of one evaluation is prepared, traced in one dispatch, and
+// stored in the cache. Each cached grid must match the CPU trace for its key.
+func TestPrecomputeGridsGPUBatchMatchesCPU(t *testing.T) {
+	dev := openTestGPU(t)
+	gc := glass.NewCatalog()
+	surfs := benchSurfaces()
+	wl := testWavelength
+
+	mkTerm := func(idx int, angle float64) meritTerm {
+		return meritTerm{kind: dls.MeritSpotRMS, fieldIndex: idx, fieldAngle: angle, wavelength: wl, weight: 1}
+	}
+	cfg := &config{
+		id: "t", surfaces: surfs, stopSurface: 3,
+		pupilResolved: true, pupilZ: 0,
+		pupilZs: map[float64]float64{0: 0, 10: 0},
+		fields:  []types.FieldItem{{AngleDeg: 0}, {AngleDeg: 10}},
+		meritTerms: []meritTerm{
+			mkTerm(0, 0), mkTerm(1, 10),
+		},
+	}
+	o := &Optimizer{configs: []config{*cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0, workers: 1}
+	cache := newEvalGridCache()
+	o.precomputeGrids(cfg, surfs, gc, cache, appliedPupil{})
+	if len(cache.spots) != 2 {
+		t.Fatalf("cached %d grids, want 2", len(cache.spots))
+	}
+	for key, gpuPts := range cache.spots {
+		pupilZ := o.gridCentring(cfg, appliedPupil{}, key.fieldAngle)
+		cpuPts, _ := dls.TraceFieldGrid(gc, surfs, cfg.stopSurface, pupilZ, key.fieldAngle, []float64{0, 1}, key.wavelength, o.apertureMargin, o.numRays, o.gridRotation, 1, 0, nil)
+		if len(cpuPts) != len(gpuPts) {
+			t.Fatalf("field %v: %d points, want %d", key.fieldAngle, len(gpuPts), len(cpuPts))
+		}
+		for i := range cpuPts {
+			if cpuPts[i].OK != gpuPts[i].OK {
+				t.Fatalf("field %v ray %d OK %v != %v", key.fieldAngle, i, gpuPts[i].OK, cpuPts[i].OK)
+			}
+			if cpuPts[i].OK && (math.Abs(cpuPts[i].X-gpuPts[i].X) > 5e-4 || math.Abs(cpuPts[i].Y-gpuPts[i].Y) > 5e-4) {
+				t.Fatalf("field %v ray %d xy cpu=(%v,%v) gpu=(%v,%v)", key.fieldAngle, i, cpuPts[i].X, cpuPts[i].Y, gpuPts[i].X, gpuPts[i].Y)
+			}
+		}
+	}
 }

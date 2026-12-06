@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"fmt"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"math"
 	"runtime"
 	"sort"
@@ -405,6 +406,37 @@ func (o *Optimizer) precomputeGrids(cfg *config, surfaces []types.Surface, gc *g
 	}
 	if len(jobs) == 0 {
 		return
+	}
+
+	// A GPU batch traces every grid of this evaluation in one dispatch: one
+	// pipeline, one submission and one read-back instead of a full setup per
+	// grid. That is what makes the device worth using for exploration; a
+	// per-grid dispatch is fixed-cost bound and slower than the CPU.
+	if o.gpuDevice != nil && !o.gpuDevice.CPU() {
+		systems := make([]seedgpu.MeritSystem, len(jobs))
+		allGPU := true
+		for i := range jobs {
+			j := &jobs[i]
+			margin, vig, gridType := o.apertureMargin, j.vig, types.GridPolar
+			if j.prescribed {
+				margin, vig, gridType = 1.0, nil, types.GridHex
+			}
+			sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, j.angle, j.wl, margin, o.numRays, o.gridRotation, p.dia, vig, gridType, p)
+			if !ok {
+				allGPU = false
+				break
+			}
+			systems[i] = sys
+		}
+		if allGPU {
+			if res, err := o.gpuDevice.TraceMeritBatch(systems, false, false, false); err == nil && len(res) == len(jobs) {
+				for i := range jobs {
+					points, _ := pointsFromMerit(res[i], surfaces)
+					cache.spots[jobs[i].key] = points
+				}
+				return
+			}
+		}
 	}
 
 	// Trace in parallel with bounded concurrency.
