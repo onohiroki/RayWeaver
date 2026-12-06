@@ -123,8 +123,8 @@ cat >> "$RESULT" <<EOF
 
 === How to interpret this result ===
 - The base lens is the DLS-optimized double-Gauss (on-axis spot RMS ~0.06 mm),
-  so the rays come to a tight focus in both diagrams; vignette only re-sizes
-  the effective diameters (curvatures untouched, spot RMS unchanged).
+  so the rays come to a tight focus in both diagrams; vignette only re-fits
+  the clear diameters (curvatures untouched, spot RMS unchanged).
 - The initial diagram draws every field's bundle at the same 12.5 mm thickness
   (hand-written rays in vignette-demo.yaml, chief ray height +- 6.25 mm at
   z=-100). The physically vignetted off-axis bundles are narrower, and drawing
@@ -143,7 +143,7 @@ cat >> "$RESULT" <<EOF
   top/bottom rays, so the vignetted off-axis bundles stay clean.
 - diameters[] list the fit surfaces before and after: every
   one starts at the deliberate 36.0 mm (oversized / wasteful glass) and is
-  shrunk to 2x its surviving-beam extent + margin (~16 .. 25 mm). Fixed
+  shrunk to 2x its surviving-beam extent + clearance (~16 .. 25 mm). Fixed
   (a declared diameter) surfaces are never re-sized.
 - min_glass_path: 0.5 is applied to every glass element's entry surface; rays
   that would bring the edge thickness below it are vignetted, so the "after"
