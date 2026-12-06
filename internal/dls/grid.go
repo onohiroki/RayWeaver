@@ -28,9 +28,7 @@ func TraceFieldGrid(gc *glass.Catalog, surfaces []types.Surface, stopSurface int
 // delivered-design check (`chief` / `zoom`, GridHex) uses GridHex.
 func TraceFieldGridWithType(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, gridType types.GridType) ([]IPoint, map[int]float64) {
 	skipGlassPath := fieldAngle == 0
-	// During optimization auto_aperture surfaces are not re-sized and never
-	// clip, whatever diameter they carry; fixed apertures still clip.
-	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, true, skipGlassPath, false, workers, gridType, epdOverride, vig)
+	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, skipGlassPath, false, workers, gridType, epdOverride, vig)
 }
 
 // PrescribedSurvival returns the fraction of the field's full prescribed
@@ -51,7 +49,7 @@ func PrescribedSurvival(gc *glass.Catalog, surfaces []types.Surface, stopSurface
 // PrescribedSurvivalPoints is PrescribedSurvival with the number of launched
 // grid points, so a caller can report the sample size next to the fraction.
 func PrescribedSurvivalPoints(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ, fieldAngle float64, fieldDir []float64, wavelength float64, numRays int, rotationOffset float64, workers int, epdOverride float64) (float64, int) {
-	points, _ := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, 1.0, numRays, rotationOffset, false, true, false, false, workers, types.GridHex, epdOverride, nil)
+	points, _ := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, 1.0, numRays, rotationOffset, false, false, false, false, workers, types.GridHex, epdOverride, nil)
 	return SurvivingFraction(points), len(points)
 }
 
@@ -71,7 +69,7 @@ func SurvivingFraction(points []IPoint) float64 {
 	return float64(n) / float64(len(points))
 }
 
-// TraceFieldGridExtents traces a pupil grid with the auto-aperture check
+// TraceFieldGridExtents traces a pupil grid with the computed-aperture check
 // disabled (and the fixed apertures, stop and glass path kept closed),
 // returning the max radial ray extent on each surface: the beam the delivered
 // lens actually passes, measured in the surface-local frame the tracer clips
@@ -80,7 +78,7 @@ func SurvivingFraction(points []IPoint) float64 {
 // contributes every surface it reached (see surfaceExtents), so an undersized
 // aperture downstream does not starve the surfaces before it.
 //
-// The fixed (auto_aperture: false) apertures stay closed on purpose: they are
+// The fixed apertures (a declared diameter) stay closed on purpose: they are
 // the user's prescription (a stop inside the lens bounds the beam), and a ray
 // blocked there is not part of the delivered beam further on. Skipping every
 // aperture made this measurement larger than chief.BeamEnvelope and than the
@@ -120,17 +118,14 @@ func traceFieldGridExtents(gc *glass.Catalog, surfaces []types.Surface, stopSurf
 // TraceFieldExtents8Rays measures the per-surface max radial ray extent for
 // one field using 8 rays from the entrance pupil: 4 cardinal
 // (top/bottom/left/right) and 4 diagonal (45°). The entrance pupil position
-// (dynamic pupil Z) and diameter (paraxial EPD) fully determine the ray
-// origins and directions. Aperture and glass-path checks are disabled so the
-// measurement is a conservative, unclipped geometric envelope: the surfaces
-// being sized never clip their own measurement, and a fixed aperture inside
-// the lens cannot truncate the bundle before the surfaces it is supposed to
-// protect. That over-sizes rather than under-sizes, which is what a
-// per-evaluation sizing needs (an undersized auto aperture clips the merit
-// grid and kills a field). The final, delivered diameters come from the
-// fixed-aperture-respecting hex envelope (chief --clear-aperture /
-// FinalApertures); a ray that fails later still contributes every surface it
-// reached (see surfaceExtents).
+// and diameter fully determine the ray origins and directions. Aperture and
+// glass-path checks are disabled so the measurement is a conservative,
+// unclipped geometric envelope: a fixed aperture inside the lens cannot
+// truncate the bundle before the surfaces it is supposed to protect, so a
+// beam-clearance constraint measures the beam that would arrive there. A ray
+// that fails later still contributes every surface it reached (see
+// surfaceExtents). The delivered clear diameters come from the explicit fit
+// passes (chief --clear-aperture / vignette).
 func TraceFieldExtents8Rays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, workers int, epdOverride float64) map[int]float64 {
 	engine := ray.NewEngine(gc, nil)
 	p := BuildPath(surfaces)
@@ -228,6 +223,12 @@ func surfaceExtents(samples []pupil.Sample, surfaces []types.Surface) map[int]fl
 // surface; a caller that needs the distinction can use BeamClearance directly.
 const UnreachedClearance = -1.0 // mm
 
+// UnboundedClearance is returned for a fit-managed surface with no fixed
+// diameter and no max_diameter cap: the solver does not clip there, so the
+// beam has no aperture to clear. A finite large value keeps the constraint and
+// merit arithmetic (and their YAML report) well-defined.
+const UnboundedClearance = 1e6 // mm
+
 // BeamClearance returns surfaceRadius - radial beam extent for one surface.
 // reached is false when the traced samples produced no hit on that surface (a
 // missed surface, total internal reflection before it, or a grid that could not
@@ -241,7 +242,11 @@ func BeamClearance(extents map[int]float64, surfaces []types.Surface, surfaceID 
 		if !ok {
 			return 0, false
 		}
-		return s.Diameter/2 - e, true
+		clip := s.ReportDiameter()
+		if clip <= 0 {
+			return UnboundedClearance, true
+		}
+		return clip/2 - e, true
 	}
 	return 0, false
 }
@@ -341,7 +346,7 @@ func initialPath(s pupil.Sample, path []int) []types.Vec3 {
 	return out
 }
 
-func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipAutoApertureCheck, skipGlassPathCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef) ([]IPoint, map[int]float64) {
+func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef) ([]IPoint, map[int]float64) {
 	engine := ray.NewEngine(gc, nil)
 	p := BuildPath(surfaces)
 
@@ -361,20 +366,20 @@ func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int,
 	// spot_rms / aperture extents) are bit-identical to the unprojected trace
 	// while opd_rms still gets the corrected OPL.
 	samples := pupil.Launch(pupil.LaunchSpec{
-		NumRays:               numRays,
-		GridType:              gridType,
-		RotationOffset:        rotationOffset,
-		ApertureRadius:        apertureRadius,
-		RayDir:                rayDir,
-		CentreX:               cx,
-		CentreY:               cy,
-		ZStart:                zStart,
-		OPLMode:               pupil.OPLScalar,
-		SkipApertureCheck:     skipApertureCheck,
-		SkipGlassPath:         skipGlassPathCheck,
-		SkipAutoApertureCheck: skipAutoApertureCheck,
-		VirtualMiss:           virtualMiss,
-		Vig:                   vig,
+		NumRays:                   numRays,
+		GridType:                  gridType,
+		RotationOffset:            rotationOffset,
+		ApertureRadius:            apertureRadius,
+		RayDir:                    rayDir,
+		CentreX:                   cx,
+		CentreY:                   cy,
+		ZStart:                    zStart,
+		OPLMode:                   pupil.OPLScalar,
+		SkipApertureCheck:         skipApertureCheck,
+		SkipGlassPath:             skipGlassPathCheck,
+		SkipComputedApertureCheck: skipComputedApertureCheck,
+		VirtualMiss:               virtualMiss,
+		Vig:                       vig,
 	})
 	pupil.Trace(engine, p, surfaces, samples, wavelength, types.NewCircularJones(true), workers)
 	if virtualMiss {
@@ -413,8 +418,8 @@ func estimateEntrancePupilRadiusFromFirstSurface(surfaces []types.Surface) float
 // traces. With an explicit stop the radius is the paraxial entrance-pupil
 // radius (the stop's image), so the F-number is preserved and image-side fixed
 // surfaces that comfortably exceed the local beam do not shrink the pupil.
-// Without a stop (dynamic pupil) the radius is the beam-aware cap of the
-// auto_aperture:false surfaces: each aperture projected back to the aperture
+// Without a stop the radius is the beam-aware cap of the fixed-aperture
+// surfaces: each aperture projected back to the aperture
 // position along the paraxial marginal ray, so a surface only caps when its
 // clear aperture is smaller than the beam at that surface.
 // When EPD is undetermined (no stop, no fixed cap) the fallback is an

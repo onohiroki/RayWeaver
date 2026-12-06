@@ -132,8 +132,7 @@ type ConstraintChecker interface {
 // BeginJacobian is called once with the base physical x before the base
 // residual and all finite-difference columns; EndJacobian is called once after
 // the sweep completes. Models that implement it can cache per-iteration work
-// (e.g. auto-aperture sizing) done at the base point and skip it during the
-// expensive column evaluations.
+// done at the base point and skip it during the expensive column evaluations.
 type JacobianScoper interface {
 	BeginJacobian(x []float64)
 	EndJacobian()

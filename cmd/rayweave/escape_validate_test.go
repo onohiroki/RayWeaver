@@ -6,42 +6,33 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// stubFinalState implements the FinalConfigs/FinalApertures capabilities the
-// escape feasibility check relies on, with hand-set values so the geometry
-// mirroring can be asserted without tracing rays.
+// stubFinalState implements the FinalConfigs capability the escape
+// feasibility check relies on, with hand-set values so the geometry mirroring
+// can be asserted without tracing rays.
 type stubFinalState struct {
 	geo map[string][]types.Surface
-	ap  map[string]map[int]float64
 }
 
 func (s stubFinalState) FinalConfigs([]float64) (map[string][]types.Surface, []types.Glass) {
 	return s.geo, nil
 }
 
-func (s stubFinalState) FinalApertures([]float64) map[string]map[int]float64 {
-	return s.ap
-}
-
 // TestValidationSurfaces pins the escape feasibility check to the prescription
-// the optimizer evaluated: the sized auto apertures (not the stale stored
-// diameters, which would clip the beam and fail the throughput check) together
-// with the hard-solve geometry from FinalConfigs, and the variable-only
-// projection only as a fallback for models that do not expose the hooks.
+// the optimizer evaluated: the hard-solve geometry from FinalConfigs, with the
+// solver's aperture policy (a fit surface's computed report is not a clip,
+// only max_diameter binds) applied to a copy. The variable-only projection is
+// the fallback for models that do not expose the hook.
 func TestValidationSurfaces(t *testing.T) {
-	// What the optimizer would report: surface 1 is an auto aperture the tool
-	// sizes up, surface 2 carries the back-focus-solved thickness.
+	// What the optimizer would report: surface 1 is a fit surface whose
+	// computed report is stale, surface 2 carries the back-focus-solved
+	// thickness.
 	final := []types.Surface{
-		{ID: 1, AutoAperture: true, Diameter: 4.0, Thickness: 10.0},
+		{ID: 1, ComputedDiameter: 4.0, Thickness: 10.0},
 		{ID: 2, Diameter: 50.0, Thickness: 17.88},
 	}
-	stub := stubFinalState{
-		geo: map[string][]types.Surface{"config1": final},
-		ap: map[string]map[int]float64{
-			"config1": {1: 44.44, 2: 50.0},
-		},
-	}
+	stub := stubFinalState{geo: map[string][]types.Surface{"config1": final}}
 	raw := []types.Surface{
-		{ID: 1, AutoAperture: true, Diameter: 4.0, Thickness: 42.0},
+		{ID: 1, ComputedDiameter: 4.0, Thickness: 42.0},
 		{ID: 2, Diameter: 50.0, Thickness: 42.0},
 	}
 	fallbackCalls := 0
@@ -52,22 +43,22 @@ func TestValidationSurfaces(t *testing.T) {
 
 	got := validationSurfaces(stub, nil, "config1", fallback)
 	if fallbackCalls != 0 {
-		t.Fatalf("fallback called %d times, want 0 (optimizer exposes the final-state hooks)", fallbackCalls)
+		t.Fatalf("fallback called %d times, want 0 (optimizer exposes the final-state hook)", fallbackCalls)
 	}
 	if len(got) != 2 {
 		t.Fatalf("got %d surfaces, want 2", len(got))
 	}
-	if got[0].Diameter != 44.44 {
-		t.Errorf("auto aperture diameter = %v, want the sized 44.44 (stored 4.0 would clip)", got[0].Diameter)
+	if got[0].ComputedDiameter != 0 {
+		t.Errorf("fit surface computed diameter = %v, want 0 (the solver ignores the stale report)", got[0].ComputedDiameter)
 	}
 	if got[1].Diameter != 50.0 {
-		t.Errorf("fixed surface diameter = %v, want 50.0 (only auto apertures are resized)", got[1].Diameter)
+		t.Errorf("fixed surface diameter = %v, want 50.0 (fixed hardware stays)", got[1].Diameter)
 	}
 	if got[1].Thickness != 17.88 {
 		t.Errorf("back-focus surface thickness = %v, want the hard-solved 17.88", got[1].Thickness)
 	}
 	// The optimizer's own surfaces must stay untouched.
-	if final[0].Diameter != 4.0 || final[1].Thickness != 17.88 {
+	if final[0].ComputedDiameter != 4.0 || final[1].Thickness != 17.88 {
 		t.Errorf("FinalConfigs surfaces were mutated: %+v", final)
 	}
 

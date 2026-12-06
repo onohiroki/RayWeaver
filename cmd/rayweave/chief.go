@@ -11,7 +11,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/surface"
@@ -122,7 +121,7 @@ func runChief(data []byte) {
 		errOut("Warning: %s", w)
 	}
 	if multi && fnumSet {
-		errExitf("Error: --fnum cannot be combined with --all-configs/--configs (one EFL per document); use --epd or pupil_model.diameter")
+		errExitf("Error: --fnum cannot be combined with --all-configs/--configs (one EFL per document); use --epd, or declare configs[].aperture.f_number")
 	}
 
 	pt := input.Chief.PassThrough
@@ -132,7 +131,6 @@ func runChief(data []byte) {
 		} else {
 			pt.Surface = opts.Int("pass-through")
 		}
-		input.Chief.StopSurface = opts.Int("pass-through")
 	}
 
 	// Reference wavelength: --wl wins over chief.reference_wavelength, with
@@ -194,60 +192,73 @@ func runChief(data []byte) {
 
 	gc, _ := openGlass(&input, opts.String("glass-dir"))
 
-	firstSurfaces := input.Configs[targets[0]].Surfaces
-	surface.Precompute(firstSurfaces)
-
-	selectedSys := input.System
-	selectedSys.Surfaces = firstSurfaces
-	selectedSys.StopSurface = input.Chief.StopSurface
-
 	pol := types.NewCircularJones(true)
 	if input.Rays != nil {
 		pol = input.Rays.Polarization
 	}
 
-	// Virtual entrance pupil: CLI flags override YAML pupil_model settings.
-	// --epz sets the axial position and activates virtual mode; --epd sets the
-	// diameter; --fnum sets the diameter from the paraxial EFL (EPD = EFL/N).
-	if epdSet || fnumSet || epzSet ||
-		opts.Given("pupil-model-axial-position") || opts.Given("pupil-model-diameter") {
-		if input.Chief.PupilModel == nil {
-			input.Chief.PupilModel = &types.PupilModelConfig{}
-		}
-		if epzSet {
-			input.Chief.PupilModel.Mode = "virtual_entrance_pupil"
-			input.Chief.PupilModel.AxialPosition = opts.Float("epz")
-		} else {
-			input.Chief.PupilModel.Mode = opts.String("pupil-model-mode")
-			if opts.Given("pupil-model-axial-position") {
-				input.Chief.PupilModel.AxialPosition = opts.Float("epz")
-			}
-		}
-		switch {
-		case epdSet:
-			input.Chief.PupilModel.Diameter = opts.Float("epd")
-		case fnumSet:
-			pResult := paraxial.Compute(selectedSys, wavelength, gc, 0, nil)
-			if pResult.FocalLength == 0 {
-				errExitf("Error: cannot compute EFL for --fnum conversion")
-			}
-			input.Chief.PupilModel.Diameter = math.Abs(pResult.FocalLength) / opts.Float("fnum")
-		case opts.Given("pupil-model-diameter"):
-			input.Chief.PupilModel.Diameter = opts.Float("epd")
-		}
+	// Brightness and entrance-pupil position are independent settings. --epd
+	// and --fnum state the brightness; they leave the pupil mode alone, because
+	// an entrance-pupil diameter says nothing about where the pupil is. --epz
+	// selects entrance_pupil_position and drops the stop designation (the
+	// surface and its clear diameter stay for clipping).
+	//
+	// The flags are document-wide: they replace the per-config overrides of the
+	// property they set, so a config cannot silently keep a value the flag was
+	// meant to change.
+	if epdSet {
+		input.Chief.Aperture = &types.ApertureConfig{EntrancePupilDiameter: opts.Float("epd")}
+		clearConfigApertures(&input)
+	} else if fnumSet {
+		input.Chief.Aperture = &types.ApertureConfig{FNumber: opts.Float("fnum")}
+		clearConfigApertures(&input)
 	}
-	if input.Chief.PupilModel != nil &&
-		input.Chief.PupilModel.Mode == "virtual_entrance_pupil" &&
-		input.Chief.PupilModel.Diameter <= 0 {
-		errExitf("Error: virtual entrance pupil requires a positive diameter (use --epd, --fnum, or pupil_model.diameter)")
+	if epzSet {
+		oldStop := 0
+		if pm := input.Chief.Pupil; pm != nil && pm.Mode == types.PupilModeApertureStop {
+			oldStop = pm.StopSurface
+		}
+		seedCfg := &input.Configs[targets[0]]
+		if input.Chief.Aperture == nil && seedCfg.Aperture == nil {
+			// No brightness was stated: keep the diameter the document already
+			// delivers, so switching the position alone does not change f-number.
+			if seed, _, err := chief.PreparePupil(chief.PupilRequest{
+				Chief:            input.Chief,
+				Pupil:            seedCfg.EffectivePupil(input.Chief),
+				Aperture:         nil,
+				Surfaces:         seedCfg.Surfaces,
+				Fields:           configPupilFields(&input, seedCfg),
+				ReferenceSurface: input.Chief.ReferenceSurface,
+				NumRays:          input.Chief.NumRays,
+				Wavelength:       wavelength,
+				Glass:            gc,
+			}); err == nil && seed.Diameter > 0 {
+				input.Chief.Aperture = &types.ApertureConfig{EntrancePupilDiameter: seed.Diameter}
+			}
+		}
+		pos := opts.Float("epz")
+		input.Chief.Pupil = &types.PupilConfig{
+			Mode:          types.PupilModeEntrancePupilPosition,
+			AxialPosition: &pos,
+		}
+		clearConfigPupils(&input)
+		if oldStop > 0 {
+			for ci := range input.Configs {
+				for si := range input.Configs[ci].Surfaces {
+					s := &input.Configs[ci].Surfaces[si]
+					if s.ID == oldStop && s.Role == "stop" {
+						s.Role = ""
+					}
+				}
+			}
+		}
 	}
 
 	// Chief-ray definition: --chief-ray wins over chief.chief_ray_definition
-	// (principle 2), and is written back when given (principle 3). A value the
-	// system cannot honour — a prescribed-pupil definition without a stop or a
-	// virtual pupil model, or an unknown name — is an error rather than a
-	// silent fallback, so a document never means two different things.
-	if err := chief.ValidateRayDefinition(input.Chief.StopSurface, input.Chief.PupilModel, input.Chief.ChiefRayDefinition); err != nil {
+	// (principle 2), and is written back when given (principle 3). An unknown
+	// name is an error rather than a silent fallback, so a document never means
+	// two different things.
+	if err := chief.ValidateRayDefinition(0, nil, input.Chief.ChiefRayDefinition); err != nil {
 		errExitf("Error: %v", err)
 	}
 
@@ -350,9 +361,14 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 	surfaces := cfg.Surfaces
 	surface.Precompute(surfaces)
 
+	// One prepared entrance pupil for the whole pass: the grid launch, the
+	// reported pupil and every downstream command read the same plane.
+	pupil := prepareConfigPupil(input, cfg, fields, r.wavelength, r.gc)
+	surfaces = cfg.Surfaces
 	sys := input.System
 	sys.Surfaces = surfaces
-	sys.StopSurface = input.Chief.StopSurface
+	sys.StopSurface = pupil.StopSurface
+	sys.Pupil = &pupil
 
 	configWavelengths := make([]float64, len(samples))
 	for i, s := range samples {
@@ -388,84 +404,84 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 		r.pt,
 		r.fanCfg,
 		configWavelengths,
-		input.Chief.PupilModel,
+		&pupil,
 		input.Chief.NumRings, input.Chief.NumSpokes,
 		input.Chief.ChiefRayDefinition,
 	)
 	requireFieldResolution(label, results)
 
-	// --- default clear-aperture: size unset-diameter surfaces ---
-	{
-		margin := opts.Float("clear-aperture-margin-mm")
-		envEngine := ray.NewEngine(r.gc, nil)
-		surface.Precompute(surfaces)
-		path := dls.BuildPath(surfaces)
-		envelope := chief.BeamEnvelopeMax(results, envEngine, surfaces, path, clearWavelengths, r.pol)
-
-		refID := input.Chief.ReferenceSurface
-		stopID := input.Chief.StopSurface
-		for i := range surfaces {
-			if surfaces[i].ID == refID || (stopID > 0 && surfaces[i].ID == stopID) {
-				continue
-			}
-			if surfaces[i].Diameter <= 0 {
-				surfaces[i].AutoAperture = true
-				if e := envelope[surfaces[i].ID]; e > 0 {
-					surfaces[i].Diameter = e*2 + 2*margin
-				}
-			}
-		}
-	}
-
-	// --- --clear-aperture: scale grid points by entrance-pupil-based radius and set Diameter ---
+	// --- --clear-aperture: the explicit fit pass ---
+	// The fit writes computed_diameter for every surface except the stop: on a
+	// fixed surface it is a report (≤ diameter), on a surface without a fixed
+	// diameter it is the realised aperture (≤ max_diameter). Nothing else
+	// writes a clear aperture; the optimizer never does.
 	if opts.Bool("clear-aperture") && len(results) > 0 {
 		clearRays := input.Chief.NumRays
 		if opts.Int("clear-aperture-rays") > 0 && opts.Int("clear-aperture-rays") != input.Chief.NumRays {
 			// Use a denser grid so the beam footprint is accurate.
 			clearRays = opts.Int("clear-aperture-rays")
 		}
+		stopID := pupil.StopSurface
+		margin := opts.Float("clearance-mm")
 		refID := input.Chief.ReferenceSurface
-		stopID := input.Chief.StopSurface
-		margin := opts.Float("clear-aperture-margin-mm")
 
 		// Size, re-trace, size again. The grid centring follows the surviving
 		// bundle (the chief aim is the traced centroid), so a nearly dead field
 		// starts centred on the few rays that got through and re-centres once
 		// the sized apertures let its own beam pass. One pass would leave those
 		// fields slightly under-sized; the sizes settle in two or three.
+		apertureWarned := make(map[int]bool)
 		for pass := 0; pass < 4; pass++ {
 			if pass > 0 || clearRays != input.Chief.NumRays {
 				results = chief.DetermineChiefRaysGridMode(
 					types.System{Surfaces: surfaces, StopSurface: stopID},
 					fields, refID, clearRays, r.gc, r.pol, r.wavelength, r.dumpMap,
 					input.Chief.GridType, r.pt, r.fanCfg, configWavelengths,
-					input.Chief.PupilModel, input.Chief.NumRings, input.Chief.NumSpokes,
+					&pupil, input.Chief.NumRings, input.Chief.NumSpokes,
 					input.Chief.ChiefRayDefinition,
 				)
 			}
-			// The chief grid points already fill the aperture stop, so trace
-			// them as-is through every surface to get the true beam envelope.
+			// BeamEnvelope opens the surfaces being sized (computed and cap)
+			// while fixed apertures, the stop and the edge path stay closed.
 			surface.Precompute(surfaces)
 			path := dls.BuildPath(surfaces)
 			envelope := chief.BeamEnvelopeMax(results, ray.NewEngine(r.gc, nil), surfaces, path, clearWavelengths, r.pol)
 
 			changed := false
 			for i := range surfaces {
-				if surfaces[i].ID == refID || (stopID > 0 && surfaces[i].ID == stopID) || !surfaces[i].AutoAperture {
+				if surfaces[i].ID == stopID {
 					continue
 				}
 				e := envelope[surfaces[i].ID]
 				if e <= 0 {
+					if surfaces[i].ComputedDiameter > 0 && !apertureWarned[surfaces[i].ID] {
+						apertureWarned[surfaces[i].ID] = true
+						fmt.Fprintf(os.Stderr, "rayweave[chief]: warning: surface %d: the beam did not reach it, keeping computed_diameter %g\n",
+							surfaces[i].ID, surfaces[i].ComputedDiameter)
+					}
 					continue
 				}
-				if d := e*2 + 2*margin; math.Abs(d-surfaces[i].Diameter) > clearApertureTol {
-					changed = true
-					surfaces[i].Diameter = d
+				d := e*2 + 2*margin
+				if surfaces[i].Diameter > 0 {
+					// Fixed hardware: the measured beam is clipped by it; the
+					// report never exceeds the fixed diameter.
+					if d > surfaces[i].Diameter {
+						d = surfaces[i].Diameter
+					}
+				} else if surfaces[i].MaxDiameter > 0 && d > surfaces[i].MaxDiameter {
+					d = surfaces[i].MaxDiameter
 				}
+				if math.Abs(d-surfaces[i].ComputedDiameter) > clearApertureTol {
+					changed = true
+				}
+				surfaces[i].ComputedDiameter = d
 			}
 			if !changed {
 				break
 			}
+		}
+		if opts.Bool("freeze") {
+			freezeComputedApertures(surfaces)
 		}
 	}
 
@@ -502,11 +518,11 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 	var marginal []types.Ray
 	if opts.Bool("marginal-rays") && len(results) > 0 {
 		engine := ray.NewEngine(r.gc, nil)
-		marginal = extractMarginalRays(results, input.Chief.StopSurface, engine, r.wavelength, surfaces, r.pol)
+		marginal = extractMarginalRays(results, pupil.StopSurface, engine, r.wavelength, surfaces, r.pol)
 	}
 
 	var stop *types.StopInfo
-	stopID := input.Chief.StopSurface
+	stopID := pupil.StopSurface
 	if stopID > 0 {
 		for _, s := range surfaces {
 			if s.ID == stopID {

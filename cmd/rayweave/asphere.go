@@ -103,7 +103,7 @@ func runAsphere(data []byte) {
 		errExitf("Error: %v", err)
 	}
 	wavelengths := resolveAsphereWavelengths(input, &configFlag)
-	stopSurface := input.Chief.StopSurface
+	stopSurface := preparedStopSurface(&input)
 
 	// Ensure precompute is fresh for the PhysicalZ / ParaxialRadius data used
 	// during footprint generation.

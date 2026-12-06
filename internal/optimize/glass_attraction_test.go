@@ -450,10 +450,10 @@ func TestFinalPupilModels_InUse(t *testing.T) {
 		Surfaces: surfaces,
 		Variables: []Variable{
 			{Name: "nd1", SurfaceID: 1, Param: "nd", Min: 1.4, Max: 2.0},
-			{Name: "pmz", SurfaceID: 0, Param: "pupil_model_axial_position", Min: -5, Max: 5},
+			{Name: "pmz", SurfaceID: 0, Param: "entrance_pupil_axial_position", Min: -5, Max: 5},
 		},
-		PupilModel: &types.PupilModelConfig{
-			Mode:          "virtual_entrance_pupil",
+		Pupil: &types.ResolvedPupil{
+			Mode:          types.PupilModeEntrancePupilPosition,
 			AxialPosition: -2.0,
 			Diameter:      8.0,
 		},
@@ -469,7 +469,7 @@ func TestFinalPupilModels_InUse(t *testing.T) {
 	}
 	if m, ok := models["config1"]; !ok {
 		t.Errorf("expected model under config1, got %v", models)
-	} else if m.Mode != "virtual_entrance_pupil" {
-		t.Errorf("expected virtual_entrance_pupil mode, got %q", m.Mode)
+	} else if m.Mode != types.PupilModeEntrancePupilPosition {
+		t.Errorf("expected the entrance-pupil mode, got %q", m.Mode)
 	}
 }

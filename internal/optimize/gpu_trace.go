@@ -13,6 +13,12 @@ import (
 // surfaces at this wavelength and the launched rays. ok is false when the system
 // or the launch cannot be represented on the device, in which case the caller
 // must use the CPU trace.
+// SetGPUDevice sets the WebGPU device used for the merit ray-trace hot path.
+// A nil device keeps the CPU path.
+func (o *Optimizer) SetGPUDevice(dev *seedgpu.Device) {
+	o.gpuDevice = dev
+}
+
 func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surface, cfg *config, angle float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, p appliedPupil) (seedgpu.MeritSystem, bool) {
 	if o.gpuDevice == nil || o.gpuDevice.CPU() {
 		return seedgpu.MeritSystem{}, false
@@ -42,7 +48,6 @@ func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surfac
 		OPLMode:               pupil.OPLScalar,
 		SkipApertureCheck:     false,
 		SkipGlassPath:         angle == 0,
-		SkipAutoApertureCheck: true,
 		VirtualMiss:           false,
 		Vig:                   vig,
 	})
@@ -114,7 +119,7 @@ func (o *Optimizer) gpuTraceFieldGrid(gc *glass.Catalog, surfaces []types.Surfac
 	if !ok {
 		return nil, nil, false
 	}
-	res, err := o.gpuDevice.TraceMerit(sys.Surfaces, sys.Rays, false, true, angle == 0)
+	res, err := o.gpuDevice.TraceMerit(sys.Surfaces, sys.Rays, false, false, angle == 0)
 	if err != nil || len(res) != len(sys.Rays) {
 		return nil, nil, false
 	}

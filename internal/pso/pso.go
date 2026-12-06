@@ -28,14 +28,13 @@ type particleResult struct {
 //
 // When skipConstraints is true, ComputeConstraints is skipped entirely (the
 // inner model has no active constraints, so the call would be a no-op that
-// still pays for applyVariables + sizeAutoApertures with a nil cache).
+// still pays for applyVariables with a nil cache).
 // MeritBatchModel is implemented by a model that can evaluate several merit
 // points in one device batch. ok is false when the model cannot batch at this
 // state, in which case the swarm uses the per-particle path.
 type MeritBatchModel interface {
 	EvaluateMeritBatch(xs [][]float64) ([]float64, bool)
 }
-
 func (e *Explorer) evalSwarm(model dls.Model, pos [][]float64, variables []dls.VariableInfo, scales []float64, skipConstraints bool) []particleResult {
 	swarmSize := len(pos)
 	results := make([]particleResult, swarmSize)
@@ -215,13 +214,6 @@ func (e *Explorer) Explore(model dls.Model, x0 []float64) dls.Result {
 	nVars := len(variables)
 	swarmSize := e.cfg.SwarmSize
 	maxIter := e.cfg.PsoIterations
-
-	// ③ Enable light aperture sizing: reduce hex-grid rays from 256 to
-	// numRays for faster PSO exploration.
-	if las, ok := model.(interface{ SetLightApertureSizing(bool) }); ok {
-		las.SetLightApertureSizing(true)
-		defer las.SetLightApertureSizing(false)
-	}
 
 	// Compute scales (max-min) for normalization.
 	scales := make([]float64, nVars)

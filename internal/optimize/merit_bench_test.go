@@ -93,7 +93,7 @@ func BenchmarkMeritTraceGPUBatch(b *testing.B) {
 	build := func(angle, wl float64) seedgpu.MeritSystem {
 		cfg := config{id: "b", surfaces: surfs, stopSurface: 3, pupilResolved: true, pupilZ: 0,
 			pupilZs: map[float64]float64{angle: 0}, fields: []types.FieldItem{{AngleDeg: angle}}}
-		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 128, apertureMargin: 1.0}
+		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 128, gridMargin: 1.0}
 		sys, ok := o.gpuFieldGridInput(gc, surfs, &cfg, angle, wl, 1.0, 128, 0, 0, nil, types.GridPolar, appliedPupil{})
 		if !ok {
 			b.Fatalf("prepare %v/%v failed", angle, wl)
@@ -155,7 +155,7 @@ func BenchmarkMeritTraceGPUCoalesced(b *testing.B) {
 	build := func(angle, wl float64) seedgpu.MeritSystem {
 		cfg := config{id: "b", surfaces: surfs, stopSurface: 3, pupilResolved: true, pupilZ: 0,
 			pupilZs: map[float64]float64{angle: 0}, fields: []types.FieldItem{{AngleDeg: angle}}}
-		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 128, apertureMargin: 1.0}
+		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 128, gridMargin: 1.0}
 		sys, ok := o.gpuFieldGridInput(gc, surfs, &cfg, angle, wl, 1.0, 128, 0, 0, nil, types.GridPolar, appliedPupil{})
 		if !ok {
 			b.Fatalf("prepare %v/%v failed", angle, wl)

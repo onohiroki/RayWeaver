@@ -31,8 +31,6 @@ func (o *Optimizer) prepareEval(x []float64) []evalPrep {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, cache, p)
 		preps = append(preps, evalPrep{
 			cfg:      cfg,
 			surfaces: surfaces,
@@ -62,7 +60,7 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 			prep := &all[pi][ci]
 			for ji := range prep.jobs {
 				jb := &prep.jobs[ji]
-				margin, vig, gridType := o.apertureMargin, jb.vig, types.GridPolar
+				margin, vig, gridType := o.gridMargin, jb.vig, types.GridPolar
 				if jb.prescribed {
 					margin, vig, gridType = 1.0, nil, types.GridHex
 				}
@@ -79,7 +77,7 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	if len(systems) == 0 {
 		return false
 	}
-	res, err := o.gpuDevice.TraceMeritBatch(systems, false, true, false)
+	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false, false)
 	if err != nil || len(res) != len(systems) {
 		return false
 	}

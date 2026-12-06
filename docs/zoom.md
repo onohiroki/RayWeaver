@@ -27,10 +27,23 @@ under `configs[]`, so at least one config is required. Optional:
 ```yaml
 chief:
   reference_surface: 16     # the image plane the spot and image height use
-  stop_surface: 1           # the aperture stop (omit for a dynamic pupil)
+  pupil:
+    mode: aperture_stop     # aperture_stop | entrance_pupil_position
+    stop_surface: 1         # omit only for a prepared stop-free document
+  aperture:                 # optional: document-wide brightness
+    entrance_pupil_diameter: 10.0
   reference_wavelength: 0.00058756
   num_rays: 64
   grid_type: polar          # polar | hex | square
+
+configs:
+  - id: wide
+    surfaces: [...]
+    pupil:                  # optional: this position's pupil position
+      mode: aperture_stop   #   aperture_stop | entrance_pupil_position
+      stop_surface: 1
+    aperture:               # optional: this position's brightness
+      f_number: 2.8
 ```
 
 Only **active** configs are summarised; each config's own `fields` and
@@ -89,7 +102,8 @@ nothing is sized. It is the full prescribed pupil (hex lattice, margin 1.0, no
 declared `fields[].vignetting` ellipse) — the same number the optimizer's
 `vignetting_factor` constraint, its `field_alive` / `pupil_fill` guards and
 `vignette`'s `prescribed_vignetting` report. Compare it with `vignette`, which
-also settles `auto_aperture` diameters, and with `optimize`'s end-of-solve
+also fits the clear diameter of surfaces without a fixed one, and with
+`optimize`'s end-of-solve
 warnings, which report the two ways this fraction is lost (a collapsed field, a
 clipped fixed clear aperture).
 
@@ -139,5 +153,5 @@ The first order comes from the same paraxial trace as
 per-field columns come from the same chief-ray grid as [chief.md](chief.md)
 ([methods/chief-rays-and-spot.md](methods/chief-rays-and-spot.md)). Passing the
 config's own chief pass into the paraxial trace is what lets a stop-free
-(dynamic-pupil) position report an entrance-pupil diameter instead of an empty
-first order.
+position (prepared as a derived entrance pupil) report an entrance-pupil
+diameter instead of an empty first order.

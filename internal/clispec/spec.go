@@ -303,7 +303,7 @@ func (o *Options) Strings(name string) []string {
 }
 
 // SetBool overrides a bool flag from the command itself, for a keyword that
-// implies options (e.g. `list all` turning on --auto-aperture, --all-glasses
+// implies options (e.g. `list all` turning on --computed-aperture, --all-glasses
 // and --roles).
 func (o *Options) SetBool(name string, v bool) {
 	if p, ok := o.bools[name]; ok {

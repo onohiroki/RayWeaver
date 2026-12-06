@@ -22,10 +22,10 @@ system → ray bundle → quantities
 | [zoom.md](zoom.md) | `rayweave zoom` | per-config summary of a multi-config (zoom) system: first order, spot RMS, vignetting |
 | [cam.md](cam.md) | `rayweave cam` | first-order cam solve: the group airspaces per zoom position so every position hits its EFL with the focus on one fixed image plane |
 | [tmm.md](tmm.md) | `rayweave tmm` | thin-film coating analysis (transfer-matrix method) |
-| [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and `auto_aperture` diameters with the dynamic pupil |
+| [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and fit the clear diameter of surfaces without a fixed one, with the prescribed (or prepared virtual) pupil |
 | [plot.md](plot.md) | `rayweave plot` | SVG / PNG cross-section diagrams |
 | [scale.md](scale.md) | `rayweave scale` | scale a system so its EFL matches a target |
-| [stop.md](stop.md) | `rayweave stop` | materialize the virtual entrance pupil as a real plane stop |
+| [stop.md](stop.md) | `rayweave stop` | materialize an entrance-pupil plane as a real plane stop |
 | [optimize.md](optimize.md) | `rayweave optimize` | DLS (damped least squares) local optimization |
 | [webgpu.md](webgpu.md) | _compute reference_ | WebGPU merit tracing: `optimization.device`, `--device`, exploration-only float32 policy, supported surfaces |
 | [merit-and-constraints.md](merit-and-constraints.md) | _optimization reference_ | consolidated catalog of configurable merit terms and constraints (setting, effect, computation) |
@@ -66,6 +66,15 @@ documents explain *how* each quantity is computed, not *how to invoke* it.
 - [methods/psf.md](methods/psf.md) — point-spread function: polarized ray tracing, Delaunay-weighted wavefront sampling, vector Huygens integration
 - [methods/polychromatic.md](methods/polychromatic.md) — wavelength sets and weights, white spot, white best focus, axial colour, secondary spectrum
 - [methods/efl-scaling.md](methods/efl-scaling.md) — uniform EFL scaling
+
+## Design notes
+
+These are specifications of a revision that is not fully implemented. They
+record the target design and are not the behaviour reference; the manuals above
+and the code are.
+
+- [seed-redesign.md](seed-redesign.md) — the `seed` revision (sub-command split, grouped schema, enforced document rules, handover)
+- [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil and clear-aperture models that shipped (`chief.pupil` position + `chief.aperture` brightness; a diameter-less surface is fitted into `computed_diameter`), and the survival work still open
 
 ## Conventions
 

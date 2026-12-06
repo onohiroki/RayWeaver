@@ -17,7 +17,7 @@ import (
 // escapeStreamTails names the top-level Input keys the run still mutates after
 // the header has been emitted. A YAML mapping may define a key only once, so
 // those keys are deferred to the completion write instead. configs is always
-// deferred (the best solution lands there); chief only when a pupil_model_*
+// deferred (the best solution lands there); chief only when a entrance_pupil_*
 // variable rewrites chief.pupil_model during the run. glass_catalog is never
 // deferred: the best-solution glass list is always empty (applyGlassOverrides
 // returns no glasses), so nothing appends to it after the header.
@@ -171,7 +171,7 @@ func (s *escapeStream) improvements(res escape.Result, build func(position, stor
 }
 
 // complete closes the document: the rest of global_result, then the top-level
-// Input keys the run deferred (configs, and chief when a pupil_model_*
+// Input keys the run deferred (configs, and chief when a entrance_pupil_*
 // variable rewrote it). It is one Write, so the final document is either
 // complete or ends where the previous write did.
 func (s *escapeStream) complete(c streamCompletion, tail types.Input) {
@@ -227,7 +227,7 @@ func bestStreamIndex(res escape.Result, st *escapeStream) int {
 
 // streamTailKeys collects the deferred top-level Input keys of a finished run:
 // configs (whose surfaces now hold the best solution) and chief when a
-// pupil_model_* variable rewrote chief.pupil_model while the search ran.
+// entrance_pupil_* variable rewrote chief.pupil_model while the search ran.
 func streamTailKeys(in types.Input, st *escapeStream) types.Input {
 	tail := types.Input{Configs: in.Configs}
 	if st.tails.chief {
@@ -315,30 +315,16 @@ func escapeStreamFlag(command string) (value, set bool) {
 	return v, true
 }
 
-// hasPupilModelVariables reports whether any optimisation variable rewrites
-// chief.pupil_model (single-config path), which is what makes the chief
-// section a deferred (tail) key.
-func hasPupilModelVariables(variables []optimize.Variable) bool {
-	for _, v := range variables {
-		switch v.Param {
-		case "pupil_model_axial_position", "pupil_model_diameter":
-			return true
-		}
-	}
-	return false
+// hasEntrancePupilVariables reports whether any optimisation variable rewrites
+// chief.pupil / chief.aperture (single-config path), which is what makes the
+// chief section a deferred (tail) key.
+func hasEntrancePupilVariables(variables []optimize.Variable) bool {
+	return hasPupilPositionVariable(variables) || hasPupilDiameterVariable(variables)
 }
 
-// hasPupilModelVariablesMulti is the multi-config counterpart: only local
-// variables are applied to the shared chief pupil model (see
-// applyPupilVariablesMulti).
-func hasPupilModelVariablesMulti(opt *types.OptimizationConfig) bool {
-	if opt == nil {
-		return false
-	}
-	for _, lv := range opt.LocalVariables {
-		if lv.Active && lv.Target.Type == "pupil_model" {
-			return true
-		}
-	}
-	return false
+// hasEntrancePupilVariablesMulti is the multi-config counterpart: the pupil
+// variables are local variables (see applyPupilVariablesMulti).
+func hasEntrancePupilVariablesMulti(opt *types.OptimizationConfig) bool {
+	return types.HasPupilVariable(opt, "entrance_pupil_axial_position") ||
+		types.HasPupilVariable(opt, "entrance_pupil_diameter")
 }

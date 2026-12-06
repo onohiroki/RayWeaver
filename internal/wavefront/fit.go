@@ -15,9 +15,9 @@ import (
 // (paraxial / fixed-aperture) and the paraboloid is referenced to the per-field
 // best focus.
 type FieldOptions struct {
-	// EPDOverride is the virtual entrance-pupil diameter (mm) the frozen grid
+	// EPDOverride is the entrance-pupil diameter (mm) the frozen grid
 	// uses for its aperture radius. 0 derives it from the surfaces, which for a
-	// virtual-pupil system is the paraxial/fixed-aperture radius — several times
+	// entrance-pupil system is the paraxial/fixed-aperture radius — several times
 	// the prescribed pupil, so the grid samples a sparse annulus instead of the
 	// real pupil (and any declared field vignetting is applied at the wrong
 	// scale). The optimizer passes its applied pupil diameter.
@@ -42,7 +42,7 @@ type FieldOptions struct {
 // cfg.pupilZ). When nil the chief dynamic pupil is settled as usual.
 func FitFieldParaboloid(system types.System, gc *glass.Catalog, fd types.FieldDef,
 	refSurface, numRays int, wavelength float64, apertureMargin float64, frozenPupilZ *float64,
-	pupilModel *types.PupilModelConfig, rayDefinition string, opts FieldOptions) (Paraboloid, error) {
+	pupilModel *types.ResolvedPupil, rayDefinition string, opts FieldOptions) (Paraboloid, error) {
 	an, err := analyzeField(system, gc, fd, refSurface, numRays, wavelength, apertureMargin, frozenPupilZ, pupilModel, rayDefinition, opts)
 	if err != nil {
 		return Paraboloid{}, err
@@ -60,7 +60,7 @@ func FitFieldParaboloid(system types.System, gc *glass.Catalog, fd types.FieldDe
 // shared machinery behind FitFieldParaboloid and FitFieldSphereRMS.
 func analyzeField(system types.System, gc *glass.Catalog, fd types.FieldDef,
 	refSurface, numRays int, wavelength float64, apertureMargin float64, frozenPupilZ *float64,
-	pupilModel *types.PupilModelConfig, rayDefinition string, opts FieldOptions) (fieldAnalysis, error) {
+	pupilModel *types.ResolvedPupil, rayDefinition string, opts FieldOptions) (fieldAnalysis, error) {
 	if refSurface <= 0 {
 		refSurface = psf.DefaultReferenceSurface(system.Surfaces)
 	}
@@ -122,7 +122,7 @@ type Entry struct {
 // the given pupil Z (frozen pupil); when nil the dynamic pupil is settled.
 func AnalyzeField(system types.System, gc *glass.Catalog, fd types.FieldDef,
 	refSurface, numRays int, wavelength float64, apertureMargin float64,
-	frozenPupilZ *float64, pupilModel *types.PupilModelConfig, rayDefinition string, opts FieldOptions) (Entry, error) {
+	frozenPupilZ *float64, pupilModel *types.ResolvedPupil, rayDefinition string, opts FieldOptions) (Entry, error) {
 	an, err := analyzeField(system, gc, fd, refSurface, numRays, wavelength, apertureMargin, frozenPupilZ, pupilModel, rayDefinition, opts)
 	if err != nil {
 		return Entry{Failed: true}, err

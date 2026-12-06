@@ -14,13 +14,13 @@ import (
 
 func tripletSurfaces() []types.Surface {
 	return []types.Surface{
-		{ID: 1, Type: types.Sphere, Curvature: 1 / 10.2871491742, Thickness: 1.524, Material: types.Material{Key: "SK18"}, Diameter: 20.0, AutoAperture: true},
-		{ID: 2, Type: types.Sphere, Curvature: 1 / -239.3967954752, Thickness: 2.3368, Material: types.Material{}, Diameter: 20.0, AutoAperture: true},
-		{ID: 3, Type: types.Sphere, Curvature: 1 / -12.8269871730, Thickness: 0.508, Material: types.Material{Key: "SF12"}, Diameter: 20.0, AutoAperture: true},
-		{ID: 4, Type: types.Sphere, Curvature: 1 / 10.5917184406, Thickness: 1.4986, Material: types.Material{}, Diameter: 20.0, AutoAperture: true},
+		{ID: 1, Type: types.Sphere, Curvature: 1 / 10.2871491742, Thickness: 1.524, Material: types.Material{Key: "SK18"}, ComputedDiameter: 20.0},
+		{ID: 2, Type: types.Sphere, Curvature: 1 / -239.3967954752, Thickness: 2.3368, Material: types.Material{}, ComputedDiameter: 20.0},
+		{ID: 3, Type: types.Sphere, Curvature: 1 / -12.8269871730, Thickness: 0.508, Material: types.Material{Key: "SF12"}, ComputedDiameter: 20.0},
+		{ID: 4, Type: types.Sphere, Curvature: 1 / 10.5917184406, Thickness: 1.4986, Material: types.Material{}, ComputedDiameter: 20.0},
 		{ID: 5, Type: types.Sphere, Curvature: 0.0, Thickness: 1.016, Material: types.Material{}, Diameter: 3.78},
-		{ID: 6, Type: types.Sphere, Curvature: 1 / 61.8456294200, Thickness: 1.524, Material: types.Material{Key: "SK18"}, Diameter: 20.0, AutoAperture: true},
-		{ID: 7, Type: types.Sphere, Curvature: 1 / -10.0074859032, Thickness: 21.36695183553, Material: types.Material{}, Diameter: 20.0, AutoAperture: true},
+		{ID: 6, Type: types.Sphere, Curvature: 1 / 61.8456294200, Thickness: 1.524, Material: types.Material{Key: "SK18"}, ComputedDiameter: 20.0},
+		{ID: 7, Type: types.Sphere, Curvature: 1 / -10.0074859032, Thickness: 21.36695183553, Material: types.Material{}, ComputedDiameter: 20.0},
 		{ID: 8, Type: types.Sphere, Curvature: 0.0, Thickness: 0.0, Material: types.Material{}, Diameter: 44.0},
 	}
 }
@@ -43,7 +43,7 @@ func tripletOptions(minGlassPath float64) Options {
 		GridType:     types.GridHex,
 		Wavelength:   0.00058756,
 		MinGlassPath: minGlassPath,
-		MarginMM:     0.2,
+		ClearanceMM:  0.2,
 		Iterations:   3,
 	}
 }
@@ -57,22 +57,26 @@ func surfaceByID(s []types.Surface, id int) *types.Surface {
 	return nil
 }
 
-// TestVignetteSizesAutoApertureOnly verifies the core sizing rules: only
-// auto_aperture: true surfaces are resized, the fixed aperture (surface 5) and
-// the reference surface (8) keep their diameters, and the on-axis field has no
-// vignetting while the wide field is vignetted.
-func TestVignetteSizesAutoApertureOnly(t *testing.T) {
+// TestVignetteFitsSurfacesOnly verifies the core sizing rules: only
+// surfaces without a fixed diameter are fitted (the computed value moves), the
+// fixed aperture (surface 5) and the reference surface (8) keep their
+// diameters, and the on-axis field has no vignetting while the wide field is
+// vignetted.
+func TestVignetteFitsSurfacesOnly(t *testing.T) {
 	res := Run(tripletSurfaces(), tripletOptions(0.5), tripletGC())
 
 	for _, id := range []int{1, 2, 3, 4, 6, 7} {
 		s := surfaceByID(res.Surfaces, id)
-		if s == nil || s.Diameter <= 0 || s.Diameter >= 19.0 {
-			t.Errorf("auto_aperture s%d diameter = %v, want sized in (0,19)", id, func() float64 {
+		if s == nil || s.ComputedDiameter <= 0 || s.ComputedDiameter >= 19.0 {
+			t.Errorf("fit s%d computed diameter = %v, want sized in (0,19)", id, func() float64 {
 				if s == nil {
 					return -1
 				}
-				return s.Diameter
+				return s.ComputedDiameter
 			}())
+		}
+		if s != nil && s.Diameter != 0 {
+			t.Errorf("fit s%d gained a fixed diameter %v", id, s.Diameter)
 		}
 	}
 	if s := surfaceByID(res.Surfaces, 5); s == nil || math.Abs(s.Diameter-3.78) > 1e-6 {
@@ -95,8 +99,8 @@ func TestVignetteSizesAutoApertureOnly(t *testing.T) {
 	if len(res.Fields) != 2 {
 		t.Fatalf("expected 2 field reports, got %d", len(res.Fields))
 	}
-	if res.Fields[0].Vignetting != 1.0 {
-		t.Errorf("field 0 vignetting = %v, want 1.0 (on-axis reference)", res.Fields[0].Vignetting)
+	if res.Fields[0].Vignetting < 0.98 {
+		t.Errorf("field 0 vignetting = %v, want >= 0.98 (on-axis reference; a few edge rays may clip by aberration)", res.Fields[0].Vignetting)
 	}
 	if res.Fields[1].Vignetting <= 0 || res.Fields[1].Vignetting >= 1.0 {
 		t.Errorf("field 23° vignetting = %v, want in (0,1) (vignetted)", res.Fields[1].Vignetting)
@@ -118,7 +122,7 @@ func TestVignetteGlassPathNarrowing(t *testing.T) {
 }
 
 // TestVignetteSizingCoversChiefEnvelope pins the sizing measurement: every
-// auto_aperture diameter the solve settles must cover chief.BeamEnvelope at the
+// computed diameter the solve settles must cover chief.BeamEnvelope at the
 // settled state — the same surface-local, prefixed-prefix measurement
 // `chief --clear-aperture` and the optimizer's final sizing use. The local
 // measurement this replaced took the global max(|X|,|Y|) and dropped a ray at
@@ -145,23 +149,23 @@ func TestVignetteSizingCoversChiefEnvelope(t *testing.T) {
 	env := chief.BeamEnvelope(results, ray.NewEngine(gc, nil), work, dls.BuildPath(work), opts.Wavelength, pol)
 
 	for i := range work {
-		if !work[i].AutoAperture {
+		if work[i].Diameter > 0 {
 			continue
 		}
 		e := env[work[i].ID]
 		if e <= 0 {
 			continue
 		}
-		want := 2*e + 2*opts.MarginMM
-		if work[i].Diameter < want-1e-6 {
-			t.Errorf("surface %d diameter = %.6f, want >= %.6f (chief beam envelope %.6f + margin)",
-				work[i].ID, work[i].Diameter, want, e)
+		want := 2*e + 2*opts.ClearanceMM
+		if work[i].ComputedDiameter < want-1e-6 {
+			t.Errorf("surface %d computed diameter = %.6f, want >= %.6f (chief beam envelope %.6f + clearance)",
+				work[i].ID, work[i].ComputedDiameter, want, e)
 		}
 	}
 }
 
 // TestVignetteRespectsMaxDiameter pins the mechanical bound in the vignette
-// sizing: max_diameter caps the auto_aperture diameter instead of growing it to
+// sizing: max_diameter caps the fitted diameter instead of growing it to
 // the beam (the beam beyond it is the deliberate vignetting case).
 func TestVignetteRespectsMaxDiameter(t *testing.T) {
 	surfs := tripletSurfaces()
@@ -172,21 +176,21 @@ func TestVignetteRespectsMaxDiameter(t *testing.T) {
 	}
 	res := Run(surfs, tripletOptions(0.5), tripletGC())
 	s6 := surfaceByID(res.Surfaces, 6)
-	if s6 == nil || math.Abs(s6.Diameter-1.0) > 1e-9 {
-		t.Errorf("capped surface 6 diameter = %v, want max_diameter 1", func() float64 {
+	if s6 == nil || math.Abs(s6.ComputedDiameter-1.0) > 1e-9 {
+		t.Errorf("capped surface 6 computed diameter = %v, want max_diameter 1", func() float64 {
 			if s6 == nil {
 				return -1
 			}
-			return s6.Diameter
+			return s6.ComputedDiameter
 		}())
 	}
-	if s1 := surfaceByID(res.Surfaces, 1); s1 == nil || s1.Diameter <= 1.0 {
-		t.Errorf("surface 1 diameter = %v, want uncapped (the cap is per surface)", s1)
+	if s1 := surfaceByID(res.Surfaces, 1); s1 == nil || s1.ComputedDiameter <= 1.0 {
+		t.Errorf("surface 1 computed diameter = %v, want uncapped (the cap is per surface)", s1)
 	}
 }
 
 // TestVignetteConverges verifies that a second run from the settled state does
-// not move the auto_aperture diameters much (near a fixed point; the small
+// not move the fitted diameters much (near a fixed point; the small
 // residual comes from the chief grid's pupil re-centring depending on the
 // current diameters).
 func TestVignetteConverges(t *testing.T) {
@@ -199,8 +203,8 @@ func TestVignetteConverges(t *testing.T) {
 		if s1 == nil || s2 == nil {
 			continue
 		}
-		if math.Abs(s1.Diameter-s2.Diameter) > 2.0 {
-			t.Errorf("s%d diameter moved between runs: %v -> %v (not converged)", id, s1.Diameter, s2.Diameter)
+		if math.Abs(s1.ComputedDiameter-s2.ComputedDiameter) > 2.0 {
+			t.Errorf("s%d computed diameter moved between runs: %v -> %v (not converged)", id, s1.ComputedDiameter, s2.ComputedDiameter)
 		}
 	}
 }
@@ -230,8 +234,8 @@ func TestPrecomputeSmoke(t *testing.T) {
 		t.Fatal("no surfaces returned")
 	}
 	// The caller's slice must not be mutated (Run works on a copy).
-	if s[0].Diameter != 20.0 {
-		t.Errorf("input surfaces mutated: s1 diameter = %v, want 20", s[0].Diameter)
+	if s[0].ComputedDiameter != 20.0 {
+		t.Errorf("input surfaces mutated: s1 computed diameter = %v, want 20", s[0].ComputedDiameter)
 	}
 }
 

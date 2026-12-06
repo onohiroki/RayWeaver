@@ -366,7 +366,7 @@ func meritTermKey(t types.MeritTerm) string {
 
 // singleEscapeConfig builds the optimizer configuration for the single-config
 // escape path. It is a function rather than an inline literal so tests can
-// construct the exact config the run uses: PupilModel in particular must be
+// construct the exact config the run uses: Pupil in particular must be
 // forwarded (pupilModelForConfig) or FinalPupilModels returns an empty map and
 // the feasibility validation silently falls back to the static input pupil,
 // rejecting nearly every minimum as insufficient_field_throughput.
@@ -377,21 +377,17 @@ func singleEscapeConfig(input types.Input, surfaces []types.Surface, variables [
 		constraints = input.Configs[0].Constraints
 	}
 
-	apertureMargin := input.Optimization.ApertureMargin
-	if apertureMargin <= 0 {
-		apertureMargin = 1.0
+	gridMargin := input.Optimization.GridMargin
+	if gridMargin <= 0 {
+		gridMargin = 1.0
 	}
-	if apertureMargin < 1.0 {
-		apertureMargin = 1.0
-	}
-	apertureMarginMM := input.Optimization.ApertureMarginMM
-	if apertureMarginMM <= 0 {
-		apertureMarginMM = types.DefaultApertureMarginMM
+	if gridMargin < 1.0 {
+		gridMargin = 1.0
 	}
 
 	stopSurface := 0
 	if input.Chief != nil {
-		stopSurface = input.Chief.StopSurface
+		stopSurface = preparedStopSurface(&input)
 	}
 
 	workers := input.Optimization.JacobianWorkers
@@ -414,14 +410,14 @@ func singleEscapeConfig(input types.Input, surfaces []types.Surface, variables [
 		StopSurface:             stopSurface,
 		RefSurface:              chiefRefSurface(input),
 		PupilZ:                  computePupilZ(input, surfaces, gc),
-		PupilModel:              pupilModelForConfig(input),
+		Pupil:                   ensurePreparedPupil(&input, &input.Configs[0], gc),
+		Aperture:                input.Configs[0].EffectiveAperture(input.Chief),
 		RayDefinition:           chiefRayDefinition(input),
 		MaxIter:                 input.Optimization.MaxIter,
 		Tol:                     input.Optimization.Tol,
 		Epsilon:                 input.Optimization.Epsilon,
 		NumRays:                 input.Optimization.NumRays,
-		ApertureMargin:          apertureMargin,
-		ApertureMarginMM:        apertureMarginMM,
+		GridMargin:              gridMargin,
 		MuConMax:                input.Optimization.MuConMax,
 		Workers:                 workers,
 		CentralDiff:             input.Optimization.CentralDiff,
@@ -477,8 +473,8 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 		validationNumRays = settings.config.ValidationNumRays
 	}
 	wl := effectiveReferenceWavelength(input.Chief)
-	pupilModel := input.Chief.PupilModel
-	stopSurface := input.Chief.StopSurface
+	pupilModel := ensurePreparedPupil(&input, &input.Configs[0], gc)
+	stopSurface := preparedStopSurface(&input)
 	rayDefinition := chiefRayDefinition(input)
 	throughputThreshold := 0.3
 	if settings.config.MinThroughputRatio > 0 {
@@ -488,7 +484,7 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 	return func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason) {
 		// The feasibility grid must trace the prescription EvaluateMerit
 		// traced: variables plus the power/back-focus hard solves, with the
-		// sized auto apertures (see validationSurfaces).
+		// declared clear apertures (see validationSurfaces).
 		gcForTrace := gc
 		surf := validationSurfaces(inner, x, configID, func() []types.Surface {
 			s, view := fallback(x)
@@ -507,7 +503,7 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 		// decide when it can report them (see checkThroughput).
 		if st, reason := checkThroughput(inner, x, validationNumRays, throughputThreshold, func() (escape.MinStatus, escape.InvalidReason) {
 			// Fallback for a model without the hook: trace pupil grids for each
-			// field and count valid rays. The virtual entrance pupil must use the
+			// field and count valid rays. The entrance pupil must use the
 			// optimised axial_position/diameter (not the static input model),
 			// otherwise the grid is centred on the initial pupil and most rays
 			// miss the aperture.
@@ -669,7 +665,6 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		// apertures first: the sized diameters are the beam the solve has to
 		// focus (the same order materializeSingleInput uses), so
 		// `escape extract` agrees with the --save file for the same index.
-		applyApertures(surf, finalAperturesAt(factory, p.X)["config1"])
 		applySavedBackFocusSolve(input, outCfg, surf, gc, pupilModelForX(&input, variables, p.X))
 		m := types.GlobalMinimum{
 			Index:     position,
@@ -694,7 +689,6 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		surf, newGlasses := applyEscapeX(surfaces, variables, p.X, gc)
 		view := catalogView(gc, newGlasses)
 		powers := paraxial.ElementPowers(surf, paraxial.DLine, view)
-		applyApertures(surf, finalAperturesAt(factory, p.X)["config1"])
 		applySavedBackFocusSolve(input, outCfg, surf, gc, pupilModelForX(&input, variables, p.X))
 		return types.GlobalMinimum{
 			Index:         position,
@@ -714,7 +708,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	var saver *escapeFileSaver
 	if saveBase != "" {
 		saver = newEscapeFileSaver(saveBase, func(p escape.Point) types.Input {
-			return materializeSingleInput(input, surfaces, variables, p.X, gc, finalAperturesAt(factory, p.X)["config1"])
+			return materializeSingleInput(input, surfaces, variables, p.X, gc)
 		}, gc, progress, keepInfeasible)
 		onRecord = saver.record
 	}
@@ -732,9 +726,9 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	// or evaluation failure by tracing the pupil grid for every field and
 	// checking that the fraction of valid rays exceeds the threshold (default
 	// 0.3, matching the field_alive merit term default, overridable via
-	// optimization.escape.min_throughput_ratio). The virtual entrance pupil
+	// optimization.escape.min_throughput_ratio). The entrance pupil
 	// model (if configured) is forwarded to the chief ray tracer with the
-	// optimised pupil_model_* values applied (effectivePupilModel), so the
+	// optimised entrance_pupil_* values applied (effectivePupilModel), so the
 	// validation grid matches the one the DLS merit traced.
 	var validateFn func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason)
 	if input.Chief != nil && len(input.Chief.Fields) > 0 {
@@ -760,7 +754,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		onRecord:        onRecord,
 		saver:           saver,
 		keepInfeasible:  keepInfeasible,
-		streamChief:     hasPupilModelVariables(variables),
+		streamChief:     hasEntrancePupilVariables(variables),
 		buildMinimum:    buildMinimum,
 		buildInfeasible: buildInfeasible,
 		explorationGPU:  currentExploreGPU,
@@ -782,7 +776,6 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 			// minimum file and what the merit evaluated. Apertures go first so the
 			// back-focus solve focuses the sized beam that is shipped.
 			if len(res.Minima) > 0 {
-				applyApertures(input.Configs[0].Surfaces, finalAperturesAt(factory, res.Minima[res.BestIdx].X)["config1"])
 				applySavedBackFocusSolve(*input, outCfg, input.Configs[0].Surfaces, gc,
 					pupilModelForX(input, variables, res.Minima[res.BestIdx].X))
 			}
@@ -807,8 +800,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 	epsilon := tuning.epsilon
 	mu := tuning.mu
 	numRays := tuning.numRays
-	apertureMargin := tuning.apertureMargin
-	apertureMarginMM := tuning.apertureMarginMM
+	gridMargin := tuning.gridMargin
 	muConMax := input.Optimization.MuConMax
 
 	jacobianWorkers := input.Optimization.JacobianWorkers
@@ -822,8 +814,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 	factory := func() dls.Model {
 		configsCopy := make([]optimize.ConfigInput, len(configs))
 		copy(configsCopy, configs)
-		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, apertureMargin, numRays, muConMax, jacobianWorkers, dlsLogger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
-		opt.SetApertureMarginMM(apertureMarginMM)
+		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, gridMargin, numRays, muConMax, jacobianWorkers, dlsLogger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
 		applyDegenerate(opt, input.Optimization.Degenerate)
 		if input.Optimization.BackFocusSolve != nil && input.Optimization.BackFocusSolve.Enabled {
 			opt.SetBackFocusSolve(input.Optimization.BackFocusSolve)
@@ -857,7 +848,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 	var saver *escapeFileSaver
 	if saveBase != "" {
 		saver = newEscapeFileSaver(saveBase, func(p escape.Point) types.Input {
-			return materializeMultiInput(input, input.Optimization, p.X, gc, finalAperturesAt(factory, p.X))
+			return materializeMultiInput(input, input.Optimization, p.X, gc)
 		}, gc, progress, keepInfeasible)
 		onRecord = saver.record
 	}
@@ -875,11 +866,10 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 	// projectMulti materialises one point's per-config surfaces for an
 	// global_result entry: element powers from the variable-only projection
 	// (the run-time fingerprint), then the prescription the optimizer
-	// evaluated — back-focus hard solve + sized auto apertures — so
+	// evaluated — back-focus hard solve + declared clear apertures — so
 	// `escape extract` agrees with the --save file for the same index.
 	projectMulti := func(p escape.Point) ([]types.Config, []types.ConfigFeatures) {
 		configSurfaces := applyEscapeMulti(template, input.Optimization, p.X)
-		apertures := finalAperturesAt(factory, p.X)
 		var cfgs []types.Config
 		var features []types.ConfigFeatures
 		for ci := range template {
@@ -888,7 +878,6 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 				c.Surfaces = s
 				powers := paraxial.ElementPowers(s, paraxial.DLine, gc)
 				applySavedBackFocusSolve(input, &c, s, gc, pupilModelForXMulti(&input, input.Optimization, p.X))
-				applyApertures(s, apertures[template[ci].ID])
 				cfgs = append(cfgs, c)
 				features = append(features, types.ConfigFeatures{
 					ID:            template[ci].ID,
@@ -982,7 +971,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 		onRecord:        onRecord,
 		saver:           saver,
 		keepInfeasible:  keepInfeasible,
-		streamChief:     hasPupilModelVariablesMulti(input.Optimization),
+		streamChief:     hasEntrancePupilVariablesMulti(input.Optimization),
 		buildMinimum:    buildMinimum,
 		buildInfeasible: buildInfeasible,
 		applyBest: func(input *types.Input, res escape.Result) {
@@ -990,7 +979,6 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 			if len(res.Minima) > 0 {
 				best := res.Minima[res.BestIdx]
 				bestSurfaces := applyEscapeMulti(template, input.Optimization, best.X)
-				apertures := finalAperturesAt(factory, best.X)
 				for i := range input.Configs {
 					if s, ok := bestSurfaces[input.Configs[i].ID]; ok {
 						// Same order as the save-file materialiser: size the
@@ -998,7 +986,6 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 						// it focuses the sized beam that is shipped. The solve
 						// uses the best minimum's own pupil, matching the
 						// applyPupilVariablesMulti write-back below.
-						applyApertures(s, apertures[input.Configs[i].ID])
 						applySavedBackFocusSolve(*input, &input.Configs[i], s, gc,
 							pupilModelForXMulti(input, input.Optimization, best.X))
 						input.Configs[i].Surfaces = s
@@ -1091,22 +1078,22 @@ func checkThroughput(inner any, x []float64, validationNumRays int, threshold fl
 	return escape.MinStatusFeasibleLocalMinimum, escape.ReasonNone
 }
 
-// effectivePupilModel returns the virtual entrance pupil model that the
+// effectivePupilModel returns the entrance pupil model that the
 // optimizer applied to the point x: a copy of fallback carrying the optimised
-// pupil_model_* variable values (axial_position, diameter). The escape
+// entrance_pupil_* variable values (axial_position, diameter). The escape
 // feasibility grid must use this rather than the static input model — when the
-// virtual pupil is itself an optimisation variable, tracing the grid at the
+// entrance pupil is itself an optimisation variable, tracing the grid at the
 // initial pupil makes most rays miss the aperture and spuriously rejects every
 // minimum as insufficient_field_throughput. configID is the optimizer's config
 // key ("config1" in the single-config path, the config ID in the multi path).
 // It falls back to the static model when the optimizer does not expose the
-// applied pupils or the config has no virtual pupil.
-func effectivePupilModel(inner any, x []float64, configID string, fallback *types.PupilModelConfig) *types.PupilModelConfig {
+// applied pupils or the config has no entrance pupil.
+func effectivePupilModel(inner any, x []float64, configID string, fallback *types.ResolvedPupil) *types.ResolvedPupil {
 	if fallback == nil || inner == nil {
 		return fallback
 	}
 	pm, ok := inner.(interface {
-		FinalPupilModels([]float64) map[string]types.PupilModelConfig
+		FinalPupilModels([]float64) map[string]types.ResolvedPupil
 	})
 	if !ok {
 		return fallback
@@ -1120,20 +1107,15 @@ func effectivePupilModel(inner any, x []float64, configID string, fallback *type
 
 // validationSurfaces builds the lens prescription the escape feasibility check
 // must trace for the point x. When the worker's optimizer exposes the
-// final-state hooks it mirrors exactly what EvaluateMerit evaluated:
+// final-state hook it mirrors exactly what EvaluateMerit evaluated:
 // FinalConfigs applies the variables plus the power/back-focus hard solves
-// (and materialises the optimised nd/vd model glasses), and FinalApertures
-// replaces the stored auto_aperture diameters with the sized ones —
-// EvaluateMerit runs restoreDiameters+sizeAutoApertures before every grid
-// trace, so tracing the raw input diameters would clip the beam at the first
-// undersized aperture (and omitting the hard solves would trace the image
-// plane somewhere the merit never looked), spuriously rejecting minima as
-// insufficient_field_throughput. fallback builds the variable-only projection
-// used when the model does not expose these hooks (stub models in tests).
+// (and materialises the optimised nd/vd model glasses). The solver never
+// writes a clear aperture, so the declared diameters are the ones the merit
+// saw. fallback builds the variable-only projection used when the model does
+// not expose the hook (stub models in tests).
 func validationSurfaces(inner any, x []float64, configID string, fallback func() []types.Surface) []types.Surface {
 	type finalState interface {
 		FinalConfigs([]float64) (map[string][]types.Surface, []types.Glass)
-		FinalApertures([]float64) map[string]map[int]float64
 	}
 	fs, ok := inner.(finalState)
 	if !ok {
@@ -1144,41 +1126,17 @@ func validationSurfaces(inner any, x []float64, configID string, fallback func()
 	if !ok {
 		return fallback()
 	}
-	// FinalConfigs hands back a fresh copy per call, so overlaying the sized
-	// diameters in place is safe; copy anyway to stay independent of that.
+	// The feasibility grid must match the solver: a fit surface's computed
+	// aperture is a report, not a clip (only max_diameter binds). Copy first so
+	// a model that hands back an internal slice is never mutated.
 	out := make([]types.Surface, len(surf))
 	copy(out, surf)
-	applyApertures(out, fs.FinalApertures(x)[configID])
+	for i := range out {
+		if out[i].Diameter <= 0 {
+			out[i].ComputedDiameter = 0
+		}
+	}
 	return out
-}
-
-// finalAperturesAt asks a freshly built optimizer for the sized auto_aperture
-// diameters at x (keyed by config ID), so a saved minimum and the output
-// document carry the apertures the optimizer evaluated. The raw stored
-// diameters are stale placeholders that would clip the beam for anything
-// reading the file afterwards. Returns nil when the model does not expose
-// the hook.
-func finalAperturesAt(factory func() dls.Model, x []float64) map[string]map[int]float64 {
-	fs, ok := factory().(interface {
-		FinalApertures([]float64) map[string]map[int]float64
-	})
-	if !ok {
-		return nil
-	}
-	return fs.FinalApertures(x)
-}
-
-// applyApertures writes sized diameters (keyed by surface ID) into the
-// auto_aperture surfaces of a materialised prescription.
-func applyApertures(surfaces []types.Surface, apertures map[int]float64) {
-	for i := range surfaces {
-		if !surfaces[i].AutoAperture {
-			continue
-		}
-		if d, ok := apertures[surfaces[i].ID]; ok && d > 0 {
-			surfaces[i].Diameter = d
-		}
-	}
 }
 
 // applyEscapeX applies a flat variable vector to a copy of the surfaces,
@@ -1236,6 +1194,7 @@ func applyEscapeX(surfaces []types.Surface, variables []optimize.Variable, x []f
 		}
 	}
 
+	capComputedApertures(result)
 	surface.Precompute(result)
 
 	return result, nil
@@ -1370,6 +1329,7 @@ func applyEscapeMulti(configs []types.Config, opt *types.OptimizationConfig, x [
 
 	for _, cfg := range configs {
 		if s, ok := result[cfg.ID]; ok {
+			capComputedApertures(s)
 			surface.Precompute(s)
 		}
 	}

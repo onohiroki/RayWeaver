@@ -168,7 +168,8 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 	// flags (SkipApertureCheck etc.) still bypass the checks entirely.
 	skipAperture := ray.SkipApertureCheck
 	skipGlassPath := ray.SkipGlassPathCheck
-	skipAutoAperture := ray.SkipAutoApertureCheck
+	skipComputed := ray.SkipComputedApertureCheck
+	ignoreOpenCaps := ray.IgnoreOpenApertureCaps
 
 	// ranks maps every path entry to its surface's position in the list. The
 	// interaction (refraction vs path-encoded reflection) is decided by the
@@ -274,13 +275,17 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 
 		// Only the explicit skip flags relax this test. skipGlassPath gates the
 		// min_glass_path test below (dls.TraceFieldGrid raises it for the
-		// on-axis field, which has no off-axis edge to protect); letting it
-		// exempt auto_aperture surfaces here too silently disabled the clear
-		// aperture check on axis, so a merit grid could not see an
-		// auto_aperture surface clipping the on-axis bundle.
-		if currentSurf.Diameter > 0 && !skipAperture && !(skipAutoAperture && currentSurf.AutoAperture) {
-			h := math.Sqrt(hitPoint.X*hitPoint.X + hitPoint.Y*hitPoint.Y)
-			if h > currentSurf.Diameter/2 {
+		// on-axis field, which has no off-axis edge to protect); it must not
+		// exempt a clear aperture here too, or a merit grid could not see an
+		// aperture clipping the on-axis bundle.
+		//
+		// A fixed diameter clips every trace. A surface without one is
+		// fit-managed: the solver (skipComputed) clips at max_diameter only,
+		// the fit measurement (ignoreOpenCaps) opens it entirely, and the
+		// report clips at computed_diameter / max_diameter.
+		if !skipAperture {
+			clip := currentSurf.ClipDiameter(skipComputed, ignoreOpenCaps)
+			if clip > 0 && math.Sqrt(hitPoint.X*hitPoint.X+hitPoint.Y*hitPoint.Y) > clip/2 {
 				if ray.Lenient {
 					sr := types.SurfaceResult{
 						SurfaceID:   currentID,
@@ -376,8 +381,10 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		if currentSurf.Type == types.PhaseFresnel && interaction == types.Transmit {
 			rLocal := math.Sqrt(hitPoint.X*hitPoint.X + hitPoint.Y*hitPoint.Y)
 			normR := currentSurf.NormRadius
-			if normR <= 0 && currentSurf.Diameter > 0 {
-				normR = currentSurf.Diameter / 2
+			if normR <= 0 {
+				if d := currentSurf.ReportDiameter(); d > 0 {
+					normR = d / 2
+				}
 			}
 			if normR <= 0 {
 				normR = 1

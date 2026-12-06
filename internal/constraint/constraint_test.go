@@ -167,7 +167,7 @@ func TestEdgeThicknessBackSurface(t *testing.T) {
 	}
 
 	// A prescribed entrance pupil wider than the physical rim floors the
-	// measurement height, so shrinking an auto_aperture below the beam can no
+	// measurement height, so shrinking a fixed diameter below the beam can no
 	// longer shrink the sagitta the band is tested against.
 	epd := 24.0
 	floored := 5.0 + sag(-0.01, epd/2) - sag(0.01, epd/2)

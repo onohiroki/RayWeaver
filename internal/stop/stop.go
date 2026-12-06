@@ -1,17 +1,18 @@
-// Package stop materializes the virtual entrance pupil as a real plane stop.
+// Package stop materializes the entrance pupil as a real plane stop.
 //
-// The virtual pupil model (chief.pupil_model, mode virtual_entrance_pupil) is an
-// *entrance-pupil* specification: a plane at axial_position (measured from the
-// first surface vertex, along the unfolded axis) and a diameter. A physical
-// stop is the entrance pupil's object, not the entrance pupil itself: the
-// surfaces in front of the stop image it into object space, so a stop placed at
-// the pupil plane with the pupil diameter changes the delivered beam.
+// A declared entrance pupil (chief.pupil, mode entrance_pupil_position, or the
+// derived pupil of a document that declares none) is an *entrance-pupil*
+// specification: a plane at axial_position (measured from the first surface
+// vertex, along the unfolded axis) and a diameter. A physical stop is the
+// entrance pupil's object, not the entrance pupil itself: the surfaces in front
+// of the stop image it into object space, so a stop placed at the pupil plane
+// with the pupil diameter changes the delivered beam.
 //
 // Materialize therefore solves for a plane inside an air gap whose paraxial
 // image is the requested entrance pupil (position and diameter), and inserts a
-// zero-power plane there. The resulting system's first-order pupil is the
-// virtual model's pupil, so the beam, the f-number and the per-field vignetting
-// definitions are unchanged.
+// zero-power plane there. The resulting system's first-order pupil is the declared
+// pupil, so the beam, the F-number and the per-field vignetting definitions are
+// unchanged.
 package stop
 
 import (
@@ -65,10 +66,13 @@ type Request struct {
 	// Reference is the config whose stop position is solved; the other configs
 	// follow it with the same anchor rule.
 	Reference int
-	// EPZ and EPD are the virtual entrance pupil's position (mm, unfolded frame)
-	// and diameter (mm).
+	// EPZ and EPD are the entrance pupil's position (mm, unfolded frame) and
+	// diameter (mm), taken from the reference config.
 	EPZ float64
 	EPD float64
+	// EPDs optionally gives one entrance-pupil diameter per config (nil = the
+	// reference EPD everywhere, i.e. the same physical aperture).
+	EPDs []float64
 	// Anchor is Rear (default) or Front.
 	Anchor Anchor
 	// ID is the surface ID to insert; 0 selects one above the largest ID.
@@ -112,7 +116,12 @@ type Report struct {
 // returned lists are new slices; the request's surfaces are not modified.
 func Materialize(req Request) ([][]types.Surface, Report, error) {
 	if req.EPD <= 0 {
-		return nil, Report{}, fmt.Errorf("virtual entrance-pupil diameter must be positive (got %g mm)", req.EPD)
+		return nil, Report{}, fmt.Errorf("entrance-pupil diameter must be positive (got %g mm)", req.EPD)
+	}
+	for ci, epd := range req.EPDs {
+		if epd <= 0 {
+			return nil, Report{}, fmt.Errorf("config %s: entrance-pupil diameter must be positive (got %g mm)", req.configLabel(ci), epd)
+		}
 	}
 	if len(req.Surfaces) == 0 {
 		return nil, Report{}, fmt.Errorf("no configs to process")
@@ -155,17 +164,17 @@ func Materialize(req Request) ([][]types.Surface, Report, error) {
 	if req.EPZ <= 0 {
 		if anchor == Front {
 			return nil, Report{}, fmt.Errorf(
-				"anchor %q needs a surface in front of the stop, but the virtual entrance pupil at Z=%g mm is at or before the first surface, so the stop would be the first surface; use --anchor %s",
+				"anchor %q needs a surface in front of the stop, but the entrance pupil at Z=%g mm is at or before the first surface, so the stop would be the first surface; use --anchor %s",
 				Front, req.EPZ, Rear)
 		}
 		distance := -req.EPZ
 		rep.FrameShiftMM = distance
 		out := make([][]types.Surface, len(req.Surfaces))
 		for ci := range req.Surfaces {
-			out[ci] = insertFront(req.Surfaces[ci], id, distance, req.EPD)
+			out[ci] = insertFront(req.Surfaces[ci], id, distance, req.epdFor(ci))
 		}
 		for ci := range out {
-			cr, err := measure(out[ci], req.configLabel(ci), ci == req.Reference, id, 0, req.EPD, req.Wavelength, req.Glass)
+			cr, err := measure(out[ci], req.configLabel(ci), ci == req.Reference, id, 0, req.epdFor(ci), req.Wavelength, req.Glass)
 			if err != nil {
 				return nil, Report{}, err
 			}
@@ -174,7 +183,7 @@ func Materialize(req Request) ([][]types.Surface, Report, error) {
 			cr.GapFrontMM = 0
 			cr.GapRearMM = distance
 			cr.StopZ = 0
-			cr.StopDiameter = req.EPD
+			cr.StopDiameter = req.epdFor(ci)
 			cr.Magnification = 1
 			rep.Configs = append(rep.Configs, cr)
 		}
@@ -243,9 +252,9 @@ func Materialize(req Request) ([][]types.Surface, Report, error) {
 				"config %s: cannot resolve the front-group magnification at the stop plane Z=%.6f mm",
 				req.configLabel(ci), z)
 		}
-		diameter := req.EPD / m
+		diameter := req.epdFor(ci) / m
 		out[ci] = insertAt(s, cz, pi, z, id, diameter)
-		cr, err := measure(out[ci], req.configLabel(ci), ci == req.Reference, id, req.EPZ, req.EPD, req.Wavelength, req.Glass)
+		cr, err := measure(out[ci], req.configLabel(ci), ci == req.Reference, id, req.EPZ, req.epdFor(ci), req.Wavelength, req.Glass)
 		if err != nil {
 			return nil, Report{}, err
 		}
@@ -263,7 +272,7 @@ func Materialize(req Request) ([][]types.Surface, Report, error) {
 		}
 		if !cr.Reference && math.Abs(cr.EPZErrorMM) > 0.01 {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf(
-				"config %s: the stop's entrance pupil is at Z=%.4f mm, %.4f mm from the virtual model's %.4f mm (one physical stop cannot hold every zoom position's pupil position)",
+				"config %s: the stop's entrance pupil is at Z=%.4f mm, %.4f mm from the declared pupil's %.4f mm (one physical stop cannot hold every zoom position's pupil position)",
 				req.configLabel(ci), cr.EntrancePupilZ, cr.EPZErrorMM, req.EPZ))
 		}
 		rep.Configs = append(rep.Configs, cr)
@@ -299,6 +308,14 @@ func checkIDUnused(all [][]types.Surface, id int) error {
 		}
 	}
 	return nil
+}
+
+// epdFor returns the entrance-pupil diameter of config ci.
+func (req Request) epdFor(ci int) float64 {
+	if ci >= 0 && ci < len(req.EPDs) && req.EPDs[ci] > 0 {
+		return req.EPDs[ci]
+	}
+	return req.EPD
 }
 
 func (req Request) configLabel(ci int) string {
@@ -503,13 +520,12 @@ func insertFront(surfaces []types.Surface, id int, distance, diameter float64) [
 // newStop builds the zero-power air plane that carries the aperture.
 func newStop(id int, thickness, diameter float64) types.Surface {
 	return types.Surface{
-		ID:           id,
-		Type:         types.Sphere,
-		Thickness:    thickness,
-		Material:     types.Material{},
-		Diameter:     diameter,
-		AutoAperture: false,
-		Role:         "stop",
+		ID:        id,
+		Type:      types.Sphere,
+		Thickness: thickness,
+		Material:  types.Material{},
+		Diameter:  diameter,
+		Role:      "stop",
 	}
 }
 

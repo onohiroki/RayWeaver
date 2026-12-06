@@ -16,7 +16,9 @@ import (
 // top-level chief.fields, so the selected configuration alone decides which
 // field angle the reporting commands analyse.
 const perConfigFieldsInput = `chief:
-  stop_surface: 1
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
 glass_catalog:
   entries:
     - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}

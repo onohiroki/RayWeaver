@@ -54,7 +54,7 @@ func runList(data []byte) {
 	// explicit "default" keyword expands to it in place.
 	defaultListTargets := []string{"surfaces", "glasses", "paraxial", "fields"}
 	// allListTargets is the full target set; the "all" keyword expands to it
-	// and implies --auto-aperture, --all-glasses, and --roles.
+	// and implies --computed-aperture, --all-glasses, and --roles.
 	allListTargets := []string{"surfaces", "glasses", "paraxial", "fields", "wavelengths", "rays", "merit", "optimization", "global", "focus"}
 
 	targets := args.positional
@@ -78,10 +78,10 @@ func runList(data []byte) {
 		targets = expanded
 	}
 
-	// "all" implies --auto-aperture, --all-glasses, and --roles.
+	// "all" implies --computed-aperture, --all-glasses, and --roles.
 	for _, t := range args.positional {
 		if t == "all" {
-			opts.SetBool("auto-aperture", true)
+			opts.SetBool("computed-aperture", true)
 			opts.SetBool("all-glasses", true)
 			opts.SetBool("roles", true)
 			break
@@ -120,7 +120,7 @@ func runList(data []byte) {
 		first = false
 		switch target {
 		case "surfaces":
-			listSurfaces(surfaces, gc, opts.Bool("curvature"), opts.Bool("auto-aperture"), opts.String("format"), input.Configs, configFlag != "")
+			listSurfaces(surfaces, gc, opts.Bool("curvature"), opts.Bool("computed-aperture"), opts.String("format"), input.Configs, configFlag != "")
 		case "glasses":
 			listGlasses(surfaces, input, gc, opts.String("format"), opts.Bool("all-glasses"))
 		case "paraxial":

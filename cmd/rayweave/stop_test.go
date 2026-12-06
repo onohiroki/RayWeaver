@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/types"
@@ -30,14 +31,15 @@ chief:
   fields:
     - {angle: 0, direction: [0, 1]}
     - {angle: 3, direction: [0, 1]}
-  pupil_model:
-    mode: virtual_entrance_pupil
+  pupil:
+    mode: entrance_pupil_position
     axial_position: 6
-    diameter: 10
+  aperture:
+    entrance_pupil_diameter: 10
   num_rays: 64
 optimization:
   variables:
-    - {name: vp_z, target: {type: pupil_model, param: axial_position}, min: 0, max: 20, active: true}
+    - {name: vp_z, target: {type: entrance_pupil, param: axial_position}, min: 0, max: 20, active: true}
     - {name: s1_c, target: {type: surface, id: 1, param: curvature}, min: 0, max: 0.1, active: true}
 `
 
@@ -56,18 +58,18 @@ func TestStopMaterializesInteriorPupil(t *testing.T) {
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("yaml.Unmarshal: %v", err)
 	}
-	if doc.Chief == nil || doc.Chief.StopSurface != 5 {
-		t.Fatalf("chief.stop_surface = %+v, want 5", doc.Chief)
+	if doc.Chief == nil || doc.Chief.Pupil == nil || doc.Chief.Pupil.StopSurface != 5 {
+		t.Fatalf("chief.pupil = %+v, want aperture_stop on 5", doc.Chief)
 	}
-	if doc.Chief.PupilModel != nil {
-		t.Errorf("chief.pupil_model survived: %+v", doc.Chief.PupilModel)
+	if doc.Chief.Pupil.Mode != types.PupilModeApertureStop {
+		t.Errorf("chief.pupil.mode = %q, want aperture_stop", doc.Chief.Pupil.Mode)
 	}
 	surfaces := doc.Configs[0].Surfaces
 	if len(surfaces) != 5 || surfaces[2].ID != 5 {
 		t.Fatalf("surfaces = %+v, want 5 with the stop at index 2", surfaces)
 	}
 	stop := surfaces[2]
-	if stop.Role != "stop" || stop.AutoAperture || !stop.Material.IsAir() || stop.Curvature != 0 {
+	if stop.Role != "stop" || !stop.Material.IsAir() || stop.Curvature != 0 {
 		t.Errorf("inserted stop = %+v, want a plane air stop with role stop", stop)
 	}
 	if math.Abs(surfaces[1].Thickness+stop.Thickness-5) > 1e-9 {
@@ -110,10 +112,11 @@ chief:
   reference_surface: 2
   fields:
     - {height: 1, direction: [0, 1]}
-  pupil_model:
-    mode: virtual_entrance_pupil
+  pupil:
+    mode: entrance_pupil_position
     axial_position: -20
-    diameter: 10
+  aperture:
+    entrance_pupil_diameter: 10
 rays:
   rays:
     - id: r
@@ -150,15 +153,51 @@ rays:
 	}
 }
 
+// TestStopMaterializesDerivedPupil: a document that declares no chief.pupil is
+// prepared from its fixed aperture; stop materialises that derived pupil and
+// keeps the stated brightness.
+func TestStopMaterializesDerivedPupil(t *testing.T) {
+	yamlData := strings.Replace(stopTestSystem, `
+  pupil:
+    mode: entrance_pupil_position
+    axial_position: 6
+  aperture:
+    entrance_pupil_diameter: 10`, `
+  aperture:
+    entrance_pupil_diameter: 10`, 1)
+	// A position variable needs a declared position (types.ValidateInput);
+	// the derived case has none.
+	yamlData = strings.Replace(yamlData,
+		"    - {name: vp_z, target: {type: entrance_pupil, param: axial_position}, min: 0, max: 20, active: true}\n", "", 1)
+	out := runStopWithArgs(t, nil, []byte(yamlData))
+	var doc types.Output
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("yaml.Unmarshal: %v", err)
+	}
+	if doc.Chief == nil || doc.Chief.Pupil == nil || doc.Chief.Pupil.Mode != types.PupilModeApertureStop {
+		t.Fatalf("chief.pupil = %+v, want aperture_stop", doc.Chief)
+	}
+	res := doc.StopInsertResult
+	if res == nil || res.EntrancePupil.Mode != types.PupilModeDerived {
+		t.Fatalf("stop_insert_result = %+v, want a derived entrance pupil", res)
+	}
+	if len(res.Configs) != 1 {
+		t.Fatalf("configs = %+v, want one", res.Configs)
+	}
+	if math.Abs(res.Configs[0].EntrancePupilDiameter-10) > 1e-6 {
+		t.Errorf("delivered EPD = %v, want the stated 10", res.Configs[0].EntrancePupilDiameter)
+	}
+}
+
 // TestStopDryRunLeavesDocumentAlone: the preview reports the plan but keeps the
-// virtual model and the surface list.
+// declared pupil and the surface list.
 func TestStopDryRunLeavesDocumentAlone(t *testing.T) {
 	out := runStopWithArgs(t, []string{"--dry-run"}, []byte(stopTestSystem))
 	var doc types.Output
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("yaml.Unmarshal: %v", err)
 	}
-	if doc.Chief == nil || doc.Chief.PupilModel == nil || doc.Chief.StopSurface != 0 {
+	if doc.Chief == nil || doc.Chief.Pupil == nil || doc.Chief.Pupil.Mode != types.PupilModeEntrancePupilPosition {
 		t.Errorf("dry run changed the pupil definition: %+v", doc.Chief)
 	}
 	if len(doc.Configs[0].Surfaces) != 4 {
@@ -174,13 +213,13 @@ func TestStopDryRunLeavesDocumentAlone(t *testing.T) {
 	}
 }
 
-// TestDropPupilModelVariables checks the removal of pupil-model targets and of
+// TestDropEntrancePupilVariables checks the removal of pupil-model targets and of
 // the links that chain off them, so a later optimize/escape run has no dangling
 // source.
-func TestDropPupilModelVariables(t *testing.T) {
+func TestDropEntrancePupilVariables(t *testing.T) {
 	opt := &types.OptimizationConfig{
 		Variables: []types.OptimizationVariable{
-			{Name: "vp_z", Target: types.VariableTarget{Type: "pupil_model", Param: "axial_position"}},
+			{Name: "vp_z", Target: types.VariableTarget{Type: "entrance_pupil", Param: "axial_position"}},
 			{Name: "s1", Target: types.VariableTarget{Type: "surface", ID: 1, Param: "curvature"}},
 		},
 		VariableLinks: []types.VariableLink{
@@ -189,7 +228,7 @@ func TestDropPupilModelVariables(t *testing.T) {
 			{Name: "link_c", Target: types.VariableTarget{Type: "surface", ID: 4, Param: "curvature"}, Source: "s1"},
 		},
 	}
-	removed := dropPupilModelVariables(opt)
+	removed := dropEntrancePupilVariables(opt)
 	want := map[string]bool{"vp_z": true, "link_a": true, "link_b": true}
 	if len(removed) != 3 {
 		t.Fatalf("removed = %v, want vp_z, link_a, link_b", removed)

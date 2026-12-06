@@ -157,7 +157,7 @@ optimization:
 | Setting | Default | Effect |
 |---|---|---|
 | `optimization.num_rays` | 64 | Entrance-pupil grid rays per grid-based merit evaluation |
-| `optimization.aperture_margin` | 2.0 | Grid-radius multiplier over the aperture (clamped ≥ 1) |
+| `optimization.grid_margin` | 1.0 | Grid-radius multiplier over the aperture (clamped ≥ 1) |
 | `optimization.merit_normalization` | off | Per-kind residual scaling (see [§4.3](#43-weight-normalization)) |
 | `optimization.degenerate` | see [§6](#6-degenerate-penalties) | Bounded penalties for unevaluable terms |
 | `optimization.wavefront_reference` | `best_focus` | `best_focus` or `image_plane`: the OPD reference of the wavefront terms (see [§3.4](#34-wavefront-kinds)) |
@@ -181,10 +181,10 @@ The grid-based and wavefront terms are centred on the config's **per-iteration
 frozen pupil** — settled once per DLS iteration and held for the base point and
 every Jacobian perturbation — so the finite-difference derivative matches the
 merit actually minimized. The plane is the stop's paraxial entrance pupil (the
-same for every field) when the config has an explicit `stop_surface`, the traced
-per-field crossing only for a stop-free system, and the pupil model's
-`axial_position` in `virtual_entrance_pupil` mode; that is the same pupil
-`chief` / `zoom` report for the design. The solve also settles the pupil once at its starting
+same for every field) when the config is an `aperture_stop`, the derived
+entrance pupil prepared for a stop-free system, and `chief.pupil.axial_position`
+in `entrance_pupil_position` mode; that is the same pupil `chief` / `zoom`
+report for the design. The solve also settles the pupil once at its starting
 point before the baseline merit is measured, so the reported "before" merit (and
 the value the first step is accepted against) belongs to the same beam as the
 design. A merit re-evaluated outside a solve — a reported minimum, an escape
@@ -203,7 +203,7 @@ the formula `weight · (value − target)²` (unless noted), and the
 ### 3.1 Spot-size kinds
 
 The spot family shares one pupil grid (`optimization.num_rays`,
-`optimization.aperture_margin`). Plain `spot_rms` uses equal weights; the
+`optimization.grid_margin`). Plain `spot_rms` uses equal weights; the
 off-axis kinds weight each grid ray by its **pupil-cell area × mean transmitted
 intensity** (Fresnel/TMM losses), falling back to area, then to equal weight.
 
@@ -298,7 +298,7 @@ Both reuse the same prescribed-pupil grid trace (no extra tracing), with
 That ellipse is an input mask on the optical merit (spot / wavefront / OPD
 trace the vignetted pupil), not a second definition of vig, so a field that
 declares `compression_x/y: 0.2` reports its physical delivery here (≈0.8 when
-the declared pupil is fully delivered), not 1.0. `optimization.aperture_margin`
+the declared pupil is fully delivered), not 1.0. `optimization.grid_margin`
 does not enter the denominator either: it inflates the merit's launch, but vig
 is measured at the physical pupil.
 
@@ -403,7 +403,7 @@ therefore drives the reported Strehl directly and balances astigmatism against
 high-order residual in a single term.
 
 **Computation and failure handling.** The grid follows `optimization.num_rays`
-and `optimization.aperture_margin` at the frozen pupil. A reference surface set
+and `optimization.grid_margin` at the frozen pupil. A reference surface set
 to the image plane is rejected and falls back to the last optical surface. On a
 failed fit the term retries once with the pupil the wavefront analysis resolves
 itself (the `wavefront` command's grid); if it still fails it returns the
@@ -536,7 +536,7 @@ own stop and chief-ray definition, so they measure what `chief` reports.
 
 `beam_clearance` is the merit-side twin of the constraint of the same name: it
 measures the same kind of beam envelope (the field's prescribed pupil, with the
-auto-aperture check disabled and the fixed apertures, stop and glass path kept
+computed-aperture check disabled and the fixed apertures, stop and glass path kept
 closed) and returns the clearance, clamped at `target`. Unlike the
 constraint, it uses the **relaxed** envelope: a ray that misses a surface is
 extended to that surface's vertex tangent plane, and the eight outermost missed
@@ -550,11 +550,15 @@ alone reaches only the DLS augmented Lagrangian — the escape bump and the PSO
 fitness rank on the **merit**, so a clearance that lives only in constraints
 leaves their landscape flat ([methods/feasibility-continuation.md](methods/feasibility-continuation.md)).
 A surface no traced ray reaches reports a negative clearance (a violation), not
-a vanishing term. On an `auto_aperture: true` surface the term is
-**tautological**: the diameter is defined as the beam plus the margin, so the
-clearance is always ≈ +margin and the term cannot guard clipping. The
-optimizer warns when a document targets one (set `auto_aperture: false` to
-constrain the clearance).
+a vanishing term. On the stop of an `aperture_stop` document the term is
+**tautological**: the stop's clear diameter is re-solved from `chief.aperture`
+every evaluation, so the clearance is defined by the beam. The optimizer warns
+when a document targets it. A fit-managed surface is a valid target when it
+carries a `max_diameter` cap: its `computed_diameter` is ignored during the
+solve, so the measurement sees the cap and can guard clipping. A fit-managed
+surface with neither a fixed diameter nor a cap is unbounded (the solver never
+clips there), so `beam_clearance` reports a large positive clearance rather
+than a false violation.
 
 ### 3.9 Contrast / MTF kinds
 
@@ -878,7 +882,7 @@ reported with a warning rather than freezing the solve.
 | `focal_length` | `\|EFL\|` (unsigned) | – |
 | `system_length` | Sum of every surface thickness | – |
 | `surface_range` | Axial vertex-to-vertex distance from `surface` to `back_surface`: the partial thickness sum over the range | `surface`, `back_surface` |
-| `entrance_pupil_diameter` | Paraxial EPD, or `2×` the smallest fixed aperture radius when there is no stop | – |
+| `entrance_pupil_diameter` | Paraxial EPD of the stop; for a stop-free document without a prepared pupil, the constraint falls back to `2×` the smallest fixed aperture radius (the unified derived-pupil predicate is still a target) | – |
 | `edge_thickness` | Center thickness + back sagitta − front sagitta at `min(diameter)/2` | `surface`, `back_surface` |
 | `diameter` | The surface's diameter | `surface` |
 | `f_number` | Image-space F/# (infinite conjugate), fallback `EFL/EPD` | – |
@@ -892,27 +896,31 @@ is measured to).
 
 `beam_clearance` and `beam_diameter` measure the same envelope the optimizer's
 beam-clipping warning does (a dense grid of the field's prescribed pupil, with
-the auto-aperture check disabled and the fixed apertures, stop and glass path
+the computed-aperture check disabled and the fixed apertures, stop and glass path
 kept closed), and declaring either one suppresses that warning:
 the config is already managing the clearance, and the constraint reporting names
 the violation. A surface the trace never reached has no envelope;
 `beam_clearance` then reports a negative value (a violation) instead of the
 surface's radius, so a dead field cannot satisfy a clearance requirement by
-having no rays. On an `auto_aperture: true` surface both measures are
-**tautological** (the diameter is the beam plus the margin); the optimizer warns
-about such a target.
+having no rays. On the stop of an `aperture_stop` document both measures are
+derived from the beam (the stop's clear diameter is re-solved each iteration),
+so the optimizer warns about such a target; on a fit-managed surface the
+`computed_diameter` report is ignored and the measures see the declared
+hardware.
 
-All three beam measures launch the **prescribed** pupil: the stop's paraxial
-entrance pupil (or the prescribed EPD when the document carries a virtual
-pupil). `vignetting_factor` is `dls.PrescribedSurvival`: the hex lattice
-`chief` / `zoom` report, margin 1.0 and no declared ellipse. An empty stop
-argument used to select the stop-free beam-aware cap and a polar grid
-under-sampled the pupil rim, so a constraint and the delivered-design check
-described different beams on the same lens (`vignetting_factor` read 0.29 where
-`zoom` reported 0.18 for the wide field), and an `aperture_margin` > 1.0
-inflated the denominator further. They are still evaluated on the
-optimizer's current apertures, so a config with `auto_aperture` surfaces reports
-the fraction after sizing, not the document's diameters.
+All three beam measures launch the **prepared** pupil: the stop's paraxial
+entrance pupil, the declared plane and diameter, or the derived pupil prepared
+for a stop-free document.
+`vignetting_factor` is `dls.PrescribedSurvival`: the hex lattice `chief` /
+`zoom` report, margin 1.0 and no declared ellipse. An empty stop argument used
+to select the old stop-free cap and a polar grid under-sampled the pupil rim,
+so a constraint and the delivered-design check described different beams on the
+same lens (`vignetting_factor` read 0.29 where
+`zoom` reported 0.18 for the wide field), and a `grid_margin` > 1.0
+inflated the denominator further. They are evaluated on the optimizer's
+current apertures: the declared diameters, with a fit surface's computed report
+ignored (only `max_diameter` caps), so the fraction describes the beam the
+merit actually traces.
 
 `system_length` sums every thickness, so it pins the whole track — the image
 plane measured from surface 1 — but cannot express a single group's position.

@@ -24,7 +24,7 @@ metadata:
     schema_version: 1
   created_at: "2026-10-01T19:30:00Z"
   notes: |-
-    Escape optimization v52 demo: 6-element double-Gauss, virtual entrance pupil.
+    Escape optimization v52 demo: 6-element double-Gauss, stated entrance pupil.
     v52 = v51 with three input changes (same start point, constraints, gates, glass_hull, power_solve, merit_schedule, num_rays 256, central_diff+bfgs, initial_perturb 0.10):
     (1) MERIT: wavefront family replaced by spot-based low-order terms in both merit_modes. wavefront_defocus x5 -> spot_flatness x5 (same weights 400/400/480/600/720, target 0); spot_astigmatism x5 added (same weights, target 0); wavefront_rms_residual and wavefront_shift_sag/_tan x10 removed. Remaining: spot_rms_t/_s/worst/ee_radius + lateral/longitudinal colour + glass_role + field_alive + spot_flatness/spot_astigmatism.
     (2) BACK FOCUS: back_focus_solve.type wavefront -> spot, num_rays 400 -> 256; both merit_modes back_focus_type -> spot.
@@ -105,15 +105,13 @@ configs:
         material:
           nd: 1.63854
           vd: 55.42
-        diameter: 36
-        auto_aperture: true
+        computed_diameter: 36
       - id: 2
         type: sphere
         radius: -454.545455
         thickness: 0.5
         material: AIR
-        diameter: 36
-        auto_aperture: true
+        computed_diameter: 36
       - id: 3
         type: sphere
         radius: 121.212121
@@ -121,15 +119,13 @@ configs:
         material:
           nd: 1.64831
           vd: 33.84
-        diameter: 28
-        auto_aperture: true
+        computed_diameter: 28
       - id: 4
         type: sphere
         radius: 45.454545
         thickness: 3
         material: AIR
-        diameter: 28
-        auto_aperture: true
+        computed_diameter: 28
       - id: 5
         type: sphere
         radius: 54.545455
@@ -137,15 +133,13 @@ configs:
         material:
           nd: 1.63854
           vd: 55.42
-        diameter: 26
-        auto_aperture: true
+        computed_diameter: 26
       - id: 6
         type: sphere
         radius: 181.818182
         thickness: 6
         material: AIR
-        diameter: 26
-        auto_aperture: true
+        computed_diameter: 26
       - id: 7
         type: sphere
         radius: -181.818182
@@ -153,15 +147,13 @@ configs:
         material:
           nd: 1.63854
           vd: 55.42
-        diameter: 26
-        auto_aperture: true
+        computed_diameter: 26
       - id: 8
         type: sphere
         radius: -54.545455
         thickness: 3
         material: AIR
-        diameter: 26
-        auto_aperture: true
+        computed_diameter: 26
       - id: 9
         type: sphere
         radius: -45.454545
@@ -169,15 +161,13 @@ configs:
         material:
           nd: 1.64831
           vd: 33.84
-        diameter: 28
-        auto_aperture: true
+        computed_diameter: 28
       - id: 10
         type: sphere
         radius: -121.212121
         thickness: 0.5
         material: AIR
-        diameter: 28
-        auto_aperture: true
+        computed_diameter: 28
       - id: 11
         type: sphere
         radius: 454.545455
@@ -185,22 +175,19 @@ configs:
         material:
           nd: 1.63854
           vd: 55.42
-        diameter: 36
-        auto_aperture: true
+        computed_diameter: 36
       - id: 12
         type: sphere
         radius: -60.606061
         thickness: 42
         material: AIR
-        diameter: 36
-        auto_aperture: true
+        computed_diameter: 36
       - id: 13
         type: sphere
         radius: 0
         thickness: 0
         material: AIR
         diameter: 50
-        auto_aperture: false
     merit: null
     merit_modes:
       - name: geometric
@@ -656,8 +643,7 @@ optimization:
   tol: 1e-07
   epsilon: 0.0001
   num_rays: 256
-  aperture_margin: 1
-  aperture_margin_mm: 0.5
+  grid_margin: 1
   jacobian_workers: 1
   central_diff: true
   bfgs: true
@@ -1040,14 +1026,14 @@ optimization:
       active: true
     - name: vp_dia
       target:
-        type: pupil_model
+        type: entrance_pupil
         param: diameter
       min: 12.5
       max: 12.5
       active: true
     - name: vp_z
       target:
-        type: pupil_model
+        type: entrance_pupil
         param: axial_position
       min: 0
       max: 30
@@ -1216,12 +1202,11 @@ chief:
         compression_x: 0
         compression_y: 0.5
   reference_surface: 13
-  pupil_model:
-    mode: virtual_entrance_pupil
-    reference_surface: 0
+  pupil:
+    mode: entrance_pupil_position
     axial_position: 15
-    diameter: 12.5
-    plane_orientation: ""
+  aperture:
+    entrance_pupil_diameter: 12.5
   num_rays: 256
   grid_type: hex
   dump_map: true

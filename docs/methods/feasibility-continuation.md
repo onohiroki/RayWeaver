@@ -237,7 +237,7 @@ requires an analytic Jacobian and a sparse solver.
 | `internal/dls/grid.go` (`traceGridRays`) | accumulate per-surface extents over **partial** paths (a ray that fails at surface k still contributes 1…k−1); measure the radial height in the local frame — **implemented** (`surfaceExtents`); the relaxed variant is `TraceFieldGridExtentsRelaxed` | D |
 | `internal/constraint/constraint.go` (`evaluateBeamClearance`) | use Layer D; a surface with no reaching ray is a violation, never `diameter/2` — **implemented** (`beamClearanceFromExtents`) | D |
 | `internal/optimize/optimize_eval.go` (degenerate penalties) | replace the constant with the margin-dependent residual (the same distance, scaled) | D |
-| `internal/optimize/optimize_apertures.go` | keep `auto_aperture` sizing as the structural phase: it removes clear-aperture clipping before the search starts | D |
+| `internal/optimize/optimize_apertures.go` | removed: the solver never writes a clear aperture. Fit passes (`chief --clear-aperture`, `vignette`) remove clear-aperture clipping before or after the search, and the solver clips only on fixed diameters and `max_diameter` | D |
 | `internal/paraxial` | expose per-surface marginal height/angle as the Layer P initializer and surrogate — **accessor implemented** (`MarginalRayStates`); the initializer wiring is not | P |
 | `internal/dls` (tracer entry) | add the nested solve behind the same interface, fail-over from the forward march; residual norm as penalty — **standalone solver implemented** (`feasibility.SolveNodes`), **fail-over wired** into `TraceFieldGridExtentsRelaxed` (eight outermost missed rays) | S |
 | `internal/optimize`, `internal/escape`, `internal/pso` | expose the residual as a merit kind and a constraint (merit kind **implemented** as `beam_clearance`); add the `ray_validity` schedule metric (**implemented**) | R |
@@ -299,7 +299,7 @@ On a zoom document known to produce no feasible minimum:
 2. **Progress.** The bottleneck migrates from surface to surface and eventually
    clears; the run reaches a state where `zoom` reports vignetting ≈ 1.
 3. **No cheating.** EPD and EFL do not drift (constrain EPD where the pupil is
-   dynamic); `auto_aperture` surfaces do not absorb the violation.
+   prepared); the solver does not resize an aperture to absorb the violation.
 4. **Determinism.** Two runs with different `global_workers` / `jacobian_workers`
    produce the same minima and the same document with `--stream false`.
 5. **Regression.** `go test ./...`, the Windows build gate, and
@@ -329,10 +329,10 @@ can be compared with one measured after it.
 
 | Measurement | Before | After | Why |
 |---|---|---|---|
-| beam extents (`dls.surfaceExtents`, `chief.BeamEnvelope`) | global `max(\|X\|,\|Y\|)` over the rays that completed the trace | surface-local `hypot(x,y)` over every reached surface, including the prefix of a ray that fails later; the auto-aperture check is disabled but the fixed apertures, the stop and the glass path stay closed | the tracer clips on the surface-local radius; the bounding box under-reports an off-axis footprint (up to √2), dropping a ray at its first failure starved the envelope of every surface before it, and skipping *every* aperture measured a bundle the fixed stop never delivers |
-| `auto_aperture` sizing (`chief --clear-aperture`, `FinalApertures`, `vignette`) | one pass; `vignette` kept its own global-frame, drop-at-first-failure copy | local-frame envelope, re-traced until the diameters settle (≤ 4 passes, 0.01 mm); `vignette` delegates to `chief.BeamEnvelope`; `max_diameter` caps a surface | the grid centring follows the surviving bundle, so a nearly dead field re-centres once its own beam passes; the local copy left a wide field's surfaces at 9.7/21.0 mm where 20.3/45.0 mm were needed |
-| `beam_clearance` / `beam_diameter` / `vignetting_factor` constraints | stop-free beam-aware cap; polar grid for the vignetting factor | the prescribed pupil (the stop's paraxial image, or the prescribed EPD); fixed apertures stay closed; hex lattice and margin 1.0 for the vignetting factor | a constraint and `chief` / `zoom` must describe the same beam |
-| `field_alive` / `pupil_fill` / `ray_validity` / escape throughput | the merit's polar, ellipsed, `aperture_margin`-scaled grid | `dls.PrescribedSurvival`: hex, no declared ellipse, margin 1.0 | the guards and `zoom` must report the same vig; a declared ellipse is an input mask, not a second definition |
+| beam extents (`dls.surfaceExtents`, `chief.BeamEnvelope`) | global `max(\|X\|,\|Y\|)` over the rays that completed the trace | surface-local `hypot(x,y)` over every reached surface, including the prefix of a ray that fails later; the computed-aperture check is disabled but the fixed apertures, the stop and the glass path stay closed | the tracer clips on the surface-local radius; the bounding box under-reports an off-axis footprint (up to √2), dropping a ray at its first failure starved the envelope of every surface before it, and skipping *every* aperture measured a bundle the fixed stop never delivers |
+| clear-diameter fit (`chief --clear-aperture`, `vignette`) | one pass; `vignette` kept its own global-frame, drop-at-first-failure copy | local-frame envelope, re-traced until the fitted values settle (≤ 4 passes, 0.01 mm); `vignette` delegates to `chief.BeamEnvelope`; `max_diameter` caps a fit surface; fixed `diameter` gets a bounded report | the grid centring follows the surviving bundle, so a nearly dead field re-centres once its own beam passes; the local copy left a wide field's surfaces at 9.7/21.0 mm where 20.3/45.0 mm were needed |
+| `beam_clearance` / `beam_diameter` / `vignetting_factor` constraints | old stop-free cap; polar grid for the vignetting factor | the prepared pupil (the stop's paraxial image, the declared plane, or the derived pupil); fixed apertures stay closed; hex lattice and margin 1.0 for the vignetting factor | a constraint and `chief` / `zoom` must describe the same beam |
+| `field_alive` / `pupil_fill` / `ray_validity` / escape throughput | the merit's polar, ellipsed, `grid_margin`-scaled grid | `dls.PrescribedSurvival`: hex, no declared ellipse, margin 1.0 | the guards and `zoom` must report the same vig; a declared ellipse is an input mask, not a second definition |
 | `zoom` `fields[].vignetting` | the traced fraction of chief's delivered-pupil spot statistics | `prescribed_traced / prescribed_total` of the full-aperture grid | once the beam is clipped, those statistics come from a reduced effective-pupil grid and read ~0.9 for a field that delivers 0.2 |
 | hex pupil lattice | columns laid out from `-R` with `floor(2R/dx)` columns (≈ 0.87 of the diameter, one-sided) | centred, alternate rows staggered ±dx/4, `ceil(2R/dx)+1` columns | the old lattice left the `+x` rim unsampled and biased the grid centroid, so the measurement moved with the ray count |
 | `ray_validity` | relaxed clearance only | also the minimum with the physical surviving-grid fraction (`PrescribedSurvival`, hex); a config that declares no `beam_clearance` term no longer gates | a virtual hit is not a delivered ray, and an unrelated config must not hold the ramp |
@@ -341,7 +341,7 @@ can be compared with one measured after it.
 Unchanged (checked, not touched by this work): the `optimization.degenerate`
 penalties, every other `merit_schedule` metric (`merit_ratio`, `iteration`,
 `glass_role`, `spot_diffraction`, `phase`), the `field_alive` / `pupil_fill`
-thresholds, `aperture_margin` / `aperture_margin_mm`, the glass hull / attraction
+thresholds, `grid_margin`, the glass hull / attraction
 / `snap` path, power variables and `power_solve`, `back_focus_solve`, adaptive
 damping, `region_active`, BFGS and central differences, `--exclude-param`, and
 the beam-clipping warning's suppression rules.
@@ -350,8 +350,8 @@ The stop's paraxial pupil was already the optimiser's pupil for a config with an
 explicit stop (`DetermineChiefRaysGridMode` returns the same seed Z for every
 field when a stop exists), so making it explicit in `UpdatePupils` is numerically
 a no-op: it removes a redundant chief pass and nothing else. A **stop-free**
-config keeps the traced per-field dynamic pupil, and `virtual_entrance_pupil`
-mode keeps using the model's `axial_position` / `diameter`.
+config is prepared as a derived entrance pupil, and `entrance_pupil_position`
+keeps using the stated `axial_position` / `chief.aperture`.
 
 Two consequences matter when comparing runs:
 

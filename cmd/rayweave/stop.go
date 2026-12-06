@@ -17,13 +17,13 @@ import (
 
 // runStop materializes chief.pupil_model as a real plane stop.
 //
-// The virtual pupil is an entrance-pupil specification (a plane in object space
+// The entrance pupil is an entrance-pupil specification (a plane in object space
 // and a diameter), not a stop plane: the surfaces in front of a physical stop
 // image it, so a stop placed at the pupil plane with the pupil diameter would
 // change the delivered beam. The stop package solves for the plane whose
 // paraxial image is the requested pupil and scales the clear diameter by the
 // front-group magnification; this command applies that edit, removes the
-// virtual model it replaces, and reports the entrance pupil each config
+// declared pupil it replaces, and reports the entrance pupil each config
 // actually delivers.
 func runStop(data []byte) {
 	fs := flag.NewFlagSet("stop", flag.ExitOnError)
@@ -40,15 +40,8 @@ func runStop(data []byte) {
 	// Principle 3: echo the flag-won settings into the output document.
 	opts.WriteBack(input)
 
-	pm := input.Chief.PupilModel
-	if pm == nil || pm.Mode != "virtual_entrance_pupil" {
-		errExitf("Error: chief.pupil_model.mode must be virtual_entrance_pupil (the document has no virtual entrance pupil to materialize)")
-	}
-	if pm.Diameter <= 0 {
-		errExitf("Error: chief.pupil_model.diameter must be positive (got %g mm)", pm.Diameter)
-	}
-	if input.Chief.StopSurface > 0 {
-		errExitf("Error: chief.stop_surface is already %d; the document already has a physical stop", input.Chief.StopSurface)
+	if input.Chief.Pupil != nil && input.Chief.Pupil.Mode == types.PupilModeApertureStop {
+		errExitf("Error: chief.pupil is already an aperture_stop (surface %d); the document already has a physical stop", input.Chief.Pupil.StopSurface)
 	}
 	if len(input.Configs) == 0 {
 		errExitf("Error: no configs to process (define configs[].surfaces)")
@@ -80,6 +73,30 @@ func runStop(data []byte) {
 
 	gc, _ := openGlass(input, opts.String("glass-dir"))
 
+	// Resolve the reference config's entrance pupil: the declared
+	// entrance_pupil_position, or the preparation pass when chief.pupil is
+	// absent. This also gives the diameter when no aperture was stated.
+	refCfg := &input.Configs[ref]
+	refPupil, ok := preparePupilFor(input, refCfg, configPupilFields(input, refCfg), wavelength, gc)
+	if !ok || refPupil.Diameter <= 0 {
+		errExitf("Error: cannot resolve the entrance pupil to materialize (declare chief.pupil / chief.aperture, or give the beam a fixed aperture)")
+	}
+
+	// Per-config brightness: a zoom position may state its own F-number or
+	// diameter; a config without one keeps the reference pupil.
+	epds := make([]float64, len(input.Configs))
+	for i := range input.Configs {
+		if a := input.Configs[i].EffectiveAperture(input.Chief); a != nil {
+			epd, err := chief.ApertureDiameter(a, input.Configs[i].Surfaces, wavelength, gc)
+			if err != nil {
+				errExitf("Error: config %q: %v", input.Configs[i].ID, err)
+			}
+			epds[i] = epd
+		} else {
+			epds[i] = refPupil.Diameter
+		}
+	}
+
 	ids := make([]string, len(input.Configs))
 	surfaces := make([][]types.Surface, len(input.Configs))
 	for i := range input.Configs {
@@ -91,8 +108,9 @@ func runStop(data []byte) {
 		ConfigIDs:  ids,
 		Surfaces:   surfaces,
 		Reference:  ref,
-		EPZ:        pm.AxialPosition,
-		EPD:        pm.Diameter,
+		EPZ:        refPupil.AxialPosition,
+		EPD:        refPupil.Diameter,
+		EPDs:       epds,
 		Anchor:     stop.Anchor(anchor),
 		ID:         id,
 		Wavelength: wavelength,
@@ -103,7 +121,11 @@ func runStop(data []byte) {
 	}
 
 	res := &types.StopInsertResult{
-		PupilModel:      *pm,
+		EntrancePupil: types.StopInsertPupil{
+			Mode:          refPupil.Mode,
+			AxialPosition: refPupil.AxialPosition,
+			Diameter:      refPupil.Diameter,
+		},
 		Anchor:          string(report.Anchor),
 		ReferenceConfig: report.ReferenceConfig,
 		FrameShiftMM:    report.FrameShiftMM,
@@ -136,18 +158,18 @@ func runStop(data []byte) {
 		if report.FrameShiftMM != 0 {
 			shiftStopFrame(input, report.FrameShiftMM)
 		}
-		input.Chief.StopSurface = report.StopID
-		input.Chief.PupilModel = nil
-		if input.PupilModel != nil {
-			// The legacy top-level pupil_model is not a beam definition (only
-			// chief.pupil_model is); drop it so the converted document has no
-			// stale virtual pupil.
-			input.PupilModel = nil
-			res.Warnings = append(res.Warnings, "removed the legacy top-level pupil_model section (chief.pupil_model was the beam definition)")
+		// The entrance pupil is now the stop's image: keep chief.aperture (the
+		// brightness specification) so a later run re-solves the realised iris
+		// from it, and switch the position to the inserted surface. One physical
+		// stop replaces every per-config position declaration.
+		input.Chief.Pupil = &types.PupilConfig{
+			Mode:        types.PupilModeApertureStop,
+			StopSurface: report.StopID,
 		}
-		if removed := dropPupilModelVariables(input.Optimization); len(removed) > 0 {
+		clearConfigPupils(input)
+		if removed := dropEntrancePupilVariables(input.Optimization); len(removed) > 0 {
 			res.Warnings = append(res.Warnings, fmt.Sprintf(
-				"removed %d optimisation variable(s) targeting the virtual pupil: %s",
+				"removed %d optimisation variable(s) targeting the entrance pupil: %s",
 				len(removed), strings.Join(removed, ", ")))
 		}
 		if warns := spliceStopIntoPaths(input, report.StopID, input.Configs[ref].Surfaces); len(warns) > 0 {
@@ -162,7 +184,7 @@ func runStop(data []byte) {
 	if !opts.Bool("no-verify") {
 		before := append([]types.Surface{}, surfaces[ref]...)
 		after := append([]types.Surface{}, newSurfaces[ref]...)
-		verify, warn := verifyStopPupil(input, ref, before, after, report.StopID, wavelength, gc, pm)
+		verify, warn := verifyStopPupil(input, ref, before, after, report.StopID, wavelength, gc, &refPupil)
 		if warn != "" {
 			res.Warnings = append(res.Warnings, warn)
 		}
@@ -185,7 +207,7 @@ func runStop(data []byte) {
 	writeYAML(&output)
 
 	fmt.Fprintf(os.Stderr, "=== Stop materialized ===\n")
-	fmt.Fprintf(os.Stderr, "  virtual pupil: Z=%.4f mm, diameter=%.4f mm\n", pm.AxialPosition, pm.Diameter)
+	fmt.Fprintf(os.Stderr, "  entrance pupil: Z=%.4f mm, diameter=%.4f mm\n", refPupil.AxialPosition, refPupil.Diameter)
 	if report.FrameShiftMM != 0 {
 		fmt.Fprintf(os.Stderr, "  frame shift:  +%.4f mm (the stop is the new first surface)\n", report.FrameShiftMM)
 	}
@@ -354,18 +376,25 @@ func shiftObjectZ(z *float64, height, dz float64) {
 	}
 }
 
-// dropPupilModelVariables removes optimisation variables that target the
-// virtual entrance pupil (the model is gone after materialization). Links
+// dropEntrancePupilVariables removes optimisation variables that target the
+// entrance pupil (the position is fixed once the stop is physical). Links
 // sourced from a removed variable are removed too, so no dangling reference
 // survives into a later optimize/escape run.
-func dropPupilModelVariables(opt *types.OptimizationConfig) []string {
+func dropEntrancePupilVariables(opt *types.OptimizationConfig) []string {
 	if opt == nil {
 		return nil
+	}
+	isPupilTarget := func(t types.VariableTarget) bool {
+		if t.Type == "entrance_pupil" || t.Type == "pupil_model" {
+			return true
+		}
+		return t.Param == "entrance_pupil_axial_position" || t.Param == "entrance_pupil_diameter" ||
+			t.Param == "pupil_model_axial_position" || t.Param == "pupil_model_diameter"
 	}
 	var removed []string
 	kept := opt.Variables[:0]
 	for _, v := range opt.Variables {
-		if v.Target.Type == "pupil_model" {
+		if isPupilTarget(v.Target) {
 			removed = append(removed, v.Name)
 			continue
 		}
@@ -375,7 +404,7 @@ func dropPupilModelVariables(opt *types.OptimizationConfig) []string {
 
 	keptLocal := opt.LocalVariables[:0]
 	for _, v := range opt.LocalVariables {
-		if v.Target.Type == "pupil_model" {
+		if isPupilTarget(v.Target) {
 			removed = append(removed, v.Name)
 			continue
 		}
@@ -391,7 +420,7 @@ func dropPupilModelVariables(opt *types.OptimizationConfig) []string {
 		changed := false
 		keptLinks := opt.VariableLinks[:0]
 		for _, lk := range opt.VariableLinks {
-			if lk.Target.Type == "pupil_model" || gone[lk.Source] {
+			if isPupilTarget(lk.Target) || gone[lk.Source] {
 				removed = append(removed, lk.Name)
 				gone[lk.Name] = true
 				changed = true
@@ -407,11 +436,11 @@ func dropPupilModelVariables(opt *types.OptimizationConfig) []string {
 	return removed
 }
 
-// verifyStopPupil compares the virtual-pupil system with the materialized one:
+// verifyStopPupil compares the entrance-pupil system with the materialized one:
 // the per-field chief-ray spot RMS before and after. A conversion that preserves
 // the entrance pupil leaves the rays unchanged, so the RMS delta is a direct
 // check of the stop solve.
-func verifyStopPupil(input *types.Input, ref int, before, after []types.Surface, stopID int, wavelength float64, gc *glass.Catalog, pm *types.PupilModelConfig) (*types.StopInsertVerification, string) {
+func verifyStopPupil(input *types.Input, ref int, before, after []types.Surface, stopID int, wavelength float64, gc *glass.Catalog, pm *types.ResolvedPupil) (*types.StopInsertVerification, string) {
 	fields := fieldDefsFromItems(input.Configs[ref].Fields)
 	if len(fields) == 0 {
 		fields = chiefFieldDefs(*input)

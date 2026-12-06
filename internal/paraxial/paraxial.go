@@ -273,6 +273,11 @@ func Compute(
 	chiefRays []types.ChiefRayResult,
 ) types.ParaxialResult {
 	surfaces := system.Surfaces
+	if len(surfaces) == 0 {
+		// A document without surfaces has no first order; return the zero
+		// result rather than indexing an empty trace.
+		return types.ParaxialResult{}
+	}
 	nIndex := resolveIndices(surfaces, wavelength, gc)
 
 	nObj := 1.0
@@ -360,43 +365,48 @@ func Compute(
 	}
 
 	// --- Entrance pupil ---
-	// With an explicit stop, the diameter comes from a paraxial trace through
-	// the stop aperture. Without a stop (dynamic-pupil systems), prefer the
-	// chief-ray entrance pupil when available; otherwise use the beam-aware
-	// fixed-aperture projection to estimate the entrance-pupil diameter
-	// internally.
-	var chiefPupil *types.Pupil
-	for _, cr := range chiefRays {
-		if cr.EntrancePupil != nil && cr.EntrancePupil.Radius > 0 {
-			r.EntrancePupilLocation = cr.EntrancePupil.Center.Z
-			chiefPupil = cr.EntrancePupil
-			break
-		}
-	}
-
-	if stopIdx >= 0 {
-		stopR := surfaces[stopIdx].Diameter / 2.0
-		if stopR > 0 {
-			pupilRay := tracePupilBackward(surfaces, nIndex, stopIdx, 0, 1.0)
-			if math.Abs(pupilRay.U) > 1e-15 {
-				if chiefPupil == nil {
-					r.EntrancePupilLocation = -pupilRay.Y / pupilRay.U
-				}
-				eRay := tracePupilBackward(surfaces, nIndex, stopIdx, stopR, 0)
-				epRad := math.Abs(eRay.Y + eRay.U*(r.EntrancePupilLocation))
-				r.EntrancePupilDiameter = 2 * epRad
+	// A prepared pupil (chief.pupil + chief.aperture) is authoritative: it is
+	// the plane chief traces and the diameter every consumer must report, so
+	// paraxial never re-derives a second one. Without it, an explicit stop
+	// supplies its paraxial image; a stop-free document prefers the chief-ray
+	// entrance pupil and falls back to the fixed-aperture estimate.
+	if system.Pupil != nil && system.Pupil.Diameter > 0 {
+		r.EntrancePupilLocation = system.Pupil.AxialPosition
+		r.EntrancePupilDiameter = system.Pupil.Diameter
+	} else {
+		var chiefPupil *types.Pupil
+		for _, cr := range chiefRays {
+			if cr.EntrancePupil != nil && cr.EntrancePupil.Radius > 0 {
+				r.EntrancePupilLocation = cr.EntrancePupil.Center.Z
+				chiefPupil = cr.EntrancePupil
+				break
 			}
 		}
-	} else if chiefPupil != nil {
-		r.EntrancePupilDiameter = 2 * chiefPupil.Radius
-	} else {
-		// Stop-free, no chief pupil: infer from the beam-aware fixed-aperture
-		// projection or first-glass/mirror surface estimate.
-		if epRad := EntrancePupilRadiusStopFree(surfaces, wavelength, gc); epRad > 0 {
-			r.EntrancePupilDiameter = 2 * epRad
-			// Use the Z of the tightest fixed aperture as the entrance-pupil location.
-			if z := surface.FixedMinApertureRadiusZ(surfaces); z != 0 {
-				r.EntrancePupilLocation = z
+
+		if stopIdx >= 0 {
+			stopR := surfaces[stopIdx].Diameter / 2.0
+			if stopR > 0 {
+				pupilRay := tracePupilBackward(surfaces, nIndex, stopIdx, 0, 1.0)
+				if math.Abs(pupilRay.U) > 1e-15 {
+					if chiefPupil == nil {
+						r.EntrancePupilLocation = -pupilRay.Y / pupilRay.U
+					}
+					eRay := tracePupilBackward(surfaces, nIndex, stopIdx, stopR, 0)
+					epRad := math.Abs(eRay.Y + eRay.U*(r.EntrancePupilLocation))
+					r.EntrancePupilDiameter = 2 * epRad
+				}
+			}
+		} else if chiefPupil != nil {
+			r.EntrancePupilDiameter = 2 * chiefPupil.Radius
+		} else {
+			// Stop-free, no chief pupil: infer from the beam-aware fixed-aperture
+			// projection or first-glass/mirror surface estimate.
+			if epRad := EntrancePupilRadiusStopFree(surfaces, wavelength, gc); epRad > 0 {
+				r.EntrancePupilDiameter = 2 * epRad
+				// Use the Z of the tightest fixed aperture as the entrance-pupil location.
+				if z := surface.FixedMinApertureRadiusZ(surfaces); z != 0 {
+					r.EntrancePupilLocation = z
+				}
 			}
 		}
 	}
@@ -487,6 +497,78 @@ func EntrancePupil(surfaces []types.Surface, stopSurface int, wavelength float64
 	return stopEntrancePupil(surfaces, stopSurface, wavelength, gc)
 }
 
+// EntrancePupilAtPlane returns the object-space image of a plane at zPlane
+// with the given clear radius: the entrance-pupil location and radius of a
+// physical stop placed there. The preceding surfaces are used unchanged; a
+// zero-power plane is inserted into a copy of the list, so the back-trace is
+// the same one EntrancePupil performs for a physical stop. A plane at an
+// existing surface vertex reuses that surface with the supplied radius.
+//
+// ok is false for a plane outside the surface track, a front group crossing a
+// fold (where the unfolded Z is a different axis), a non-positive radius, or
+// an ill-conditioned back-trace.
+func EntrancePupilAtPlane(surfaces []types.Surface, zPlane, radius, wavelength float64, gc *glass.Catalog) (location, epRadius float64, ok bool) {
+	if radius <= 0 || len(surfaces) == 0 {
+		return 0, 0, false
+	}
+	// A plane in front of the first surface is already in object space: it is
+	// its own entrance pupil.
+	if zPlane < surfaces[0].PhysicalZ-1e-9 {
+		return zPlane, radius, true
+	}
+	// Reuse an existing vertex when the plane coincides with it.
+	for i := range surfaces {
+		if math.Abs(surfaces[i].PhysicalZ-zPlane) <= 1e-9 {
+			work := append([]types.Surface{}, surfaces...)
+			work[i].Diameter = 2 * radius
+			surface.Precompute(work)
+			return stopEntrancePupil(work, work[i].ID, wavelength, gc)
+		}
+	}
+	next := -1
+	for i := range surfaces {
+		if surfaces[i].PhysicalZ > zPlane+1e-9 {
+			next = i
+			break
+		}
+	}
+	if next <= 0 || next >= len(surfaces) {
+		return 0, 0, false
+	}
+	for i := 0; i < next; i++ {
+		if surfaces[i].Bends() {
+			return 0, 0, false
+		}
+	}
+	front := surfaces[next-1]
+	d1 := zPlane - front.PhysicalZ
+	d2 := surfaces[next].PhysicalZ - zPlane
+	if d1 <= 0 || d2 <= 0 {
+		return 0, 0, false
+	}
+	maxID := 0
+	for _, s := range surfaces {
+		if s.ID > maxID {
+			maxID = s.ID
+		}
+	}
+	work := make([]types.Surface, 0, len(surfaces)+1)
+	work = append(work, surfaces[:next]...)
+	work[next-1].Thickness = d1
+	dummy := types.Surface{
+		ID:        maxID + 1,
+		Type:      types.Sphere,
+		Curvature: 0,
+		Thickness: d2,
+		Material:  front.Material,
+		Diameter:  2 * radius,
+	}
+	work = append(work, dummy)
+	work = append(work, surfaces[next:]...)
+	surface.Precompute(work)
+	return stopEntrancePupil(work, dummy.ID, wavelength, gc)
+}
+
 // EntrancePupilLocation returns the paraxial entrance-pupil Z for a system with
 // an explicit stop: the object-space axis crossing of the ray back-traced from
 // the stop centre, i.e. the same quantity Compute reports as
@@ -551,8 +633,8 @@ func EntrancePupilRadiusStopFree(surfaces []types.Surface, wavelength float64, g
 	return 0
 }
 
-// fixedApertureAtPupil returns the grid-radius cap imposed by the fixed
-// (auto_aperture: false) surfaces, with each surface's aperture projected back
+// fixedApertureAtPupil returns the grid-radius cap imposed by the surfaces
+// with a declared diameter, with each surface's aperture projected back
 // to the aperture position along the paraxial marginal ray. The reference
 // marginal height is the tightest fixed surface's (the dynamic-pupil aperture
 // position); a surface at marginal height y_s caps the grid at r_s * yRef / y_s.
@@ -565,7 +647,7 @@ func fixedApertureAtPupil(surfaces []types.Surface, wavelength float64, gc *glas
 	refIdx := -1
 	refR := math.MaxFloat64
 	for i, s := range surfaces {
-		if s.AutoAperture || s.Diameter <= 0 {
+		if s.Diameter <= 0 {
 			continue
 		}
 		if s.Diameter/2 < refR {
@@ -580,7 +662,7 @@ func fixedApertureAtPupil(surfaces []types.Surface, wavelength float64, gc *glas
 
 	best := math.MaxFloat64
 	for i, s := range surfaces {
-		if s.AutoAperture || s.Diameter <= 0 {
+		if s.Diameter <= 0 {
 			continue
 		}
 		if i >= len(ys) || math.Abs(ys[i]) < 1e-12 {

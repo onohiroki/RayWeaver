@@ -67,16 +67,6 @@ const (
 // DefaultWavelength is the fallback design wavelength (587.56 nm) in mm.
 const DefaultWavelength = 0.00058756
 
-// DefaultApertureMarginMM is the physical clearance (mm) added to every sized
-// auto_aperture diameter (optimization.aperture_margin_mm). It has to cover
-// the transverse colour spread between the config's wavelengths plus the
-// difference between the footprint-measurement grid and the merit grid:
-// a surface sized at one wavelength can otherwise come out slightly smaller
-// than the same surface's footprint at another, clipping the image plane (the
-// surface carrying the largest field-dependent extent) and eating into the
-// prescribed per-field vignetting.
-const DefaultApertureMarginMM = 0.4
-
 type JonesVector struct {
 	Ex, Ey complex128
 }
@@ -163,27 +153,36 @@ func (m Material) String() string {
 }
 
 type Surface struct {
-	ID           int            `yaml:"id"`
-	Type         SurfaceType    `yaml:"type"`
-	Curvature    float64        `yaml:"curvature,omitempty"`
-	Conic        float64        `yaml:"conic"`
-	Thickness    float64        `yaml:"thickness"`
-	Material     Material       `yaml:"material"`
+	ID        int         `yaml:"id"`
+	Type      SurfaceType `yaml:"type"`
+	Curvature float64     `yaml:"curvature,omitempty"`
+	Conic     float64     `yaml:"conic"`
+	Thickness float64     `yaml:"thickness"`
+	Material  Material    `yaml:"material"`
+	// Diameter is the fixed clear diameter (mm). A surface with a fixed
+	// diameter clips every trace; a surface without one is fit-managed (the
+	// solver ignores its computed report but clips at MaxDiameter).
 	Diameter     float64        `yaml:"diameter,omitempty"`
 	Coefficients []float64      `yaml:"coefficients,omitempty"`
 	NormRadius   float64        `yaml:"norm_radius,omitempty"`
 	Decenter     []DecenterStep `yaml:"decenter,omitempty"`
 	Coating      string         `yaml:"coating,omitempty"`
 	Role         string         `yaml:"role,omitempty"`
-	AutoAperture bool           `yaml:"auto_aperture,omitempty"`
-	// MaxDiameter caps an auto_aperture surface's sized clear aperture (mm).
-	// The beam beyond it is vignetted — the deliberate-clipping degree of
-	// freedom a mechanical envelope gives — and the run reports the cap when it
-	// binds. Ignored on a fixed surface.
+	// ComputedDiameter is the clear diameter a fit pass computed (mm). On a
+	// fixed surface it is a report and never exceeds Diameter; on a surface
+	// without a fixed diameter it is the realised aperture (capped by
+	// MaxDiameter) used by the report traces while the solver ignores it.
+	ComputedDiameter float64 `yaml:"computed_diameter,omitempty"`
+	// MaxDiameter caps a surface without a fixed diameter (mm). The fit clamps
+	// to it and reports when the beam needs more; the solver clips at it.
+	// Ignored (and dropped from the output) when Diameter is set.
 	MaxDiameter  float64 `yaml:"max_diameter,omitempty"`
 	MinGlassPath float64 `yaml:"min_glass_path,omitempty"`
 	MaxGlassPath float64 `yaml:"max_glass_path,omitempty"`
 	Reflect      bool    `yaml:"reflect,omitempty"`
+	// LegacyAutoAperture decodes the removed auto_aperture key only to reject
+	// it (nil = absent; a pointer distinguishes false from absent).
+	LegacyAutoAperture *bool `yaml:"-"`
 
 	PhaseCoefficients []float64 `yaml:"phase_coefficients,omitempty"`
 	DesignWavelength  float64   `yaml:"design_wavelength,omitempty"`
@@ -195,6 +194,30 @@ type Surface struct {
 	PhysicalZ      float64 `yaml:"-"`
 
 	radiusUsed bool `yaml:"-"`
+}
+
+// ClipDiameter returns the clear diameter a trace clips at. A fixed diameter
+// always wins. Without one, fixedOnly (the solver policy) skips the computed
+// diameter and keeps only MaxDiameter; ignoreOpen (the fit measurement) skips
+// both computed and max, so a fit surface never clips the beam it is sized
+// from. A zero return means no clip.
+func (s *Surface) ClipDiameter(fixedOnly, ignoreOpen bool) float64 {
+	if s.Diameter > 0 {
+		return s.Diameter
+	}
+	if ignoreOpen {
+		return 0
+	}
+	if !fixedOnly && s.ComputedDiameter > 0 {
+		return s.ComputedDiameter
+	}
+	return s.MaxDiameter
+}
+
+// ReportDiameter is the clear diameter a report, plot or export uses: the
+// fixed diameter, else the computed one, else the max cap (0 = no clip).
+func (s *Surface) ReportDiameter() float64 {
+	return s.ClipDiameter(false, false)
 }
 
 func (s *Surface) Radius() float64 {
@@ -257,11 +280,15 @@ type Ray struct {
 	IndexByMaterial    map[Material]float64 `yaml:"-"`
 	SkipGlassPathCheck bool                 `yaml:"-"`
 	SkipApertureCheck  bool                 `yaml:"-"`
-	// SkipAutoApertureCheck skips the aperture check on auto_aperture surfaces
-	// only, so their diameter can be measured from the true beam extent rather
-	// than from a self-clipped set of rays. Fixed (auto_aperture: false)
-	// surfaces still clip.
-	SkipAutoApertureCheck bool `yaml:"-"`
+	// SkipComputedApertureCheck makes the trace use only the fixed diameter
+	// and the max cap: a fit surface's computed_diameter is ignored. The
+	// solver (optimize / escape / pso) sets it so clear apertures do not
+	// constrain the search.
+	SkipComputedApertureCheck bool `yaml:"-"`
+	// IgnoreOpenApertureCaps opens surfaces without a fixed diameter entirely
+	// (computed and max), so the fit measures the required clear aperture from
+	// the true beam instead of a cap-clipped one. Fixed apertures still clip.
+	IgnoreOpenApertureCaps bool `yaml:"-"`
 	// Lenient, when true, traces the ray through all surfaces without enforcing
 	// aperture or glass-path checks, and continues past surfaces the ray misses
 	// or undergoes TIR at, recording each failure in the per-surface result.
@@ -416,6 +443,9 @@ type CoatingCatalog struct {
 type System struct {
 	Surfaces    []Surface `yaml:"-"`
 	StopSurface int       `yaml:"-"`
+	// Pupil is the prepared entrance pupil (position and diameter). Nil means
+	// the consumer should fall back to the stop / stop-free estimate.
+	Pupil *ResolvedPupil `yaml:"-"`
 }
 
 type FieldDef struct {
@@ -431,21 +461,30 @@ type FieldDef struct {
 }
 
 type ChiefInput struct {
-	FieldAngles      []float64          `yaml:"field_angles,omitempty"`
-	Fields           []FieldDef         `yaml:"fields,omitempty"`
-	ReferenceSurface int                `yaml:"reference_surface"`
-	StopSurface      int                `yaml:"stop_surface,omitempty"`
-	PupilModel       *PupilModelConfig  `yaml:"pupil_model,omitempty"`
-	NumRays          int                `yaml:"num_rays"`
-	NumRings         int                `yaml:"num_rings,omitempty"`
-	NumSpokes        int                `yaml:"num_spokes,omitempty"`
-	GridType         GridType           `yaml:"grid_type,omitempty"`
-	DumpMap          bool               `yaml:"dump_map,omitempty"`
-	PassThrough      *PassThroughTarget `yaml:"pass_through,omitempty"`
+	FieldAngles      []float64  `yaml:"field_angles,omitempty"`
+	Fields           []FieldDef `yaml:"fields,omitempty"`
+	ReferenceSurface int        `yaml:"reference_surface"`
+	// Pupil is where the entrance pupil is (aperture_stop or
+	// entrance_pupil_position). Absent = derive it from the estimated
+	// aperture plane, unless Aperture supplies a diameter.
+	Pupil *PupilConfig `yaml:"pupil,omitempty"`
+	// Aperture is the brightness specification (entrance-pupil diameter,
+	// F-number or numerical aperture).
+	Aperture *ApertureConfig `yaml:"aperture,omitempty"`
+	// LegacyStopSurface and LegacyPupilModel decode removed keys only to
+	// reject them with the migration target; they are never written back.
+	LegacyStopSurface int                   `yaml:"stop_surface,omitempty"`
+	LegacyPupilModel  *LegacyPupilModelSpec `yaml:"pupil_model,omitempty"`
+	NumRays           int                   `yaml:"num_rays"`
+	NumRings          int                   `yaml:"num_rings,omitempty"`
+	NumSpokes         int                   `yaml:"num_spokes,omitempty"`
+	GridType          GridType              `yaml:"grid_type,omitempty"`
+	DumpMap           bool                  `yaml:"dump_map,omitempty"`
+	PassThrough       *PassThroughTarget    `yaml:"pass_through,omitempty"`
 	// ChiefRayDefinition selects how each field's chief ray is constructed:
 	// entrance_pupil_centre | centroid | vignetting_centre ("" = the
 	// per-system default: vignetting_centre when the pupil position is
-	// prescribed by stop_surface/pupil_model, centroid otherwise). The
+	// prescribed by chief.pupil, centroid otherwise). The
 	// entrance_pupil_centre and vignetting_centre definitions need a
 	// prescribed pupil; a pass_through target takes precedence over them.
 	ChiefRayDefinition string `yaml:"chief_ray_definition,omitempty"`
@@ -669,17 +708,29 @@ type MeritScheduleConfig struct {
 }
 
 type Config struct {
-	ID          string              `yaml:"id"`
-	Name        string              `yaml:"name"`
-	Weight      float64             `yaml:"weight"`
-	Active      bool                `yaml:"active"`
-	Fields      []FieldItem         `yaml:"fields"`
-	Wavelengths []WavelengthItem    `yaml:"wavelengths"`
-	RayPaths    []RayPath           `yaml:"ray_paths"`
-	Surfaces    []Surface           `yaml:"surfaces"`
-	Merit       *MeritFunction      `yaml:"merit,omitempty"`
-	MeritModes  []MeritMode         `yaml:"merit_modes,omitempty"`
-	Constraints []ConstraintOperand `yaml:"constraints,omitempty"`
+	ID          string           `yaml:"id"`
+	Name        string           `yaml:"name"`
+	Weight      float64          `yaml:"weight"`
+	Active      bool             `yaml:"active"`
+	Fields      []FieldItem      `yaml:"fields"`
+	Wavelengths []WavelengthItem `yaml:"wavelengths"`
+	RayPaths    []RayPath        `yaml:"ray_paths"`
+	Surfaces    []Surface        `yaml:"surfaces"`
+	// Pupil overrides chief.pupil for this config: a zoom position may image a
+	// different stop (its own stop_surface) or state its own pupil plane.
+	Pupil *PupilConfig `yaml:"pupil,omitempty"`
+	// Aperture overrides chief.aperture for this config (a zoom position may
+	// state its own F-number).
+	Aperture *ApertureConfig `yaml:"aperture,omitempty"`
+	// PreparedPupil is the runtime pupil this config resolves to (set by the
+	// preparation pass; never serialised).
+	PreparedPupil *ResolvedPupil `yaml:"-"`
+	// LegacyPupilModel decodes the removed per-config pupil_model key only to
+	// reject it with the migration target.
+	LegacyPupilModel *LegacyPupilModelSpec `yaml:"pupil_model,omitempty"`
+	Merit            *MeritFunction        `yaml:"merit,omitempty"`
+	MeritModes       []MeritMode           `yaml:"merit_modes,omitempty"`
+	Constraints      []ConstraintOperand   `yaml:"constraints,omitempty"`
 	// Per-config ray pipeline. chief --all-configs writes each position's
 	// chief_rays/rays here, and trace writes the results of every config that
 	// carries per-config rays, so a multi-config plot draws each config's own
@@ -909,23 +960,28 @@ type OptimizationConfig struct {
 	// keeps the process under it. -1 disables the limit; 0 leaves it unset (the
 	// GOMEMLIMIT environment variable / Go default applies). The --mem-limit
 	// CLI flag overrides it (accepting 2GiB / 2048MiB / 2048 / -1).
-	MemLimitMB         float64                   `yaml:"mem_limit_mb,omitempty"`
-	ApertureMargin     float64                   `yaml:"aperture_margin,omitempty"`
-	ApertureMarginMM   float64                   `yaml:"aperture_margin_mm,omitempty"`
-	JacobianWorkers    int                       `yaml:"jacobian_workers,omitempty"`
-	CentralDiff        bool                      `yaml:"central_diff,omitempty"`
-	BFGS               bool                      `yaml:"bfgs,omitempty"`
-	Variables          []OptimizationVariable    `yaml:"variables,omitempty"`
-	SharedVariables    []SharedVariable          `yaml:"shared_variables,omitempty"`
-	LocalVariables     []LocalVariableDef        `yaml:"local_variables,omitempty"`
-	VariableLinks      []VariableLink            `yaml:"variable_links,omitempty"`
-	Constraints        []ConstraintOperand       `yaml:"constraints,omitempty"`
-	GlassHull          *GlassHullConfig          `yaml:"glass_hull,omitempty"`
-	GlassAttraction    *GlassAttractionConfig    `yaml:"glass_attraction,omitempty"`
-	Escape             *EscapeConfig             `yaml:"escape,omitempty"`
-	PSO                *PSOConfig                `yaml:"pso,omitempty"`
-	MeritSchedule      *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
-	MeritNormalization *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
+	MemLimitMB float64 `yaml:"mem_limit_mb,omitempty"`
+	// GridMargin inflates the launch-grid aperture (clamped to >= 1.0). Its
+	// former name, aperture_margin, is a migration error.
+	GridMargin      float64 `yaml:"grid_margin,omitempty"`
+	JacobianWorkers int     `yaml:"jacobian_workers,omitempty"`
+	// LegacyApertureMargin / LegacyApertureMarginMM decode the removed margin
+	// keys only to reject them with the rename target.
+	LegacyApertureMargin   float64                   `yaml:"aperture_margin,omitempty"`
+	LegacyApertureMarginMM float64                   `yaml:"aperture_margin_mm,omitempty"`
+	CentralDiff            bool                      `yaml:"central_diff,omitempty"`
+	BFGS                   bool                      `yaml:"bfgs,omitempty"`
+	Variables              []OptimizationVariable    `yaml:"variables,omitempty"`
+	SharedVariables        []SharedVariable          `yaml:"shared_variables,omitempty"`
+	LocalVariables         []LocalVariableDef        `yaml:"local_variables,omitempty"`
+	VariableLinks          []VariableLink            `yaml:"variable_links,omitempty"`
+	Constraints            []ConstraintOperand       `yaml:"constraints,omitempty"`
+	GlassHull              *GlassHullConfig          `yaml:"glass_hull,omitempty"`
+	GlassAttraction        *GlassAttractionConfig    `yaml:"glass_attraction,omitempty"`
+	Escape                 *EscapeConfig             `yaml:"escape,omitempty"`
+	PSO                    *PSOConfig                `yaml:"pso,omitempty"`
+	MeritSchedule          *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
+	MeritNormalization     *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
 	// WavelengthNormalization selects how a wavelength_set expansion weights
 	// its terms: "sum" (default) normalises the set to Σw = 1 so the expanded
 	// term keeps its balance against the other terms; "none" keeps the raw
@@ -1059,17 +1115,61 @@ type DampingVarConfig struct {
 	Max *float64 `yaml:"max,omitempty"`
 }
 
-// PupilModelConfig defines the virtual entrance pupil: a virtual pupil plane
-// at Z = axial_position (from surface 0 vertex) with the given diameter, used
-// as the primary beam-specification origin. The chief ray of every field
-// passes through its center (0,0). This replaces the dynamic-pupil iteration
-// and the physical stop for initial exploration / escape optimization.
-type PupilModelConfig struct {
-	Mode             string  `yaml:"mode"`              // "virtual_entrance_pupil"
-	ReferenceSurface int     `yaml:"reference_surface"` // chief ray reference surface
-	AxialPosition    float64 `yaml:"axial_position"`    // Z from surface 0 vertex (mm, negative allowed)
-	Diameter         float64 `yaml:"diameter"`          // entrance pupil diameter (mm)
-	PlaneOrientation string  `yaml:"plane_orientation"` // "chief_ray_normal" (default) | "optical_axis_normal"
+// PupilMode selects how the entrance-pupil position is determined.
+type PupilMode string
+
+const (
+	// PupilModeApertureStop: the entrance pupil is the paraxial image of
+	// chief.pupil.stop_surface through the front group.
+	PupilModeApertureStop PupilMode = "aperture_stop"
+	// PupilModeEntrancePupilPosition: the entrance-pupil plane is given
+	// outright by chief.pupil.axial_position.
+	PupilModeEntrancePupilPosition PupilMode = "entrance_pupil_position"
+	// PupilModeDerived: the document declares no pupil; the preparation pass
+	// derives one from the estimated aperture plane.
+	PupilModeDerived PupilMode = "derived"
+)
+
+// PupilConfig is the chief.pupil section: where the entrance pupil is. The
+// mode is required and selects exactly one of stop_surface (aperture_stop) and
+// axial_position (entrance_pupil_position).
+type PupilConfig struct {
+	Mode        PupilMode `yaml:"mode"`
+	StopSurface int       `yaml:"stop_surface,omitempty"`
+	// AxialPosition is a pointer so an entrance pupil at Z = 0 is
+	// distinguishable from an omitted position.
+	AxialPosition *float64 `yaml:"axial_position,omitempty"`
+}
+
+// ApertureConfig is the brightness specification: how much light the system
+// takes in. Exactly one of the three units is set. The entrance-pupil diameter
+// is the canonical quantity; the F-number (|EFL|/EPD) and the numerical
+// aperture (1/(2·F/#)) are equivalent ways to state it.
+type ApertureConfig struct {
+	EntrancePupilDiameter float64 `yaml:"entrance_pupil_diameter,omitempty"`
+	FNumber               float64 `yaml:"f_number,omitempty"`
+	NumericalAperture     float64 `yaml:"numerical_aperture,omitempty"`
+}
+
+// ResolvedPupil is the runtime entrance pupil every consumer reads: the plane
+// (axial position in the unfolded frame) and the diameter. It is produced by
+// the resolver from the declared pupil and aperture, so chief, paraxial,
+// constraints, PSF and the optimiser all see the same pupil.
+type ResolvedPupil struct {
+	Mode          PupilMode `yaml:"-"`
+	StopSurface   int       `yaml:"-"`
+	AxialPosition float64   `yaml:"-"`
+	Diameter      float64   `yaml:"-"`
+}
+
+// LegacyPupilModelSpec decodes the removed pupil_model keys only so the
+// parser can reject them with a migration message.
+type LegacyPupilModelSpec struct {
+	Mode             string  `yaml:"mode"`
+	ReferenceSurface int     `yaml:"reference_surface,omitempty"`
+	AxialPosition    float64 `yaml:"axial_position,omitempty"`
+	Diameter         float64 `yaml:"diameter,omitempty"`
+	PlaneOrientation string  `yaml:"plane_orientation,omitempty"`
 }
 
 // PowerSolveConfig configures the power-preserving hard solve: the curvatures
@@ -1615,7 +1715,7 @@ const (
 	// ReasonApertureClipping: the beam is clipped by a fixed aperture or
 	// mechanical diameter.
 	ReasonApertureClipping InvalidReason = "aperture_clipping"
-	// ReasonPupilInconsistency: the virtual entrance pupil model and the
+	// ReasonPupilInconsistency: the entrance pupil model and the
 	// actual trace results disagree on the pupil position.
 	ReasonPupilInconsistency InvalidReason = "pupil_inconsistency"
 	// ReasonRayTraceFailure: a required ray fails to intersect, refract, or
@@ -1989,28 +2089,30 @@ type AsphereValidation struct {
 }
 
 type Input struct {
-	Metadata       *Metadata               `yaml:"metadata,omitempty"`
-	GlassCatalog   *GlassCatalog           `yaml:"glass_catalog,omitempty"`
-	CoatingCatalog *CoatingCatalog         `yaml:"coating_catalog,omitempty"`
-	Spectrum       *SpectralConfig         `yaml:"spectrum,omitempty"`
-	Configs        []Config                `yaml:"configs,omitempty"`
-	PupilModel     *PupilModelConfig       `yaml:"pupil_model,omitempty"`
-	Vignette       *VignetteConfig         `yaml:"vignette,omitempty"`
-	Plot           *PlotConfig             `yaml:"plot,omitempty"`
-	System         System                  `yaml:"-"`
-	Optimization   *OptimizationConfig     `yaml:"optimization,omitempty"`
-	Chief          *ChiefInput             `yaml:"chief,omitempty"`
-	Rays           *RayInput               `yaml:"rays,omitempty"`
-	TraceSingle    *RayTraceConfig         `yaml:"trace_single,omitempty"`
-	Paraxial       *ParaxialInput          `yaml:"paraxial,omitempty"`
-	Asphere        *AsphereCandidateConfig `yaml:"asphere_candidate,omitempty"`
-	PSF            *PSFConfig              `yaml:"psf,omitempty"`
-	Focus          *FocusConfig            `yaml:"focus,omitempty"`
-	Wavefront      *WavefrontConfig        `yaml:"wavefront,omitempty"`
-	Scale          *ScaleConfig            `yaml:"scale,omitempty"`
-	Cam            *CamConfig              `yaml:"cam,omitempty"`
-	StopInsert     *StopInsertConfig       `yaml:"stop_insert,omitempty"`
-	GlobalMinimum  *GlobalMinimumInfo      `yaml:"global_minimum,omitempty"`
+	Metadata       *Metadata       `yaml:"metadata,omitempty"`
+	GlassCatalog   *GlassCatalog   `yaml:"glass_catalog,omitempty"`
+	CoatingCatalog *CoatingCatalog `yaml:"coating_catalog,omitempty"`
+	Spectrum       *SpectralConfig `yaml:"spectrum,omitempty"`
+	Configs        []Config        `yaml:"configs,omitempty"`
+	// LegacyPupilModel decodes the removed top-level pupil_model key only to
+	// reject it with the migration target.
+	LegacyPupilModel *LegacyPupilModelSpec   `yaml:"pupil_model,omitempty"`
+	Vignette         *VignetteConfig         `yaml:"vignette,omitempty"`
+	Plot             *PlotConfig             `yaml:"plot,omitempty"`
+	System           System                  `yaml:"-"`
+	Optimization     *OptimizationConfig     `yaml:"optimization,omitempty"`
+	Chief            *ChiefInput             `yaml:"chief,omitempty"`
+	Rays             *RayInput               `yaml:"rays,omitempty"`
+	TraceSingle      *RayTraceConfig         `yaml:"trace_single,omitempty"`
+	Paraxial         *ParaxialInput          `yaml:"paraxial,omitempty"`
+	Asphere          *AsphereCandidateConfig `yaml:"asphere_candidate,omitempty"`
+	PSF              *PSFConfig              `yaml:"psf,omitempty"`
+	Focus            *FocusConfig            `yaml:"focus,omitempty"`
+	Wavefront        *WavefrontConfig        `yaml:"wavefront,omitempty"`
+	Scale            *ScaleConfig            `yaml:"scale,omitempty"`
+	Cam              *CamConfig              `yaml:"cam,omitempty"`
+	StopInsert       *StopInsertConfig       `yaml:"stop_insert,omitempty"`
+	GlobalMinimum    *GlobalMinimumInfo      `yaml:"global_minimum,omitempty"`
 }
 
 type GridPoint struct {
@@ -2315,14 +2417,22 @@ type StopInsertConfig struct {
 	ID int `yaml:"id,omitempty"`
 }
 
-// StopInsertResult is the report emitted by `rayweave stop`: the virtual pupil
+// StopInsertPupil is the entrance pupil `rayweave stop` consumed: the plane
+// it imaged and the diameter it delivered.
+type StopInsertPupil struct {
+	Mode          PupilMode `yaml:"mode"`
+	AxialPosition float64   `yaml:"axial_position"`
+	Diameter      float64   `yaml:"diameter"`
+}
+
+// StopInsertResult is the report emitted by `rayweave stop`: the entrance pupil
 // it consumed, the stop it inserted per config, and the front-group
 // magnification that converts the entrance-pupil diameter into the stop's
 // clear diameter.
 type StopInsertResult struct {
-	PupilModel      PupilModelConfig `yaml:"pupil_model"`
-	Anchor          string           `yaml:"anchor"`
-	ReferenceConfig string           `yaml:"reference_config,omitempty"`
+	EntrancePupil   StopInsertPupil `yaml:"entrance_pupil"`
+	Anchor          string          `yaml:"anchor"`
+	ReferenceConfig string          `yaml:"reference_config,omitempty"`
 	// FrameShiftMM is the rigid translation applied to the document when the
 	// stop becomes the new first surface (the entrance pupil lies at or in
 	// front of the first surface). Absolute-Z inputs are shifted with it.
@@ -2351,7 +2461,7 @@ type StopInsertConfigResult struct {
 	GapRearMM             float64 `yaml:"gap_rear_mm"`
 }
 
-// StopInsertVerification compares the virtual-pupil system with the
+// StopInsertVerification compares the entrance-pupil system with the
 // materialized one: the per-field chief-ray spot RMS before and after.
 type StopInsertVerification struct {
 	Fields         []StopInsertFieldCheck `yaml:"fields,omitempty"`
@@ -2373,7 +2483,11 @@ type StopInsertFieldCheck struct {
 type VignetteConfig struct {
 	Iterations   int     `yaml:"iterations,omitempty"`
 	MinGlassPath float64 `yaml:"min_glass_path,omitempty"`
-	MarginMM     float64 `yaml:"margin_mm,omitempty"`
+	// ClearanceMM is the physical clearance added to each side of the fitted
+	// clear diameter (mm).
+	ClearanceMM float64 `yaml:"clearance_mm,omitempty"`
+	// LegacyMarginMM decodes the renamed margin_mm key only to reject it.
+	LegacyMarginMM float64 `yaml:"margin_mm,omitempty"`
 }
 
 // PlotConfig configures the `plot` subcommand (the `plot:` YAML section).
@@ -2411,8 +2525,8 @@ type VignettingField struct {
 	MarginalYUpper       float64 `yaml:"marginal_y_upper,omitempty"`
 }
 
-// DiameterState records one surface's diameter before and after a `vignette`
-// pass.
+// DiameterState records one fit-managed surface's computed clear diameter
+// before and after a `vignette` pass.
 type DiameterState struct {
 	SurfaceID int     `yaml:"surface_id"`
 	Before    float64 `yaml:"before"`

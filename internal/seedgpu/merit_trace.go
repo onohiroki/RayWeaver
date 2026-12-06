@@ -23,7 +23,6 @@ type MeritSurface struct {
 	Thickness    float64
 	Index        float64 // refractive index after surface (image-side material)
 	Diameter     float64
-	AutoAperture bool
 	Reflect      bool
 	Skip         bool // object surface: no intersection, no transfer
 	// Polynomial asphere coefficients A4, A6, ... (index i -> r^(2*i+4)).
@@ -114,8 +113,7 @@ func FlattenMeritSurfaces(surfaces []types.Surface, indices []float64) ([]MeritS
 			Conic:        s.Conic,
 			Thickness:    s.Thickness,
 			Index:        indices[i],
-			Diameter:     s.Diameter,
-			AutoAperture: s.AutoAperture,
+			Diameter:     s.ClipDiameter(false, false),
 			Reflect:      s.Reflects(),
 			Skip:         s.ID == 0 || s.Type == "object",
 			Coeffs:       append([]float64{}, s.Coefficients...),
@@ -541,9 +539,6 @@ func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skip
 			surfData[base+3] = float32(s.Index)
 			surfData[base+4] = float32(s.Diameter)
 			flags := 0
-			if s.AutoAperture {
-				flags |= 1
-			}
 			if s.Reflect {
 				flags |= 2
 			}

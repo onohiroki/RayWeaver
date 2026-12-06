@@ -36,11 +36,15 @@ func TestDiffractionMTFBench(t *testing.T) {
 	input := parseYAML[types.Input](data)
 	setReferenceWavelength(input.Chief)
 	gc, _ := loadCatalogs(&input, "")
+	wl := input.Chief.ReferenceWavelength
+	pupil := types.ResolvedPupil{}
+	if len(input.Configs) > 0 {
+		pupil = prepareConfigPupil(&input, &input.Configs[0], input.Chief.Fields, wl, gc)
+	}
 	surfaces := configSurfaces(input.Configs, new(string))
 	surface.Precompute(surfaces)
-	sys := types.System{Surfaces: surfaces, StopSurface: input.Chief.StopSurface}
+	sys := types.System{Surfaces: surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
 	ref := psf.DefaultReferenceSurface(surfaces)
-	wl := input.Chief.ReferenceWavelength
 
 	angles := []float64{0, 19.55, 23}
 	if v := os.Getenv("RW_BENCH_ANGLES"); v != "" {
@@ -51,11 +55,8 @@ func TestDiffractionMTFBench(t *testing.T) {
 	if v := os.Getenv("RW_BENCH_FREQ"); v != "" {
 		freq = parseFloats(v)[0]
 	}
-	// The virtual-pupil diameter the optimizer applies for every evaluation.
-	epd := 0.0
-	if pm := input.Chief.PupilModel; pm != nil && pm.Mode == "virtual_entrance_pupil" && pm.Diameter > 0 {
-		epd = pm.Diameter
-	}
+	// The entrance-pupil diameter the optimizer applies for every evaluation.
+	epd := pupil.Diameter
 
 	type setting struct {
 		numRays, gridSize, maxGrid int
@@ -96,7 +97,7 @@ func TestDiffractionMTFBench(t *testing.T) {
 		// One settled pupil Z, reused by every setting so the comparison
 		// excludes the dynamic-pupil iteration cost.
 		frozenZ := 0.0
-		if fg, err := psf.ComputeFieldGrid(sys, gc, fd, ref, 128, wl, types.GridPolar, input.Chief.PupilModel, ""); err == nil && fg != nil && fg.EntrancePupil != nil {
+		if fg, err := psf.ComputeFieldGrid(sys, gc, fd, ref, 128, wl, types.GridPolar, &pupil, ""); err == nil && fg != nil && fg.EntrancePupil != nil {
 			frozenZ = fg.EntrancePupil.Center.Z
 		}
 		z := frozenZ
@@ -138,7 +139,7 @@ func TestDiffractionMTFBench(t *testing.T) {
 				// falls back to the surface-derived radius and clips every
 				// ray on a virtual-pupil system.
 				EPDOverride: epd,
-				PupilModel:  input.Chief.PupilModel,
+				Pupil:       &pupil,
 			}
 			start := time.Now()
 			res, err := psf.ComputeDiffractionMTF(sys, gc, fd, &z, opts)

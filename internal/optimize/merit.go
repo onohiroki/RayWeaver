@@ -197,7 +197,7 @@ func (o *Optimizer) evaluateKindTerm(cfg *config, term *meritTerm, surfaces []ty
 		if len(points) == 0 {
 			return 0
 		}
-		apR := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, term.wavelength, gc, o.apertureMargin, p.dia)
+		apR := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, term.wavelength, gc, o.gridMargin, p.dia)
 		return dls.ComputeWavefrontPairPhase(points, apR, term.wavelength)
 	case MeritPolychromaticStrehl, MeritPolychromaticMTFSag, MeritPolychromaticMTFTan:
 		return o.evaluateWhiteDiffraction(cfg, term, surfaces, gc, cache, p)
@@ -250,7 +250,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 	fd := meritFieldDef(cfg, term, angle)
 	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
 
-	// Pupil Z for the term's own field: the per-call virtual-pupil position
+	// Pupil Z for the term's own field: the per-call entrance-pupil position
 	// when active, else the frozen per-field entrance pupil. Stop-free
 	// (dynamic-pupil) systems keep a PER-FIELD entrance pupil, so the
 	// config-level pupilZ (field 0's aperture) is wrong for off-axis terms: a
@@ -269,7 +269,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 		opts := o.wavefrontOptions(cfg, p)
 		if cache == nil {
 			// No cache: compute directly.
-			entry, _ := wavefront.AnalyzeField(sys, gc, fd, refSurface, o.numRays, term.wavelength, o.apertureMargin, frozenPupilZ, cfg.pupilModel, cfg.rayDefinition, opts)
+			entry, _ := wavefront.AnalyzeField(sys, gc, fd, refSurface, o.numRays, term.wavelength, o.gridMargin, frozenPupilZ, cfg.pupilModel, cfg.rayDefinition, opts)
 			return entry
 		}
 		fz := 0.0
@@ -287,7 +287,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 		if e, ok := cache.wavefront[key]; ok {
 			return *e
 		}
-		entry, _ := wavefront.AnalyzeField(sys, gc, fd, refSurface, o.numRays, term.wavelength, o.apertureMargin, frozenPupilZ, cfg.pupilModel, cfg.rayDefinition, opts)
+		entry, _ := wavefront.AnalyzeField(sys, gc, fd, refSurface, o.numRays, term.wavelength, o.gridMargin, frozenPupilZ, cfg.pupilModel, cfg.rayDefinition, opts)
 		cache.wavefront[key] = &entry
 		return entry
 	}
@@ -504,9 +504,9 @@ func (o *Optimizer) computeDiffractionMTF(cfg *config, term *meritTerm, surfaces
 		GridSize:         sampling.gridSize,
 		MaxGrid:          sampling.maxGrid,
 		Polarizations:    sampling.polarizations,
-		ApertureMargin:   o.apertureMargin,
+		ApertureMargin:   o.gridMargin,
 		EPDOverride:      p.dia,
-		PupilModel:       cfg.pupilModel,
+		Pupil:            cfg.pupilModel,
 		RayDefinition:    cfg.rayDefinition,
 		Workers:          o.gridWorkers(),
 	}
@@ -594,17 +594,17 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 	pupilModel := cfg.pupilModel
 	// Match the frozen entrance pupil the grid terms use: the PSF's dynamic
 	// pupil would otherwise sample a different bundle. ApertureRadiusForGrid
-	// applies the same aperture margin the grid launch uses, so the white PSF
+	// applies the same grid margin the grid launch uses, so the white PSF
 	// sees the same pupil centre and oversampling.
 	pupilZ := o.gridCentring(cfg, p, angle)
 	radius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface,
-		effectiveReferenceWavelength(cfg.referenceWavelength), gc, o.apertureMargin, p.dia)
+		effectiveReferenceWavelength(cfg.referenceWavelength), gc, o.gridMargin, p.dia)
 	if radius > 0 {
-		pm := types.PupilModelConfig{}
+		pm := types.ResolvedPupil{}
 		if cfg.pupilModel != nil {
 			pm = *cfg.pupilModel
 		}
-		pm.Mode = "virtual_entrance_pupil"
+		pm.Mode = types.PupilModeEntrancePupilPosition
 		pm.AxialPosition = pupilZ
 		pm.Diameter = 2 * radius
 		pupilModel = &pm
@@ -616,7 +616,7 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 		MaxGrid:           sampling.maxGrid,
 		Polarizations:     sampling.polarizations,
 		WavelengthWeights: weights,
-		PupilModel:        pupilModel,
+		Pupil:             pupilModel,
 		RayDefinition:     cfg.rayDefinition,
 		Workers:           o.gridWorkers(),
 	}
@@ -740,7 +740,7 @@ func evaluateKindValue(kind string, term *meritTerm, surfaces []types.Surface, g
 // returns nil when no pupil has been resolved — no chief section / reference
 // surface, or the chief pass did not yield one — so the caller keeps the
 // historical axis launch instead of inventing a pupil. Presence is carried by
-// the pointer, never by the value: Z=0 mm is a valid virtual entrance pupil
+// the pointer, never by the value: Z=0 mm is a valid entrance pupil
 // and must be honoured.
 func resolvedPupilZ(cfg *config) *float64 {
 	if cfg == nil || !cfg.pupilResolved {
@@ -884,7 +884,7 @@ func (o *Optimizer) evaluateBeamClearanceTerm(cfg *config, term *meritTerm, surf
 	pupilZ := o.gridCentring(cfg, p, term.fieldAngle)
 	extents := dls.TraceFieldGridExtentsRelaxed(
 		gc, surfaces, cfg.stopSurface, pupilZ, term.fieldAngle, []float64{0, 1},
-		wl, o.apertureMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia,
+		wl, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia,
 		o.fieldVignetting(cfg, term),
 	)
 	clearance, reached := dls.BeamClearance(extents, surfaces, term.surfaceSet[0])
@@ -1058,7 +1058,7 @@ func evaluateSeidel(fieldAngle, wavelength float64, surfaces []types.Surface, gc
 // pupilZ, when non-nil, is the config's entrance-pupil Z and the ray is
 // launched through the pupil centre (the wavefront-plane launch the merit grid
 // uses). It is a pointer, not a float, because 0 mm is a legitimate pupil
-// position: a virtual entrance pupil at Z=0 must still aim the chief ray
+// position: a entrance pupil at Z=0 must still aim the chief ray
 // through the pupil centre, and only the nil case (no pupil resolved) may fall
 // back to the historical axis launch. Without the centre launch the ray starts
 // on the optical axis at zStart, which for any non-zero field angle arrives at

@@ -1,12 +1,12 @@
-// Package vignette iteratively settles surface diameters and per-field
-// vignetting for a lens whose pupil is defined by the chief rays (dynamic
-// pupil) rather than a physical stop surface.
+// Package vignette iteratively settles the fitted clear diameter and
+// per-field vignetting.
 //
-// Each pass re-traces every field's pupil grid with the current surface
+// Each pass re-traces every field's pupil grid with the current fixed
 // diameters acting as clips and the glass-path (edge-thickness) check on,
-// then sizes auto_aperture: true surfaces to the surviving-beam envelope.
-// Diameters are sized to the union envelope of every field's full beam, so a
-// vignetted off-axis bundle never shrinks the lens. The on-axis (field 0)
+// then fits the surfaces without a fixed diameter to the surviving-beam
+// envelope (computed_diameter). Diameters are sized to the union envelope of
+// every field's full beam, so a vignetted off-axis bundle never shrinks the
+// lens. The on-axis (field 0)
 // marginal-ray envelope bounds the off-axis bundles in the plane perpendicular
 // to each field's own chief ray (through its entrance pupil); rays falling
 // outside that envelope are vignetted.
@@ -29,14 +29,17 @@ type Options struct {
 	Fields      []types.FieldDef
 	RefSurface  int
 	StopSurface int
-	NumRays     int
-	GridType    types.GridType
-	Wavelength  float64
+	// Pupil is the prepared entrance pupil (position and diameter). The
+	// vignetting grid must sample the same bundle chief and paraxial report.
+	Pupil      *types.ResolvedPupil
+	NumRays    int
+	GridType   types.GridType
+	Wavelength float64
 	// Wavelengths is the set the diameter sizing must envelope (default:
 	// Wavelength only). The per-field vignetting report stays at Wavelength.
 	Wavelengths  []float64
 	MinGlassPath float64
-	MarginMM     float64
+	ClearanceMM  float64
 	Iterations   int
 	// RayDefinition is the document's chief-ray definition
 	// (chief.chief_ray_definition; "" = the per-system default).
@@ -66,6 +69,9 @@ type Result struct {
 	Iterations     int
 	StopSurface    int
 	MinGlassPath   float64
+	// Warnings lists surfaces a fit pass could not measure (the beam never
+	// reached them); their previous computed_diameter is kept.
+	Warnings []string
 }
 
 // tracedRay is a surviving grid ray with its full per-surface positions.
@@ -77,9 +83,9 @@ type tracedRay struct {
 	dir        types.Vec3
 }
 
-// Run performs the iterative vignetting / diameter-sizing loop and returns the
-// settled system. The returned surfaces include the applied min_glass_path
-// values and the final auto_aperture diameters.
+// Run performs the iterative vignetting / diameter-fitting loop and returns
+// the settled system. The returned surfaces include the applied min_glass_path
+// values and the final computed_diameter reports.
 func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 	work := append([]types.Surface{}, surfaces...)
 	surface.Precompute(work)
@@ -98,7 +104,7 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 	pol := types.NewCircularJones(true)
 
 	last := chief.DetermineChiefRaysGridMode(
-		types.System{Surfaces: work, StopSurface: opts.StopSurface},
+		types.System{Surfaces: work, StopSurface: opts.StopSurface, Pupil: opts.Pupil},
 		opts.Fields, opts.RefSurface, opts.NumRays, gc, pol, opts.Wavelength,
 		true, opts.GridType, nil, nil, nil, nil, 0, 0, opts.RayDefinition,
 	)
@@ -111,54 +117,75 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 	// to report.
 	solutions := chief.FieldSolutions(last)
 	keptFields := make([]types.FieldDef, 0, len(opts.Fields))
-	keptResults := make([]chief.Result, 0, len(last))
 	for i := range last {
 		if !last[i].FieldSolution.Resolved {
 			continue
 		}
-		keptResults = append(keptResults, last[i])
 		if i < len(opts.Fields) {
 			keptFields = append(keptFields, opts.Fields[i])
 		}
 	}
-	last = keptResults
 	opts.Fields = keptFields
 
+	var warnings []string
+	warned := make(map[int]bool)
 	used := 1
 	for it := 1; it < opts.Iterations; it++ {
 		used = it + 1
 		results := chief.DetermineChiefRaysGridMode(
-			types.System{Surfaces: work, StopSurface: opts.StopSurface},
+			types.System{Surfaces: work, StopSurface: opts.StopSurface, Pupil: opts.Pupil},
 			opts.Fields, opts.RefSurface, opts.NumRays, gc, pol, opts.Wavelength,
 			true, opts.GridType, nil, nil, nil, nil, 0, 0, opts.RayDefinition,
 		)
 		last = results
 
-		_, extents := analyze(work, results, opts, opts.Wavelengths, gc, pol)
+		// The sizing measurement opens every fit surface (and its cap), so the
+		// beam is not clipped by the diameter it is about to size. Fixed
+		// apertures, the stop and the edge path stay closed.
+		_, extents := analyze(work, results, opts, opts.Wavelengths, gc, pol, true)
 		changed := false
 		for i := range work {
-			if !work[i].AutoAperture || work[i].ID == opts.StopSurface {
+			if work[i].ID == opts.StopSurface {
 				continue
 			}
 			e := extents[work[i].ID]
 			if e <= 0 {
+				if work[i].ComputedDiameter > 0 && !warned[work[i].ID] {
+					warned[work[i].ID] = true
+					warnings = append(warnings, fmt.Sprintf(
+						"surface %d: the beam did not reach it, keeping computed_diameter %g",
+						work[i].ID, work[i].ComputedDiameter))
+				}
 				continue
 			}
-			newD := 2*e + 2*opts.MarginMM
-			if work[i].MaxDiameter > 0 && newD > work[i].MaxDiameter {
-				newD = work[i].MaxDiameter
+			d := 2*e + 2*opts.ClearanceMM
+			if work[i].Diameter > 0 {
+				// Fixed hardware: the measured beam is already clipped by it;
+				// the computed value is a report capped at the fixed diameter.
+				if d > work[i].Diameter {
+					d = work[i].Diameter
+				}
+			} else if work[i].MaxDiameter > 0 && d > work[i].MaxDiameter {
+				d = work[i].MaxDiameter
 			}
-			if math.Abs(newD-work[i].Diameter) > 1e-6 {
+			if math.Abs(d-work[i].ComputedDiameter) > 1e-6 {
 				changed = true
 			}
-			work[i].Diameter = newD
+			work[i].ComputedDiameter = d
 		}
 		if !changed {
 			break
 		}
 	}
 
-	fields, _ := analyze(work, last, opts, opts.Wavelengths, gc, pol)
+	// Final report: re-trace with the settled diameters under the report policy
+	// (a computed aperture clips; a binding max_diameter is visible).
+	last = chief.DetermineChiefRaysGridMode(
+		types.System{Surfaces: work, StopSurface: opts.StopSurface, Pupil: opts.Pupil},
+		opts.Fields, opts.RefSurface, opts.NumRays, gc, pol, opts.Wavelength,
+		true, opts.GridType, nil, nil, nil, nil, 0, 0, opts.RayDefinition,
+	)
+	fields, _ := analyze(work, last, opts, opts.Wavelengths, gc, pol, false)
 
 	return &Result{
 		Surfaces:       work,
@@ -168,6 +195,7 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 		Iterations:     used,
 		StopSurface:    opts.StopSurface,
 		MinGlassPath:   opts.MinGlassPath,
+		Warnings:       warnings,
 	}
 }
 
@@ -176,13 +204,13 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 // for diameter sizing.
 //
 // The report re-traces every grid point (including ones the chief grid
-// clipped) with the aperture check skipped on auto_aperture surfaces, so the
-// surfaces being sized never clip their own measurement; vignetting is driven
-// only by the glass-path (edge-thickness) check, the fixed (auto_aperture:
-// false) surface apertures, and the crossing-Z bound. The sizing envelope is
+// clipped) with the computed aperture opened on fit surfaces, so the
+// surfaces being fitted never clip their own measurement; vignetting is driven
+// only by the glass-path (edge-thickness) check, the fixed diameters, and the
+// crossing-Z bound. The sizing envelope is
 // chief.BeamEnvelope, which keeps the reached prefix of a ray that fails later
 // and measures the surface-local radius (see the comment in analyze).
-func analyze(work []types.Surface, results []chief.Result, opts Options, wavelengths []float64, gc *glass.Catalog, pol types.JonesVector) ([]FieldResult, map[int]float64) {
+func analyze(work []types.Surface, results []chief.Result, opts Options, wavelengths []float64, gc *glass.Catalog, pol types.JonesVector, openFit bool) ([]FieldResult, map[int]float64) {
 	path := dls.BuildPath(work)
 	engine := ray.NewEngine(gc, nil)
 
@@ -191,11 +219,12 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 		for fi, r := range results {
 			for _, gp := range r.GridPoints {
 				tr := engine.TraceRay(types.Ray{
-					Wavelength:            wavelength,
-					Initial:               types.RayState{Origin: gp.Origin, Direction: gp.Direction},
-					Path:                  path,
-					Jones:                 pol,
-					SkipAutoApertureCheck: true,
+					Wavelength:                wavelength,
+					Initial:                   types.RayState{Origin: gp.Origin, Direction: gp.Direction},
+					Path:                      path,
+					Jones:                     pol,
+					SkipComputedApertureCheck: openFit,
+					IgnoreOpenApertureCaps:    openFit,
 				}, work, false)
 				if tr.Error != "" || len(tr.Surfaces) == 0 {
 					continue
@@ -221,12 +250,12 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 	}
 	all := traceAt(opts.Wavelength)
 
-	// Envelope (for sizing): the full beam of every field, measured with the
-	// auto-aperture check disabled and with the surfaces the ray did reach
-	// still counted after it fails further on, in the surface-local frame the
-	// tracer clips on. chief.BeamEnvelope is that measurement — the same one
-	// `chief --clear-aperture` and the optimizer's final sizing use — so the
-	// three tools settle the same diameters. The local copy this replaced took
+	// Envelope (for fitting): the full beam of every field, measured with the
+	// computed aperture and cap opened on fit surfaces, and with the surfaces
+	// the ray did reach still counted after it fails further on, in the
+	// surface-local frame the tracer clips on. chief.BeamEnvelope is that
+	// measurement — the same one `chief --clear-aperture` uses — so the two
+	// fit passes settle the same diameters. The local copy this replaced took
 	// max(|X|,|Y|) in the global frame (up to √2 low on an off-axis footprint)
 	// and dropped a ray at its first failure, so one undersized aperture
 	// downstream starved the envelope of every surface before it and the wide
@@ -260,7 +289,7 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 
 	// Diameter (extent) measurement uses the FULL beam of every field, before
 	// the bounding cut, so a narrowed off-axis bundle never shrinks the lens: an
-	// auto_aperture surface is sized to cover the union envelope of all fields'
+	// fit surface is sized to cover the union envelope of all fields'
 	// marginal rays (see the extents block above). Only then are the per-field
 	// marginal rays re-derived against those diameters (via the bounding cut
 	// below).

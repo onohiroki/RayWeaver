@@ -477,8 +477,8 @@ only over-clipped points and lost no gate-passing design.
 
 Validation happens **post-DLS only** — after the clean DLS converges, the point's
 throughput is measured on the **optimizer's own grids**: the same launch
-(entrance-pupil centring), aperture margin, per-field vignetting and sized
-auto-aperture diameters the merit terms traced, at the validation ray count
+(entrance-pupil centring), grid margin, per-field vignetting and declared clear
+apertures the merit terms traced, at the validation ray count
 (`optimization.escape.validation_num_rays`, default `optimization.num_rays`;
 a higher value guards against statistical grid sampling at the DLS ray count).
 So "feasible" means exactly what the objective saw: a field the merit cannot
@@ -487,8 +487,9 @@ is validated (a chief-grid trace covers only the primary config, and its own
 sampling, which let a point be called feasible with a dead off-axis field while
 `list global` disagreed with a direct trace). Models without that capability —
 hand-built stubs in tests — fall back to a
-`chief.DetermineChiefRaysGrid` trace with the same pupil model (dynamic or
-virtual) the DLS used. If validation fails, the DLS result is still used for
+`chief.DetermineChiefRaysGrid` trace with the same prepared entrance pupil
+(aperture stop, derived, or declared plane) the DLS used. If validation
+fails, the DLS result is still used for
 the escape bump, so the search is pushed away from the broken basin.
 
 A run that ends with no feasible minimum writes `global_result.best_index: -1`
@@ -662,7 +663,7 @@ rayweave escape --stream false < lens.yaml > out.yaml   # one-shot, as before
 
 | # | When | Content |
 |---|---|---|
-| 1 | run start | header: every input key **except** those the run still computes — `configs` always (the best solution lands there), `chief` when a `pupil_model_*` variable rewrites `chief.pupil_model` — plus the literal `global_result:` with its `params` block (resolved before the search starts) and the `minima:` list opener |
+| 1 | run start | header: every input key **except** those the run still computes — `configs` always (the best solution lands there), `chief` when an `entrance_pupil` variable rewrites `chief.pupil` / `chief.aperture` — plus the literal `global_result:` with its `params` block (resolved before the search starts) and the `minima:` list opener |
 | 2 | each discovered minimum | one `minima` entry, appended under the store lock (infeasible points are never streamed, so they appear only with the completion) |
 | 3 | run end | the `global_result` completion: `best_index`, `best_merit`, `timed_out` / `interrupted` when true, `infeasible_basins` with `--keep-infeasible`, and `minima_improvements` |
 | 4 | run end | the deferred top-level keys: `configs` (best solution applied, back-focus solved, apertures sized) and `chief`, when it was deferred |

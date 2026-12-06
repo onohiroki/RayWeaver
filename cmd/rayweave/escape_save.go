@@ -161,18 +161,13 @@ func writeFileAtomic(path string, data []byte) error {
 
 // materializeSingleInput builds a clean, pipeline-compatible Input for the
 // single-config system with the variable vector x applied to the surfaces.
-// apertures carries the sized auto_aperture diameters at x (nil keeps the
-// stored ones), so the saved minimum traces the same clear apertures the
-// optimizer evaluated — matching the optimize command's FinalApertures
-// write-back. The original input is not mutated; the glass catalog is only
-// read (never written), so the saver is safe to run while DLS workers share
-// the catalog.
+// The original input is not mutated; the glass catalog is only read (never
+// written), so the saver is safe to run while DLS workers share the catalog.
 //
-// The sized apertures are applied before the back-focus solve so the solved
-// image plane is the best focus of the same (sized-diameter) beam the optimizer
-// evaluated; solving first would freeze the plane on the stored-diameter bundle
-// and leave the saved plane offset from the evaluated one.
-func materializeSingleInput(input types.Input, surfaces []types.Surface, variables []optimize.Variable, x []float64, gc *glass.Catalog, apertures map[int]float64) types.Input {
+// The back-focus solve runs after the variable application; the declared
+// diameters are the beam the optimizer evaluated (the solver never writes a
+// clear aperture).
+func materializeSingleInput(input types.Input, surfaces []types.Surface, variables []optimize.Variable, x []float64, gc *glass.Catalog) types.Input {
 	out := cloneChiefForOutput(input)
 	out.Configs = append([]types.Config{}, input.Configs...)
 	if len(out.Configs) == 0 {
@@ -184,8 +179,7 @@ func materializeSingleInput(input types.Input, surfaces []types.Surface, variabl
 		}}
 	}
 	surf, newGlasses := applyEscapeX(surfaces, variables, x, gc)
-	applyApertures(surf, apertures)
-	// The solve focuses this minimum's own virtual pupil, not the declared one:
+	// The solve focuses this minimum's own entrance pupil, not the declared one:
 	// axial_position/diameter are optimisation variables, and a plane solved at
 	// the declared z lands up to 0.8 mm from the minimum's best focus (v50:
 	// restoring the declared 15 mm made the saved plane its fixed point to
@@ -203,17 +197,14 @@ func materializeSingleInput(input types.Input, surfaces []types.Surface, variabl
 
 // materializeMultiInput builds a clean, pipeline-compatible Input for the
 // multi-config system with the variable vector x applied to every config.
-// apertures carries the sized auto_aperture diameters per config (nil keeps
-// the stored ones).
-func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x []float64, gc *glass.Catalog, apertures map[string]map[int]float64) types.Input {
+func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x []float64, gc *glass.Catalog) types.Input {
 	out := cloneChiefForOutput(input)
 	out.Configs = append([]types.Config{}, input.Configs...)
 	configSurfaces := applyEscapeMulti(input.Configs, opt, x)
-	// This minimum's own virtual pupil (see materializeSingleInput).
+	// This minimum's own entrance pupil (see materializeSingleInput).
 	pupil := pupilModelForXMulti(&out, opt, x)
 	for i := range out.Configs {
 		if s, ok := configSurfaces[out.Configs[i].ID]; ok {
-			applyApertures(s, apertures[out.Configs[i].ID])
 			applySavedBackFocusSolve(input, &out.Configs[i], s, gc, pupil)
 			out.Configs[i].Surfaces = s
 		}
@@ -229,13 +220,13 @@ func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x [
 // selection using the merit schedule's terminal phase (weight_to == 1), so the
 // saved minima land on the wavefront/spot best focus the run ends on.
 //
-// pupilModel is the minimum's own virtual entrance pupil — input's declared
+// pupilModel is the minimum's own entrance pupil — input's declared
 // model with that minimum's pupil-model variables applied (pupilModelForX /
 // pupilModelForInput). It is a parameter, not read from input, precisely
 // because the declared model is only the seed: taking it from input focused
 // every minimum's plane at the declared z while the document it ships carries
 // the optimised one (the v50 vp_z sweep, 15 declared against 7.7..28.8 saved).
-func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []types.Surface, gc *glass.Catalog, pupilModel *types.PupilModelConfig) {
+func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []types.Surface, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
 	if input.Optimization == nil || input.Optimization.BackFocusSolve == nil || !input.Optimization.BackFocusSolve.Enabled {
 		return
 	}
@@ -244,7 +235,7 @@ func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []t
 	}
 	stopSurface, refWavelength := 0, 0.0
 	if input.Chief != nil {
-		stopSurface = input.Chief.StopSurface
+		stopSurface = preparedStopSurface(&input)
 		refWavelength = input.Chief.ReferenceWavelength
 	}
 	bfType := savedBackFocusType(input.Optimization)
@@ -308,12 +299,11 @@ const backFocusMaxPasses = 3
 // document would be delivered out of focus under its own `all`-plane
 // convention even though the solve ran.
 //
-// The save path already re-derives what the DLS could not know — the
-// auto-aperture diameters are re-sized after the solve (see
-// materializeSingleInput) — so delivering the solve's fixed point rather than
-// its first shot is the same kind of correction: the recorded merit is a
-// search statistic, the document is the deliverable.
-func iterateBackFocusToFixedPoint(input types.Input, cfg *types.Config, surfaces []types.Surface, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.PupilModelConfig) {
+// The save path re-derives what the DLS could not know (the back-focus hard
+// solve, the pupil), so delivering the solve's fixed point rather than its
+// first shot is the same kind of correction: the recorded merit is a search
+// statistic, the document is the deliverable.
+func iterateBackFocusToFixedPoint(input types.Input, cfg *types.Config, surfaces []types.Surface, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
 	shift := 0.0
 	settled := false
 	for pass := 1; pass <= backFocusMaxPasses; pass++ {
@@ -376,7 +366,7 @@ var backFocusSamplingWarned sync.Map
 // collapses). The spot solve is a closed-form quadratic of the traced rays and
 // is far more stable, but it reads the same sampling, so it is probed the same
 // way. This runs once per recorded minimum, so the extra solve is free.
-func warnIfBackFocusSamplingUnstable(input types.Input, cfg *types.Config, before []types.Surface, appliedShift float64, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.PupilModelConfig) {
+func warnIfBackFocusSamplingUnstable(input types.Input, cfg *types.Config, before []types.Surface, appliedShift float64, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
 	src := input.Optimization.BackFocusSolve
 	// Above this the doubling is too expensive to be worth probing, and a
 	// system that is unstable at 4000 rays has a different problem.
@@ -486,10 +476,7 @@ func buildMinimumPanels(input types.Input, gc *glass.Catalog, withRays bool) ([]
 	if input.Rays != nil {
 		pol = input.Rays.Polarization
 	}
-	stopSurfaceID := 0
-	if input.Chief != nil {
-		stopSurfaceID = input.Chief.StopSurface
-	}
+	stopSurfaceID := preparedStopSurface(&input)
 	refSurface := chiefRefSurface(input)
 
 	panels := make([]render.Panel, 0, len(input.Configs))
@@ -588,9 +575,14 @@ func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []t
 		configWavelengths[i] = s.Value
 	}
 
+	pupilModel := ensurePreparedPupil(&input, &cfg, gc)
+	stop := preparedStopSurface(&input)
+	if pupilModel != nil {
+		stop = pupilModel.StopSurface
+	}
 	sys := input.System
 	sys.Surfaces = surfaces
-	sys.StopSurface = chiefIn.StopSurface
+	sys.StopSurface = stop
 
 	results := chief.DetermineChiefRaysGridMode(
 		sys,
@@ -605,7 +597,7 @@ func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []t
 		chiefIn.PassThrough,
 		nil,
 		configWavelengths,
-		chiefIn.PupilModel,
+		pupilModel,
 		chiefIn.NumRings, chiefIn.NumSpokes,
 		chiefIn.ChiefRayDefinition,
 	)
@@ -638,7 +630,7 @@ func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []t
 	marginal := make([]types.Ray, 0)
 	for fi, r := range results {
 		path := dls.BuildPath(surfaces)
-		marginal = append(marginal, chief.MarginalRays(fi, r, chiefIn.StopSurface, surfaces, engine, wavelength, path, pol)...)
+		marginal = append(marginal, chief.MarginalRays(fi, r, stop, surfaces, engine, wavelength, path, pol)...)
 	}
 	if len(marginal) == 0 {
 		return chiefRays, &types.RayInput{Polarization: pol}, nil

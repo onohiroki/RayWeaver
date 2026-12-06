@@ -543,8 +543,8 @@ func computeRefImageZ(surfaces []types.Surface) float64 {
 func surfaceMinRadius(surfaces []types.Surface, id int) float64 {
 	for _, s := range surfaces {
 		if s.ID == id {
-			if s.Diameter > 0 {
-				return s.Diameter / 2
+			if d := s.ReportDiameter(); d > 0 {
+				return d / 2
 			}
 		}
 	}

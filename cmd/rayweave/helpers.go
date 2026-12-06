@@ -240,10 +240,21 @@ func parseYAML[T any](data []byte) T {
 	switch v := any(&out).(type) {
 	case *types.Input:
 		warnToolMismatch(v)
+		validateInput(v)
 	case *types.Output:
 		warnToolMismatch(&v.Input)
+		validateInput(&v.Input)
 	}
 	return out
+}
+
+// validateInput rejects a document whose pupil/aperture declaration is
+// malformed or still uses a removed key. Every parser path goes through here,
+// so no command can silently reinterpret an old document.
+func validateInput(in *types.Input) {
+	if err := types.ValidateInput(in); err != nil {
+		errExitf("Error: %v", err)
+	}
 }
 
 // chiefRefSurface returns the chief reference surface ID (0 when the chief
@@ -256,47 +267,218 @@ func chiefRefSurface(input types.Input) int {
 	return input.Chief.ReferenceSurface
 }
 
-// pupilModelForConfig returns the virtual entrance pupil config from the chief
-// section, or nil when not in use.
-func pupilModelForConfig(input types.Input) *types.PupilModelConfig {
+// configPupilFields returns the field definitions the preparation pass uses
+// for cfg: its own fields, else the document's single-config field set.
+func configPupilFields(input *types.Input, cfg *types.Config) []types.FieldDef {
+	if cfg != nil {
+		if defs := fieldDefsFromItems(cfg.Fields); len(defs) > 0 {
+			return defs
+		}
+	}
+	return resolveConfigFieldDefs(*input, nil)
+}
+
+// selectedConfig returns the config a single-config command analyses: the one
+// named by --config, else the first. Nil when the document has no configs.
+func selectedConfig(input *types.Input, configFlag string) *types.Config {
+	if len(input.Configs) == 0 {
+		return nil
+	}
+	if configFlag != "" {
+		idx, err := resolveConfig(input.Configs, configFlag)
+		if idx < 0 {
+			errExitf("Error: %s", err)
+		}
+		return &input.Configs[idx]
+	}
+	return &input.Configs[0]
+}
+
+// prepareConfigPupil resolves cfg's entrance pupil from chief.pupil and the
+// config's effective aperture, writes a solved stop diameter back into
+// cfg.Surfaces in place, and records the runtime pupil on the config. Every
+// step that traces a pupil grid or reports an EPD reads cfg.PreparedPupil, so chief,
+// paraxial, constraints and the PSF cannot disagree.
+func prepareConfigPupil(input *types.Input, cfg *types.Config, fields []types.FieldDef, wavelength float64, gc *glass.Catalog) types.ResolvedPupil {
+	if input.Chief == nil {
+		input.Chief = &types.ChiefInput{}
+	}
+	pupil, solved, err := chief.PreparePupil(chief.PupilRequest{
+		Chief:            input.Chief,
+		Pupil:            cfg.EffectivePupil(input.Chief),
+		Aperture:         cfg.EffectiveAperture(input.Chief),
+		Surfaces:         cfg.Surfaces,
+		Fields:           fields,
+		ReferenceSurface: input.Chief.ReferenceSurface,
+		NumRays:          input.Chief.NumRays,
+		Wavelength:       wavelength,
+		Glass:            gc,
+	})
+	if err != nil {
+		errExitf("Error: config %q: %v", cfg.ID, err)
+	}
+	// PreparePupil returns a new slice only when the stop diameter changed;
+	// copy the values back so the document (and every slice sharing its
+	// backing array) carries the realised iris.
+	if len(solved) == len(cfg.Surfaces) && len(solved) > 0 && &solved[0] != &cfg.Surfaces[0] {
+		copy(cfg.Surfaces, solved)
+	}
+	cfg.PreparedPupil = &pupil
+	return pupil
+}
+
+// preparePupilFor returns the prepared pupil of the selected config without
+// touching the document (a solver handed a surface copy uses it).
+func preparePupilFor(input *types.Input, cfg *types.Config, fields []types.FieldDef, wavelength float64, gc *glass.Catalog) (types.ResolvedPupil, bool) {
+	if cfg == nil {
+		return types.ResolvedPupil{}, false
+	}
+	if input.Chief == nil {
+		input.Chief = &types.ChiefInput{}
+	}
+	pupil, _, err := chief.PreparePupil(chief.PupilRequest{
+		Chief:            input.Chief,
+		Pupil:            cfg.EffectivePupil(input.Chief),
+		Aperture:         cfg.EffectiveAperture(input.Chief),
+		Surfaces:         cfg.Surfaces,
+		Fields:           fields,
+		ReferenceSurface: input.Chief.ReferenceSurface,
+		NumRays:          input.Chief.NumRays,
+		Wavelength:       wavelength,
+		Glass:            gc,
+	})
+	if err != nil {
+		return types.ResolvedPupil{}, false
+	}
+	return pupil, true
+}
+
+// freezeComputedApertures turns every fit-managed surface into fixed
+// hardware: diameter = computed_diameter, and the fit-only fields are dropped.
+// A fixed surface keeps its computed report (it is a margin, not the clip).
+// capComputedApertures keeps a fixed surface's report no larger than its
+// diameter. A diameter variable can shrink the hardware below a report from an
+// earlier fit; writing both unchanged would make the document fail
+// ValidateApertures on the next read.
+func capComputedApertures(surfaces []types.Surface) {
+	for i := range surfaces {
+		if surfaces[i].Diameter > 0 && surfaces[i].ComputedDiameter > surfaces[i].Diameter {
+			surfaces[i].ComputedDiameter = surfaces[i].Diameter
+		}
+	}
+}
+
+func freezeComputedApertures(surfaces []types.Surface) {
+	for i := range surfaces {
+		s := &surfaces[i]
+		if s.Diameter > 0 || s.ComputedDiameter <= 0 {
+			continue
+		}
+		s.Diameter = s.ComputedDiameter
+		s.ComputedDiameter = 0
+		s.MaxDiameter = 0
+	}
+}
+
+// clearConfigPupils removes the per-config entrance-pupil overrides. A
+// document-wide setting (a CLI flag, or stop materializing one physical stop)
+// must not be silently overridden by a config's own declaration.
+func clearConfigPupils(input *types.Input) {
+	if input == nil {
+		return
+	}
+	for i := range input.Configs {
+		input.Configs[i].Pupil = nil
+	}
+}
+
+// clearConfigApertures removes the per-config brightness overrides, so a
+// document-wide aperture flag applies to every position.
+func clearConfigApertures(input *types.Input) {
+	if input == nil {
+		return
+	}
+	for i := range input.Configs {
+		input.Configs[i].Aperture = nil
+	}
+}
+
+// ensurePreparedPupil returns cfg's prepared pupil, preparing it first when
+// the command has not done so (the optimiser and the global-search validation
+// need the same pupil the CLI reports, not a second derivation).
+func ensurePreparedPupil(input *types.Input, cfg *types.Config, gc *glass.Catalog) *types.ResolvedPupil {
+	if cfg == nil {
+		return nil
+	}
+	if cfg.PreparedPupil != nil {
+		return cfg.PreparedPupil
+	}
+	p := prepareConfigPupil(input, cfg, configPupilFields(input, cfg), effectiveReferenceWavelength(input.Chief), gc)
+	return &p
+}
+
+// prepareSelectedSurfaces resolves the selected config's pupil and returns it
+// with the config's surfaces (the solved stop diameter is copied into the
+// document's own slice).
+func prepareSelectedSurfaces(input *types.Input, configFlag string, fields []types.FieldDef, wavelength float64, gc *glass.Catalog) (types.ResolvedPupil, []types.Surface) {
+	cfg := selectedConfig(input, configFlag)
+	if cfg == nil {
+		return types.ResolvedPupil{}, nil
+	}
+	pupil := prepareConfigPupil(input, cfg, fields, wavelength, gc)
+	return pupil, cfg.Surfaces
+}
+
+// pupilModelForConfig returns the selected config's prepared entrance pupil
+// (nil when it has none), used by commands that hand a pupil to a solver.
+func pupilModelForConfig(input types.Input) *types.ResolvedPupil {
 	if input.Chief == nil {
 		return nil
 	}
-	return input.Chief.PupilModel
+	if len(input.Configs) > 0 && input.Configs[0].PreparedPupil != nil {
+		return input.Configs[0].PreparedPupil
+	}
+	return nil
 }
 
-// cloneChiefForOutput deep-copies the chief section (and its pupil model) so
-// write-backs on a materialised pipeline document never mutate the caller's
+// cloneChiefForOutput deep-copies the chief section (and its pupil/aperture)
+// so write-backs on a materialised pipeline document never mutate the caller's
 // input.
 func cloneChiefForOutput(input types.Input) types.Input {
 	if input.Chief == nil {
 		return input
 	}
 	ch := *input.Chief
-	if input.Chief.PupilModel != nil {
-		pm := *input.Chief.PupilModel
-		ch.PupilModel = &pm
+	if input.Chief.Pupil != nil {
+		pm := *input.Chief.Pupil
+		if pm.AxialPosition != nil {
+			pos := *pm.AxialPosition
+			pm.AxialPosition = &pos
+		}
+		ch.Pupil = &pm
+	}
+	if input.Chief.Aperture != nil {
+		a := *input.Chief.Aperture
+		ch.Aperture = &a
 	}
 	input.Chief = &ch
 	return input
 }
 
-// pupilModelForInput returns the document's virtual entrance pupil, or nil when
-// it declares none.
-func pupilModelForInput(input *types.Input) *types.PupilModelConfig {
-	if input == nil || input.Chief == nil {
+// pupilModelForInput returns the document's prepared entrance pupil for the
+// first config, or nil when the caller did not prepare one.
+func pupilModelForInput(input *types.Input) *types.ResolvedPupil {
+	if input == nil || len(input.Configs) == 0 {
 		return nil
 	}
-	return input.Chief.PupilModel
+	return input.Configs[0].PreparedPupil
 }
 
-// resolvedPupilModel copies base with the pupil-model variables of x applied
-// (axial_position / diameter). It returns nil only when the document declares
-// no pupil model and x carries none — the "no virtual pupil" case, which must
-// stay indistinguishable from a document that never mentioned a pupil model.
-// base is never mutated.
-func resolvedPupilModel(base *types.PupilModelConfig, variables []optimize.Variable, x []float64) *types.PupilModelConfig {
-	var out *types.PupilModelConfig
+// resolvedPupilModel copies base with the entrance-pupil variables of x
+// applied (axial position / diameter). base is never mutated. The returned
+// model is nil only when neither the document nor x mentions a pupil.
+func resolvedPupilModel(base *types.ResolvedPupil, variables []optimize.Variable, x []float64) *types.ResolvedPupil {
+	var out *types.ResolvedPupil
 	if base != nil {
 		cp := *base
 		out = &cp
@@ -305,15 +487,18 @@ func resolvedPupilModel(base *types.PupilModelConfig, variables []optimize.Varia
 		if i >= len(x) {
 			return out
 		}
+		var pos bool
 		switch v.Param {
-		case "pupil_model_axial_position", "pupil_model_diameter":
+		case "entrance_pupil_axial_position":
+			pos = true
+		case "entrance_pupil_diameter":
 		default:
 			continue
 		}
 		if out == nil {
-			out = &types.PupilModelConfig{Mode: "virtual_entrance_pupil"}
+			out = &types.ResolvedPupil{Mode: types.PupilModeEntrancePupilPosition}
 		}
-		if v.Param == "pupil_model_axial_position" {
+		if pos {
 			out.AxialPosition = x[i]
 		} else {
 			out.Diameter = x[i]
@@ -322,45 +507,65 @@ func resolvedPupilModel(base *types.PupilModelConfig, variables []optimize.Varia
 	return out
 }
 
-// pupilModelForX returns the virtual entrance pupil of the minimum x
-// materialises: the document's declared model with x's pupil-model values on
-// top. A solve handed this model focuses the bundle the deliverable actually
-// declares — the declared model alone is only the seed, because
-// axial_position/diameter are optimisation variables (passing the declared one
-// moved a v50 minimum's delivered plane 0.30 mm from its own best focus).
-func pupilModelForX(input *types.Input, variables []optimize.Variable, x []float64) *types.PupilModelConfig {
+// pupilModelForX returns the entrance pupil of the minimum x materialises: the
+// document's prepared pupil with x's entrance-pupil variables on top. A solve
+// handed this model focuses the bundle the deliverable actually declares — the
+// declared pupil alone is only the seed, because axial_position/diameter are
+// optimisation variables.
+func pupilModelForX(input *types.Input, variables []optimize.Variable, x []float64) *types.ResolvedPupil {
 	return resolvedPupilModel(pupilModelForInput(input), variables, x)
 }
 
-// applyPupilVariables writes the virtual-entrance-pupil variables of x into
-// the input's chief pupil model, so pipeline outputs (escape minima files and
-// final results) carry the optimised pupil position/diameter. Single-config
-// variables come from the flat optimize.Variable list (params
-// pupil_model_axial_position / pupil_model_diameter).
-func applyPupilVariables(input *types.Input, variables []optimize.Variable, x []float64) {
-	base := pupilModelForInput(input)
-	m := resolvedPupilModel(base, variables, x)
-	if m == nil {
-		return
-	}
-	if base != nil {
-		// Write the values in place: the model may be shared with a caller
-		// that already holds the pointer (the optimizer's config).
-		*base = *m
-		return
-	}
+// setEntrancePupilPosition writes z into chief.pupil.axial_position, selecting
+// the entrance_pupil_position mode when the document declared none.
+func setEntrancePupilPosition(input *types.Input, z float64) {
 	if input.Chief == nil {
 		input.Chief = &types.ChiefInput{}
 	}
-	input.Chief.PupilModel = m
+	if input.Chief.Pupil == nil {
+		input.Chief.Pupil = &types.PupilConfig{Mode: types.PupilModeEntrancePupilPosition}
+	}
+	pos := z
+	input.Chief.Pupil.AxialPosition = &pos
+}
+
+// setEntrancePupilDiameter writes d into chief.aperture, replacing whichever
+// unit the document stated (the written document must carry one unit).
+func setEntrancePupilDiameter(input *types.Input, d float64) {
+	if input.Chief == nil {
+		input.Chief = &types.ChiefInput{}
+	}
+	input.Chief.Aperture = &types.ApertureConfig{EntrancePupilDiameter: d}
+}
+
+// applyPupilVariables writes the entrance-pupil variables of x into the
+// document (chief.pupil.axial_position / chief.aperture) and into the prepared
+// runtime pupil, so pipeline outputs (escape minima files and final results)
+// carry the optimised pupil position/diameter. Single-config variables come
+// from the flat optimize.Variable list.
+func applyPupilVariables(input *types.Input, variables []optimize.Variable, x []float64) {
+	m := resolvedPupilModel(pupilModelForInput(input), variables, x)
+	if m == nil {
+		return
+	}
+	if hasPupilPositionVariable(variables) {
+		setEntrancePupilPosition(input, m.AxialPosition)
+	}
+	if hasPupilDiameterVariable(variables) && m.Diameter > 0 {
+		setEntrancePupilDiameter(input, m.Diameter)
+	}
+	if len(input.Configs) > 0 {
+		cp := *m
+		input.Configs[0].PreparedPupil = &cp
+	}
 }
 
 // resolvedPupilModelMulti is resolvedPupilModel for the multi-config flat
 // vector: the index mirrors applyEscapeMulti's active-only ordering (shared
 // variables first, then local variables) and the pipeline YAML carries one
-// top-level pupil_model, shared by every config.
-func resolvedPupilModelMulti(base *types.PupilModelConfig, opt *types.OptimizationConfig, x []float64) *types.PupilModelConfig {
-	var out *types.PupilModelConfig
+// chief.pupil / chief.aperture shared by every config.
+func resolvedPupilModelMulti(base *types.ResolvedPupil, opt *types.OptimizationConfig, x []float64) *types.ResolvedPupil {
+	var out *types.ResolvedPupil
 	if base != nil {
 		cp := *base
 		out = &cp
@@ -376,14 +581,17 @@ func resolvedPupilModelMulti(base *types.PupilModelConfig, opt *types.Optimizati
 		if !lv.Active {
 			continue
 		}
-		if varIdx < len(x) && lv.Target.Type == "pupil_model" {
+		pos := lv.Target.Type == "entrance_pupil" && lv.Target.Param == "axial_position" ||
+			lv.Target.Param == "entrance_pupil_axial_position"
+		dia := lv.Target.Type == "entrance_pupil" && lv.Target.Param == "diameter" ||
+			lv.Target.Param == "entrance_pupil_diameter"
+		if varIdx < len(x) && (pos || dia) {
 			if out == nil {
-				out = &types.PupilModelConfig{Mode: "virtual_entrance_pupil"}
+				out = &types.ResolvedPupil{Mode: types.PupilModeEntrancePupilPosition}
 			}
-			switch lv.Target.Param {
-			case "axial_position":
+			if pos {
 				out.AxialPosition = x[varIdx]
-			case "diameter":
+			} else {
 				out.Diameter = x[varIdx]
 			}
 		}
@@ -392,31 +600,79 @@ func resolvedPupilModelMulti(base *types.PupilModelConfig, opt *types.Optimizati
 	return out
 }
 
-// pupilModelForXMulti is pupilModelForX for a multi-config document: the
-// minimum's own virtual entrance pupil (see pupilModelForX).
-func pupilModelForXMulti(input *types.Input, opt *types.OptimizationConfig, x []float64) *types.PupilModelConfig {
+// pupilModelForXMulti is pupilModelForX for a multi-config document.
+func pupilModelForXMulti(input *types.Input, opt *types.OptimizationConfig, x []float64) *types.ResolvedPupil {
 	return resolvedPupilModelMulti(pupilModelForInput(input), opt, x)
 }
 
-// applyPupilVariablesMulti writes the pupil-model local variables of the flat
-// multi-config vector x into the shared chief pupil model (the pipeline YAML
-// carries one top-level pupil_model, shared by every config). The index
-// mirrors applyEscapeMulti's active-only ordering (shared variables first,
-// then local variables).
+// applyPupilVariablesMulti writes the entrance-pupil local variables of the
+// flat multi-config vector x into the shared chief.pupil / chief.aperture. The
+// index mirrors applyEscapeMulti's active-only ordering (shared variables
+// first, then local variables).
 func applyPupilVariablesMulti(input *types.Input, opt *types.OptimizationConfig, x []float64) {
-	base := pupilModelForInput(input)
-	m := resolvedPupilModelMulti(base, opt, x)
+	m := resolvedPupilModelMulti(pupilModelForInput(input), opt, x)
 	if m == nil {
 		return
 	}
-	if base != nil {
-		*base = *m
-		return
+	if optHasPupilPositionVariable(opt) {
+		setEntrancePupilPosition(input, m.AxialPosition)
 	}
-	if input.Chief == nil {
-		input.Chief = &types.ChiefInput{}
+	if optHasPupilDiameterVariable(opt) && m.Diameter > 0 {
+		setEntrancePupilDiameter(input, m.Diameter)
 	}
-	input.Chief.PupilModel = m
+	if len(input.Configs) > 0 {
+		cp := *m
+		input.Configs[0].PreparedPupil = &cp
+	}
+}
+
+// hasPupilPositionVariable reports whether the flat vector carries an
+// entrance-pupil axial-position variable.
+func hasPupilPositionVariable(variables []optimize.Variable) bool {
+	for _, v := range variables {
+		if v.Param == "entrance_pupil_axial_position" {
+			return true
+		}
+	}
+	return false
+}
+
+// hasPupilDiameterVariable reports whether the flat vector carries an
+// entrance-pupil diameter variable.
+func hasPupilDiameterVariable(variables []optimize.Variable) bool {
+	for _, v := range variables {
+		if v.Param == "entrance_pupil_diameter" {
+			return true
+		}
+	}
+	return false
+}
+
+// optimizationPupilTarget maps a declared variable/constraint target onto the
+// flat entrance-pupil param name. It accepts both the type+short-param form
+// (entrance_pupil / axial_position) and the fully qualified param.
+// optimizationHasPupilPosition reports whether the document optimises the
+// entrance-pupil position.
+func optimizationHasPupilPosition(opt *types.OptimizationConfig) bool {
+	return types.HasPupilVariable(opt, "entrance_pupil_axial_position")
+}
+
+// optimizationHasPupilDiameter reports whether the document optimises the
+// entrance-pupil diameter.
+func optimizationHasPupilDiameter(opt *types.OptimizationConfig) bool {
+	return types.HasPupilVariable(opt, "entrance_pupil_diameter")
+}
+
+// optHasPupilPositionVariable reports whether the multi-config document
+// declares an entrance-pupil axial-position variable.
+func optHasPupilPositionVariable(opt *types.OptimizationConfig) bool {
+	return types.HasPupilVariable(opt, "entrance_pupil_axial_position")
+}
+
+// optHasPupilDiameterVariable reports whether the multi-config document
+// declares an entrance-pupil diameter variable.
+func optHasPupilDiameterVariable(opt *types.OptimizationConfig) bool {
+	return types.HasPupilVariable(opt, "entrance_pupil_diameter")
 }
 
 // computePupilZ returns the entrance pupil Z used to centre grid traces for one
@@ -425,24 +681,32 @@ func applyPupilVariablesMulti(input *types.Input, opt *types.OptimizationConfig,
 // chief pass over the initial surfaces, else 0. It seeds the optimiser's grid
 // centring (the pupil is recomputed during Phase-2 runs).
 func computePupilZ(input types.Input, surfaces []types.Surface, gc *glass.Catalog) float64 {
+	// A prepared pupil is authoritative: it is the one chief and paraxial
+	// report, so the optimiser's grid centring must use it too.
+	if len(input.Configs) > 0 && input.Configs[0].PreparedPupil != nil {
+		return input.Configs[0].PreparedPupil.AxialPosition
+	}
+	var p *types.PupilConfig
+	if len(input.Configs) > 0 {
+		p = input.Configs[0].EffectivePupil(input.Chief)
+	} else if input.Chief != nil {
+		p = input.Chief.Pupil
+	}
 	if input.Chief == nil {
 		return 0
 	}
-	if input.Chief.StopSurface > 0 {
-		// Match chief: a stop system's pupil is the paraxial entrance pupil, so
-		// the seed and the reported pupil never disagree. The stop's own vertex
-		// Z stays the fallback (a folded object side, or an under-determined
-		// paraxial pupil).
-		if z, ok := chief.StopEntrancePupilZ(surfaces, input.Chief.StopSurface, effectiveReferenceWavelength(input.Chief), gc); ok {
+	if p != nil && p.Mode == types.PupilModeApertureStop {
+		stopID := p.StopSurface
+		if z, ok := chief.StopEntrancePupilZ(surfaces, stopID, effectiveReferenceWavelength(input.Chief), gc); ok {
 			return z
 		}
 		for _, s := range surfaces {
-			if s.ID == input.Chief.StopSurface {
+			if s.ID == stopID {
 				return s.PhysicalZ
 			}
 		}
 	}
-	pupil, _ := dynamicEntrancePupil(surfaces, chiefFieldDefs(input), input.Chief.ReferenceSurface, input.Chief.NumRays, gc, polarization(input), input.Chief.GridType, input.Chief.PassThrough, input.Chief.PupilModel, chiefRayDefinition(input))
+	pupil, _ := dynamicEntrancePupil(surfaces, chiefFieldDefs(input), input.Chief.ReferenceSurface, input.Chief.NumRays, gc, polarization(input), input.Chief.GridType, input.Chief.PassThrough, nil, chiefRayDefinition(input))
 	if pupil != nil {
 		return pupil.Center.Z
 	}
@@ -577,13 +841,18 @@ func fieldDefsFromItems(items []types.FieldItem) []types.FieldDef {
 // The error reports a field declared by image_height that the pass could not
 // resolve; the caller decides whether to warn about it (the reporting commands)
 // or ignore it (the optimiser's own pupil seeding, an asphere validation).
-func dynamicEntrancePupil(surfaces []types.Surface, fields []types.FieldDef, refSurface, numRays int, gc *glass.Catalog, pol types.JonesVector, gridType types.GridType, passThrough *types.PassThroughTarget, pupilModel *types.PupilModelConfig, rayDefinition string) (*types.Pupil, error) {
+func dynamicEntrancePupil(surfaces []types.Surface, fields []types.FieldDef, refSurface, numRays int, gc *glass.Catalog, pol types.JonesVector, gridType types.GridType, passThrough *types.PassThroughTarget, pupilModel *types.ResolvedPupil, rayDefinition string) (*types.Pupil, error) {
 	if len(fields) == 0 || len(surfaces) == 0 || refSurface <= 0 {
 		return nil, nil
 	}
 	surface.Precompute(surfaces)
+	sys := types.System{Surfaces: surfaces}
+	if pupilModel != nil {
+		sys.Pupil = pupilModel
+		sys.StopSurface = pupilModel.StopSurface
+	}
 	results := chief.DetermineChiefRaysGridMode(
-		types.System{Surfaces: surfaces},
+		sys,
 		fields, refSurface, numRays, gc, pol,
 		types.DefaultWavelength, false, gridType, passThrough, nil, nil, pupilModel, 0, 0,
 		rayDefinition,
@@ -599,23 +868,57 @@ func dynamicEntrancePupil(surfaces []types.Surface, fields []types.FieldDef, ref
 	return nil, nil
 }
 
-// dynamicPupilForInput returns the dynamic entrance pupil for the selected
-// system: the per-config fields when --config is set, else the top-level chief
-// fields. Nil when the chief section or a reference surface is absent. A
-// virtual_entrance_pupil model is honored (fixed pupil Z and diameter).
+// declaredStopSurface returns the physical stop surface the document declares
+// (0 when the entrance pupil is a given plane or derived).
+func declaredStopSurface(input *types.Input) int {
+	if input == nil {
+		return 0
+	}
+	var p *types.PupilConfig
+	if len(input.Configs) > 0 {
+		p = input.Configs[0].EffectivePupil(input.Chief)
+	} else if input.Chief != nil {
+		p = input.Chief.Pupil
+	}
+	if p == nil || p.Mode != types.PupilModeApertureStop {
+		return 0
+	}
+	return p.StopSurface
+}
+
+// preparedStopSurface returns the stop of the first config's prepared pupil,
+// falling back to the declared stop when the command has not prepared one.
+func preparedStopSurface(input *types.Input) int {
+	if input != nil && len(input.Configs) > 0 && input.Configs[0].PreparedPupil != nil {
+		return input.Configs[0].PreparedPupil.StopSurface
+	}
+	return declaredStopSurface(input)
+}
+
+// dynamicPupilForInput returns the entrance pupil for the selected system: the
+// prepared pupil when the command prepared one, else a chief pass over the
+// selected config's fields. Nil when the chief section or a reference surface
+// is absent.
 func dynamicPupilForInput(input types.Input, configFlag *string, surfaces []types.Surface, gc *glass.Catalog) (*types.Pupil, error) {
 	if input.Chief == nil || input.Chief.ReferenceSurface <= 0 {
 		return nil, nil
 	}
 	fields := chiefFieldDefs(input)
+	var prepared *types.ResolvedPupil
 	if configFlag != nil && *configFlag != "" {
 		if idx, _ := resolveConfig(input.Configs, *configFlag); idx >= 0 {
 			if cfgFields := fieldDefsFromItems(input.Configs[idx].Fields); len(cfgFields) > 0 {
 				fields = cfgFields
 			}
+			prepared = input.Configs[idx].PreparedPupil
 		}
+	} else if len(input.Configs) > 0 {
+		prepared = input.Configs[0].PreparedPupil
 	}
-	return dynamicEntrancePupil(surfaces, fields, input.Chief.ReferenceSurface, input.Chief.NumRays, gc, polarization(input), types.GridPolar, nil, input.Chief.PupilModel, chiefRayDefinition(input))
+	if prepared != nil && prepared.Diameter > 0 {
+		return &types.Pupil{Center: types.Vec3{Z: prepared.AxialPosition}, Radius: prepared.Diameter / 2}, nil
+	}
+	return dynamicEntrancePupil(surfaces, fields, input.Chief.ReferenceSurface, input.Chief.NumRays, gc, polarization(input), types.GridPolar, nil, nil, chiefRayDefinition(input))
 }
 
 // requireFieldResolution aborts a command that measures fields when a chief pass
@@ -801,19 +1104,28 @@ func buildOptimizeVariables(opt *types.OptimizationConfig, gc *glass.Catalog) []
 				Min:       min,
 				Max:       max,
 			})
-		case "pupil_model":
+		case "entrance_pupil":
+			var param string
+			switch v.Target.Param {
+			case "axial_position", "entrance_pupil_axial_position":
+				param = "entrance_pupil_axial_position"
+			case "diameter", "entrance_pupil_diameter":
+				param = "entrance_pupil_diameter"
+			default:
+				continue
+			}
 			var min, max float64 = v.Min, v.Max
 			if min == 0 && max == 0 {
-				switch v.Target.Param {
-				case "axial_position":
+				switch param {
+				case "entrance_pupil_axial_position":
 					min, max = -200.0, 50.0
-				case "diameter":
+				case "entrance_pupil_diameter":
 					min, max = 5.0, 50.0
 				}
 			}
 			variables = append(variables, optimize.Variable{
 				Name:  v.Name,
-				Param: "pupil_model_" + v.Target.Param,
+				Param: param,
 				Min:   min,
 				Max:   max,
 			})

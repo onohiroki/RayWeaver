@@ -138,6 +138,9 @@ configs:
     material: AIR
     diameter: 44
 chief:
+  pupil:
+    mode: aperture_stop
+    stop_surface: 7
   fields:
   - angle: 0.0
     direction: [0, 1]

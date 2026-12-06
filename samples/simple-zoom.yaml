@@ -26,7 +26,7 @@ optimization:
   epsilon: 1e-4
   num_rays: 256
   mu_con_max: 10.0
-  aperture_margin: 1.0
+  grid_margin: 1.0
 
   shared_variables:
     - name: s1_curvature
@@ -288,6 +288,9 @@ optimization:
   constraints: []
 
 chief:
+  pupil:
+    mode: aperture_stop
+    stop_surface: 1
   reference_surface: 7
   reference_wavelength: 0.00058756
   num_rays: 256
@@ -318,7 +321,7 @@ configs:
     ray_paths:
       - object_surface: 0
         image_surface: 7
-        stop_surface: 3
+        stop_surface: 1
     surfaces:
       - id: 1
         type: sphere
@@ -464,7 +467,7 @@ configs:
     ray_paths:
       - object_surface: 0
         image_surface: 7
-        stop_surface: 3
+        stop_surface: 1
     surfaces:
       - id: 1
         type: sphere
@@ -603,7 +606,7 @@ configs:
     ray_paths:
       - object_surface: 0
         image_surface: 7
-        stop_surface: 3
+        stop_surface: 1
     surfaces:
       - id: 1
         type: sphere

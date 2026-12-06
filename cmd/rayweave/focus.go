@@ -181,7 +181,7 @@ func whiteFocusShift(run *focusRun) float64 {
 	before := append([]types.Surface(nil), surfaces...)
 	optimize.ApplyBackFocusSolve(surfaces, run.whiteSolve(), "white", run.stopSurface,
 		run.refWavelength, run.cfgFields, run.cfgWavelengths, run.gc,
-		run.psfOpts.RayDefinition, run.psfOpts.PupilModel)
+		run.psfOpts.RayDefinition, run.psfOpts.Pupil)
 	return maxThicknessDelta(before, surfaces)
 }
 
@@ -203,11 +203,18 @@ func buildFocusRun(input *types.Input, fl *clispec.Options, y focusYAML, planeFn
 	configFlag := fl.String("config")
 	baseSurfaces := surfacesFor(input.Configs, &configFlag)
 
-	stopSurface := 0
-	if input.Chief != nil {
-		stopSurface = input.Chief.StopSurface
-	}
+	stopSurface := preparedStopSurface(input)
 	refWavelength := effectiveReferenceWavelength(input.Chief)
+
+	// Resolve the entrance pupil once: every focus plane samples the same
+	// bundle chief and paraxial report.
+	var preparedPupil *types.ResolvedPupil
+	if cfg := selectedConfig(input, configFlag); cfg != nil {
+		p := prepareConfigPupil(input, cfg, configPupilFields(input, cfg), refWavelength, gc)
+		preparedPupil = &p
+		baseSurfaces = cfg.Surfaces
+		stopSurface = p.StopSurface
+	}
 
 	cfgIdx := 0
 	if configFlag != "" {
@@ -304,7 +311,7 @@ func buildFocusRun(input *types.Input, fl *clispec.Options, y focusYAML, planeFn
 		NumRays:          intOrYAML(fl.Int("num-rays"), y.numRays),
 		GridSize:         intOrYAML(fl.Int("psf-grid"), y.gridSize),
 		Polarizations:    polLabels,
-		PupilModel:       pupilModelForConfig(*input),
+		Pupil:            preparedPupil,
 		RayDefinition:    chiefRayDefinition(*input),
 	}
 
@@ -497,7 +504,7 @@ func throughFocusBaseShift(run *focusRun, base string) float64 {
 	bf := run.allFieldSolve(weight)
 	optimize.ApplyBackFocusSolve(surfaces, bf, "wavefront", run.stopSurface,
 		run.refWavelength, run.cfgFields, run.cfgWavelengths, run.gc, run.psfOpts.RayDefinition,
-		run.psfOpts.PupilModel)
+		run.psfOpts.Pupil)
 	return maxThicknessDelta(before, surfaces)
 }
 
@@ -571,7 +578,7 @@ func computeThroughFocus(run *focusRun, tf *types.FocusThroughFocus, metric stri
 	if metric == "mtf" {
 		opts.MTFCfg = &types.PSFMTFConfig{Frequencies: freqs}
 	}
-	system := types.System{Surfaces: run.baseSurfaces, StopSurface: run.stopSurface}
+	system := types.System{Surfaces: run.baseSurfaces, StopSurface: run.stopSurface, Pupil: run.psfOpts.Pupil}
 	comp := &types.FocusThroughFocusComparison{
 		Metric:       metric,
 		From:         tf.From,
@@ -650,7 +657,7 @@ func computeFocusPlane(run *focusRun, plane string) ([]psf.Result, float64, erro
 		bf := run.allFieldSolve("uniform")
 		optimize.ApplyBackFocusSolve(surfaces, bf, "wavefront", run.stopSurface,
 			run.refWavelength, run.cfgFields, run.cfgWavelengths, run.gc, opts.RayDefinition,
-			opts.PupilModel)
+			opts.Pupil)
 		// The solve changes a thickness after its internal Precompute, so the
 		// image-plane Z would otherwise stay stale and psf.Compute would trace
 		// the unsolved plane.
@@ -660,7 +667,7 @@ func computeFocusPlane(run *focusRun, plane string) ([]psf.Result, float64, erro
 		before := append([]types.Surface(nil), surfaces...)
 		optimize.ApplyBackFocusSolve(surfaces, run.whiteSolve(), "white", run.stopSurface,
 			run.refWavelength, run.cfgFields, run.cfgWavelengths, run.gc, opts.RayDefinition,
-			opts.PupilModel)
+			opts.Pupil)
 		surface.Precompute(surfaces)
 		shift = maxThicknessDelta(before, surfaces)
 	case "best":
@@ -898,7 +905,7 @@ func computeFocusSpotPlane(run *focusRun, plane string) ([]psf.SpotResult, float
 		opts.BestFocus = true
 	}
 	results, err := psf.ComputeSpot(
-		types.System{Surfaces: run.baseSurfaces, StopSurface: run.stopSurface},
+		types.System{Surfaces: run.baseSurfaces, StopSurface: run.stopSurface, Pupil: run.psfOpts.Pupil},
 		run.gc, run.fields, run.wavelengths, opts)
 	return results, shift, err
 }

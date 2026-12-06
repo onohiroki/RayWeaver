@@ -73,9 +73,9 @@ The GPU ray-trace kernel is a sequential on-axis tracer. It supports:
 - spherical and flat surfaces (`sphere`, a zero curvature, `image`);
 - conic surfaces and polynomial aspheres (`asphere_polynomial` with A4, A6, …),
   including the conic constant;
-- refraction and the fixed-aperture check. During optimization an
-  `auto_aperture` surface is neither re-sized nor clipped, so the kernel ignores
-  its diameter (fixed apertures still clip), matching the CPU trace.
+- refraction and the aperture clip the solver applies: a fixed `diameter`
+  always clips, a fit-managed surface clips at its `computed_diameter` or
+  `max_diameter`, and a fit-managed surface with neither never clips.
 
 It deliberately leaves these on the CPU (the evaluator checks the prescription
 first and falls back automatically):

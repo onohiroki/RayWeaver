@@ -164,7 +164,7 @@ everywhere, add it to the document that owns the topic, not to this file.
 | Vignetting and `auto_aperture` sizing | [docs/vignette.md](docs/vignette.md) |
 | Diagrams | [docs/plot.md](docs/plot.md) |
 | EFL scaling | [docs/scale.md](docs/scale.md), [methods/efl-scaling.md](docs/methods/efl-scaling.md) |
-| Physical stop from the virtual entrance pupil | [docs/stop.md](docs/stop.md) |
+| Physical stop from a declared entrance-pupil plane | [docs/stop.md](docs/stop.md) |
 | Coatings (transfer matrix) | [docs/tmm.md](docs/tmm.md), [methods/thin-film-tmm.md](docs/methods/thin-film-tmm.md) |
 | DLS optimization, variables, hard solves, apertures, glass hull/attraction, snap | [docs/optimize.md](docs/optimize.md) |
 | Merit terms and constraints (full catalog), contrast/MTF kinds | [docs/merit-and-constraints.md](docs/merit-and-constraints.md), [docs/contrast.md](docs/contrast.md), [methods/merit-functions.md](docs/methods/merit-functions.md) |
@@ -238,12 +238,14 @@ Exemptions (deliberate, documented in the owning manual):
   (tilt in degrees); a negative thickness is a parse-time error. After an odd
   number of reflections the beam-frame radius is the negation of the physical
   radius, and both the paraxial trace and the ray trace consume that beam-frame
-  value. `role: "stop"` is inert metadata — the stop is `chief.stop_surface`, used
-  only when it is set.
-- **There is no implicit aperture stop.** Without an explicit stop the pupil is
-  *dynamic* (the in-lens crossing of each field's chief ray), and
-  `chief.pupil_model` adds a third, *virtual entrance pupil* mode that pins the
-  plane position and diameter. `paraxial` and the importers never infer a stop.
+  value. `role: "stop"` is inert metadata — the stop is `chief.pupil.stop_surface`
+  (mode `aperture_stop`), used only when it is set.
+- **There is no implicit aperture stop.** `chief.pupil` states the position
+  (`aperture_stop` or `entrance_pupil_position`) and `chief.aperture` the
+  brightness (`entrance_pupil_diameter` | `f_number` | `numerical_aperture`, one
+  of them). Without `chief.pupil` the preparation pass derives a single
+  entrance pupil from the beam-limiting aperture. `paraxial`, the optimiser and
+  the importers read the same resolved pupil; the importers never infer a stop.
 - Every subcommand stamps the output document's `metadata.tool` (name, url,
   schema version, generator, command, build version) and `created_at`. The input
   document is preserved and results are appended, so chained pipelines keep

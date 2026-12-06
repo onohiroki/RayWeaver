@@ -35,7 +35,7 @@ type escapeTail struct {
 	saver          *escapeFileSaver
 	keepInfeasible bool
 	// streamChief reports whether the streamed header carries a chief tail
-	// (the run optimises the virtual entrance pupil).
+	// (the run optimises the entrance pupil).
 	streamChief     bool
 	buildMinimum    func(position, storeIdx int, p escape.Point) types.GlobalMinimum
 	buildInfeasible func(position int, p escape.Point) types.GlobalMinimum

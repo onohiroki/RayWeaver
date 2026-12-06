@@ -44,7 +44,7 @@ func TestImageHeightToFieldAngleLaunchesThroughPupil(t *testing.T) {
 	}
 
 	target := h15 / 2
-	o := &Optimizer{apertureMargin: 0.2}
+	o := &Optimizer{gridMargin: 0.2}
 	cfg := &config{id: "c", stopSurface: 1, pupilResolved: true, pupilZ: 0}
 
 	angle := o.imageHeightToFieldAngle(cfg, surfs, target, wl, gc)
@@ -73,7 +73,7 @@ func TestImageHeightToFieldAngleUnreachableKeepsFieldOffAxis(t *testing.T) {
 	const wl = 0.00058756
 	zero := 0.0
 
-	o := &Optimizer{apertureMargin: 0.2}
+	o := &Optimizer{gridMargin: 0.2}
 	cfg := &config{id: "c", stopSurface: 1, pupilResolved: true, pupilZ: 0}
 
 	angle := o.imageHeightToFieldAngle(cfg, surfs, 1e6, wl, gc)

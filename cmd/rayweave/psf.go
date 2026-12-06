@@ -59,14 +59,14 @@ func runPSF(data []byte) {
 	input := parseFieldInput(data, "(for fields)")
 
 	gc, _ := openGlass(&input, flags.String("glass-dir"))
-	surfaces := surfacesFor(input.Configs, &configFlag)
-	system := types.System{Surfaces: surfaces, StopSurface: input.Chief.StopSurface}
 
 	// Field definitions: the --config-selected position supplies its own
 	// fields, then configs[0], then the top-level chief section — the same
 	// resolution order as chief, vignette, asphere and list fields. The
 	// back-focus solve below uses this same list.
 	fields := resolveConfigFieldDefs(input, &configFlag)
+	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, effectiveReferenceWavelength(input.Chief), gc)
+	system := types.System{Surfaces: surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
 
 	// Wavelengths: flag > psf.wavelengths > resolved set > spectral default
 	// grid > selected config wavelengths > the system reference wavelength.
@@ -210,9 +210,9 @@ func runPSF(data []byte) {
 		if bf.Wavelength <= 0 {
 			bf.Wavelength = effectiveReferenceWavelength(input.Chief)
 		}
-		optimize.ApplyBackFocusSolve(surfaces, bf, bfType, input.Chief.StopSurface,
+		optimize.ApplyBackFocusSolve(surfaces, bf, bfType, pupil.StopSurface,
 			bf.Wavelength, cfgFields, cfgWLs, gc, chiefRayDefinition(input),
-			input.Chief.PupilModel)
+			&pupil)
 		surface.Precompute(surfaces)
 		system.Surfaces = surfaces
 		fmt.Fprintf(os.Stderr, "focus-plane %s: image plane shifted by %.6f mm to the %s best focus\n",
@@ -276,7 +276,7 @@ func runPSF(data []byte) {
 		Workers:          psfWorkers,
 		SpectralCurve:    spectralCurve,
 		SpectralEntries:  spectralEntries,
-		PupilModel:       input.Chief.PupilModel,
+		Pupil:            &pupil,
 		RayDefinition:    chiefRayDefinition(input),
 	}
 	if wavelengthSet == "design" {

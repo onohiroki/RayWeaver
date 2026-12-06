@@ -92,7 +92,7 @@ func traceBoth(t *testing.T, dev *seedgpu.Device, surfs []types.Surface, stop in
 		pupilZs: map[float64]float64{angle: 0},
 		fields:  []types.FieldItem{{AngleDeg: angle}},
 	}
-	o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0}
+	o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, gridMargin: 1.0}
 	pupilZ := o.gridCentring(&cfg, appliedPupil{}, angle)
 	cpu, _ = dls.TraceFieldGrid(gc, surfs, stop, pupilZ, angle, []float64{0, 1}, testWavelength, 1.0, 64, 0, 1, 0, nil)
 	gpu, _, ok = o.gpuTraceFieldGrid(gc, surfs, &cfg, angle, testWavelength, 1.0, 64, 0, 0, nil, types.GridPolar, appliedPupil{})
@@ -164,7 +164,7 @@ func TestGPUTraceMeritBatchMatchesSingles(t *testing.T) {
 	mk := func(surfs []types.Surface, angle float64) seedgpu.MeritSystem {
 		cfg := config{id: "t", surfaces: surfs, stopSurface: 1, pupilResolved: true, pupilZ: 0,
 			pupilZs: map[float64]float64{angle: 0}, fields: []types.FieldItem{{AngleDeg: angle}}}
-		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0}
+		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, gridMargin: 1.0}
 		sys, ok := o.gpuFieldGridInput(gc, surfs, &cfg, angle, testWavelength, 1.0, 64, 0, 0, nil, types.GridPolar, appliedPupil{})
 		if !ok {
 			t.Fatalf("prepare system at angle %v failed", angle)
@@ -223,7 +223,7 @@ func TestPrecomputeGridsGPUBatchMatchesCPU(t *testing.T) {
 			mkTerm(0, 0), mkTerm(1, 10),
 		},
 	}
-	o := &Optimizer{configs: []config{*cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0, workers: 1}
+	o := &Optimizer{configs: []config{*cfg}, gpuDevice: dev, numRays: 64, gridMargin: 1.0, workers: 1}
 	cache := newEvalGridCache()
 	o.precomputeGrids(cfg, surfs, gc, cache, appliedPupil{})
 	if len(cache.spots) != 2 {
@@ -231,7 +231,7 @@ func TestPrecomputeGridsGPUBatchMatchesCPU(t *testing.T) {
 	}
 	for key, gpuPts := range cache.spots {
 		pupilZ := o.gridCentring(cfg, appliedPupil{}, key.fieldAngle)
-		cpuPts, _ := dls.TraceFieldGrid(gc, surfs, cfg.stopSurface, pupilZ, key.fieldAngle, []float64{0, 1}, key.wavelength, o.apertureMargin, o.numRays, o.gridRotation, 1, 0, nil)
+		cpuPts, _ := dls.TraceFieldGrid(gc, surfs, cfg.stopSurface, pupilZ, key.fieldAngle, []float64{0, 1}, key.wavelength, o.gridMargin, o.numRays, o.gridRotation, 1, 0, nil)
 		if len(cpuPts) != len(gpuPts) {
 			t.Fatalf("field %v: %d points, want %d", key.fieldAngle, len(gpuPts), len(cpuPts))
 		}
@@ -265,7 +265,7 @@ func TestGPUTraceMeritCoalescedMatchesSingles(t *testing.T) {
 	mk := func(surfs []types.Surface, angle float64) seedgpu.MeritSystem {
 		cfg := config{id: "t", surfaces: surfs, stopSurface: 1, pupilResolved: true, pupilZ: 0,
 			pupilZs: map[float64]float64{angle: 0}, fields: []types.FieldItem{{AngleDeg: angle}}}
-		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0}
+		o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, gridMargin: 1.0}
 		sys, ok := o.gpuFieldGridInput(gc, surfs, &cfg, angle, testWavelength, 1.0, 64, 0, 0, nil, types.GridPolar, appliedPupil{})
 		if !ok {
 			t.Fatalf("prepare failed")
@@ -359,14 +359,15 @@ func TestEvaluateMeritBatchMatchesSingles(t *testing.T) {
 	}
 }
 
-// TestAutoApertureClippingPolicy pins the optimization policy: an
-// auto_aperture surface never clips, whatever diameter it carries, while a
-// fixed aperture still does. The CPU and GPU merit grids both read this flag.
-func TestAutoApertureClippingPolicy(t *testing.T) {
+// TestFitManagedApertureClippingPolicy pins the optimization aperture model:
+// a fixed diameter clips, a fit-managed surface (no fixed diameter) clips only
+// at its computed diameter or max_diameter, and a fit-managed surface with
+// neither never clips.
+func TestFitManagedApertureClippingPolicy(t *testing.T) {
 	gc := glass.NewCatalog()
-	mk := func(auto bool) []types.Surface {
+	mk := func(fixed, computed, max float64) []types.Surface {
 		s := []types.Surface{
-			{ID: 1, Type: "sphere", Curvature: 0, Thickness: 5, Material: types.Material{ND: 1.5168, VD: 64.17}, Diameter: 0.1, AutoAperture: auto},
+			{ID: 1, Type: "sphere", Curvature: 0, Thickness: 5, Material: types.Material{ND: 1.5168, VD: 64.17}, Diameter: fixed, ComputedDiameter: computed, MaxDiameter: max},
 			{ID: 2, Type: "sphere", Curvature: 0, Thickness: 100, Material: types.Material{}, Diameter: 200},
 			{ID: 3, Type: "image", Diameter: 200},
 		}
@@ -374,15 +375,17 @@ func TestAutoApertureClippingPolicy(t *testing.T) {
 		return s
 	}
 	for _, tc := range []struct {
-		name   string
-		auto   bool
-		wantOK bool
+		name             string
+		fixed, comp, max float64
+		wantOK           bool
 	}{
-		{"auto aperture is not clipped", true, true},
-		{"fixed aperture still clips", false, false},
+		{"fixed aperture clips", 0.1, 0, 0, false},
+		{"fit-managed computed diameter clips", 0, 0.1, 0, false},
+		{"fit-managed max diameter clips", 0, 0, 0.1, false},
+		{"fit-managed without a diameter never clips", 0, 0, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			surfs := mk(tc.auto)
+			surfs := mk(tc.fixed, tc.comp, tc.max)
 			pts, _ := dls.TraceFieldGrid(gc, surfs, 2, 0, 0, []float64{0, 1}, testWavelength, 1.0, 32, 0, 1, 0, nil)
 			ok := 0
 			for _, p := range pts {
@@ -391,10 +394,10 @@ func TestAutoApertureClippingPolicy(t *testing.T) {
 				}
 			}
 			if tc.wantOK && ok != len(pts) {
-				t.Fatalf("%d/%d rays survived, want all (auto aperture must not clip)", ok, len(pts))
+				t.Fatalf("%d/%d rays survived, want all", ok, len(pts))
 			}
 			if !tc.wantOK && ok == len(pts) {
-				t.Fatalf("all %d rays survived, want the fixed 0.1 mm aperture to clip", len(pts))
+				t.Fatalf("all %d rays survived, want the aperture to clip", len(pts))
 			}
 		})
 	}

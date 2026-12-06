@@ -51,12 +51,14 @@ type LaunchSpec struct {
 	Vig               *types.VignettingDef // nil = no vignetting clip
 	OPLMode           OPLMode
 	SkipApertureCheck bool
-	// SkipAutoApertureCheck skips the aperture check on auto_aperture surfaces
-	// only: the surfaces being sized (or measured for an envelope) must not
-	// clip their own measurement, while the fixed apertures, the stop and the
-	// glass path keep bounding the beam the delivered lens actually passes.
-	SkipAutoApertureCheck bool
-	SkipGlassPath         bool
+	// SkipComputedApertureCheck ignores a fit surface's computed_diameter (the
+	// solver policy: only fixed diameters and max caps clip). IgnoreOpenApertureCaps
+	// opens surfaces without a fixed diameter entirely, so a fit measurement is
+	// not clipped by the cap it is about to size; fixed apertures, the stop and
+	// the glass path keep bounding the beam either way.
+	SkipComputedApertureCheck bool
+	IgnoreOpenApertureCaps    bool
+	SkipGlassPath             bool
 	// VirtualMiss forwards types.Ray.VirtualMiss: a missed surface is extended
 	// to its vertex tangent plane instead of ending the ray.
 	VirtualMiss bool
@@ -85,9 +87,10 @@ type Sample struct {
 	Dir            types.Vec3
 	OPLDelta       float64 // subtracted from OPLTotal to null the launch tilt
 	// Skip flags forwarded to the tracer.
-	SkipApertureCheck     bool
-	SkipAutoApertureCheck bool
-	SkipGlassPathCheck    bool
+	SkipApertureCheck         bool
+	SkipComputedApertureCheck bool
+	IgnoreOpenApertureCaps    bool
+	SkipGlassPathCheck        bool
 	// VirtualMiss extends the ray through a missed surface's vertex tangent
 	// plane (types.Ray.VirtualMiss).
 	VirtualMiss bool
@@ -168,13 +171,14 @@ func Launch(spec LaunchSpec) []Sample {
 		py := spec.CentreY + y
 
 		s := Sample{
-			PupilX:                x,
-			PupilY:                y,
-			Area:                  area,
-			SkipApertureCheck:     spec.SkipApertureCheck,
-			SkipAutoApertureCheck: spec.SkipAutoApertureCheck,
-			SkipGlassPathCheck:    spec.SkipGlassPath,
-			VirtualMiss:           spec.VirtualMiss,
+			PupilX:                    x,
+			PupilY:                    y,
+			Area:                      area,
+			SkipApertureCheck:         spec.SkipApertureCheck,
+			SkipComputedApertureCheck: spec.SkipComputedApertureCheck,
+			IgnoreOpenApertureCaps:    spec.IgnoreOpenApertureCaps,
+			SkipGlassPathCheck:        spec.SkipGlassPath,
+			VirtualMiss:               spec.VirtualMiss,
 		}
 		if spec.HeightOrigin != nil {
 			s.Origin = *spec.HeightOrigin
@@ -261,15 +265,16 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 	traceOne := func(i int) {
 		s := &samples[i]
 		r := types.Ray{
-			Wavelength:            wavelength,
-			Initial:               types.RayState{Origin: s.Origin, Direction: s.Dir},
-			Path:                  path,
-			Jones:                 pol,
-			IndexByMaterial:       idxByMat,
-			SkipApertureCheck:     s.SkipApertureCheck,
-			SkipAutoApertureCheck: s.SkipAutoApertureCheck,
-			SkipGlassPathCheck:    s.SkipGlassPathCheck,
-			VirtualMiss:           s.VirtualMiss,
+			Wavelength:                wavelength,
+			Initial:                   types.RayState{Origin: s.Origin, Direction: s.Dir},
+			Path:                      path,
+			Jones:                     pol,
+			IndexByMaterial:           idxByMat,
+			SkipApertureCheck:         s.SkipApertureCheck,
+			SkipComputedApertureCheck: s.SkipComputedApertureCheck,
+			IgnoreOpenApertureCaps:    s.IgnoreOpenApertureCaps,
+			SkipGlassPathCheck:        s.SkipGlassPathCheck,
+			VirtualMiss:               s.VirtualMiss,
 		}
 		s.Surfaces, s.ErrorCode = engine.TraceRayInto(r, surfaces, false, s.Surfaces)
 

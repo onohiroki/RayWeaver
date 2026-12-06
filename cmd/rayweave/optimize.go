@@ -31,18 +31,17 @@ const (
 // ConfigInputs and variables, the glass catalog and the resolved solver
 // settings.
 type optimizeRun struct {
-	input            types.Input
-	configs          []optimize.ConfigInput
-	sharedVars       []types.SharedVariable
-	localVars        []types.LocalVariableDef
-	gc               *glass.Catalog
-	maxIter          int
-	tol              float64
-	epsilon          float64
-	mu               float64
-	numRays          int
-	apertureMargin   float64
-	apertureMarginMM float64
+	input      types.Input
+	configs    []optimize.ConfigInput
+	sharedVars []types.SharedVariable
+	localVars  []types.LocalVariableDef
+	gc         *glass.Catalog
+	maxIter    int
+	tol        float64
+	epsilon    float64
+	mu         float64
+	numRays    int
+	gridMargin float64
 }
 
 // buildConfigInputs converts the document's active configs into the
@@ -53,7 +52,8 @@ type optimizeRun struct {
 // single-config fallback (optimize) or reject the document (global search).
 func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigInput {
 	var configs []optimize.ConfigInput
-	for _, cfg := range input.Configs {
+	for ci := range input.Configs {
+		cfg := &input.Configs[ci]
 		if !cfg.Active {
 			continue
 		}
@@ -120,17 +120,22 @@ func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigIn
 			constraints = cfg.Constraints
 		}
 
-		stopSurface := 0
-		if input.Chief != nil {
-			stopSurface = input.Chief.StopSurface
+		// Resolve this config's entrance pupil once: the optimiser re-resolves
+		// it each iteration, but the initial geometry and its stop must start
+		// from the same pupil chief and paraxial report.
+		pupilFields := fieldDefsFromItems(cfg.Fields)
+		if len(pupilFields) == 0 {
+			pupilFields = chiefFieldDefs(input)
 		}
+		pupil := prepareConfigPupil(&input, cfg, pupilFields, ref, gc)
+		surfaces = cfg.Surfaces
 
 		configs = append(configs, optimize.ConfigInput{
 			ID:                      cfg.ID,
 			Weight:                  cfg.Weight,
-			StopSurface:             stopSurface,
+			StopSurface:             pupil.StopSurface,
 			RefSurface:              chiefRefSurface(input),
-			PupilZ:                  computePupilZ(input, surfaces, gc),
+			PupilZ:                  pupil.AxialPosition,
 			ReferenceWavelength:     ref,
 			Surfaces:                surfaces,
 			Fields:                  fields,
@@ -140,7 +145,8 @@ func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigIn
 			MeritTerms:              meritTerms,
 			MeritModes:              meritModes,
 			Constraints:             constraints,
-			PupilModel:              pupilModelForConfig(input),
+			Pupil:                   &pupil,
+			Aperture:                cfg.EffectiveAperture(input.Chief),
 			Normalization:           input.Optimization.MeritNormalization,
 			RayDefinition:           chiefRayDefinition(input),
 			WavefrontReference:      input.Optimization.WavefrontReference,
@@ -152,28 +158,26 @@ func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigIn
 // dlsTuning holds the solver settings that optimize, escape and pso resolve
 // from optimization.* in exactly the same way.
 type dlsTuning struct {
-	maxIter          int
-	tol              float64
-	epsilon          float64
-	mu               float64
-	numRays          int
-	apertureMargin   float64
-	apertureMarginMM float64
+	maxIter    int
+	tol        float64
+	epsilon    float64
+	mu         float64
+	numRays    int
+	gridMargin float64
 }
 
 // resolveDLSTuning applies the built-in DLS defaults, so an unset YAML value
 // means the same thing in every entry point. warnMargin reports a below-1.0
-// aperture_margin (it clips the pupil grid and stalls convergence); the global
+// grid_margin (it clips the pupil grid and stalls convergence); the global
 // search used to clamp it silently, and both paths now resolve it here.
 func resolveDLSTuning(oc *types.OptimizationConfig, warnMargin bool) dlsTuning {
 	t := dlsTuning{
-		maxIter:          oc.MaxIter,
-		tol:              oc.Tol,
-		epsilon:          oc.Epsilon,
-		mu:               oc.Mu,
-		numRays:          oc.NumRays,
-		apertureMargin:   oc.ApertureMargin,
-		apertureMarginMM: oc.ApertureMarginMM,
+		maxIter:    oc.MaxIter,
+		tol:        oc.Tol,
+		epsilon:    oc.Epsilon,
+		mu:         oc.Mu,
+		numRays:    oc.NumRays,
+		gridMargin: oc.GridMargin,
 	}
 	if t.maxIter <= 0 {
 		t.maxIter = defaultMaxIter
@@ -190,17 +194,14 @@ func resolveDLSTuning(oc *types.OptimizationConfig, warnMargin bool) dlsTuning {
 	if t.numRays <= 0 {
 		t.numRays = defaultNumRays
 	}
-	if t.apertureMargin <= 0 {
-		t.apertureMargin = 1.0
+	if t.gridMargin <= 0 {
+		t.gridMargin = 1.0
 	}
-	if t.apertureMargin < 1.0 {
+	if t.gridMargin < 1.0 {
 		if warnMargin {
-			errOut("Warning: aperture_margin %.3f < 1.0 is not recommended (pupil grid smaller than the aperture stalls DLS); clamping to 1.0", t.apertureMargin)
+			errOut("Warning: grid_margin %.3f < 1.0 is not recommended (pupil grid smaller than the aperture stalls DLS); clamping to 1.0", t.gridMargin)
 		}
-		t.apertureMargin = 1.0
-	}
-	if t.apertureMarginMM <= 0 {
-		t.apertureMarginMM = types.DefaultApertureMarginMM
+		t.gridMargin = 1.0
 	}
 	return t
 }
@@ -282,7 +283,7 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 			Fields:              loadFields(input),
 			Spectrum:            input.Spectrum,
 			Constraints:         input.Optimization.Constraints,
-			PupilModel:          pupilModelForConfig(input),
+			Pupil:               pupilModelForConfig(input),
 			RayDefinition:       chiefRayDefinition(input),
 			WavefrontReference:  input.Optimization.WavefrontReference,
 		}}
@@ -302,7 +303,7 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 				continue
 			}
 			switch v.Target.Type {
-			case "surface", "pupil_model":
+			case "surface", "entrance_pupil":
 				localVars = append(localVars, types.LocalVariableDef{
 					Name:   v.Name,
 					Config: cfgID,
@@ -343,8 +344,7 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 	epsilon := tuning.epsilon
 	mu := tuning.mu
 	numRays := tuning.numRays
-	apertureMargin := tuning.apertureMargin
-	apertureMarginMM := tuning.apertureMarginMM
+	gridMargin := tuning.gridMargin
 
 	writeBackWavelengthNormalization(&input)
 	run.input = input
@@ -357,8 +357,7 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 	run.epsilon = epsilon
 	run.mu = mu
 	run.numRays = numRays
-	run.apertureMargin = apertureMargin
-	run.apertureMarginMM = apertureMarginMM
+	run.gridMargin = gridMargin
 	return run, true
 }
 
@@ -379,8 +378,7 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 	epsilon := run.epsilon
 	mu := run.mu
 	numRays := run.numRays
-	apertureMargin := run.apertureMargin
-	apertureMarginMM := run.apertureMarginMM
+	gridMargin := run.gridMargin
 
 	var logger dls.Logger
 	logWriters := []struct {
@@ -411,7 +409,7 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 	var hull *glass.ConvexHull
 	hullMargin, hullWeight := resolveGlassHull(input.Optimization.GlassHull, &hull, gc)
 
-	opt := optimize.NewMultiOptimizer(configs, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, apertureMargin, numRays, input.Optimization.MuConMax, input.Optimization.JacobianWorkers, logger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
+	opt := optimize.NewMultiOptimizer(configs, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, gridMargin, numRays, input.Optimization.MuConMax, input.Optimization.JacobianWorkers, logger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
 	if maybeListGPUs(optOptimizeGPUList) {
 		return
 	}
@@ -434,7 +432,6 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 	if !dev.CPU() {
 		opt.SetGPUDevice(dev)
 	}
-	opt.SetApertureMarginMM(apertureMarginMM)
 	if input.Optimization.PowerSolve != nil && input.Optimization.PowerSolve.Enabled {
 		opt.SetPowerSolve(input.Optimization.PowerSolve.Surfaces)
 	}
@@ -585,16 +582,22 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 	// optimised glasses.
 	configSurfaces, newGlasses := opt.FinalConfigs(finalX)
 
-	// Write the optimised virtual entrance pupil back into the chief section
-	// (no-op when no pupil model is in use).
+	// Write the optimised entrance pupil back into chief.pupil / chief.aperture.
+	// Only a variable the document actually declares is written: a resolved
+	// pupil that was never optimised must not turn a derived plane into an
+	// explicit position.
 	pupilModels := opt.FinalPupilModels(finalX)
 	if len(input.Configs) > 0 {
-		if pm, ok := pupilModels[input.Configs[0].ID]; ok {
-			if input.Chief == nil {
-				input.Chief = &types.ChiefInput{}
+		if pm, ok := pupilModels[input.Configs[0].ID]; ok && input.Optimization != nil {
+			if optimizationHasPupilPosition(input.Optimization) {
+				setEntrancePupilPosition(&input, pm.AxialPosition)
 			}
-			pmCopy := pm
-			input.Chief.PupilModel = &pmCopy
+			if optimizationHasPupilDiameter(input.Optimization) {
+				setEntrancePupilDiameter(&input, pm.Diameter)
+			}
+			if pmCopy := pm; input.Configs[0].PreparedPupil != nil {
+				*input.Configs[0].PreparedPupil = pmCopy
+			}
 		}
 	}
 
@@ -613,28 +616,10 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 		}
 	}
 
-	// Apply final auto_aperture diameters before the end-of-solve diagnostics,
-	// so the beam-clipping warning measures the document the run writes rather
-	// than the stored input diameters.
-	finalAps := opt.FinalApertures(finalX)
-	for cfgID, apMap := range finalAps {
-		surfaces, ok := configSurfaces[cfgID]
-		if !ok {
-			continue
-		}
-		for i := range surfaces {
-			if d, ok := apMap[surfaces[i].ID]; ok {
-				surfaces[i].Diameter = d
-			}
-		}
-	}
-
 	// Settle the frozen pupil at the final state before the diagnostics: the
 	// last DLS iteration's pupil belongs to the pre-step geometry, and a stale
 	// launch centre makes a wide field's footprint look displaced (the same
-	// reason a merit re-read outside the solve settles the pupil first). The
-	// output document's diameters come from FinalApertures, which searches its
-	// own pupil, so this only aligns the warnings.
+	// reason a merit re-read outside the solve settles the pupil first).
 	opt.UpdatePupils(finalX)
 
 	// Re-measure the frozen image-height fields at the solved geometry and
@@ -649,13 +634,9 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 	opt.WarnFieldThroughput(finalX)
 
 	// Warn about clear apertures the beam leaves: the same incentive, but the
-	// cause is a diameter nothing sizes, and naming it saves the "raise every
-	// diameter and trim afterwards" detour.
+	// cause is a declared diameter nothing sizes, and naming it saves the
+	// "raise every diameter and trim afterwards" detour.
 	opt.WarnBeamClipping(finalX)
-
-	// Warn when the sized clear aperture leaves too little glass at the rim:
-	// the sizing grows diameters with no edge-thickness guard of its own.
-	opt.WarnThinEdges(finalX, finalAps)
 
 	// Update input configs with optimized surfaces.
 	for i := range input.Configs {
@@ -713,104 +694,42 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 	writeYAML(&output)
 }
 
-// warnApertureTargetConflicts reports optimization targets the aperture model
-// silently overrides or makes meaningless.
-//
-// An auto_aperture surface's diameter is re-sized from the traced beam at every
-// evaluation (sizeAutoApertures) and replaced by the chief envelope in the
-// output (FinalApertures). A `diameter` variable on such a surface is therefore
-// a dead variable — its Jacobian column is identically zero and the run cannot
-// use it — and a beam_clearance / beam_diameter term or constraint on it is
-// tautological (the diameter is defined as the beam plus the margin, so the
-// clearance is always ≈ +margin and it cannot guard clipping). Both used to
-// pass silently; the surface has to be fixed (auto_aperture: false) for either
-// to mean something.
+// warnApertureTargetConflicts reports a diameter variable on the resolved
+// stop of an aperture_stop document: the aperture specification re-solves the
+// stop's clear diameter every iteration, so the variable is dead. A fit
+// surface's clear aperture is written by an explicit fit pass; the solver never
+// resizes one, so other diameter targets are ordinary variables.
 func warnApertureTargetConflicts(input types.Input) {
-	auto := make(map[string]map[int]bool)
-	for _, cfg := range input.Configs {
-		m := make(map[int]bool)
-		for _, s := range cfg.Surfaces {
-			if s.AutoAperture {
-				m[s.ID] = true
-			}
-		}
-		if len(m) > 0 {
-			auto[cfg.ID] = m
-		}
-	}
-	if len(auto) == 0 {
+	if input.Optimization == nil || input.Chief == nil || input.Chief.Pupil == nil {
 		return
 	}
-	soleID := ""
-	if len(input.Configs) == 1 {
-		soleID = input.Configs[0].ID
+	if input.Chief.Pupil.Mode != types.PupilModeApertureStop || input.Chief.Aperture.IsZero() {
+		return
 	}
-	isAuto := func(config string, id int) bool {
-		if config == "" {
-			config = soleID
-		}
-		return auto[config][id]
-	}
-
-	diameterWarn := func(what string, config string, id int) {
-		if isAuto(config, id) {
-			optimize.Warnf("Warning: %s targets auto_aperture surface %d; its diameter is re-sized from the beam every evaluation, so the variable/diameter target has no effect (set auto_aperture: false to optimize or constrain it)", what, id)
+	stop := input.Chief.Pupil.StopSurface
+	warn := func(what string, id int) {
+		if id == stop {
+			optimize.Warnf("Warning: %s targets the aperture stop surface %d; chief.aperture re-solves its clear diameter every iteration, so the target has no effect", what, id)
 		}
 	}
-	if input.Optimization != nil {
-		for _, v := range input.Optimization.Variables {
-			if v.Active && v.Target.Param == "diameter" {
-				diameterWarn(fmt.Sprintf("variable %q", v.Name), v.Target.Config, v.Target.ID)
-			}
+	for _, v := range input.Optimization.Variables {
+		if v.Active && v.Target.Type == "surface" && v.Target.Param == "diameter" {
+			warn(fmt.Sprintf("variable %q", v.Name), v.Target.ID)
 		}
-		for _, v := range input.Optimization.SharedVariables {
-			if !v.Active {
-				continue
-			}
-			for _, b := range v.Bindings {
-				if b.Param == "diameter" {
-					diameterWarn(fmt.Sprintf("shared variable %q", v.Name), b.Config, b.ID)
-				}
-			}
+	}
+	for _, v := range input.Optimization.SharedVariables {
+		if !v.Active {
+			continue
 		}
-		for _, v := range input.Optimization.LocalVariables {
-			if v.Active && v.Target.Param == "diameter" {
-				diameterWarn(fmt.Sprintf("local variable %q", v.Name), v.Config, v.Target.ID)
+		for _, b := range v.Bindings {
+			if b.Param == "diameter" {
+				warn(fmt.Sprintf("shared variable %q", v.Name), b.ID)
 			}
 		}
 	}
-
-	clearanceSeen := make(map[string]bool)
-	clearanceWarn := func(what string, config string, id int) {
-		if !isAuto(config, id) {
-			return
-		}
-		key := fmt.Sprintf("%s|%d", config, id)
-		if clearanceSeen[key] {
-			return
-		}
-		clearanceSeen[key] = true
-		optimize.Warnf("Warning: %s targets auto_aperture surface %d; the diameter is defined as the beam plus the aperture margin, so the measurement is tautological and cannot guard clipping (set auto_aperture: false to constrain it)", what, id)
-	}
-	for _, cfg := range input.Configs {
-		if cfg.Merit != nil {
-			for _, t := range cfg.Merit.Terms {
-				if t.Kind == optimize.MeritBeamClearance && len(t.SurfaceSet) > 0 {
-					clearanceWarn(fmt.Sprintf("%s merit term", t.Kind), cfg.ID, t.SurfaceSet[0])
-				}
-			}
-		}
-		for _, m := range cfg.MeritModes {
-			for _, t := range m.Terms {
-				if t.Kind == optimize.MeritBeamClearance && len(t.SurfaceSet) > 0 {
-					clearanceWarn(fmt.Sprintf("%s merit term (mode %q)", t.Kind, m.Name), cfg.ID, t.SurfaceSet[0])
-				}
-			}
-		}
-		for _, c := range cfg.Constraints {
-			if (c.Measure == types.MeasureBeamClearance || c.Measure == types.MeasureBeamDiameter) && c.Active {
-				clearanceWarn(fmt.Sprintf("%s constraint %q", c.Measure, c.ID), cfg.ID, c.Surface)
-			}
+	for _, v := range input.Optimization.LocalVariables {
+		if v.Active && v.Target.Type == "surface" && v.Target.Param == "diameter" {
+			warn(fmt.Sprintf("local variable %q", v.Name), v.Target.ID)
 		}
 	}
 }
@@ -829,11 +748,10 @@ func runOptimizeSnap(data []byte, glassDir string) {
 	var hull *glass.ConvexHull
 	hullMargin, hullWeight := resolveGlassHull(input.Optimization.GlassHull, &hull, run.gc)
 	opt := optimize.NewMultiOptimizer(run.configs, run.sharedVars, run.localVars, input.Optimization.VariableLinks, run.gc,
-		run.maxIter, run.mu, run.tol, run.epsilon, run.apertureMargin, run.numRays,
+		run.maxIter, run.mu, run.tol, run.epsilon, run.gridMargin, run.numRays,
 		input.Optimization.MuConMax, input.Optimization.JacobianWorkers, nil,
 		hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS,
 		input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
-	opt.SetApertureMarginMM(run.apertureMarginMM)
 
 	// Record the field angles the model froze at this start geometry (see
 	// freezeFieldReport); snap evaluates the same fields the solve would.
@@ -856,18 +774,6 @@ func runOptimizeSnap(data []byte, glassDir string) {
 
 	// Apply the snapped state to the output surfaces.
 	configSurfaces, newGlasses := opt.FinalConfigs(snappedX)
-	finalAps := opt.FinalApertures(snappedX)
-	for cfgID, apMap := range finalAps {
-		surfaces, ok := configSurfaces[cfgID]
-		if !ok {
-			continue
-		}
-		for i := range surfaces {
-			if d, ok := apMap[surfaces[i].ID]; ok {
-				surfaces[i].Diameter = d
-			}
-		}
-	}
 	for i := range input.Configs {
 		if cfg, ok := configSurfaces[input.Configs[i].ID]; ok {
 			input.Configs[i].Surfaces = cfg
@@ -1259,10 +1165,7 @@ func setUpCamCoupling(opt *optimize.Optimizer, input types.Input, gc *glass.Cata
 	if input.Cam.HoldImagePlane != nil {
 		hold = *input.Cam.HoldImagePlane
 	}
-	stop := 0
-	if input.Chief != nil {
-		stop = input.Chief.StopSurface
-	}
+	stop := preparedStopSurface(&input)
 	wavelength := types.DefaultWavelength
 	if input.Chief != nil && input.Chief.ReferenceWavelength > 0 {
 		wavelength = input.Chief.ReferenceWavelength

@@ -34,7 +34,7 @@ triangulated reference surface) → vector Huygens integral → PSF(x,y)
 ```
 
 No FFT and no flat-pupil assumption: each field's pupil is generated with the
-same dynamic-pupil / explicit-stop logic as `chief`, the wavefront is sampled on
+same entrance-pupil preparation / explicit-stop logic as `chief`, the wavefront is sampled on
 the actual (curved, possibly vignetted) reference surface, and every image-plane
 point is evaluated by directly coherently summing the secondary wavelets. This
 remains robust for fisheye and other strongly non-paraxial systems where a
@@ -104,8 +104,9 @@ fields) are known. The analysed fields come from the `--config`-selected
 position, then `configs[0].fields`, then the top-level `chief.fields` /
 `chief.field_angles` — the same resolution order as `chief` and `vignette`
 (see [chief.md](chief.md)), so the fields always belong to the position whose
-surfaces are analysed. Without an explicit stop, each field's pupil is centred
-on the **dynamic pupil** (the per-field chief-ray crossing), the same convention
+surfaces are analysed. Without an `aperture_stop`, each field's pupil is the
+prepared entrance pupil (the declared plane, or the **derived** one — the
+estimated aperture plane imaged through the front group), the same convention
 as `chief`.
 
 ```yaml

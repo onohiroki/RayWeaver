@@ -6,68 +6,76 @@ apertures and — via the optimizer — the merit function.
 
 ## 1. Aperture and entrance pupil
 
-There is no implicit aperture stop: the stop is used only when
-`chief.stop_surface` is set explicitly. With a stop, the **entrance-pupil
-radius** for sampling is the **paraxial entrance-pupil radius** (the stop's
-image), so the F-number is preserved and image-side fixed surfaces that
-comfortably exceed the local beam do not shrink the pupil, and the reported
-`entrance_pupil` centre sits on the **paraxial entrance-pupil plane**
-(`paraxial.EntrancePupilLocation`) — the stop's image, not the stop itself.
-That is the value the grid aim and `rayweave paraxial` agree on; reporting the
-stop plane here was a bug (`chief | paraxial` used to disagree with a
-standalone `paraxial` run). Without a stop the
-pupil is **dynamic**: each field's entrance-pupil Z is the in-lens crossing of
-that field's chief ray with field 0's chief ray (the aperture position), and
-`chief` iterates this (≤ 3 passes) until the pupil settles. The grid radius is
-then the **beam-aware fixed-aperture cap** (`fixedApertureAtPupil`): every
-`auto_aperture: false` surface's aperture is projected back to the aperture
-position along the paraxial marginal ray, so a surface only caps when its clear
-aperture is smaller than the beam there (image-side surfaces like a field
-flattener do not shrink the entrance pupil). The entrance-pupil centre is the
-per-field dynamic-pupil crossing; the exit pupil is the image-side
-outgoing-segment crossing (omitted when ill-conditioned).
+There is no implicit aperture stop. The pupil is resolved once from
+`chief.pupil` and `chief.aperture`:
+
+- **`aperture_stop`** — the entrance-pupil radius for sampling is the paraxial
+  entrance-pupil radius (the stop's image), so the F-number is preserved and
+  image-side fixed surfaces that comfortably exceed the local beam do not
+  shrink the pupil. The reported `entrance_pupil` centre sits on the paraxial
+  entrance-pupil plane (`paraxial.EntrancePupil`) — the stop's image, not the
+  stop itself. `chief.aperture` re-solves the stop's clear diameter so the
+  delivered EPD is the stated one.
+- **`entrance_pupil_position`** — the pupil is the stated plane
+  (`axial_position`) and the stated diameter.
+- **no `chief.pupil`** — the document is prepared once (below).
+
+Because the resolver produces the pupil before the grid is launched, the grid
+aim, `chief`, `paraxial` and the optimiser all report the same EPD and
+location; reporting the stop plane or re-deriving per consumer was the old bug.
+
+A document with no declared pupil is **prepared once**, not run in
+a dynamic mode. The estimator locates the aperture plane (the first fixed
+aperture limiter, or the chief-ray crossing / low-angle probe), and the plane is
+imaged through the front group (`paraxial.EntrancePupil` or
+`EntrancePupilAtPlane`) to an object-space `(axial_position, diameter)`. Every
+field then uses that **derived entrance pupil**: a single plane, a single
+radius, and the same runtime representation as a declared one. The document is
+not rewritten; declare `chief.pupil` when the input itself should carry the
+prescription. The exit pupil is the image-side outgoing-segment crossing
+(omitted when ill-conditioned).
 
 ### Low-angle probe
 
-For a stop-free system (and when the field set has an infinite-conjugate field
-and no `pass_through` is pinned), `chief` also runs a **low-angle probe**: a
-≈1° pupil grid (2×-radius aperture, so the centroid stays unbiased even when
-the seed aperture Z is far from the physical one) whose centroid chief ray is
-traced and its crossing with the **optical axis** taken as a stable,
-field-set-independent estimate of the aperture Z. The probe is used only as a
-*seed/fallback*, never as the primary pupil:
+For a stop-free document the preparation estimator runs a **low-angle
+probe**: a ≈1° pupil grid (2×-radius aperture, so the centroid stays unbiased
+even when the seed aperture Z is far from the physical one) whose centroid
+chief ray is traced and its crossing with the **optical axis** taken as a
+stable, field-set-independent estimate of the aperture Z. The probe is used
+only inside the estimator, never as a runtime pupil mode:
 
-- **Single field** — the field's grid (and its reported `entrance_pupil`
-  centre) aims at the probe aperture, since there is no second field to cross
-  against. Previously a lone field left its entrance-pupil centre unset, which
-  centred downstream grids at the origin.
-- **Multiple fields** — the per-field crossing updates remain the primary path
-  (each field keeps its own entrance pupil); the probe only backs a field whose
-  crossing is ill-conditioned (no clean in-lens intersection), so a field's
-  pupil never stays pinned to a stale seed.
+- **Single field** — the probe supplies the aperture Z, since there is no
+  second field to cross against.
+- **Multiple fields** — the per-field crossing updates are the primary
+  estimate; the probe backs a field whose crossing is ill-conditioned.
 
-The probe is reported per result as `pupil_probe` / `pupil_probe_z`. It is not
-computed for finite-conjugate-only field sets or when `pass_through` is set.
+The estimator then images the resulting plane through the front group and uses
+the derived entrance pupil for the run. `pupil_probe` /
+`pupil_probe_z` remain legacy diagnostic fields and are not populated by the
+prepared path. The probe is not computed for finite-conjugate-only field sets
+or when `pass_through` is set.
 
-### Virtual entrance pupil
+### Entrance-pupil specification
 
-A third mode overrides both of the above: when `chief.pupil_model.mode` is
-`virtual_entrance_pupil`, the pupil is a fixed virtual plane at
-`axial_position` (Z from the surface-0 vertex) with diameter `diameter`. The
-chief ray of **every** field is forced through its centre `(0, 0,
-axial_position)`, the grid radius is `diameter / 2`, and the dynamic-pupil
-iteration, the low-angle probe and the stop-based sizing are all skipped. This
-is the primary beam-specification origin for initial exploration and escape
-optimisation (`samples/escape-6elements-init.yaml`); the optimizer can vary
-`axial_position`/`diameter` as `pupil_model` variables.
+`chief.pupil` states the position (`aperture_stop` or
+`entrance_pupil_position` + `axial_position`), and `chief.aperture` states the
+brightness (`entrance_pupil_diameter`, `f_number` or `numerical_aperture`;
+exactly one). With `entrance_pupil_position`, the chief ray of **every** field
+is forced through the plane centre `(0, 0, axial_position)`, the grid radius is
+`diameter / 2`, and no stop-based sizing is used. This is the primary
+beam-specification form for initial exploration and escape optimisation
+(`samples/escape-6elements-init.yaml`); the optimizer can vary the position
+and diameter as `entrance_pupil` variables. A stop-free document is prepared
+into the same representation by the estimator above, so downstream code sees
+one pupil form.
 
-The `chief` CLI exposes shorthands for this section: `--epz Z` (sets
-`axial_position` and activates virtual mode), `--epd D` (sets `diameter`) and
-`--fnum N` (sets `diameter = |EFL| / N`, with the EFL from a one-shot
-`paraxial.Compute`). `--fnum` and `--epd` are mutually exclusive. The
-`paraxial` command honors the virtual pupil too: it derives the entrance pupil
-from a virtual-mode chief pass, so `entrance_pupil_location`,
-`entrance_pupil_diameter` and the F-number all reflect the virtual plane.
+The `chief` CLI exposes shorthands: `--epz Z` (switches to
+`entrance_pupil_position`), `--epd D` (sets `chief.aperture`) and `--fnum N`
+(sets `chief.aperture.f_number` = `|EFL| / N`). `--epd` and `--fnum` replace the
+unit the document states; they do not change the position mode. The
+`paraxial` command reads the same resolved pupil, so
+`entrance_pupil_location`, `entrance_pupil_diameter` and the F-number all
+reflect it; `chief` and `paraxial` cannot disagree.
 
 ## 2. Field definitions
 
@@ -130,16 +138,16 @@ cₓ = Σ wᵢ xᵢ / Σ wᵢ ,   wᵢ = (I_s + I_p)/2
 The chief ray is defined by `chief.chief_ray_definition` (`--chief-ray`), with
 `pass_through` taking precedence over it:
 
-- **`centroid` (the default for a stop-free dynamic pupil):** the ray from the
-  field that passes through the centroid. Its origin is found by a
-  one-dimensional root solve (`searchOriginForTarget`, bracketing + bisection on
-  the traced image height) so that the ray hits the centroid coordinates on the
-  reference surface. This is the only definition available when the pupil
-  position itself is discovered from the trace: without a stop or a virtual
-  pupil model, `entrance_pupil_centre` and `vignetting_centre` have no
-  entrance-pupil Z to aim at yet, so they are rejected (`ValidateRayDefinition`,
-  exit 1) rather than silently downgraded.
-- **`entrance_pupil_centre` (with a stop or a virtual pupil):** the ray through
+- **`centroid`:** the ray from the field that passes through the centroid. Its
+  origin is found by a one-dimensional root solve (`searchOriginForTarget`,
+  bracketing + bisection on the traced image height) so that the ray hits the
+  centroid coordinates on the reference surface. Use it when the bundle
+  centre, not the prescribed pupil, is wanted; it is not the default.
+- **`vignetting_centre` (the default):** the ray through the centre of the
+  field's vignetting ellipse, which equals the entrance-pupil centre when the
+  field declares no vignetting. A stop-free document gets a derived entrance
+  pupil in preparation, so this definition is available there too.
+- **`entrance_pupil_centre` (with a declared pupil):** the ray through
   the entrance-pupil centre `(0, 0, z_EP)` — the object-space chief ray of a
   prescribed pupil, taken analytically (no search and no dependence on the
   trace).
@@ -181,7 +189,7 @@ the optimizer evaluates polychromatic spot RMS).
 ### Heavily clipped beams: the effective vignetting ellipse
 
 The full-aperture grid is always the emitted `grid_points` (BeamEnvelope
-re-traces those launch origins to size `auto_aperture` diameters), but the
+re-traces those launch origins to fit the clear diameters), but the
 statistics and the centroid target above come from it only while at least
 `gridSurviveFraction` (25%) of its rays reach the reference surface. Below that
 the beam that passes is an off-centre, non-circular effective pupil, and `chief`
@@ -274,18 +282,19 @@ vignetting report fewer points than the requested `num_rays`.
 `--clear-aperture` re-traces the grid rays (a denser grid with
 `--clear-aperture-rays`) through every surface and records each surface's
 maximum **surface-local radial height** `hypot(x, y)` — the quantity the tracer
-clips on — with the auto-aperture checks skipped, so a stale, undersized input
-diameter never truncates the footprint. A ray that fails later in the system
-still contributes the surfaces it did reach (dropping the whole ray let one
-undersized aperture downstream starve the envelope of every surface before it).
-Each `auto_aperture: true` surface's `diameter` is then **set** to
-`2 × max extent + 2 × --clear-aperture-margin-mm` (default 0.2 mm) — a plain
-assignment, so diameters both **grow and shrink** to the beam; the command
-re-traces and re-sizes until the diameters settle (≤ 4 passes, 0.01 mm), because
-the grid centring follows the surviving bundle and a nearly dead field
-re-centres once its own beam passes. Skipped: the reference surface
-(`chief.reference_surface`), the stop surface when `chief.stop_surface` is set,
-and every `auto_aperture: false` surface.
+clips on — with the computed aperture and cap opened on fit surfaces, so a
+stale report never truncates the footprint. A ray that fails later in the
+system still contributes the surfaces it did reach (dropping the whole ray let
+one undersized aperture downstream starve the envelope of every surface before
+it). Every surface except the stop then gets a **written**
+`computed_diameter = 2 × max extent + 2 × --clearance-mm` (default 0.2 mm):
+the realised aperture on a fit-managed surface (capped at `max_diameter`), a
+bounded report on a fixed one. It is a plain assignment, so the values both
+**grow and shrink** to the beam; the command re-traces and re-fits until they
+settle (≤ 4 passes, 0.01 mm), because the grid centring follows the surviving
+bundle and a nearly dead field re-centres once its own beam passes. The stop
+surface is skipped (it defines the beam); the reference/image surface gets a
+footprint report.
 
 `--preserve-rays` keeps the user's existing `rays` section (aperture adjustment
 only, chief rays omitted from the output).

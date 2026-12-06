@@ -14,15 +14,6 @@ import (
 // the result. The logic mirrors runParaxial but returns structured data instead
 // of writing pipeline YAML.
 func computeParaxial(data []byte, input types.Input, gc *glass.Catalog, configFlag string) *types.ParaxialResult {
-	surfaces := configSurfaces(input.Configs, &configFlag)
-	surface.Precompute(surfaces)
-
-	selectedSys := input.System
-	selectedSys.Surfaces = surfaces
-	if input.Chief != nil {
-		selectedSys.StopSurface = input.Chief.StopSurface
-	}
-
 	wavelength := types.DefaultWavelength
 	if input.Chief != nil && input.Chief.ReferenceWavelength > 0 {
 		wavelength = input.Chief.ReferenceWavelength
@@ -31,6 +22,14 @@ func computeParaxial(data []byte, input types.Input, gc *glass.Catalog, configFl
 		input.Chief = &types.ChiefInput{}
 	}
 	input.Chief.ReferenceWavelength = wavelength
+	fields := resolveConfigFieldDefs(input, &configFlag)
+	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, wavelength, gc)
+	surface.Precompute(surfaces)
+
+	selectedSys := input.System
+	selectedSys.Surfaces = surfaces
+	selectedSys.StopSurface = pupil.StopSurface
+	selectedSys.Pupil = &pupil
 	objectHeight := 0.0
 	if input.Paraxial != nil {
 		objectHeight = input.Paraxial.ObjectHeight

@@ -451,19 +451,6 @@ func (w *Wrapper) SettlePowerSolve(x []float64) []float64 {
 	return x
 }
 
-// SetLightApertureSizing enables or disables the light aperture sizing mode
-// on the inner Optimizer. When enabled, the hex-grid ray count for
-// auto-aperture beam-extent measurement is reduced from max(numRays, 256)
-// to numRays, trading aperture precision for speed during PSO exploration.
-func (w *Wrapper) SetLightApertureSizing(on bool) {
-	type setter interface {
-		SetLightApertureSizing(bool)
-	}
-	if s, ok := w.inner.(setter); ok {
-		s.SetLightApertureSizing(on)
-	}
-}
-
 // EvaluateMerit returns the inner merit plus all escape terms.
 func (w *Wrapper) EvaluateMerit(x []float64) float64 {
 	return w.inner.EvaluateMerit(x) + w.EscapeMerit(x)
@@ -504,7 +491,7 @@ func (w *Wrapper) ComputeConstraints(x []float64) []float64 {
 
 // HasConstraints reports whether the inner model has any active constraints.
 // When false, the PSO fitness evaluator can skip the redundant
-// ComputeConstraints call (which re-runs applyVariables + sizeAutoApertures).
+// ComputeConstraints call (which re-runs applyVariables).
 func (w *Wrapper) HasConstraints() bool {
 	type constraintChecker interface {
 		HasConstraints() bool

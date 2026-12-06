@@ -77,10 +77,11 @@ func drawScene(ras *vector.Rasterizer, img *image.RGBA, sc scene, vp viewport) {
 	// Mirror surfaces (drawn as curved lines above the rays)
 	for i := 0; i < len(cfg.Surfaces); i++ {
 		s := cfg.Surfaces[i]
-		if !s.Reflects() || s.Diameter <= 0 {
+		d := s.ReportDiameter()
+		if !s.Reflects() || d <= 0 {
 			continue
 		}
-		h := s.Diameter / 2
+		h := d / 2
 		var path strings.Builder
 		path.WriteString("M ")
 		path.WriteString(f64str(sc.zPos[i] + globalSag(s, h)))

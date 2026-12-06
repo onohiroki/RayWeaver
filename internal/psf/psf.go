@@ -49,11 +49,11 @@ type Options struct {
 	// ConvergeTol is the relative Strehl change threshold used by ConvergeCheck
 	// (default 0.10 = 10%).
 	ConvergeTol float64
-	// PupilModel is the virtual entrance pupil configuration. When non-nil the
-	// entrance-pupil grid is centred on the virtual pupil instead of the
+	// Pupil is the entrance pupil configuration. When non-nil the
+	// entrance-pupil grid is centred on the entrance pupil instead of the
 	// dynamic-pupil / stop-based position, ensuring consistent sampling across
 	// all field angles.
-	PupilModel *types.PupilModelConfig
+	Pupil *types.ResolvedPupil
 	// PlaneShift moves the flat image plane by this many mm along the optical
 	// axis before the Huygens integral (a fixed through-focus offset applied to
 	// every field). It does not modify the surfaces; 0 = the geometric image
@@ -226,7 +226,7 @@ func Compute(system types.System, gc *glass.Catalog, fields []types.FieldDef,
 			continue
 		}
 		for _, wl := range wavelengths {
-			pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, opts.NumRays, wl, opts.GridType, opts.PupilModel, opts.RayDefinition)
+			pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, opts.NumRays, wl, opts.GridType, opts.Pupil, opts.RayDefinition)
 			if err != nil || len(pg.GridPoints) == 0 {
 				continue
 			}
@@ -372,7 +372,7 @@ func applyConvergence(r *Result, engine *ray.Engine, system types.System, gc *gl
 	co := opts
 	co.NumRays = checkRays
 	co.ConvergeCheck = false
-	pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, checkRays, wl, opts.GridType, co.PupilModel, co.RayDefinition)
+	pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, checkRays, wl, opts.GridType, co.Pupil, co.RayDefinition)
 	if err != nil || len(pg.GridPoints) == 0 {
 		r.Converged = false
 		r.CheckRays = checkRays
@@ -394,7 +394,7 @@ func applyConvergenceCombined(r *Result, engine *ray.Engine, system types.System
 	co := opts
 	co.NumRays = checkRays
 	co.ConvergeCheck = false
-	pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, checkRays, wl, opts.GridType, co.PupilModel, co.RayDefinition)
+	pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, checkRays, wl, opts.GridType, co.Pupil, co.RayDefinition)
 	if err != nil || len(pg.GridPoints) == 0 {
 		r.Converged = false
 		r.CheckRays = checkRays
@@ -506,7 +506,7 @@ func whiteGroup(engine *ray.Engine, gc *glass.Catalog, system types.System, fd t
 		if polychromaticWeight(wl, wavelengths, opts.WavelengthWeights, spdCurve) <= 0 {
 			continue
 		}
-		pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, opts.NumRays, wl, opts.GridType, opts.PupilModel, opts.RayDefinition)
+		pg, err := ComputeFieldGrid(system, gc, fd, opts.ReferenceSurface, opts.NumRays, wl, opts.GridType, opts.Pupil, opts.RayDefinition)
 		if err != nil || len(pg.GridPoints) == 0 {
 			continue
 		}

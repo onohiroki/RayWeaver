@@ -86,6 +86,7 @@ func runZoom(data []byte) {
 		wavelengths     []float64
 		wavelengthItems []types.WavelengthItem
 		surfaces        []types.Surface
+		cfg             *types.Config
 	}
 	var targets []target
 	if configFlag != "" {
@@ -96,7 +97,7 @@ func runZoom(data []byte) {
 		cfg := &input.Configs[idx]
 		targets = append(targets, target{id: cfg.ID, active: cfg.Active, fields: cfg.Fields,
 			wavelengths: wavelengthValues(cfg.Wavelengths), wavelengthItems: cfg.Wavelengths,
-			surfaces: cfg.Surfaces})
+			surfaces: cfg.Surfaces, cfg: cfg})
 	} else {
 		for i := range input.Configs {
 			cfg := &input.Configs[i]
@@ -105,7 +106,7 @@ func runZoom(data []byte) {
 			}
 			targets = append(targets, target{id: cfg.ID, active: true, fields: cfg.Fields,
 				wavelengths: wavelengthValues(cfg.Wavelengths), wavelengthItems: cfg.Wavelengths,
-				surfaces: cfg.Surfaces})
+				surfaces: cfg.Surfaces, cfg: cfg})
 		}
 	}
 	if len(targets) == 0 {
@@ -133,7 +134,20 @@ func runZoom(data []byte) {
 			continue
 		}
 
-		sys := types.System{Surfaces: surfaces, StopSurface: input.Chief.StopSurface}
+		// Each zoom position states its own brightness (configs[].aperture) and
+		// resolves its own pupil; the summary must report that one.
+		tmp := &types.Config{ID: t.id, Surfaces: surfaces}
+		if t.cfg != nil {
+			tmp.Pupil = t.cfg.Pupil
+			tmp.Aperture = t.cfg.Aperture
+		}
+		pupil, ok := preparePupilFor(&input, tmp, fieldDefs, wl, gc)
+		if !ok {
+			errOut("Warning: config %q: cannot resolve the entrance pupil — skipped", t.id)
+			continue
+		}
+		surfaces = tmp.Surfaces
+		sys := types.System{Surfaces: surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
 		results := chief.DetermineChiefRaysGridMode(
 			sys,
 			fieldDefs,
@@ -147,7 +161,7 @@ func runZoom(data []byte) {
 			nil,
 			nil,
 			t.wavelengths,
-			input.Chief.PupilModel,
+			&pupil,
 			input.Chief.NumRings, input.Chief.NumSpokes,
 			input.Chief.ChiefRayDefinition,
 		)

@@ -64,11 +64,11 @@ For each (field, wavelength), the entrance pupil is determined exactly as in
 `chief`:
 
 - with an explicit `stop_surface`, the grid radius is the paraxial entrance
-  pupil radius and the grid is centred on the chief ray at the stop;
-- without one, the **dynamic pupil** is used: the per-field entrance pupil is
-  the in-lens crossing of the field's chief ray with field 0's chief ray,
-  iterated (≤ 3 passes) until it settles; when ill-conditioned it falls back to
-  the tightest fixed aperture's Z.
+  pupil radius and the grid is centred on the entrance pupil's paraxial image;
+- without one, the **derived entrance pupil** is used: the estimator locates
+  the aperture plane (the tightest fixed limiter, or the chief-ray crossing /
+  low-angle probe) and images it through the front group. The run then samples
+  a single prepared plane, the same convention as `chief`.
 
 A polar (default), square or hex pupil grid of `num_rays` rays is then traced
 with full polarization tracking **up to the reference surface** (default: the
