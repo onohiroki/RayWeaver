@@ -35,6 +35,7 @@ type particleResult struct {
 type MeritBatchModel interface {
 	EvaluateMeritBatch(xs [][]float64) ([]float64, bool)
 }
+
 func (e *Explorer) evalSwarm(model dls.Model, pos [][]float64, variables []dls.VariableInfo, scales []float64, skipConstraints bool) []particleResult {
 	swarmSize := len(pos)
 	results := make([]particleResult, swarmSize)

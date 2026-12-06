@@ -18,13 +18,16 @@ const MeritKernelReady = true
 // flattened, f32-friendly view of types.Surface. Decentered/tilted surfaces are
 // not representable here; CanTraceMerit rejects them.
 type MeritSurface struct {
-	Curvature    float64
-	Conic        float64
-	Thickness    float64
-	Index        float64 // refractive index after surface (image-side material)
-	Diameter     float64
-	Reflect      bool
-	Skip         bool // object surface: no intersection, no transfer
+	Curvature float64
+	Conic     float64
+	Thickness float64
+	Index     float64 // refractive index after surface (image-side material)
+	// Diameter is the clip diameter the merit uses: a fixed diameter, else the
+	// fit computed diameter, else max_diameter (types.Surface.ClipDiameter with
+	// fixedOnly=false).
+	Diameter float64
+	Reflect  bool
+	Skip     bool // object surface: no intersection, no transfer
 	// Polynomial asphere coefficients A4, A6, ... (index i -> r^(2*i+4)).
 	Coeffs []float64
 }
@@ -109,14 +112,14 @@ func FlattenMeritSurfaces(surfaces []types.Surface, indices []float64) ([]MeritS
 	for i := range surfaces {
 		s := &surfaces[i]
 		out[i] = MeritSurface{
-			Curvature:    s.Curvature,
-			Conic:        s.Conic,
-			Thickness:    s.Thickness,
-			Index:        indices[i],
-			Diameter:     s.ClipDiameter(false, false),
-			Reflect:      s.Reflects(),
-			Skip:         s.ID == 0 || s.Type == "object",
-			Coeffs:       append([]float64{}, s.Coefficients...),
+			Curvature: s.Curvature,
+			Conic:     s.Conic,
+			Thickness: s.Thickness,
+			Index:     indices[i],
+			Diameter:  s.ClipDiameter(false, false),
+			Reflect:   s.Reflects(),
+			Skip:      s.ID == 0 || s.Type == "object",
+			Coeffs:    append([]float64{}, s.Coefficients...),
 		}
 	}
 	return out, nil
@@ -134,15 +137,15 @@ struct Params {
     nSurfs: u32,         // surfaces per system (shared by the batch)
     nSystems: u32,
     skipAperture: u32,
-    skipAutoAperture: u32,
     skipGlassPath: u32,
     maxCoeffs: u32,
-    pad: u32,
+    pad0: u32,
+    pad1: u32,
 };
 
 // Surface layout (8 vec4 = 128 bytes, 32 f32), per system, consecutive:
 // v0: curvature, conic, thickness, n2
-// v1: diameter, flags(auto=1,reflect=2,skip=4), coeffCount, pad
+// v1: clipDiameter, flags(reflect=2,skip=4), coeffCount, pad
 // v2-v3: coeffs 0-7 (8 f32)
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read> surf: array<vec4<f32>>; // nSystems*nSurfs*8
@@ -320,7 +323,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let diam = sv1.x;
         let flags = u32(sv1.y);
         let coeffCount = u32(sv1.z);
-        let isAuto = (flags & 1u) != 0u;
         let isReflect = (flags & 2u) != 0u;
         let isSkip = (flags & 4u) != 0u;
         // The object surface (ID 0) carries the object distance, not a physical
@@ -373,7 +375,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         heights[ri * P.nSurfs + si] = hh;
 
         // Aperture check.
-        let skipAp = (P.skipAperture != 0u) || (P.skipAutoAperture != 0u && isAuto);
+        let skipAp = P.skipAperture != 0u;
         if (diam > 0.0 && !skipAp) {
             if (hh > diam * 0.5) { ok = false; break; }
         }
@@ -448,7 +450,7 @@ func validateMeritSystems(systems []MeritSystem) (int, error) {
 // the device scheduler into one dispatch, which is what amortises the Metal
 // submission/read-back cost when the DLS evaluates its Jacobian columns and the
 // escape workers run side by side.
-func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipAutoAperture, skipGlassPath bool) ([][]MeritResult, error) {
+func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
 	if len(systems) == 0 {
 		return nil, nil
 	}
@@ -461,7 +463,6 @@ func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipAutoAp
 	req := &meritRequest{
 		systems:   systems,
 		skipAp:    skipAperture,
-		skipAuto:  skipAutoAperture,
 		skipGlass: skipGlassPath,
 	}
 	d.meritScheduler().submit(req)
@@ -478,8 +479,8 @@ var meritMu sync.Mutex
 
 // TraceMerit traces one system's rays. It is the batch of one and exists so a
 // caller that already has a single grid does not build a slice.
-func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipAperture, skipAutoAperture, skipGlassPath bool) ([]MeritResult, error) {
-	got, err := d.TraceMeritBatch([]MeritSystem{{Surfaces: surfaces, Rays: rays}}, skipAperture, skipAutoAperture, skipGlassPath)
+func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipAperture, skipGlassPath bool) ([]MeritResult, error) {
+	got, err := d.TraceMeritBatch([]MeritSystem{{Surfaces: surfaces, Rays: rays}}, skipAperture, skipGlassPath)
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +494,7 @@ func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipApertu
 // have the same surface count; its own rays, surfaces and hence refractive
 // indices are carried per system, which is what lets the exploration phase
 // trace a whole Jacobian column set and every merit field in one submission.
-func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skipAutoAperture, skipGlassPath bool) ([][]MeritResult, error) {
+func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
 	meritMu.Lock()
 	defer meritMu.Unlock()
 	if d == nil || d.device == nil {
@@ -581,7 +582,7 @@ func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skip
 		}
 	}
 
-	res, err := d.runMeritKernel(surfData, rayData, nSys, nS, totalRays, skipAperture, skipAutoAperture, skipGlassPath)
+	res, err := d.runMeritKernel(surfData, rayData, nSys, nS, totalRays, skipAperture, skipGlassPath)
 	if err != nil {
 		return nil, err
 	}

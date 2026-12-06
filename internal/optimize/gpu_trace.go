@@ -19,7 +19,7 @@ func (o *Optimizer) SetGPUDevice(dev *seedgpu.Device) {
 	o.gpuDevice = dev
 }
 
-func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surface, cfg *config, angle float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, p appliedPupil) (seedgpu.MeritSystem, bool) {
+func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surface, cfg *config, angle float64, wavelength float64, gridMargin float64, numRays int, rotationOffset float64, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, p appliedPupil) (seedgpu.MeritSystem, bool) {
 	if o.gpuDevice == nil || o.gpuDevice.CPU() {
 		return seedgpu.MeritSystem{}, false
 	}
@@ -28,7 +28,7 @@ func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surfac
 	}
 
 	rayDir := raymath.DirectionFromField(angle, []float64{0, 1})
-	apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wavelength, gc, apertureMargin, epdOverride)
+	apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wavelength, gc, gridMargin, epdOverride)
 	if apertureRadius <= 0 {
 		return seedgpu.MeritSystem{}, false
 	}
@@ -37,19 +37,19 @@ func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surfac
 	cx, cy := pupil.GridCentre(rayDir, pupilZ, zStart)
 
 	samples := pupil.Launch(pupil.LaunchSpec{
-		NumRays:               numRays,
-		GridType:              gridType,
-		RotationOffset:        rotationOffset,
-		ApertureRadius:        apertureRadius,
-		RayDir:                rayDir,
-		CentreX:               cx,
-		CentreY:               cy,
-		ZStart:                zStart,
-		OPLMode:               pupil.OPLScalar,
-		SkipApertureCheck:     false,
-		SkipGlassPath:         angle == 0,
-		VirtualMiss:           false,
-		Vig:                   vig,
+		NumRays:           numRays,
+		GridType:          gridType,
+		RotationOffset:    rotationOffset,
+		ApertureRadius:    apertureRadius,
+		RayDir:            rayDir,
+		CentreX:           cx,
+		CentreY:           cy,
+		ZStart:            zStart,
+		OPLMode:           pupil.OPLScalar,
+		SkipApertureCheck: false,
+		SkipGlassPath:     angle == 0,
+		VirtualMiss:       false,
+		Vig:               vig,
 	})
 
 	// Resolve refractive indices (n2 per surface) for this wavelength.
@@ -114,12 +114,12 @@ func pointsFromMerit(res []seedgpu.MeritResult, surfaces []types.Surface) ([]dls
 	return points, perSurfMax
 }
 
-func (o *Optimizer) gpuTraceFieldGrid(gc *glass.Catalog, surfaces []types.Surface, cfg *config, angle float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, p appliedPupil) ([]dls.IPoint, map[int]float64, bool) {
-	sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, angle, wavelength, apertureMargin, numRays, rotationOffset, epdOverride, vig, gridType, p)
+func (o *Optimizer) gpuTraceFieldGrid(gc *glass.Catalog, surfaces []types.Surface, cfg *config, angle float64, wavelength float64, gridMargin float64, numRays int, rotationOffset float64, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, p appliedPupil) ([]dls.IPoint, map[int]float64, bool) {
+	sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, angle, wavelength, gridMargin, numRays, rotationOffset, epdOverride, vig, gridType, p)
 	if !ok {
 		return nil, nil, false
 	}
-	res, err := o.gpuDevice.TraceMerit(sys.Surfaces, sys.Rays, false, false, angle == 0)
+	res, err := o.gpuDevice.TraceMerit(sys.Surfaces, sys.Rays, false, angle == 0)
 	if err != nil || len(res) != len(sys.Rays) {
 		return nil, nil, false
 	}
