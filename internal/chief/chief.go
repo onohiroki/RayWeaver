@@ -298,15 +298,15 @@ func determineChiefRays(
 ) []Result {
 	engine := ray.NewEngine(gc, nil)
 
-	// The definition the system can honour (the requested one when the pupil
-	// is prescribed, else the centroid).
-	rayDefinition = resolveRayDefinition(system.StopSurface, pupilModel, rayDefinition)
-
 	// Virtual entrance pupil mode: use the fixed pupil-model position and
 	// diameter directly.  The chief ray of every field passes through the
 	// virtual pupil center (0,0,axial_position); no dynamic-pupil iteration,
 	// no low-angle probe, no stop-based aperture sizing.
 	virtMode := pupilModel != nil && pupilModel.Mode == "virtual_entrance_pupil"
+
+	// The definition the system can honour (the requested one when the pupil
+	// is prescribed, else the centroid).
+	rayDefinition = resolveRayDefinition(system.StopSurface, pupilModel, rayDefinition)
 
 	var apertureRadius float64
 	if virtMode {
@@ -810,6 +810,103 @@ func recomputeEntrancePupils(results []Result, cur []float64, engine *ray.Engine
 		}
 	}
 	return next
+}
+
+// derivedPupilZ collapses the per-field dynamic estimate to a single pupil
+// plane. The low-angle probe is preferred when available because it is
+// field-set independent; otherwise the mean of the converged per-field Zs is
+// used. This is the estimator behind the "derive then prescribe a virtual pupil"
+// rule (docs/aperture-redesign.md): dynamic pupil is not a runtime mode.
+func derivedPupilZ(pupilZs []float64, probeZ float64, probeOK bool) float64 {
+	if probeOK {
+		return probeZ
+	}
+	sum, n := 0.0, 0
+	for _, z := range pupilZs {
+		if math.IsNaN(z) || math.IsInf(z, 0) {
+			continue
+		}
+		sum += z
+		n++
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / float64(n)
+}
+
+// IdentifyStopSurface returns the surface ID of the unambiguous fixed
+// aperture limiter, when one exists. The smallest fixed (auto_aperture: false)
+// surface with a positive diameter is the physical stop candidate; when there is
+// a unique minimum, preparation prefers it over synthesizing a virtual pupil
+// (docs/aperture-redesign.md). Ties (no unique smallest fixed aperture) return ok=false.
+func IdentifyStopSurface(surfaces []types.Surface) (int, bool) {
+	id := 0
+	minR := math.MaxFloat64
+	count := 0
+	for _, s := range surfaces {
+		if s.AutoAperture || s.Diameter <= 0 {
+			continue
+		}
+		r := s.Diameter / 2
+		if r < minR-1e-9 {
+			minR = r
+			id = s.ID
+			count = 1
+		} else if math.Abs(r-minR) <= 1e-9 {
+			count++
+		}
+	}
+	if count == 1 && id > 0 {
+		return id, true
+	}
+	return 0, false
+}
+
+// DeriveVirtualPupil estimates a virtual entrance pupil for a document that has
+// no stop and no pupil model. It returns the axial position and diameter (mm).
+// ok is false when no beam-limiting aperture exists, in which case the caller
+// must ask for an explicit EPD or F-number.
+func DeriveVirtualPupil(system types.System, fields []types.FieldDef, refSurfaceID, numRays int, gc *glass.Catalog, wavelength float64) (model types.PupilModelConfig, ok bool) {
+	if wavelength <= 0 {
+		wavelength = 0.00058756
+	}
+	apertureRadius := dls.ApertureRadiusForGrid(system.Surfaces, system.StopSurface, wavelength, gc, 1.0, 0)
+	if apertureRadius <= 0 {
+		return types.PupilModelConfig{}, false
+	}
+	if refSurfaceID <= 0 {
+		refSurfaceID = system.Surfaces[len(system.Surfaces)-1].ID
+	}
+	pupilZs := seedPupilZs(system, fields, wavelength, gc)
+	probeZ, probeOK := 0.0, false
+	if hasInfiniteConjugateField(fields) {
+		engine := ray.NewEngine(gc, nil)
+		probeZ, probeOK = probePupilZ(system, engine, refSurfaceID, numRays, apertureRadius,
+			types.NewCircularJones(true), wavelength, types.GridPolar, pupilZs[0], 0, 0)
+	}
+	// Refine with one dynamic estimation pass when we have fields to trace.
+	if len(fields) > 0 {
+		engine := ray.NewEngine(gc, nil)
+		pol := types.NewCircularJones(true)
+		for iter := 0; iter < maxPupilIterations; iter++ {
+			results := traceFields(system, engine, fields, refSurfaceID, numRays, apertureRadius,
+				pol, wavelength, false, types.GridPolar, nil, nil, pupilZs, 0, 0, RayDefinitionCentroid)
+			next := recomputeEntrancePupils(results, pupilZs, engine, system.Surfaces, probeZ, probeOK)
+			changed := false
+			for i := range pupilZs {
+				if math.Abs(next[i]-pupilZs[i]) > pupilTolMM {
+					changed = true
+				}
+			}
+			pupilZs = next
+			if !changed {
+				break
+			}
+		}
+	}
+	z := derivedPupilZ(pupilZs, probeZ, probeOK)
+	return types.PupilModelConfig{Mode: "virtual_entrance_pupil", AxialPosition: z, Diameter: 2 * apertureRadius}, true
 }
 
 // setPupils records the per-field entrance and exit pupils. The entrance pupil

@@ -73,7 +73,7 @@ record the target design and are not the behaviour reference; the manuals above
 and the code are.
 
 - [seed-redesign.md](seed-redesign.md) — the `seed` revision (sub-command split, grouped schema, enforced document rules, handover)
-- [aperture-redesign.md](aperture-redesign.md) — one clear aperture, one iris, one survival rule: why the current aperture model forks and the shape a rewrite should take
+- [aperture-redesign.md](aperture-redesign.md) — two pupil states (physical stop, virtual entrance pupil), one aperture-fit kernel, one survival predicate: why the current aperture model forks and the shape a rewrite should take
 
 ## Conventions
 
