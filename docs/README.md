@@ -27,6 +27,7 @@ system → ray bundle → quantities
 | [scale.md](scale.md) | `rayweave scale` | scale a system so its EFL matches a target |
 | [stop.md](stop.md) | `rayweave stop` | materialize the virtual entrance pupil as a real plane stop |
 | [optimize.md](optimize.md) | `rayweave optimize` | DLS (damped least squares) local optimization |
+| [webgpu.md](webgpu.md) | _compute reference_ | WebGPU merit tracing: `optimization.device`, `--device`, exploration-only float32 policy, supported surfaces |
 | [merit-and-constraints.md](merit-and-constraints.md) | _optimization reference_ | consolidated catalog of configurable merit terms and constraints (setting, effect, computation) |
 | [contrast.md](contrast.md) | _optimization reference_ | contrast optimization: geometric MTF, wavefront-shift and diffraction (Huygens) MTF merit kinds |
 | [escape.md](escape.md) | `rayweave escape` | escape-function global optimization |

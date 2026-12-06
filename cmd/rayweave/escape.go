@@ -117,15 +117,20 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 		return
 	}
 	mode, adapter, allowSW := deviceConfigFromYAML(&input)
-	if devMode != "" {
+	devModeSet, devAdapterSet, devAllowSWSet := optEscapeDeviceSet, optEscapeGPUAdapterSet, optEscapeAllowSoftwareSet
+	if command == "pso" {
+		devModeSet, devAdapterSet, devAllowSWSet = optPSODeviceSet, optPSOGPUAdapterSet, optPSOAllowSoftwareSet
+	}
+	if devModeSet {
 		mode = devMode
 	}
-	if devAdapter != "" {
+	if devAdapterSet {
 		adapter = devAdapter
 	}
-	if devAllowSW {
-		allowSW = true
+	if devAllowSWSet {
+		allowSW = devAllowSW
 	}
+	writeBackOptimizationDevice(&input, devMode, devAdapter, devAllowSW, devModeSet, devAdapterSet, devAllowSWSet)
 	exploreDev, err := resolveOptimizationDevice(mode, adapter, allowSW, "auto")
 	if err != nil {
 		errExitf("Error: %v", err)

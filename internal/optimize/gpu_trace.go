@@ -48,7 +48,6 @@ func (o *Optimizer) gpuTraceFieldGrid(gc *glass.Catalog, surfaces []types.Surfac
 	for i := range surfaces {
 		n, err := gc.RefractiveIndex(surfaces[i].Material, wavelength)
 		if err != nil {
-			// fall back to CPU (unknown material index)
 			return nil, nil, false
 		}
 		indices[i] = n

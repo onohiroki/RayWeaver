@@ -37,4 +37,30 @@ func deviceConfigFromYAML(input *types.Input) (string, string, bool) {
 	return d.Mode, d.Adapter, d.AllowSoftware
 }
 
+// writeBackOptimizationDevice records the effective CLI device policy in
+// optimization.device. Only flags the caller actually set are written, so a
+// document that never mentions the section stays silent about it and built-in
+// defaults are never injected.
+func writeBackOptimizationDevice(input *types.Input, mode, adapter string, allowSoftware, modeSet, adapterSet, allowSoftwareSet bool) {
+	if input == nil || (!modeSet && !adapterSet && !allowSoftwareSet) {
+		return
+	}
+	if input.Optimization == nil {
+		input.Optimization = &types.OptimizationConfig{}
+	}
+	if input.Optimization.Device == nil {
+		input.Optimization.Device = &types.OptimizationDeviceConfig{}
+	}
+	d := input.Optimization.Device
+	if modeSet {
+		d.Mode = mode
+	}
+	if adapterSet {
+		d.Adapter = adapter
+	}
+	if allowSoftwareSet {
+		d.AllowSoftware = allowSoftware
+	}
+}
+
 var currentExploreGPU *seedgpu.Device

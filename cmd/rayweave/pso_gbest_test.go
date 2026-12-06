@@ -25,6 +25,8 @@ import (
 func runGBestCLI(t *testing.T, wantFail bool, args ...string) (stdout, stderr, logText string) {
 	t.Helper()
 	logFile := filepath.Join(t.TempDir(), "progress.jsonl")
+	// Pin the CPU so the swarm exploration never opens a GPU on a test host.
+	args = append(append([]string{}, args...), "--device", "cpu")
 	raw, _ := json.Marshal(append(append([]string{}, args...), "--log", logFile))
 	cmd := exec.Command(os.Args[0], "-test.run=^TestEscapePhaseCLIHelper$")
 	cmd.Env = append(os.Environ(), "GO_ESCAPE_PHASE_HELPER=1", "GO_ESCAPE_PHASE_ARGS="+string(raw))

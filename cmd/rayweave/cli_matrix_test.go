@@ -266,14 +266,14 @@ var cliCases = []cliCase{
 	// With --stream false and one worker its document is deterministic, so a
 	// probe-pinned smoke run is cheap enough (about two seconds) to keep here.
 	{name: "escape-single", stdinFile: "testdata/cli/escape-input.yaml",
-		steps: [][]string{{"escape", "--stream", "false"}},
+		steps: [][]string{{"escape", "--stream", "false", "--device", "cpu"}},
 		probes: [][]string{
 			{"-r", "global_result.best_merit"},
 			{"--len", "global_result.minima"},
 			{"-r", "global_result.minima[0].index"},
 		}},
 	{name: "escape-clean-dls-off", stdinFile: "testdata/cli/escape-input.yaml",
-		steps: [][]string{{"escape", "--stream", "false", "--clean-dls", "false"}},
+		steps: [][]string{{"escape", "--stream", "false", "--clean-dls", "false", "--device", "cpu"}},
 		probes: [][]string{
 			{"-r", "global_result.best_merit"},
 			{"--len", "global_result.minima"},

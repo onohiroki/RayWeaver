@@ -94,6 +94,9 @@ func TestEscapePhaseCLIHelper(t *testing.T) {
 func runEscapePhaseCLI(t *testing.T, args ...string) (string, string) {
 	t.Helper()
 	logFile := filepath.Join(t.TempDir(), "progress.jsonl")
+	// Pin the CPU: the matrix must not depend on whether the host has a GPU,
+	// and the exploration phase defaults to auto.
+	args = append(append([]string{}, args...), "--device", "cpu")
 	raw, _ := json.Marshal(append(append([]string{}, args...), "--log", logFile))
 	cmd := exec.Command(os.Args[0], "-test.run=^TestEscapePhaseCLIHelper$")
 	cmd.Env = append(os.Environ(), "GO_ESCAPE_PHASE_HELPER=1", "GO_ESCAPE_PHASE_ARGS="+string(raw))

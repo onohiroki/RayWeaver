@@ -416,15 +416,16 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 		return
 	}
 	mode, adapter, allowSW := deviceConfigFromYAML(&input)
-	if optOptimizeDeviceCmd != "" {
+	if optOptimizeDeviceSet {
 		mode = optOptimizeDeviceCmd
 	}
-	if optOptimizeGPUAdapter != "" {
+	if optOptimizeGPUAdapterSet {
 		adapter = optOptimizeGPUAdapter
 	}
-	if optOptimizeAllowSoftware {
-		allowSW = true
+	if optOptimizeAllowSoftwareSet {
+		allowSW = optOptimizeAllowSoftware
 	}
+	writeBackOptimizationDevice(&input, optOptimizeDeviceCmd, optOptimizeGPUAdapter, optOptimizeAllowSoftware, optOptimizeDeviceSet, optOptimizeGPUAdapterSet, optOptimizeAllowSoftwareSet)
 	dev, err := resolveOptimizationDevice(mode, adapter, allowSW, "cpu")
 	if err != nil {
 		errExitf("Error: %v", err)

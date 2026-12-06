@@ -22,6 +22,10 @@ rayweave pso extract --index N < pso-output.yaml
 | Flag | Description |
 |---|---|
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--device MODE` | merit ray-trace device for the **swarm exploration phase only**: `auto` (default), `gpu`, `cpu`, `software` — see [webgpu.md](webgpu.md). Glass and clean phases always run on the CPU float64 path |
+| `--gpu-adapter S` | GPU adapter index or name/vendor substring |
+| `--allow-software` | let `--device auto` use a software adapter |
+| `--gpu-list` | list the WebGPU adapters and exit |
 | `--verbose` | print PSO progress to stderr as compact JSONL |
 | `--log FILE` | write the full JSONL progress stream to FILE |
 | `--save FILE` | save every discovered local minimum to FILE0.yaml, FILE1.yaml, ... (or `.svg` files with an embedded document and marginal rays; see [escape.md](escape.md#saving-minima)) |

@@ -27,7 +27,7 @@ func TestStopFileStopsEscapeGracefully(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command(rayweaveBinary(t), "escape")
+	cmd := exec.Command(rayweaveBinary(t), "escape", "--device", "cpu")
 	cmd.Env = runctl.EnvWithStopFile(stopFile)
 	stdin, err := os.Open(input)
 	if err != nil {

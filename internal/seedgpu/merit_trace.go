@@ -3,6 +3,7 @@ package seedgpu
 import (
 	"fmt"
 	"math"
+	"sync"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -77,6 +78,11 @@ func CanTraceMerit(surfaces []types.Surface) bool {
 		}
 		if s.Coating != "" {
 			// Coating affects intensity; keep CPU path for correctness.
+			return false
+		}
+		if s.MinGlassPath > 0 || s.MaxGlassPath > 0 {
+			// The kernel does not model the glass-path (edge-thickness) gate, so
+			// a ray it accepts could be one the CPU rejects.
 			return false
 		}
 		_ = i
@@ -310,6 +316,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let coeffCount = u32(sv1.z);
         let isAuto = (flags & 1u) != 0u;
         let isReflect = (flags & 2u) != 0u;
+        let isSkip = (flags & 4u) != 0u;
+        // The object surface (ID 0) carries the object distance, not a physical
+        // optical surface: CPU tracing records it and moves on without
+        // intersecting or transferring. Its thickness can be huge (1e9), which
+        // would also destroy the f32 vertex accumulation.
+        if (isSkip) {
+            zVertex = zVertex + thick;
+            continue;
+        }
 
         // Transform to local frame (on-axis: translate by -zVertex).
         var lo = vec3<f32>(o.x, o.y, o.z - zVertex);
@@ -406,7 +421,17 @@ type meritGPUResult struct {
 	Heights              []float64
 }
 
+// meritMu serialises TraceMerit. The exploration phase runs one worker per
+// core and every worker shares the run's device, but a WebGPU queue, its
+// mapped read-backs and the wgpu binding's internal state are not a
+// concurrency surface we want to rely on. A grid trace is short, and the GPU
+// is one resource anyway, so serialising it costs little and removes a data
+// race from the hot path.
+var meritMu sync.Mutex
+
 func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipAperture, skipAutoAperture, skipGlassPath bool) ([]meritGPUResult, error) {
+	meritMu.Lock()
+	defer meritMu.Unlock()
 	if d == nil || d.device == nil {
 		return nil, fmt.Errorf("merit trace: no GPU device")
 	}

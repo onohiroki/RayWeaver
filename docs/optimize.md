@@ -21,6 +21,10 @@ that does not run DLS.
 | `--log FILE` | write per-iteration progress to FILE (JSONL) |
 | `--glass-dir DIR` | AGF glass catalog directory |
 | `--exclude-param LIST` | comma-separated target param names to drop from the optimization variables (e.g. `conic,a4,a6`) |
+| `--device MODE` | merit ray-trace device: `auto`, `gpu`, `cpu` (default), `software` — see [webgpu.md](webgpu.md) |
+| `--gpu-adapter S` | GPU adapter index or name/vendor substring |
+| `--allow-software` | let `--device auto` use a software adapter |
+| `--gpu-list` | list the WebGPU adapters and exit |
 
 The Jacobian and damping knobs are **input-YAML settings, not flags**:
 `optimization.central_diff` (central-difference Jacobian, 2nd-order accurate,

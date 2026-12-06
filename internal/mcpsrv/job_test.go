@@ -21,6 +21,9 @@ func shortEscape(t *testing.T, cycles string) string {
 	doc := string(data)
 	doc = strings.Replace(doc, "max_cycles: 4", "max_cycles: "+cycles, 1)
 	doc = strings.Replace(doc, "global_workers: 3", "global_workers: 1", 1)
+	// Pin the CPU: an MCP job must behave the same on a host with or without a
+	// GPU, and escape's exploration phase otherwise defaults to auto.
+	doc = strings.Replace(doc, "optimization:\n", "optimization:\n  device: {mode: cpu}\n", 1)
 	return doc
 }
 
