@@ -39,6 +39,9 @@ chief:
 configs:
   - id: wide
     surfaces: [...]
+    pupil:                  # optional: this position's pupil position
+      mode: aperture_stop   #   aperture_stop | entrance_pupil_position
+      stop_surface: 1
     aperture:               # optional: this position's brightness
       f_number: 2.8
 ```

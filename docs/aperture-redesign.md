@@ -21,7 +21,9 @@ The pupil half of this note shipped. Its final shape:
   `entrance_pupil_diameter`, `f_number` (`|EFL|/N`) or
   `numerical_aperture` (`1/(2·F/#)`). `aperture_stop` re-solves the stop's
   clear diameter from it; `entrance_pupil_position` uses it as the diameter.
-  `configs[].aperture` overrides it per zoom position.
+- **A config may override both.** `configs[].pupil` states that position's
+  pupil (a different stop or plane) and `configs[].aperture` its brightness;
+  the resolver uses the effective declaration per config.
 - **One resolver.** `chief.PreparePupil` validates the declaration, images the
   stop through the front group, converts F-number/NA through the paraxial EFL,
   and solves the stop diameter. `chief`, `paraxial`, `list paraxial`,
@@ -457,9 +459,9 @@ describe a physical stop rather than the retired dynamic pupil.
 |---|---|
 | `simple-zoom.yaml` | every surface D = 40 mm, so the first fixed aperture (surface 1) is the practical limiter; `ray_paths[].stop_surface` was render-only metadata and was moved to 1. `chief.pupil.stop_surface: 1` gives the same 40 mm EPD the estimator used. |
 
-A zoom whose front group changes may need a per-config pupil model; if one
-document-wide virtual pupil cannot cover all positions, use a physical stop or
-add per-config pupil input. This is an open question below.
+A zoom whose front group changes may need a per-config pupil; `configs[].pupil`
+now states one per position when the document-wide plane cannot cover all of
+them.
 
 ### Verification before changing sample files
 
@@ -550,9 +552,11 @@ design.
 - `max_diameter` on a zoom: one shared cap for the element, or a per-position
   cap? One element has one mechanical envelope, so the shared cap is the likely
   answer, but the report must name the binding position.
-- Can one document-wide entrance-pupil position cover a zoom whose front
-  group changes? `configs[].aperture` now gives each position its own
-  brightness; a per-config position would need `configs[].pupil`.
+- A zoom whose front group changes can now state a pupil per position:
+  `configs[].pupil` overrides `chief.pupil` and `configs[].aperture` overrides
+  the brightness. The open part is the physical barrel: one stop surface shared
+  by every position still images to a different entrance pupil per position,
+  which the stop report warns about.
 - Should `vignette` remain the command name, or should the operation become
   `aperture fit` with `vignette` as the report? Keeping the command names and
   making "fit" the shared operation is the smaller change.

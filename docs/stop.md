@@ -77,6 +77,9 @@ stop_insert:
   `diameter`.
 - `chief.pupil` rewritten to `{mode: aperture_stop, stop_surface: N}`;
   `chief.aperture` is preserved (the brightness specification).
+- Per-config pupil positions (`configs[].pupil`) are removed: one physical
+  stop replaces them. Per-config brightness (`configs[].aperture`) is kept,
+  because each position's clear diameter is solved from its own specification.
 - Optimisation variables that targeted the entrance pupil (type
   `entrance_pupil` with params `axial_position` / `diameter`, or the flat
   `entrance_pupil_axial_position` / `entrance_pupil_diameter`) are removed,

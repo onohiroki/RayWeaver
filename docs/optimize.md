@@ -225,8 +225,13 @@ one-of shape as `chief.aperture`: `entrance_pupil_diameter`, `f_number` or
 position, so a zoom can hold F/# constant (each position states `f_number`)
 or hold the EPD constant (state `entrance_pupil_diameter`). With an
 `aperture_stop`, each config's stop clear diameter is solved from its own
-effective aperture; an `entrance_pupil_position` uses it as the diameter. The
-position itself stays document-wide (`configs[].pupil` is not implemented).
+effective aperture; an `entrance_pupil_position` uses it as the diameter.
+
+A config may also state its own pupil position with `configs[].pupil` (same
+shape as `chief.pupil`): a zoom position can image a different stop surface or
+state its own plane. The per-config declaration wins over `chief.pupil`; the
+optimiser resolves each config separately, and `entrance_pupil` variables
+apply only where the effective mode is `entrance_pupil_position`.
 
 ```yaml
 optimization:

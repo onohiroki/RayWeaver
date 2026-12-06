@@ -172,8 +172,13 @@ document states outright. It has two independent properties:
   diameter so the delivered EPD matches the stated brightness; the YAML's
   stop diameter becomes the realised iris.
 
-A config may override the document's brightness with `configs[].aperture` (a
-zoom position may state its own F-number). The position stays document-wide.
+A config may override either property: `configs[].pupil` states that
+position's pupil (a different stop surface, or its own plane) and
+`configs[].aperture` states its brightness (a zoom position may run at its own
+F-number). The config override wins over `chief.pupil` / `chief.aperture`.
+
+`--epz`, `--epd` and `--fnum` are document-wide: they replace the per-config
+overrides of the property they set, so the flag cannot be silently overridden.
 
 A document with no `chief.pupil` is prepared from the estimated aperture plane
 (`DeriveEntrancePupil`): the unique fixed limiter, or the chief-ray crossing
@@ -275,13 +280,15 @@ configs:
 - Each config uses its own `fields` (and its own `wavelengths` for a `design`
   set); a config that declares no fields falls back to `configs[0].fields`,
   then `chief.fields` / `chief.field_angles`, the same order the single-config
-  commands use. `--wl`, `--epd`, `--epz` and the pupil model are document-wide.
+  commands use. `--wl`, `--epd` and `--epz` are document-wide; a per-config
+  `pupil` / `aperture` override is cleared by the corresponding flag.
 - The top-level `chief_rays[]` keeps its single-config meaning and describes the
   **first selected config**, so `chief | trace | plot` keeps working unchanged.
   A later single-config command that selects another config should read
   `configs[<id>].chief_rays` (for example `trace --config tele` does).
 - `--fnum` is rejected with a multi-config run (each position has its own EFL);
-  `--epd` / `--epz` apply the same entrance pupil to every position.
+  `--epd` / `--epz` apply the same brightness / position to every position and
+  clear the per-config overrides of that property.
 - With `--clear-aperture`, each position's `auto_aperture` surfaces are sized
   from that position's own beam, which is what a zoom needs.
 
