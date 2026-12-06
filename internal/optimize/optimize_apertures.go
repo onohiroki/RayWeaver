@@ -110,23 +110,44 @@ func (o *Optimizer) sizeAutoApertures(cfg *config, surfaces []types.Surface, gc 
 		}
 	}
 
-	for angle := range angles {
-		for _, wl := range wls {
-			key := gridKey{configID: cfg.id, fieldAngle: angle, wavelength: wl}
-			var perSurf map[int]float64
+	// One GPU batch measures every (field, wavelength) footprint at once. The
+	// extent trace is a small 8-ray grid per field, so on its own it is fixed
+	// cost bound; batching it with the other fields and coalescing it across
+	// workers is what makes offloading it worthwhile. A system the kernel cannot
+	// represent falls back to the CPU trace below, per call not per run.
+	gpuDone := false
+	if perKey, ok := o.gpuFieldExtents(cfg, surfaces, gc, angles, wls, p); ok {
+		for key, perSurf := range perKey {
 			if cache != nil {
-				if m, ok := cache.extents[key]; ok {
-					perSurf = m
-				} else {
-					perSurf = o.fieldExtents(cfg, surfaces, gc, &meritTerm{wavelength: wl}, angle, p)
-					cache.extents[key] = perSurf
-				}
-			} else {
-				perSurf = o.fieldExtents(cfg, surfaces, gc, &meritTerm{wavelength: wl}, angle, p)
+				cache.extents[key] = perSurf
 			}
 			for id, e := range perSurf {
 				if e > extents[id] {
 					extents[id] = e
+				}
+			}
+		}
+		gpuDone = true
+	}
+	if !gpuDone {
+		for angle := range angles {
+			for _, wl := range wls {
+				key := gridKey{configID: cfg.id, fieldAngle: angle, wavelength: wl}
+				var perSurf map[int]float64
+				if cache != nil {
+					if m, ok := cache.extents[key]; ok {
+						perSurf = m
+					} else {
+						perSurf = o.fieldExtents(cfg, surfaces, gc, &meritTerm{wavelength: wl}, angle, p)
+						cache.extents[key] = perSurf
+					}
+				} else {
+					perSurf = o.fieldExtents(cfg, surfaces, gc, &meritTerm{wavelength: wl}, angle, p)
+				}
+				for id, e := range perSurf {
+					if e > extents[id] {
+						extents[id] = e
+					}
 				}
 			}
 		}

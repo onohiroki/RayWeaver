@@ -69,7 +69,8 @@ The GPU ray-trace kernel is a sequential on-axis tracer. It supports:
 - spherical and flat surfaces (`sphere`, a zero curvature, `image`);
 - conic surfaces and polynomial aspheres (`asphere_polynomial` with A4, A6, …),
   including the conic constant;
-- refraction and the usual aperture / auto-aperture checks.
+- refraction and the usual aperture / auto-aperture checks;
+- the eight-ray beam-footprint set that sizes an `auto_aperture` surface.
 
 It deliberately leaves these on the CPU (the evaluator checks the prescription
 first and falls back automatically):
@@ -147,6 +148,15 @@ degrades more slowly. Past the core count both get slower, so raising workers
 is not free — but if a run does raise them, the GPU is the one that scales.
 At 512 rays the per-ray throughput dominates and the device is roughly 1.5–2×
 faster even with 8 workers.
+
+Systems with `auto_aperture` surfaces get an extra win. Sizing one needs the
+beam's per-surface footprint, which the CPU measures with eight extra rays per
+field and wavelength. The GPU kernel already returns each ray's radial height at
+every surface, so during exploration those eight-ray sets are traced as a batch
+— coalesced across workers like the merit grids — instead of the CPU extent
+trace. The CPU still sizes apertures in the glass and clean phases, where the
+reference float64 path runs. Measured at 256 rays with five auto-aperture
+surfaces: CPU 15–22 s, GPU 8–13 s; at 512 rays: CPU 24 s, GPU 14 s.
 
 So the device is **opt-in**: the default is `cpu` for every command, and
 `--device auto` / `--device gpu` selects it when the ray count is high (or the

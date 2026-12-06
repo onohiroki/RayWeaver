@@ -321,3 +321,38 @@ func TestGPUTraceMeritCoalescedMatchesSingles(t *testing.T) {
 		}
 	}
 }
+
+// TestGPUFieldExtentsMatchCPU pins the auto-aperture extent batch against the
+// CPU reference: same eight rays, same skipped checks, same per-surface maxima.
+func TestGPUFieldExtentsMatchCPU(t *testing.T) {
+	dev := openTestGPU(t)
+	gc := glass.NewCatalog()
+	surfs := benchSurfaces()
+	wl := testWavelength
+
+	cfg := config{
+		id: "t", surfaces: surfs, stopSurface: 3,
+		pupilResolved: true, pupilZ: 0,
+		pupilZs: map[float64]float64{0: 0, 10: 0},
+		fields:  []types.FieldItem{{AngleDeg: 0}, {AngleDeg: 10}},
+	}
+	o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, apertureMargin: 1.0, workers: 1}
+	angles := map[float64]bool{0: true, 10: true}
+	got, ok := o.gpuFieldExtents(&cfg, surfs, gc, angles, []float64{wl}, appliedPupil{})
+	if !ok {
+		t.Fatalf("gpu extents not used")
+	}
+	for angle := range angles {
+		key := gridKey{configID: cfg.id, fieldAngle: angle, wavelength: wl}
+		pupilZ := o.gridCentring(&cfg, appliedPupil{}, angle)
+		want := dls.TraceFieldExtents8Rays(gc, surfs, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, wl, o.apertureMargin, o.gridWorkers(), 0)
+		for id, w := range want {
+			if id == 0 {
+				continue // the object plane is not an aperture candidate
+			}
+			if math.Abs(got[key][id]-w) > 5e-3 {
+				t.Fatalf("angle %v surface %d: gpu extent %.6g != cpu %.6g", angle, id, got[key][id], w)
+			}
+		}
+	}
+}
