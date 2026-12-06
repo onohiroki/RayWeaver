@@ -24,7 +24,7 @@ optimization:
   tol: 1.0e-06
   epsilon: 1.0e-06
   num_rays: 256
-  aperture_margin: 1.2
+  grid_margin: 1.2
   shared_variables:
   - name: s1_curvature
     min: -0.2

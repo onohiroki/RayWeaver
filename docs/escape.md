@@ -467,8 +467,8 @@ only over-clipped points and lost no gate-passing design.
 
 Validation happens **post-DLS only** — after the clean DLS converges, the point's
 throughput is measured on the **optimizer's own grids**: the same launch
-(entrance-pupil centring), aperture margin, per-field vignetting and sized
-auto-aperture diameters the merit terms traced, at the validation ray count
+(entrance-pupil centring), grid margin, per-field vignetting and declared clear
+apertures the merit terms traced, at the validation ray count
 (`optimization.escape.validation_num_rays`, default `optimization.num_rays`;
 a higher value guards against statistical grid sampling at the DLS ray count).
 So "feasible" means exactly what the objective saw: a field the merit cannot

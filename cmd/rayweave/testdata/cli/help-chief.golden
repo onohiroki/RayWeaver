@@ -17,10 +17,13 @@ Options:
   --chief-ray NAME     chief-ray definition: entrance_pupil_centre | centroid |
                          vignetting_centre (empty = chief.chief_ray_definition)
   --clear-aperture     trace grid rays (all fields) through every surface and
-                         set auto_aperture: true surfaces' diameter = 2x max
-                         radial extent + 2x --clear-aperture-margin-mm
-  --clear-aperture-margin-mm 0.2   clearance added to each side of the beam
-                         footprint (mm, default 0.2)
+                         write computed_diameter = 2x max radial extent +
+                         2x --clearance-mm on every surface except the stop
+                         (a fixed surface's report is capped at its diameter)
+  --clearance-mm 0.2   clearance added to each side of the fitted clear
+                         diameter (mm, default 0.2)
+  --freeze             with --clear-aperture, turn fit-managed surfaces into
+                         fixed ones (computed_diameter -> diameter)
   --clear-aperture-rays N  ray count for --clear-aperture beam tracing
                          (default: chief.num_rays); use a dense grid for
                          accurate footprints

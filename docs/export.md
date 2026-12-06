@@ -60,8 +60,10 @@ Per-config curvature/conic/asphere differences cannot be expressed in ZEMAX
 | Multi-config | `MNUM`/`THIC`/`SDIA` | `ZOOM`/`ZOO` | single config |
 
 Diameters export as semi-diameters (`DIAM`, `CIR`, `AP`), matching the import
-convention. The ZEMAX `SDIA` override row carries the full diameter to match
-the importer's reading.
+convention. The exported value is the effective clear aperture: `diameter`,
+else `computed_diameter`, else `max_diameter` (a fit-managed surface with no
+report exports no aperture limit). The ZEMAX `SDIA` override row carries the
+full diameter to match the importer's reading.
 
 A document whose entrance pupil is a stated plane
 (`chief.pupil.mode: entrance_pupil_position`) or derived has no physical stop

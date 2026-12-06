@@ -26,7 +26,7 @@ optimization:
   method: dls
   max_iter: 300
   num_rays: 256
-  aperture_margin: 1.0
+  grid_margin: 1.0
   variables:
   - name: s1_curv
     target:

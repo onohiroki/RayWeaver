@@ -104,8 +104,8 @@ func writeOsloBlock(b *strings.Builder, s *types.Surface, isStop bool, gc *glass
 		b.WriteString("RD   0.0\n")
 	}
 	fmt.Fprintf(b, "TH   %s\n", num(s.Thickness))
-	if s.Diameter > 0 {
-		fmt.Fprintf(b, "AP   %s\n", num(semiDiameter(s.Diameter)))
+	if d := s.ReportDiameter(); d > 0 {
+		fmt.Fprintf(b, "AP   %s\n", num(semiDiameter(d)))
 	}
 	if isStop {
 		b.WriteString("AST\n")

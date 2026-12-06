@@ -102,7 +102,8 @@ nothing is sized. It is the full prescribed pupil (hex lattice, margin 1.0, no
 declared `fields[].vignetting` ellipse) — the same number the optimizer's
 `vignetting_factor` constraint, its `field_alive` / `pupil_fill` guards and
 `vignette`'s `prescribed_vignetting` report. Compare it with `vignette`, which
-also settles `auto_aperture` diameters, and with `optimize`'s end-of-solve
+also fits the clear diameter of surfaces without a fixed one, and with
+`optimize`'s end-of-solve
 warnings, which report the two ways this fraction is lost (a collapsed field, a
 clipped fixed clear aperture).
 

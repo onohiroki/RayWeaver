@@ -410,45 +410,27 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 	)
 	requireFieldResolution(label, results)
 
-	// --- default clear-aperture: size unset-diameter surfaces ---
-	{
-		margin := opts.Float("clear-aperture-margin-mm")
-		envEngine := ray.NewEngine(r.gc, nil)
-		surface.Precompute(surfaces)
-		path := dls.BuildPath(surfaces)
-		envelope := chief.BeamEnvelopeMax(results, envEngine, surfaces, path, clearWavelengths, r.pol)
-
-		refID := input.Chief.ReferenceSurface
-		stopID := pupil.StopSurface
-		for i := range surfaces {
-			if surfaces[i].ID == refID || (stopID > 0 && surfaces[i].ID == stopID) {
-				continue
-			}
-			if surfaces[i].Diameter <= 0 {
-				surfaces[i].AutoAperture = true
-				if e := envelope[surfaces[i].ID]; e > 0 {
-					surfaces[i].Diameter = e*2 + 2*margin
-				}
-			}
-		}
-	}
-
-	// --- --clear-aperture: scale grid points by entrance-pupil-based radius and set Diameter ---
+	// --- --clear-aperture: the explicit fit pass ---
+	// The fit writes computed_diameter for every surface except the stop: on a
+	// fixed surface it is a report (≤ diameter), on a surface without a fixed
+	// diameter it is the realised aperture (≤ max_diameter). Nothing else
+	// writes a clear aperture; the optimizer never does.
 	if opts.Bool("clear-aperture") && len(results) > 0 {
 		clearRays := input.Chief.NumRays
 		if opts.Int("clear-aperture-rays") > 0 && opts.Int("clear-aperture-rays") != input.Chief.NumRays {
 			// Use a denser grid so the beam footprint is accurate.
 			clearRays = opts.Int("clear-aperture-rays")
 		}
-		refID := input.Chief.ReferenceSurface
 		stopID := pupil.StopSurface
-		margin := opts.Float("clear-aperture-margin-mm")
+		margin := opts.Float("clearance-mm")
+		refID := input.Chief.ReferenceSurface
 
 		// Size, re-trace, size again. The grid centring follows the surviving
 		// bundle (the chief aim is the traced centroid), so a nearly dead field
 		// starts centred on the few rays that got through and re-centres once
 		// the sized apertures let its own beam pass. One pass would leave those
 		// fields slightly under-sized; the sizes settle in two or three.
+		apertureWarned := make(map[int]bool)
 		for pass := 0; pass < 4; pass++ {
 			if pass > 0 || clearRays != input.Chief.NumRays {
 				results = chief.DetermineChiefRaysGridMode(
@@ -459,29 +441,47 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 					input.Chief.ChiefRayDefinition,
 				)
 			}
-			// The chief grid points already fill the aperture stop, so trace
-			// them as-is through every surface to get the true beam envelope.
+			// BeamEnvelope opens the surfaces being sized (computed and cap)
+			// while fixed apertures, the stop and the edge path stay closed.
 			surface.Precompute(surfaces)
 			path := dls.BuildPath(surfaces)
 			envelope := chief.BeamEnvelopeMax(results, ray.NewEngine(r.gc, nil), surfaces, path, clearWavelengths, r.pol)
 
 			changed := false
 			for i := range surfaces {
-				if surfaces[i].ID == refID || (stopID > 0 && surfaces[i].ID == stopID) || !surfaces[i].AutoAperture {
+				if surfaces[i].ID == stopID {
 					continue
 				}
 				e := envelope[surfaces[i].ID]
 				if e <= 0 {
+					if surfaces[i].ComputedDiameter > 0 && !apertureWarned[surfaces[i].ID] {
+						apertureWarned[surfaces[i].ID] = true
+						fmt.Fprintf(os.Stderr, "rayweave[chief]: warning: surface %d: the beam did not reach it, keeping computed_diameter %g\n",
+							surfaces[i].ID, surfaces[i].ComputedDiameter)
+					}
 					continue
 				}
-				if d := e*2 + 2*margin; math.Abs(d-surfaces[i].Diameter) > clearApertureTol {
-					changed = true
-					surfaces[i].Diameter = d
+				d := e*2 + 2*margin
+				if surfaces[i].Diameter > 0 {
+					// Fixed hardware: the measured beam is clipped by it; the
+					// report never exceeds the fixed diameter.
+					if d > surfaces[i].Diameter {
+						d = surfaces[i].Diameter
+					}
+				} else if surfaces[i].MaxDiameter > 0 && d > surfaces[i].MaxDiameter {
+					d = surfaces[i].MaxDiameter
 				}
+				if math.Abs(d-surfaces[i].ComputedDiameter) > clearApertureTol {
+					changed = true
+				}
+				surfaces[i].ComputedDiameter = d
 			}
 			if !changed {
 				break
 			}
+		}
+		if opts.Bool("freeze") {
+			freezeComputedApertures(surfaces)
 		}
 	}
 

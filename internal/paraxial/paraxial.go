@@ -521,7 +521,6 @@ func EntrancePupilAtPlane(surfaces []types.Surface, zPlane, radius, wavelength f
 		if math.Abs(surfaces[i].PhysicalZ-zPlane) <= 1e-9 {
 			work := append([]types.Surface{}, surfaces...)
 			work[i].Diameter = 2 * radius
-			work[i].AutoAperture = false
 			surface.Precompute(work)
 			return stopEntrancePupil(work, work[i].ID, wavelength, gc)
 		}
@@ -557,13 +556,12 @@ func EntrancePupilAtPlane(surfaces []types.Surface, zPlane, radius, wavelength f
 	work = append(work, surfaces[:next]...)
 	work[next-1].Thickness = d1
 	dummy := types.Surface{
-		ID:           maxID + 1,
-		Type:         types.Sphere,
-		Curvature:    0,
-		Thickness:    d2,
-		Material:     front.Material,
-		Diameter:     2 * radius,
-		AutoAperture: false,
+		ID:        maxID + 1,
+		Type:      types.Sphere,
+		Curvature: 0,
+		Thickness: d2,
+		Material:  front.Material,
+		Diameter:  2 * radius,
 	}
 	work = append(work, dummy)
 	work = append(work, surfaces[next:]...)
@@ -635,8 +633,8 @@ func EntrancePupilRadiusStopFree(surfaces []types.Surface, wavelength float64, g
 	return 0
 }
 
-// fixedApertureAtPupil returns the grid-radius cap imposed by the fixed
-// (auto_aperture: false) surfaces, with each surface's aperture projected back
+// fixedApertureAtPupil returns the grid-radius cap imposed by the surfaces
+// with a declared diameter, with each surface's aperture projected back
 // to the aperture position along the paraxial marginal ray. The reference
 // marginal height is the tightest fixed surface's (the dynamic-pupil aperture
 // position); a surface at marginal height y_s caps the grid at r_s * yRef / y_s.
@@ -649,7 +647,7 @@ func fixedApertureAtPupil(surfaces []types.Surface, wavelength float64, gc *glas
 	refIdx := -1
 	refR := math.MaxFloat64
 	for i, s := range surfaces {
-		if s.AutoAperture || s.Diameter <= 0 {
+		if s.Diameter <= 0 {
 			continue
 		}
 		if s.Diameter/2 < refR {
@@ -664,7 +662,7 @@ func fixedApertureAtPupil(surfaces []types.Surface, wavelength float64, gc *glas
 
 	best := math.MaxFloat64
 	for i, s := range surfaces {
-		if s.AutoAperture || s.Diameter <= 0 {
+		if s.Diameter <= 0 {
 			continue
 		}
 		if i >= len(ys) || math.Abs(ys[i]) < 1e-12 {

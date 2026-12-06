@@ -464,7 +464,7 @@ func backFocusWavelength(bfs *types.BackFocusSolveConfig, refWavelength float64)
 // backFocusPupilModel). It must be forwarded so the solve samples the same
 // bundle the merit grid, `psf`, `wavefront` and the gate evaluation use.
 // Without it wavefront falls back to its stop/dynamic pupil, which a
-// stopped-down or tightly auto-apertured system clips down to a degenerate
+// stopped-down or tightly apertured system clips down to a degenerate
 // sample set (observed as "paraboloid fit: singular normal matrix" on a
 // 6-element whose deliverable apertures were sized for the real pupil).
 func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.ResolvedPupil) (backFocusOutcome, error) {
@@ -815,39 +815,4 @@ func ApplyBackFocusSolve(surfaces []types.Surface, cfg *types.BackFocusSolveConf
 	}
 	surfaces[idx].Thickness = newThk
 	return true
-}
-
-// restoreDiameters resets auto_aperture surfaces to their initial diameters
-// so sizeAutoApertures can measure the true geometric extent.
-func (o *Optimizer) restoreDiameters(cfg *config, surfaces []types.Surface) {
-	for i := range surfaces {
-		key := cfgSurfKey(cfg.id, surfaces[i].ID)
-		if d, ok := o.initialDiameters[key]; ok {
-			surfaces[i].Diameter = d
-		}
-	}
-}
-
-// sizeAperturesForBackFocus sizes every config's auto_aperture surfaces from the
-// current variable state so the immediately following back-focus solve uses the
-// same beam envelope the merit grid traces. It mirrors the evaluators'
-// restoreDiameters + sizeAutoApertures pair; the sizing the evaluators run
-// afterwards reproduces identical diameters (deterministic traces), so the only
-// thing the earlier call changes is the solve's input. During a Jacobian sweep
-// sizeAutoApertures reads the diameters cached by BeginJacobian, so no trace is
-// repeated.
-func (o *Optimizer) sizeAperturesForBackFocus(configSurfaces map[string][]types.Surface, pupils map[string]appliedPupil, gc *glass.Catalog) {
-	for ci := range o.configs {
-		cfg := &o.configs[ci]
-		surfaces, ok := configSurfaces[cfg.id]
-		if !ok {
-			continue
-		}
-		// The variable-applied curvatures have not been precomputed yet in
-		// applyVariables; the aperture measurement (ApertureRadiusForGrid ->
-		// paraxial.Compute) reads ParaxialRadius, so refresh first.
-		surface.Precompute(surfaces)
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, nil, pupils[cfg.id])
-	}
 }

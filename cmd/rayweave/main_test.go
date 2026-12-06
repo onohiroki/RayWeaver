@@ -121,7 +121,7 @@ func TestOptimizeRayPathsIgnored(t *testing.T) {
 optimization:
   method: dls
   max_iter: 20
-  aperture_margin: 1.0
+  grid_margin: 1.0
   variables:
     - {name: s1_c, target: {type: surface, id: 1, param: curvature}, min: 0.05, max: 0.2, active: true}
     - {name: s3_c, target: {type: surface, id: 3, param: curvature}, min: -0.15, max: -0.01, active: true}
@@ -223,12 +223,14 @@ func runChiefWithArgs(t *testing.T, args []string, data []byte) []byte {
 	return out.Bytes()
 }
 
-// TestClearApertureAutoAperture sizes only auto_aperture: true surfaces to the
-// beam footprint (including off-axis fields) while fixed (auto_aperture: false)
-// surfaces keep their diameter, and the off-axis beam must still pass.
-func TestClearApertureAutoAperture(t *testing.T) {
-	// A wide-field triplet with oversized auto_aperture diameters and a fixed
-	// aperture (surface 5) that must be preserved.
+// TestClearApertureFitSurfaces pins the clear-aperture model: a surface
+// without a diameter is fitted by --clear-aperture (the result goes to
+// computed_diameter), while a declared diameter stays hardware and the fit
+// only reports a bounded computed value for it. The off-axis beam must still
+// pass after the fit.
+func TestClearApertureFitSurfaces(t *testing.T) {
+	// A wide-field triplet: surfaces 1-4/6-7 declare no diameter (fit), the
+	// fixed stop (5) and the reference/image (8) are hardware.
 	yamlData := `glass_catalog:
   entries:
     - {type: model, name: SK18, nd: 1.63854, vd: 55.42}
@@ -245,13 +247,13 @@ configs:
   - id: cfg1
     active: true
     surfaces:
-      - {id: 1, type: sphere, radius: 10.2871491742, thickness: 1.524, material: SK18, diameter: 20.0, auto_aperture: true}
-      - {id: 2, type: sphere, radius: -239.3967954752, thickness: 2.3368, material: AIR, diameter: 20.0, auto_aperture: true}
-      - {id: 3, type: sphere, radius: -12.826987173, thickness: 0.508, material: SF12, diameter: 20.0, auto_aperture: true}
-      - {id: 4, type: sphere, radius: 10.5917184406, thickness: 1.4986, material: AIR, diameter: 20.0, auto_aperture: true}
+      - {id: 1, type: sphere, radius: 10.2871491742, thickness: 1.524, material: SK18}
+      - {id: 2, type: sphere, radius: -239.3967954752, thickness: 2.3368, material: AIR}
+      - {id: 3, type: sphere, radius: -12.826987173, thickness: 0.508, material: SF12}
+      - {id: 4, type: sphere, radius: 10.5917184406, thickness: 1.4986, material: AIR}
       - {id: 5, type: sphere, radius: 0, thickness: 1.016, material: AIR, diameter: 3.78}
-      - {id: 6, type: sphere, radius: 61.84562942, thickness: 1.524, material: SK18, diameter: 20.0, auto_aperture: true}
-      - {id: 7, type: sphere, radius: -10.0074859032, thickness: 21.36695183553, material: AIR, diameter: 20.0, auto_aperture: true}
+      - {id: 6, type: sphere, radius: 61.84562942, thickness: 1.524, material: SK18}
+      - {id: 7, type: sphere, radius: -10.0074859032, thickness: 21.36695183553, material: AIR}
       - {id: 8, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 44.0}
 `
 	out := runChiefWithArgs(t, []string{"--clear-aperture", "--clear-aperture-rays", "1024"}, []byte(yamlData))
@@ -263,27 +265,34 @@ configs:
 		t.Fatalf("yaml.Unmarshal clear-aperture output: %v", err)
 	}
 	surfs := res.Configs[0].Surfaces
-	// The fixed aperture (surface 5) is preserved.
+	// The fixed aperture and reference keep their declared diameters; the fit
+	// writes a computed report for them that never exceeds the fixed value.
 	if s5 := surfaceDiameterOf(surfs, 5); math.Abs(s5-3.78) > 1e-6 {
-		t.Errorf("fixed aperture (s5) diameter = %v, want 3.78 (auto_aperture: false surfaces are never resized)", s5)
+		t.Errorf("fixed aperture (s5) diameter = %v, want 3.78 (a fixed surface is never resized)", s5)
 	}
-	// The reference surface is untouched.
 	if s8 := surfaceDiameterOf(surfs, 8); math.Abs(s8-44.0) > 1e-6 {
 		t.Errorf("reference (s8) diameter = %v, want 44", s8)
 	}
-	// At least one auto_aperture surface was resized below the input 20 mm.
+	if c5 := surfaceComputedOf(surfs, 5); c5 <= 0 || c5 > 3.78+1e-9 {
+		t.Errorf("fixed aperture (s5) computed diameter = %v, want a report in (0, 3.78]", c5)
+	}
+	// At least one fit surface was sized below 19 mm and carries no fixed
+	// diameter.
 	resized := false
 	for _, id := range []int{1, 2, 3, 4, 6, 7} {
-		if d := surfaceDiameterOf(surfs, id); d < 19.0 {
+		if d := surfaceDiameterOf(surfs, id); d != 0 {
+			t.Errorf("fit surface %d gained a fixed diameter %v", id, d)
+		}
+		if d := surfaceComputedOf(surfs, id); d > 0 && d < 19.0 {
 			resized = true
 		}
 	}
 	if !resized {
-		t.Errorf("no auto_aperture surface was shrunk below 19 mm (beam footprint sizing failed)")
+		t.Errorf("no fit surface was sized below 19 mm (beam footprint sizing failed)")
 	}
-	// With the sized diameters the on-axis beam must pass fully; the off-axis
-	// beam is legitimately vignetted by the fixed aperture (surface 5), so it
-	// must still trace a substantial fraction of its rays.
+	// With the computed diameters the on-axis beam must pass fully; the
+	// off-axis beam is legitimately vignetted by the fixed aperture (surface
+	// 5), so it must still trace a substantial fraction of its rays.
 	trace := runChiefWithArgs(t, nil, out)
 	var tr struct {
 		ChiefRays []struct {
@@ -322,40 +331,26 @@ configs:
 	}
 }
 
-// TestClearApertureUndersizedInput regresses the stale-diameter self-clipping
-// bug: when the input auto_aperture diameters are smaller than the true beam,
-// --clear-aperture must still size to the full beam footprint (auto-aperture
-// checks are skipped during the measurement) rather than inherit the
-// truncation. The front surface must grow well beyond the 1.0 mm input and the
-// sized lens must pass the on-axis beam untruncated.
-func TestClearApertureUndersizedInput(t *testing.T) {
+// TestClearApertureFreeze pins --freeze: the fit result becomes hardware
+// (computed_diameter -> diameter) and the report and cap keys disappear.
+func TestClearApertureFreeze(t *testing.T) {
 	yamlData := `glass_catalog:
   entries:
-    - {type: model, name: SK18, nd: 1.63854, vd: 55.42}
-    - {type: model, name: SF12, nd: 1.64831, vd: 33.84}
+    - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}
 chief:
   fields:
     - {angle: 0.0, direction: [0, 1]}
-    - {angle: 23.0, direction: [0, 1]}
-  reference_surface: 8
-  num_rays: 256
-  grid_type: hex
-  dump_map: false
+  reference_surface: 3
+  num_rays: 64
 configs:
   - id: cfg1
     active: true
     surfaces:
-      - {id: 1, type: sphere, radius: 10.2871491742, thickness: 1.524, material: SK18, diameter: 1.0, auto_aperture: true}
-      - {id: 2, type: sphere, radius: -239.3967954752, thickness: 2.3368, material: AIR, diameter: 1.0, auto_aperture: true}
-      - {id: 3, type: sphere, radius: -12.826987173, thickness: 0.508, material: SF12, diameter: 1.0, auto_aperture: true}
-      - {id: 4, type: sphere, radius: 10.5917184406, thickness: 1.4986, material: AIR, diameter: 1.0, auto_aperture: true}
-      - {id: 5, type: sphere, radius: 0, thickness: 1.016, material: AIR, diameter: 3.7825297358}
-      - {id: 6, type: sphere, radius: 61.84562942, thickness: 1.524, material: SK18, diameter: 1.0, auto_aperture: true}
-      - {id: 7, type: sphere, radius: -10.0074859032, thickness: 21.36695183553, material: AIR, diameter: 1.0, auto_aperture: true}
-      - {id: 8, type: sphere, radius: 0, thickness: 0, material: AIR}
+      - {id: 1, type: sphere, radius: 50.0, thickness: 5.0, material: N-BK7}
+      - {id: 2, type: sphere, radius: -50.0, thickness: 100.0, material: AIR}
+      - {id: 3, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 30.0}
 `
-	out := runChiefWithArgs(t, []string{"--clear-aperture", "--clear-aperture-rays", "1024"}, []byte(yamlData))
-
+	out := runChiefWithArgs(t, []string{"--clear-aperture", "--freeze"}, []byte(yamlData))
 	var res struct {
 		Configs []types.Config `yaml:"configs"`
 	}
@@ -363,52 +358,13 @@ configs:
 		t.Fatalf("yaml.Unmarshal clear-aperture output: %v", err)
 	}
 	surfs := res.Configs[0].Surfaces
-	// The undersized input must NOT limit the sizing: the front surface grows
-	// to cover the real beam (the on-axis marginal is ~1.8 mm at surface 1),
-	// far beyond the 1.0 mm input semi-diameter.
-	if d := surfaceDiameterOf(surfs, 1); d < 3.0 {
-		t.Errorf("front auto_aperture diameter = %v, want >= 3.0 (undersized input truncated the beam footprint)", d)
-	}
-	if s5 := surfaceDiameterOf(surfs, 5); math.Abs(s5-3.7825297358) > 1e-6 {
-		t.Errorf("fixed aperture (s5) diameter = %v, want 3.7825297358 (auto_aperture: false surfaces are never resized)", s5)
-	}
-	// With the sized diameters the full beam must pass: the on-axis field
-	// untruncated, the off-axis field at most vignetted by the fixed aperture.
-	trace := runChiefWithArgs(t, nil, out)
-	var tr struct {
-		ChiefRays []struct {
-			SpotStats *struct {
-				TotalRays  int `yaml:"total_rays"`
-				TracedRays int `yaml:"traced_rays"`
-			} `yaml:"spot_stats"`
-		} `yaml:"chief_rays"`
-	}
-	if err := yaml.Unmarshal(trace, &tr); err != nil {
-		t.Fatalf("yaml.Unmarshal trace output: %v", err)
-	}
-	if len(tr.ChiefRays) != 2 {
-		t.Fatalf("expected 2 fields, got %d", len(tr.ChiefRays))
-	}
-	if cr := tr.ChiefRays[0]; cr.SpotStats == nil || cr.SpotStats.TracedRays < cr.SpotStats.TotalRays-5 {
-		t.Errorf("on-axis field traced %d/%d rays: undersized input must not clip the on-axis beam", func() int {
-			if cr.SpotStats == nil {
-				return -1
-			}
-			return cr.SpotStats.TracedRays
-		}(), func() int {
-			if cr.SpotStats == nil {
-				return -1
-			}
-			return cr.SpotStats.TotalRays
-		}())
-	}
-	if cr := tr.ChiefRays[1]; cr.SpotStats == nil || cr.SpotStats.TracedRays < 150 {
-		t.Errorf("off-axis field traced %d rays (<150): beam too heavily clipped after sizing", func() int {
-			if cr.SpotStats == nil {
-				return -1
-			}
-			return cr.SpotStats.TracedRays
-		}())
+	for _, id := range []int{1, 2} {
+		if d := surfaceDiameterOf(surfs, id); d <= 0 {
+			t.Errorf("frozen surface %d diameter = %v, want the fit result", id, d)
+		}
+		if c := surfaceComputedOf(surfs, id); c != 0 {
+			t.Errorf("frozen surface %d keeps computed_diameter %v", id, c)
+		}
 	}
 }
 
@@ -466,6 +422,15 @@ func surfaceDiameterOf(surfaces []types.Surface, id int) float64 {
 	for _, s := range surfaces {
 		if s.ID == id {
 			return s.Diameter
+		}
+	}
+	return 0
+}
+
+func surfaceComputedOf(surfaces []types.Surface, id int) float64 {
+	for _, s := range surfaces {
+		if s.ID == id {
+			return s.ComputedDiameter
 		}
 	}
 	return 0

@@ -42,7 +42,7 @@ optimization:
   tol: 1e-4
   epsilon: 1e-4
   num_rays: 64
-  aperture_margin: 1.0
+  grid_margin: 1.0
 
 configs:
 - id: 0

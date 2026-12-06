@@ -18,8 +18,8 @@ import (
 // --config was given and multiple configs carry differing thickness on common
 // surface IDs, a final "Thickness Differences:" matrix (rows = configs,
 // columns = differing surfaces) is appended.
-func listSurfaces(surfaces []types.Surface, gc *glass.Catalog, showCurvature bool, showAutoAperture bool, format string, configs []types.Config, configSelected bool) {
-	rows := buildSurfaceRows(surfaces, gc, showCurvature, showAutoAperture)
+func listSurfaces(surfaces []types.Surface, gc *glass.Catalog, showCurvature bool, showComputedAperture bool, format string, configs []types.Config, configSelected bool) {
+	rows := buildSurfaceRows(surfaces, gc, showCurvature, showComputedAperture)
 	aspheres := buildAsphereRows(surfaces)
 	var thicknessDiffs []ThicknessDiffRow
 	if !configSelected {
@@ -39,8 +39,8 @@ func listSurfaces(surfaces []types.Surface, gc *glass.Catalog, showCurvature boo
 		if showCurvature {
 			header = []string{"id", "type", "curvature", "thickness", "material", "diameter"}
 		}
-		if showAutoAperture {
-			header = append(header, "auto_aperture")
+		if showComputedAperture {
+			header = append(header, "computed_diameter")
 		}
 		fmt.Println(strings.Join(quoteCSV(header), ","))
 		for _, r := range rows {
@@ -59,12 +59,12 @@ func listSurfaces(surfaces []types.Surface, gc *glass.Catalog, showCurvature boo
 				strconv.FormatFloat(r.Thickness, 'g', -1, 64),
 				r.Material, dia,
 			}
-			if showAutoAperture {
-				aa := ""
-				if r.AutoAperture != nil {
-					aa = strconv.FormatBool(*r.AutoAperture)
+			if showComputedAperture {
+				cd := ""
+				if r.ComputedDiameter != nil {
+					cd = strconv.FormatFloat(*r.ComputedDiameter, 'g', -1, 64)
 				}
-				cells = append(cells, aa)
+				cells = append(cells, cd)
 			}
 			fmt.Println(strings.Join(quoteCSV(cells), ","))
 		}
@@ -130,8 +130,8 @@ func listSurfaces(surfaces []types.Surface, gc *glass.Catalog, showCurvature boo
 				{header: "Material"},
 				{header: "Diameter[mm]", right: true},
 			}
-			if showAutoAperture {
-				cols = append(cols, tableColumn{header: "Auto Ap"})
+			if showComputedAperture {
+				cols = append(cols, tableColumn{header: "Computed[mm]", right: true})
 			}
 			for _, r := range rows {
 				radCell := "inf"
@@ -140,7 +140,7 @@ func listSurfaces(surfaces []types.Surface, gc *glass.Catalog, showCurvature boo
 				} else if !showCurvature && r.Radius != nil {
 					radCell = formatTableFloat(*r.Radius)
 				}
-				diaCell := "0"
+				diaCell := "-"
 				if r.Diameter != 0 {
 					diaCell = formatTableFloat(r.Diameter)
 				}
@@ -150,15 +150,12 @@ func listSurfaces(surfaces []types.Surface, gc *glass.Catalog, showCurvature boo
 				cols[3].cells = append(cols[3].cells, formatTableFloat(r.Thickness))
 				cols[4].cells = append(cols[4].cells, r.Material)
 				cols[5].cells = append(cols[5].cells, diaCell)
-				if showAutoAperture {
-					aaCell := "-"
-					if r.AutoAperture != nil {
-						aaCell = "fixed"
-						if *r.AutoAperture {
-							aaCell = "auto"
-						}
+				if showComputedAperture {
+					cdCell := "-"
+					if r.ComputedDiameter != nil {
+						cdCell = formatTableFloat(*r.ComputedDiameter)
 					}
-					cols[6].cells = append(cols[6].cells, aaCell)
+					cols[6].cells = append(cols[6].cells, cdCell)
 				}
 			}
 			fmt.Print(renderTable(cols))
@@ -285,9 +282,10 @@ func asphereMaxOrder(rows []AsphereCoefRow) int {
 
 // buildSurfaceRows converts the selected config's surfaces into listing rows.
 // An absent surface type defaults to sphere (the parse-time zero value).
-// When showAutoAperture is set, each row carries the surface's auto_aperture
-// state; otherwise the field stays nil (absent from structured output).
-func buildSurfaceRows(surfaces []types.Surface, gc *glass.Catalog, showCurvature bool, showAutoAperture bool) []SurfaceListRow {
+// When showComputedAperture is set, each row carries the surface's
+// computed_diameter; otherwise the field stays nil (absent from structured
+// output).
+func buildSurfaceRows(surfaces []types.Surface, gc *glass.Catalog, showCurvature bool, showComputedAperture bool) []SurfaceListRow {
 	rows := make([]SurfaceListRow, 0, len(surfaces))
 	for _, s := range surfaces {
 		if s.ID == 0 {
@@ -310,9 +308,9 @@ func buildSurfaceRows(surfaces []types.Surface, gc *glass.Catalog, showCurvature
 			r := 1.0 / s.Curvature
 			row.Radius = &r
 		}
-		if showAutoAperture {
-			aa := s.AutoAperture
-			row.AutoAperture = &aa
+		if showComputedAperture && s.ComputedDiameter > 0 {
+			cd := s.ComputedDiameter
+			row.ComputedDiameter = &cd
 		}
 		rows = append(rows, row)
 	}

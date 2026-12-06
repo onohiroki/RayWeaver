@@ -2,6 +2,8 @@ package main
 
 import (
 	"flag"
+	"fmt"
+	"math"
 	"os"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
@@ -38,9 +40,9 @@ func runVignette(data []byte) {
 	if !opts.Set("min-glass-path") && vcfg.MinGlassPath > 0 {
 		minGlassPathEff = vcfg.MinGlassPath
 	}
-	marginMMEff := opts.Float("margin-mm")
-	if !opts.Set("margin-mm") && vcfg.MarginMM > 0 {
-		marginMMEff = vcfg.MarginMM
+	clearanceMMEff := opts.Float("clearance-mm")
+	if !opts.Set("clearance-mm") && vcfg.ClearanceMM > 0 {
+		clearanceMMEff = vcfg.ClearanceMM
 	}
 	wlEff := effectiveReferenceWavelength(input.Chief)
 	if opts.Set("wl") && opts.Float("wl") > 0 {
@@ -63,10 +65,10 @@ func runVignette(data []byte) {
 
 	surfaces := surfacesFor(input.Configs, &configFlag)
 
-	// Snapshot the input auto_aperture diameters for the before/after report.
+	// Snapshot the input computed diameters for the before/after report.
 	beforeByID := make(map[int]float64, len(surfaces))
 	for _, s := range surfaces {
-		beforeByID[s.ID] = s.Diameter
+		beforeByID[s.ID] = s.ComputedDiameter
 	}
 
 	// Resolve field definitions like `chief`: the selected config's own fields
@@ -116,7 +118,7 @@ func runVignette(data []byte) {
 		Wavelength:    wlEff,
 		Wavelengths:   sizingWavelengths,
 		MinGlassPath:  minGlassPathEff,
-		MarginMM:      marginMMEff,
+		ClearanceMM:   clearanceMMEff,
 		Iterations:    iterationsEff,
 		RayDefinition: chiefRayDefinition(input),
 	}, gc)
@@ -129,13 +131,21 @@ func runVignette(data []byte) {
 	for i := range surfaces {
 		if s, ok := resByID[surfaces[i].ID]; ok {
 			surfaces[i].Diameter = s.Diameter
+			surfaces[i].ComputedDiameter = s.ComputedDiameter
+			surfaces[i].MaxDiameter = s.MaxDiameter
 			surfaces[i].MinGlassPath = s.MinGlassPath
 		}
+	}
+	if opts.Bool("freeze") {
+		freezeComputedApertures(surfaces)
 	}
 
 	// A field the solve dropped (its declared image_height is not the one the
 	// system forms) is reported, not silently missing from chief_rays and
 	// vignetting_result.fields.
+	for _, w := range res.Warnings {
+		fmt.Fprintf(os.Stderr, "rayweave[vignette]: warning: %s\n", w)
+	}
 	warnFieldSkips("", res.FieldSolutions)
 
 	chiefRays := make([]types.ChiefRayResult, len(res.ChiefRays))
@@ -187,11 +197,14 @@ func runVignette(data []byte) {
 		vr.Fields[i] = f.VignettingField
 	}
 	for _, s := range res.Surfaces {
-		if s.AutoAperture {
+		// Only a fit-managed surface (no declared diameter) changes its
+		// effective clear aperture here; a fixed surface's computed value is
+		// a report, not a new hardware size.
+		if s.Diameter <= 0 && s.ComputedDiameter > 0 && math.Abs(s.ComputedDiameter-beforeByID[s.ID]) > 1e-9 {
 			vr.Diameters = append(vr.Diameters, types.DiameterState{
 				SurfaceID: s.ID,
 				Before:    beforeByID[s.ID],
-				After:     s.Diameter,
+				After:     s.ComputedDiameter,
 			})
 		}
 	}

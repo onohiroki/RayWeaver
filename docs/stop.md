@@ -73,8 +73,7 @@ stop_insert:
 ## What the command writes
 
 - A new plane surface in every config: `type: sphere`, `curvature: 0`,
-  `material: AIR`, `auto_aperture: false`, `role: stop`, and the solved clear
-  `diameter`.
+  `material: AIR`, a fixed `diameter` (the solved clear aperture), `role: stop`.
 - `chief.pupil` rewritten to `{mode: aperture_stop, stop_surface: N}`;
   `chief.aperture` is preserved (the brightness specification).
 - Per-config pupil positions (`configs[].pupil`) are removed: one physical

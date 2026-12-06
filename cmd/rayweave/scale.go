@@ -106,6 +106,12 @@ func scaleSurface(sf types.Surface, s float64) types.Surface {
 	if sf.Diameter > 0 {
 		sf.Diameter *= s
 	}
+	if sf.ComputedDiameter > 0 {
+		sf.ComputedDiameter *= s
+	}
+	if sf.MaxDiameter > 0 {
+		sf.MaxDiameter *= s
+	}
 	if sf.NormRadius > 0 {
 		sf.NormRadius *= s
 	}

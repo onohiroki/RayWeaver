@@ -95,13 +95,13 @@ func (s *server) addValidate() {
 type listIn struct {
 	DocInput
 	settings
-	Targets      []string `json:"targets,omitempty" jsonschema:"what to list: surfaces, glasses, paraxial, fields, wavelengths, rays, merit, optimization, global, focus, default or all (default: default)"`
-	Format       string   `json:"format,omitempty" jsonschema:"output format: json (default), yaml, csv or table"`
-	Curvature    bool     `json:"curvature,omitempty" jsonschema:"show curvature instead of radius (surfaces)"`
-	AutoAperture bool     `json:"auto_aperture,omitempty" jsonschema:"surfaces: show the auto_aperture state column"`
-	AllGlasses   bool     `json:"all_glasses,omitempty" jsonschema:"glasses: include catalog entries no surface uses"`
-	Roles        bool     `json:"roles,omitempty" jsonschema:"paraxial: also show the element roles table"`
-	SummaryOnly  bool     `json:"summary_only,omitempty" jsonschema:"rays: omit the per-surface detail"`
+	Targets          []string `json:"targets,omitempty" jsonschema:"what to list: surfaces, glasses, paraxial, fields, wavelengths, rays, merit, optimization, global, focus, default or all (default: default)"`
+	Format           string   `json:"format,omitempty" jsonschema:"output format: json (default), yaml, csv or table"`
+	Curvature        bool     `json:"curvature,omitempty" jsonschema:"show curvature instead of radius (surfaces)"`
+	ComputedAperture bool     `json:"computed_aperture,omitempty" jsonschema:"surfaces: show the computed_diameter column (the last fit result)"`
+	AllGlasses       bool     `json:"all_glasses,omitempty" jsonschema:"glasses: include catalog entries no surface uses"`
+	Roles            bool     `json:"roles,omitempty" jsonschema:"paraxial: also show the element roles table"`
+	SummaryOnly      bool     `json:"summary_only,omitempty" jsonschema:"rays: omit the per-surface detail"`
 }
 
 func (s *server) addList() {
@@ -225,21 +225,22 @@ func (s *server) addParaxial() {
 type chiefIn struct {
 	DocInput
 	settings
-	AllConfigs          bool      `json:"all_configs,omitempty" jsonschema:"compute every active config and write per-config chief_rays/rays"`
-	Configs             []string  `json:"configs,omitempty" jsonschema:"configs to compute, by id or 0-based index (implies all_configs)"`
-	Wavelength          float64   `json:"wavelength,omitempty" jsonschema:"reference wavelength in mm"`
-	Wavelengths         []float64 `json:"wavelengths,omitempty" jsonschema:"custom per-wavelength stats list in mm"`
-	WavelengthSet       string    `json:"wavelength_set,omitempty" jsonschema:"per-wavelength stats set: design, spectral or custom"`
-	PassThrough         int       `json:"pass_through,omitempty" jsonschema:"constrain the chief ray to the centre of surface N"`
-	ClearAperture       bool      `json:"clear_aperture,omitempty" jsonschema:"trace the grid through every surface and size auto_aperture surfaces from the beam footprint"`
-	ClearApertureMargin float64   `json:"clear_aperture_margin_mm,omitempty" jsonschema:"clearance added to each side of the beam footprint in mm"`
-	MarginalRays        bool      `json:"marginal_rays,omitempty" jsonschema:"extract the marginal rays for trace/plot"`
-	RayFan              bool      `json:"ray_fan,omitempty" jsonschema:"compute the ray fan (transverse aberration) of every field"`
-	FanPlane            string    `json:"fan_plane,omitempty" jsonschema:"fan plane: yz or xz (implies ray_fan)"`
-	FanRotation         []float64 `json:"fan_rotation,omitempty" jsonschema:"fan planes rotated by DEG around Z (implies ray_fan)"`
-	EPD                 float64   `json:"epd,omitempty" jsonschema:"entrance-pupil diameter in mm (sets chief.aperture; an aperture_stop's clear diameter is solved from it)"`
-	FNum                float64   `json:"fnum,omitempty" jsonschema:"F-number N; entrance-pupil diameter = |paraxial EFL| / N"`
-	EPZ                 float64   `json:"epz,omitempty" jsonschema:"entrance-pupil axial position in mm (switches chief.pupil to entrance_pupil_position)"`
+	AllConfigs    bool      `json:"all_configs,omitempty" jsonschema:"compute every active config and write per-config chief_rays/rays"`
+	Configs       []string  `json:"configs,omitempty" jsonschema:"configs to compute, by id or 0-based index (implies all_configs)"`
+	Wavelength    float64   `json:"wavelength,omitempty" jsonschema:"reference wavelength in mm"`
+	Wavelengths   []float64 `json:"wavelengths,omitempty" jsonschema:"custom per-wavelength stats list in mm"`
+	WavelengthSet string    `json:"wavelength_set,omitempty" jsonschema:"per-wavelength stats set: design, spectral or custom"`
+	PassThrough   int       `json:"pass_through,omitempty" jsonschema:"constrain the chief ray to the centre of surface N"`
+	ClearAperture bool      `json:"clear_aperture,omitempty" jsonschema:"trace the grid through every surface and fit the clear diameter of surfaces without a fixed diameter"`
+	ClearanceMM   float64   `json:"clearance_mm,omitempty" jsonschema:"clearance added to each side of the fitted clear diameter in mm"`
+	Freeze        bool      `json:"freeze,omitempty" jsonschema:"with clear_aperture, turn fit-managed surfaces into fixed ones (computed_diameter -> diameter)"`
+	MarginalRays  bool      `json:"marginal_rays,omitempty" jsonschema:"extract the marginal rays for trace/plot"`
+	RayFan        bool      `json:"ray_fan,omitempty" jsonschema:"compute the ray fan (transverse aberration) of every field"`
+	FanPlane      string    `json:"fan_plane,omitempty" jsonschema:"fan plane: yz or xz (implies ray_fan)"`
+	FanRotation   []float64 `json:"fan_rotation,omitempty" jsonschema:"fan planes rotated by DEG around Z (implies ray_fan)"`
+	EPD           float64   `json:"epd,omitempty" jsonschema:"entrance-pupil diameter in mm (sets chief.aperture; an aperture_stop's clear diameter is solved from it)"`
+	FNum          float64   `json:"fnum,omitempty" jsonschema:"F-number N; entrance-pupil diameter = |paraxial EFL| / N"`
+	EPZ           float64   `json:"epz,omitempty" jsonschema:"entrance-pupil axial position in mm (switches chief.pupil to entrance_pupil_position)"`
 }
 
 func (s *server) addChief() {

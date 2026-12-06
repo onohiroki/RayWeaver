@@ -29,7 +29,7 @@ optimization:
   method: dls
   max_iter: 300
   num_rays: 256
-  aperture_margin: 1.0
+  grid_margin: 1.0
   variables:
     - {name: s1_curv, target: {type: surface, id: 1, param: curvature}, min: -0.08, max: 0.08, active: true}
     - {name: s1_conic, target: {type: surface, id: 1, param: conic}, min: -2.0, max: 2.0, active: true}

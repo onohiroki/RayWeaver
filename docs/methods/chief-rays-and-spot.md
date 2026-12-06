@@ -189,7 +189,7 @@ the optimizer evaluates polychromatic spot RMS).
 ### Heavily clipped beams: the effective vignetting ellipse
 
 The full-aperture grid is always the emitted `grid_points` (BeamEnvelope
-re-traces those launch origins to size `auto_aperture` diameters), but the
+re-traces those launch origins to fit the clear diameters), but the
 statistics and the centroid target above come from it only while at least
 `gridSurviveFraction` (25%) of its rays reach the reference surface. Below that
 the beam that passes is an off-centre, non-circular effective pupil, and `chief`
@@ -282,18 +282,19 @@ vignetting report fewer points than the requested `num_rays`.
 `--clear-aperture` re-traces the grid rays (a denser grid with
 `--clear-aperture-rays`) through every surface and records each surface's
 maximum **surface-local radial height** `hypot(x, y)` — the quantity the tracer
-clips on — with the auto-aperture checks skipped, so a stale, undersized input
-diameter never truncates the footprint. A ray that fails later in the system
-still contributes the surfaces it did reach (dropping the whole ray let one
-undersized aperture downstream starve the envelope of every surface before it).
-Each `auto_aperture: true` surface's `diameter` is then **set** to
-`2 × max extent + 2 × --clear-aperture-margin-mm` (default 0.2 mm) — a plain
-assignment, so diameters both **grow and shrink** to the beam; the command
-re-traces and re-sizes until the diameters settle (≤ 4 passes, 0.01 mm), because
-the grid centring follows the surviving bundle and a nearly dead field
-re-centres once its own beam passes. Skipped: the reference surface
-(`chief.reference_surface`), the stop surface when `chief.pupil.stop_surface` is set,
-and every `auto_aperture: false` surface.
+clips on — with the computed aperture and cap opened on fit surfaces, so a
+stale report never truncates the footprint. A ray that fails later in the
+system still contributes the surfaces it did reach (dropping the whole ray let
+one undersized aperture downstream starve the envelope of every surface before
+it). Every surface except the stop then gets a **written**
+`computed_diameter = 2 × max extent + 2 × --clearance-mm` (default 0.2 mm):
+the realised aperture on a fit-managed surface (capped at `max_diameter`), a
+bounded report on a fixed one. It is a plain assignment, so the values both
+**grow and shrink** to the beam; the command re-traces and re-fits until they
+settle (≤ 4 passes, 0.01 mm), because the grid centring follows the surviving
+bundle and a nearly dead field re-centres once its own beam passes. The stop
+surface is skipped (it defines the beam); the reference/image surface gets a
+footprint report.
 
 `--preserve-rays` keeps the user's existing `rays` section (aperture adjustment
 only, chief rays omitted from the output).

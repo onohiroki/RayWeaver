@@ -6,7 +6,7 @@ formatted tables by default, not pipeline YAML.
 
 ```
 rayweave list [--format table|yaml|json|csv] [--config ID]
-              [--glass-dir DIR] [--curvature] [--auto-aperture] [--all-glasses] [--roles] [--summary]
+              [--glass-dir DIR] [--curvature] [--computed-aperture] [--all-glasses] [--roles] [--summary]
               [TARGET...] < input.yaml
 ```
 
@@ -84,7 +84,7 @@ order of the remaining targets — `rayweave list default merit` shows the
 default targets followed by merit, and `rayweave list merit default` shows
 merit first. The explicit keyword `all` expands to all ten targets
 (`surfaces`, `glasses`, `paraxial`, `fields`, `wavelengths`, `rays`, `merit`,
-`optimization`, `global`, `focus`) and implies `--auto-aperture`,
+`optimization`, `global`, `focus`) and implies `--computed-aperture`,
 `--all-glasses`, and `--roles`
 so every optional detail is shown without specifying each flag individually.
 Duplicate targets (e.g. `default surfaces`, `all merit`) are shown once.
@@ -97,7 +97,7 @@ rayweave list wavelengths < lens.yaml         # design table + normalised weight
 rayweave list merit < lens.yaml               # merit function definition
 rayweave list default < lens.yaml             # same as the bare invocation
 rayweave list default merit < lens.yaml       # default targets, then merit
-rayweave list all < lens.yaml                 # all targets, implies --auto-aperture --all-glasses --roles
+rayweave list all < lens.yaml                 # all targets, implies --computed-aperture --all-glasses --roles
 rayweave list optimization < lens.yaml        # optimizer configuration
 rayweave list global < run.jsonl              # escape/pso run log (auto-detected)
 rayweave chief | rayweave trace | rayweave list rays
@@ -115,7 +115,7 @@ rayweave optimize < lens.yaml | rayweave list optimization  # + optimization res
 | `--config ID` | Select one config by id. Without it, all configs are considered. |
 | `--glass-dir DIR` | Load an AGF glass catalog directory (resolves glass names). |
 | `--curvature` | Show curvature [1/mm] instead of radius [mm]. |
-| `--auto-aperture` | For `surfaces`: show the per-surface `auto_aperture` state column (`auto`/`fixed`; raw bool in yaml/json/csv). Also applies to the `default` set, which includes `surfaces`. |
+| `--computed-aperture` | For `surfaces`: show the per-surface `computed_diameter` column (the last fit result). Also applies to the `default` set, which includes `surfaces`. |
 | `--all-glasses` | For `glasses`: show all glasses, including the `glass_catalog` entries not used by any surface. |
 | `--roles` | For `paraxial`: append the per-element glass-role table. |
 | `--summary` | For `rays`: show only the summary table (no per-surface detail). |
@@ -127,24 +127,24 @@ Flags may appear before or after the target arguments.
 ## 4. Surfaces section
 
 Columns: `ID`, `Type`, `Radius[mm]` (or `Curvature[1/mm]` with `--curvature`),
-`Thickness[mm]`, `Material`, `Diameter[mm]`, and with `--auto-aperture` an
-`Auto Ap` column. Object plane 0 is excluded.
+`Thickness[mm]`, `Material`, `Diameter[mm]` (the fixed clear aperture;
+empty/`-` when the surface is fit-managed), and with `--computed-aperture` a
+`Computed[mm]` column. Object plane 0 is excluded.
 
 A flat surface has no finite radius: it is shown as `inf` in tables and
 omitted in yaml/json/csv.
 
-### Auto Ap column
+### Computed column
 
-With `--auto-aperture`, each row shows the surface's `auto_aperture` state:
+With `--computed-aperture`, each row shows the surface's
+`computed_diameter` — the value the last fit pass (`chief --clear-aperture`
+or `vignette`) wrote. It is a report: on a fixed surface it never exceeds
+`diameter`; on a fit-managed surface it is the realised aperture (capped at
+`max_diameter`). A surface never fitted shows empty/`-`.
 
-| State | Table | yaml/json/csv |
-|---|---|---|
-| `auto_aperture: true` | `auto` — resized by `vignette` / `chief --clear-aperture` / `optimize` | `auto_aperture: true` |
-| `auto_aperture: false` | `fixed` — never resized | `auto_aperture: false` |
-
-Without the flag the column (and the `auto_aperture` field in structured
+Without the flag the column (and the `computed_diameter` field in structured
 output) is absent entirely. The flag also applies when `surfaces` is reached
-via the `default` keyword (`rayweave list --auto-aperture`).
+via the `default` keyword (`rayweave list --computed-aperture`).
 
 ### Material display
 
@@ -1154,9 +1154,9 @@ rayweave list < lens.yaml
 # Surfaces only with curvature
 rayweave list surfaces --curvature < lens.yaml
 
-# Surfaces with the auto_aperture state column (also works via default)
-rayweave list surfaces --auto-aperture < lens.yaml
-rayweave list --auto-aperture < lens.yaml
+# Surfaces with the computed_diameter report column (also works via default)
+rayweave list surfaces --computed-aperture < lens.yaml
+rayweave list --computed-aperture < lens.yaml
 
 # Multi-config: thickness differences shown automatically
 rayweave list < zoom.yaml

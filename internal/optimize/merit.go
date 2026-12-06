@@ -197,7 +197,7 @@ func (o *Optimizer) evaluateKindTerm(cfg *config, term *meritTerm, surfaces []ty
 		if len(points) == 0 {
 			return 0
 		}
-		apR := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, term.wavelength, gc, o.apertureMargin, p.dia)
+		apR := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, term.wavelength, gc, o.gridMargin, p.dia)
 		return dls.ComputeWavefrontPairPhase(points, apR, term.wavelength)
 	case MeritPolychromaticStrehl, MeritPolychromaticMTFSag, MeritPolychromaticMTFTan:
 		return o.evaluateWhiteDiffraction(cfg, term, surfaces, gc, cache, p)
@@ -269,7 +269,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 		opts := o.wavefrontOptions(cfg, p)
 		if cache == nil {
 			// No cache: compute directly.
-			entry, _ := wavefront.AnalyzeField(sys, gc, fd, refSurface, o.numRays, term.wavelength, o.apertureMargin, frozenPupilZ, cfg.pupilModel, cfg.rayDefinition, opts)
+			entry, _ := wavefront.AnalyzeField(sys, gc, fd, refSurface, o.numRays, term.wavelength, o.gridMargin, frozenPupilZ, cfg.pupilModel, cfg.rayDefinition, opts)
 			return entry
 		}
 		fz := 0.0
@@ -287,7 +287,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 		if e, ok := cache.wavefront[key]; ok {
 			return *e
 		}
-		entry, _ := wavefront.AnalyzeField(sys, gc, fd, refSurface, o.numRays, term.wavelength, o.apertureMargin, frozenPupilZ, cfg.pupilModel, cfg.rayDefinition, opts)
+		entry, _ := wavefront.AnalyzeField(sys, gc, fd, refSurface, o.numRays, term.wavelength, o.gridMargin, frozenPupilZ, cfg.pupilModel, cfg.rayDefinition, opts)
 		cache.wavefront[key] = &entry
 		return entry
 	}
@@ -504,7 +504,7 @@ func (o *Optimizer) computeDiffractionMTF(cfg *config, term *meritTerm, surfaces
 		GridSize:         sampling.gridSize,
 		MaxGrid:          sampling.maxGrid,
 		Polarizations:    sampling.polarizations,
-		ApertureMargin:   o.apertureMargin,
+		ApertureMargin:   o.gridMargin,
 		EPDOverride:      p.dia,
 		Pupil:            cfg.pupilModel,
 		RayDefinition:    cfg.rayDefinition,
@@ -594,11 +594,11 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 	pupilModel := cfg.pupilModel
 	// Match the frozen entrance pupil the grid terms use: the PSF's dynamic
 	// pupil would otherwise sample a different bundle. ApertureRadiusForGrid
-	// applies the same aperture margin the grid launch uses, so the white PSF
+	// applies the same grid margin the grid launch uses, so the white PSF
 	// sees the same pupil centre and oversampling.
 	pupilZ := o.gridCentring(cfg, p, angle)
 	radius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface,
-		effectiveReferenceWavelength(cfg.referenceWavelength), gc, o.apertureMargin, p.dia)
+		effectiveReferenceWavelength(cfg.referenceWavelength), gc, o.gridMargin, p.dia)
 	if radius > 0 {
 		pm := types.ResolvedPupil{}
 		if cfg.pupilModel != nil {
@@ -884,7 +884,7 @@ func (o *Optimizer) evaluateBeamClearanceTerm(cfg *config, term *meritTerm, surf
 	pupilZ := o.gridCentring(cfg, p, term.fieldAngle)
 	extents := dls.TraceFieldGridExtentsRelaxed(
 		gc, surfaces, cfg.stopSurface, pupilZ, term.fieldAngle, []float64{0, 1},
-		wl, o.apertureMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia,
+		wl, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia,
 		o.fieldVignetting(cfg, term),
 	)
 	clearance, reached := dls.BeamClearance(extents, surfaces, term.surfaceSet[0])

@@ -181,6 +181,15 @@ func ValidateInput(in *Input) error {
 	if err := validatePupilVariables(in.Optimization); err != nil {
 		return err
 	}
+	if err := validateOptimizationMargins(in.Optimization); err != nil {
+		return err
+	}
+	if err := ValidateApertures(in); err != nil {
+		return err
+	}
+	if in.Vignette != nil && in.Vignette.LegacyMarginMM != 0 {
+		return fmt.Errorf("vignette.margin_mm was renamed: use vignette.clearance_mm (or --clearance-mm)")
+	}
 	ch := in.Chief
 	if ch != nil {
 		if ch.LegacyStopSurface > 0 {

@@ -520,13 +520,12 @@ func insertFront(surfaces []types.Surface, id int, distance, diameter float64) [
 // newStop builds the zero-power air plane that carries the aperture.
 func newStop(id int, thickness, diameter float64) types.Surface {
 	return types.Surface{
-		ID:           id,
-		Type:         types.Sphere,
-		Thickness:    thickness,
-		Material:     types.Material{},
-		Diameter:     diameter,
-		AutoAperture: false,
-		Role:         "stop",
+		ID:        id,
+		Type:      types.Sphere,
+		Thickness: thickness,
+		Material:  types.Material{},
+		Diameter:  diameter,
+		Role:      "stop",
 	}
 }
 

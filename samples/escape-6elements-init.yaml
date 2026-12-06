@@ -105,15 +105,13 @@ configs:
         material:
           nd: 1.63854
           vd: 55.42
-        diameter: 36
-        auto_aperture: true
+        computed_diameter: 36
       - id: 2
         type: sphere
         radius: -454.545455
         thickness: 0.5
         material: AIR
-        diameter: 36
-        auto_aperture: true
+        computed_diameter: 36
       - id: 3
         type: sphere
         radius: 121.212121
@@ -121,15 +119,13 @@ configs:
         material:
           nd: 1.64831
           vd: 33.84
-        diameter: 28
-        auto_aperture: true
+        computed_diameter: 28
       - id: 4
         type: sphere
         radius: 45.454545
         thickness: 3
         material: AIR
-        diameter: 28
-        auto_aperture: true
+        computed_diameter: 28
       - id: 5
         type: sphere
         radius: 54.545455
@@ -137,15 +133,13 @@ configs:
         material:
           nd: 1.63854
           vd: 55.42
-        diameter: 26
-        auto_aperture: true
+        computed_diameter: 26
       - id: 6
         type: sphere
         radius: 181.818182
         thickness: 6
         material: AIR
-        diameter: 26
-        auto_aperture: true
+        computed_diameter: 26
       - id: 7
         type: sphere
         radius: -181.818182
@@ -153,15 +147,13 @@ configs:
         material:
           nd: 1.63854
           vd: 55.42
-        diameter: 26
-        auto_aperture: true
+        computed_diameter: 26
       - id: 8
         type: sphere
         radius: -54.545455
         thickness: 3
         material: AIR
-        diameter: 26
-        auto_aperture: true
+        computed_diameter: 26
       - id: 9
         type: sphere
         radius: -45.454545
@@ -169,15 +161,13 @@ configs:
         material:
           nd: 1.64831
           vd: 33.84
-        diameter: 28
-        auto_aperture: true
+        computed_diameter: 28
       - id: 10
         type: sphere
         radius: -121.212121
         thickness: 0.5
         material: AIR
-        diameter: 28
-        auto_aperture: true
+        computed_diameter: 28
       - id: 11
         type: sphere
         radius: 454.545455
@@ -185,22 +175,19 @@ configs:
         material:
           nd: 1.63854
           vd: 55.42
-        diameter: 36
-        auto_aperture: true
+        computed_diameter: 36
       - id: 12
         type: sphere
         radius: -60.606061
         thickness: 42
         material: AIR
-        diameter: 36
-        auto_aperture: true
+        computed_diameter: 36
       - id: 13
         type: sphere
         radius: 0
         thickness: 0
         material: AIR
         diameter: 50
-        auto_aperture: false
     merit: null
     merit_modes:
       - name: geometric
@@ -656,8 +643,7 @@ optimization:
   tol: 1e-07
   epsilon: 0.0001
   num_rays: 256
-  aperture_margin: 1
-  aperture_margin_mm: 0.5
+  grid_margin: 1
   jacobian_workers: 1
   central_diff: true
   bfgs: true

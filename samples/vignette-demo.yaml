@@ -3,16 +3,16 @@
 #
 # The base lens is samples/doublegauss-result.yaml — the fully DLS-optimized
 # 6-element 50 mm f/2.8 double-Gauss (on-axis spot RMS ~0.06 mm, so the rays
-# come to a tight focus). Every auto_aperture: true surface is deliberately
-# inflated to a uniform 36 mm diameter so the "before" state reads as wasteful
+# come to a tight focus). Every fit-managed surface carries a deliberately
+# oversized computed_diameter of 36 mm so the "before" state reads as wasteful
 # glass: the beam only fills the center of each element. `rayweave vignette`
-# then shrinks each auto_aperture surface to its surviving-beam envelope
-# (2x extent + margin), settles per-field vignetting, and applies the
-# min_glass_path (edge-thickness >= 0.5 mm) constraint, so the "after" state
-# has just-right effective apertures with manufacturable edge thickness.
+# then fits each surface without a fixed diameter to its surviving-beam
+# envelope (2x extent + clearance), settles per-field vignetting, and applies
+# the min_glass_path (edge-thickness >= 0.5 mm) constraint, so the "after"
+# state has just-right clear apertures with manufacturable edge thickness.
 #
-# Surface 7 (fixed aperture D=17.5, the f/2.8 stop) and surface 14 (image
-# plane) are fixed (auto_aperture: false) and never re-sized.
+# Surface 7 (fixed D=17.5, the f/2.8 stop) and surface 14 (image plane, D=44)
+# declare a diameter and are never re-sized.
 #
 # chief.pupil.stop_surface: 7 is set: the physical stop defines the pupil; the
 # entrance/exit pupils are its paraxial image.
@@ -36,12 +36,13 @@ metadata:
     schema_version: 1
   notes: |
     Vignette demo input: the OPTIMIZED 6-element 50 mm f/2.8 double-Gauss
-    (from doublegauss-result.yaml) with every auto_aperture surface
-    deliberately inflated to 36 mm so the "before" state reads as wasteful
-    glass. `rayweave vignette` shrinks each auto_aperture surface to its
-    surviving-beam envelope (2x extent + margin), settles per-field vignetting,
-    and applies the min_glass_path (>= 0.5 mm) edge-thickness constraint.
-    Surface 7 (fixed stop D=17.5) and the image plane are fixed.
+    (from doublegauss-result.yaml) with every fit-managed surface carrying a
+    deliberately oversized 36 mm computed_diameter so the "before" state reads
+    as wasteful glass. `rayweave vignette` fits each surface without a fixed
+    diameter to its surviving-beam envelope (2x extent + clearance), settles
+    per-field vignetting, and applies the min_glass_path (>= 0.5 mm)
+    edge-thickness constraint. Surface 7 (fixed stop D=17.5) and the image
+    plane (D=44) declare a diameter and are fixed.
     chief.pupil.stop_surface: 7; the pupil is the stop's paraxial entrance image.
     The `rays` section carries hand-written marginal rays (12.5 mm
     bundles) so the initial diagram draws every field at the same width. Input
@@ -78,15 +79,13 @@ configs:
           material:
             nd: 1.6479054045957615
             vd: 55.99968862378612
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 2
           type: sphere
           radius: 241.80593748187223
           thickness: 1.1431075710335505
           material: AIR
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 3
           type: sphere
           radius: -97.84670882017936
@@ -94,15 +93,13 @@ configs:
           material:
             nd: 1.6447460448732198
             vd: 33.370063241967586
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 4
           type: sphere
           radius: 55.99580673968172
           thickness: 3.5746475721623603
           material: AIR
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 5
           type: sphere
           radius: 53.343957716370966
@@ -110,15 +107,13 @@ configs:
           material:
             nd: 1.6479054045957615
             vd: 55.99968862378612
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 6
           type: sphere
           radius: 89.78008756427992
           thickness: 3.697084046177597
           material: AIR
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 7
           type: sphere
           thickness: 3.0
@@ -131,15 +126,13 @@ configs:
           material:
             nd: 1.6479054045957615
             vd: 55.99968862378612
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 9
           type: sphere
           radius: -67.94565959206305
           thickness: 3.330893754449909
           material: AIR
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 10
           type: sphere
           radius: -70.16508667678417
@@ -147,15 +140,13 @@ configs:
           material:
             nd: 1.6447460448732198
             vd: 33.370063241967586
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 11
           type: sphere
           radius: -58.40120797313765
           thickness: 0.5
           material: AIR
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 12
           type: sphere
           radius: 123.0787597276495
@@ -163,15 +154,13 @@ configs:
           material:
             nd: 1.6479054045957615
             vd: 55.99968862378612
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 13
           type: sphere
           radius: -68.94881899484034
           thickness: 40.51095990998758
           material: AIR
-          diameter: 36.0
-          auto_aperture: true
+          computed_diameter: 36.0
         - id: 14
           type: sphere
           thickness: 0.0

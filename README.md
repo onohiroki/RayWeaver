@@ -60,12 +60,12 @@ Subcommands are grouped by their role in the data flow
 | Data | `export` | Write the internal YAML format back out as a native lens file. `--format zemax\|codev\|oslo`; every config by default (ZEMAX multi-config / CODE V zoom positions) or `--config` for one. | YAML system → ZMX / SEQ / LEN |
 | Data | `list` | Read-only listing of system definition data: surfaces, asphere coefficients, thickness differences and glasses, plus paraxial properties and ray trace results. Flags: `--format table\|yaml\|json\|csv`, `--config`, `--glass-dir`, `--curvature`, `--all-glasses`, `--roles`, `--summary`. See `docs/list.md`. | YAML system → formatted table / yaml / json / csv |
 | Propagation | `trace` | Trace individual rays and report per-surface intersection data (low-level). `trace single` traces one ray from CLI flags (`--origin`, `--direction`, `--aim`, `--angle-yz`, `--pass-through`, `--path`, `--details`, `--verbose`), needs no `rays` section, and pipes into `plot`/`list rays`. | rays → per-surface results |
-| Propagation | `chief` | Sample the beam for each field: chief ray, the prepared entrance pupil (the stop's paraxial image, a declared plane, or the derived one), pupil grid, marginal rays, spot statistics and OPL. Flags: `--clear-aperture` (size `auto_aperture: true` surfaces to the beam footprint + margin; `--clear-aperture-margin-mm`, `--clear-aperture-rays`), `--preserve-rays` (keep the existing rays section during aperture adjustment), `--marginal-rays`, `--pass-through N`, `--config ID`, `--wl`, `--ray-fan`/`--fan-plane`/`--fan-rotation`, entrance pupil (`--epz Z`, `--epd D`, `--fnum N`, or the YAML `chief.pupil` + `chief.aperture`). | system + fields → chief_rays / grid |
+| Propagation | `chief` | Sample the beam for each field: chief ray, the prepared entrance pupil (the stop's paraxial image, a declared plane, or the derived one), pupil grid, marginal rays, spot statistics and OPL. Flags: `--clear-aperture` (fit `computed_diameter` on surfaces without a fixed `diameter`, clearance `--clearance-mm`, `--freeze` to make the result hardware; `--clear-aperture-rays`), `--preserve-rays` (keep the existing rays section during aperture adjustment), `--marginal-rays`, `--pass-through N`, `--config ID`, `--wl`, `--ray-fan`/`--fan-plane`/`--fan-rotation`, entrance pupil (`--epz Z`, `--epd D`, `--fnum N`, or the YAML `chief.pupil` + `chief.aperture`). | system + fields → chief_rays / grid |
 | Analysis | `paraxial` | First-order / cardinal properties: EFL, BFL, FFL, principal points, pupil positions, f/#. | system → paraxial_result |
 | Analysis | `tmm` | Thin-film coating analysis: reflectance, transmittance, phase. | system + coating → R/T/phase |
 | Transform | `scale` | Uniformly scale a system so its EFL equals `--efl TARGET` (exact; preserves f/#). Useful for building a starting point before optimizing. | system → scaled system |
 | Transform | `stop` | Materialize a declared entrance-pupil plane (`chief.pupil`, mode `entrance_pupil_position`, or the derived pupil of a stop-free document) as a real plane stop: solve the stop plane whose paraxial image is the requested pupil and the clear diameter that keeps the EPD, insert it in every config, rewrite `chief.pupil` to `aperture_stop`, remove the entrance-pupil variables, and report each config's entrance pupil. Flags: `--config ID`, `--anchor rear\|front`, `--id N`, `--wl`, `--no-verify`, `--dry-run`. See `docs/stop.md`. | system + entrance pupil → system + `stop_insert_result` |
-| Synthesis | `vignette` | Iteratively settle per-field vignetting and `auto_aperture` surface diameters using the dynamic pupil; glass-path (edge-thickness) rejection and fixed (`auto_aperture: false`) surfaces narrow the beam. Flags: `--iterations`, `--min-glass-path`, `--margin-mm`, `--config`. See `docs/vignette.md`. | system → sized system + `vignetting_result` |
+| Synthesis | `vignette` | Iteratively settle per-field vignetting and the fitted clear diameter of surfaces without a fixed `diameter`; glass-path (edge-thickness) rejection and declared diameters narrow the beam. Flags: `--iterations`, `--min-glass-path`, `--clearance-mm`, `--freeze`, `--config`. See `docs/vignette.md`. | system → fitted system + `vignetting_result` |
 | Synthesis | `optimize` | DLS optimization of lens surfaces. Reads `optimization` and `configs` sections from YAML. `--verbose` also emits a per-term merit breakdown. `--exclude-param` drops target params (e.g. asphere coefficients) from the variable set. | system + merit → optimized system |
 | Synthesis | `escape` | Escape-function global optimization (Ishiki-Ono style): repeatedly run DLS, adding a smooth merit-function bump at each discovered local minimum so the next run escapes the valley and finds other minima. Sub-command `escape extract --index N` pulls one minimum out as a clean lens. Flags: `--glass-dir`, `--verbose`, `--log FILE`, `--save FILE` (versioned per-minimum files), `--index N` (extract). See `docs/escape.md`. | system + merit → best solution + `global_result` |
 | Synthesis | `pso` | Particle-swarm global optimization: a plain multi-start search over the same cycle as `escape` (exploration → glass → clean DLS) with no escape-function bumps — the swarm minimises the plain merit. Shares the budget, workers, deduplication and `global_result` with `escape`; sub-command `pso extract --index N`. Flags: `--swarm-size`, `--pso-iterations`, `--constraint-penalty`, `--glass-dir`, `--verbose`, `--log FILE`, `--save FILE`, `--index N` (extract). See `docs/pso.md`. | system + merit → best solution + `global_result` |
@@ -88,7 +88,7 @@ Per-subcommand usage manuals live in [`docs/`](docs/):
 | [docs/chief.md](docs/chief.md) | chief rays, pupil grids, spot stats, ray fans, clear aperture |
 | [docs/paraxial.md](docs/paraxial.md) | first-order / cardinal analysis |
 | [docs/tmm.md](docs/tmm.md) | thin-film coating analysis |
-| [docs/vignette.md](docs/vignette.md) | vignetting and `auto_aperture` diameter settlement |
+| [docs/vignette.md](docs/vignette.md) | vignetting and clear-diameter fitting |
 | [docs/plot.md](docs/plot.md) | SVG / PNG diagrams |
 | [docs/scale.md](docs/scale.md) | EFL scaling |
 | [docs/stop.md](docs/stop.md) | materialize an entrance-pupil plane as a real stop |
@@ -233,8 +233,10 @@ Notes:
 - Constraint kinds: `equality`, `inequality_upper`, `inequality_lower`, `band`,
   `fuzzy`. Multiple `equality` constraints are supported (satisfiable targets
   converge; an unreachable target is reported with a warning).
-- `optimization.aperture_margin` is clamped to ≥ 1.0 (smaller values make the
-  pupil grid smaller than the aperture and stall DLS).
+- `optimization.grid_margin` is clamped to ≥ 1.0 (smaller values make the
+  pupil grid smaller than the aperture and stall DLS). The solver never writes
+  a clear aperture; a surface without `diameter` is fitted by `vignette` or
+  `chief --clear-aperture`.
 - `optimization.jacobian_workers` sets the number of goroutines used for the
   DLS finite-difference Jacobian (default `GOMAXPROCS`; the `escape` command
   defaults an unset value to 2 instead). The Jacobian is deterministic: the

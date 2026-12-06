@@ -155,7 +155,7 @@ func flatnessFieldTerm(cfg *config, base *meritTerm, i int) meritTerm {
 // with resolved=false, so the caller can never mistake it for the declared
 // field.
 func (o *Optimizer) resolveImageHeightField(cfg *config, surfaces []types.Surface, targetHeight, wavelength float64, gc *glass.Catalog) (angle, reached float64, resolved bool) {
-	apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wavelength, gc, o.apertureMargin, 0)
+	apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wavelength, gc, o.gridMargin, 0)
 	if apertureRadius <= 0 {
 		return 0, 0, false
 	}
@@ -441,12 +441,8 @@ func (o *Optimizer) FieldResolutionDiagnostics() []types.FieldResolution {
 	return out
 }
 
-// fieldSizingAngle returns the beam angle used by sizeAutoApertures for a field
-// item: angle fields directly, image-height fields converted through the current
-// surfaces.
-// fieldSizingAngle returns the beam angle sizeAutoApertures uses for the config
-// field at position i — the frozen angle for an image-height field, so the
-// sized apertures cover the field the merit actually traces.
+// fieldSizingAngle returns the beam angle the merit traces for the config
+// field at position i — the frozen angle for an image-height field.
 func (o *Optimizer) fieldSizingAngle(cfg *config, i int, surfaces []types.Surface, gc *glass.Catalog, wl float64) float64 {
 	if a, ok := frozenFieldAngle(cfg, i); ok {
 		return a
@@ -456,25 +452,6 @@ func (o *Optimizer) fieldSizingAngle(cfg *config, i int, surfaces []types.Surfac
 		return f.AngleDeg
 	}
 	return o.imageHeightToFieldAngle(cfg, surfaces, f.ImageHeight, wl, gc)
-}
-
-// fieldExtents traces the per-surface max radial ray extent for one grid merit
-// term, centred on the per-field entrance pupil when one is resolved. When a
-// entrance pupil is active (p.dia > 0), the override is forwarded so
-// the beam envelope matches the merit grid.
-//
-// Eight rays on the pupil edge (cardinal + diagonal) are enough for the sizing,
-// and measurably conservative: the merit's polar grid puts its outermost ring
-// inside the launched radius, and its spokes land on the same azimuths, while
-// the extent is symmetric under x -> -x and y -> -y for any system the
-// cardinal/diagonal rays bound. Measured on axisymmetric and tilted systems the
-// 8-ray envelope is >= the dense hex envelope the final sizing uses for 8, 16
-// and 64 azimuths alike, so the sized diameter covers the bundle the merit
-// traces. WarnBeamClipping reports the residual case: a fixed aperture that
-// does clip.
-func (o *Optimizer) fieldExtents(cfg *config, surfaces []types.Surface, gc *glass.Catalog, term *meritTerm, angle float64, p appliedPupil) map[int]float64 {
-	pupilZ := o.gridCentring(cfg, p, angle)
-	return dls.TraceFieldExtents8Rays(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.apertureMargin, o.gridWorkers(), p.dia)
 }
 
 // fieldThroughputWarn is the surviving-grid fraction at which
@@ -538,12 +515,55 @@ type FieldThroughput struct {
 	Points int
 }
 
+// evalWavelengths returns the wavelengths an evaluation must cover: every
+// wavelength the config declares, the reference, and every term's wavelength
+// (custom sets and spectral expansion can evaluate lines outside the table).
+func evalWavelengths(cfg *config) []float64 {
+	ref := effectiveReferenceWavelength(cfg.referenceWavelength)
+	wls := make([]float64, 0, len(cfg.wavelengths)+1)
+	covered := func(v float64) bool {
+		for _, w := range wls {
+			if math.Abs(w-v) <= 1e-4*math.Max(math.Abs(w), math.Abs(v)) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, w := range cfg.wavelengths {
+		v := effectiveReferenceWavelength(w.Value)
+		if covered(v) {
+			continue
+		}
+		wls = append(wls, v)
+	}
+	scan := func(terms []meritTerm) {
+		for _, t := range terms {
+			if t.wavelength > 0 && !covered(t.wavelength) {
+				wls = append(wls, t.wavelength)
+			}
+			for _, s := range t.wavelengths {
+				if s.Value > 0 && !covered(s.Value) {
+					wls = append(wls, s.Value)
+				}
+			}
+		}
+	}
+	scan(cfg.meritTerms)
+	for _, terms := range cfg.meritModes {
+		scan(terms)
+	}
+	if !covered(ref) {
+		wls = append(wls, ref)
+	}
+	return wls
+}
+
 // FieldThroughputs measures, at x, the surviving fraction of every field's
 // full prescribed pupil grid.
 //
 // The measurement is dls.PrescribedSurvival: the hex lattice `zoom` reports at
 // margin 1.0 with no declared vignetting ellipse, on the current surfaces
-// (including the auto_aperture diameters the run uses). That makes the number a
+// (including the declared diameters the run uses). That makes the number a
 // caller compares with `zoom` / `chief` the same number, which is what the
 // escape feasibility check needs; the earlier merit-grid variant applied the
 // field's ellipse and the optimizer's inflated launch, so a point could pass
@@ -559,7 +579,6 @@ func (o *Optimizer) FieldThroughputs(x []float64, rayCount int) []FieldThroughpu
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
 	o.updateGlassRoles(configSurfaces, gc)
-	cache := newEvalGridCache()
 
 	var out []FieldThroughput
 	for ci := range o.configs {
@@ -570,10 +589,8 @@ func (o *Optimizer) FieldThroughputs(x []float64, rayCount int) []FieldThroughpu
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
 
-		// Match the merit grid: the auto-aperture diameters and the pupil
-		// centring the terms themselves use.
-		o.restoreDiameters(cfg, surfaces)
-		o.sizeAutoApertures(cfg, surfaces, gc, cache, p)
+		// Match the merit grid: the declared diameters and the pupil centring
+		// the terms themselves use.
 
 		wl := cfg.referenceWavelength
 		if wl <= 0 {

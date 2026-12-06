@@ -353,6 +353,33 @@ func preparePupilFor(input *types.Input, cfg *types.Config, fields []types.Field
 	return pupil, true
 }
 
+// freezeComputedApertures turns every fit-managed surface into fixed
+// hardware: diameter = computed_diameter, and the fit-only fields are dropped.
+// A fixed surface keeps its computed report (it is a margin, not the clip).
+// capComputedApertures keeps a fixed surface's report no larger than its
+// diameter. A diameter variable can shrink the hardware below a report from an
+// earlier fit; writing both unchanged would make the document fail
+// ValidateApertures on the next read.
+func capComputedApertures(surfaces []types.Surface) {
+	for i := range surfaces {
+		if surfaces[i].Diameter > 0 && surfaces[i].ComputedDiameter > surfaces[i].Diameter {
+			surfaces[i].ComputedDiameter = surfaces[i].Diameter
+		}
+	}
+}
+
+func freezeComputedApertures(surfaces []types.Surface) {
+	for i := range surfaces {
+		s := &surfaces[i]
+		if s.Diameter > 0 || s.ComputedDiameter <= 0 {
+			continue
+		}
+		s.Diameter = s.ComputedDiameter
+		s.ComputedDiameter = 0
+		s.MaxDiameter = 0
+	}
+}
+
 // clearConfigPupils removes the per-config entrance-pupil overrides. A
 // document-wide setting (a CLI flag, or stop materializing one physical stop)
 // must not be silently overridden by a config's own declaration.

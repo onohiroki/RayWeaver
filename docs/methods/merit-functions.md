@@ -49,7 +49,7 @@ A field/wavelength grid of rays is traced and the intensity-weighted spot RMS
 radius about the centroid is computed (see
 [chief-rays-and-spot.md](chief-rays-and-spot.md), §5). The grid density follows
 `optimization.num_rays`, and the pupil is scaled by
-`optimization.aperture_margin` (clamped ≥ 1). Polychromatic spot RMS uses the
+`optimization.grid_margin` (clamped ≥ 1). Polychromatic spot RMS uses the
 per-wavelength grid re-trace. The contribution is `(value − target)²`, so
 `target: 0` (the default) minimises the spot size and a non-zero target drives
 the spot to that value.
@@ -197,7 +197,7 @@ balances astigmatism against high-order residual in a single term), unlike the
 paraboloid kinds which drive the low-order coefficients separately.
 
 The entrance-pupil grid follows `optimization.num_rays` and
-`optimization.aperture_margin`, and — like every grid term — is centred on the
+`optimization.grid_margin`, and — like every grid term — is centred on the
 config's per-iteration **frozen** pupil Z — the stop's paraxial entrance pupil
 for an `aperture_stop`, the declared plane, or the derived entrance pupil for a
 stop-free system — so the DLS base point and its Jacobian perturbations share

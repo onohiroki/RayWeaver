@@ -52,16 +52,17 @@ type Config struct {
 	Tol                     float64
 	Epsilon                 float64
 	NumRays                 int
-	ApertureMargin          float64
-	ApertureMarginMM        float64
-	MuConMax                float64
-	Workers                 int
-	Logger                  dls.Logger
-	CentralDiff             bool
-	BFGS                    bool
-	Hull                    *glass.ConvexHull
-	HullMargin              float64
-	HullWeight              float64
+	// GridMargin inflates the launch grid (>= 1.0); the physical fit clearance
+	// belongs to the fit commands, not the solver.
+	GridMargin  float64
+	MuConMax    float64
+	Workers     int
+	Logger      dls.Logger
+	CentralDiff bool
+	BFGS        bool
+	Hull        *glass.ConvexHull
+	HullMargin  float64
+	HullWeight  float64
 	// Normalization enables automatic per-term scale normalization (nil =
 	// disabled; residuals keep their raw units).
 	Normalization *types.MeritNormalizationConfig
@@ -333,29 +334,27 @@ func (o *Optimizer) wavefrontShearScale(cfg *config, surfaces []types.Surface, g
 }
 
 type Optimizer struct {
-	configs          []config
-	variables        []Variable
-	gc               *glass.Catalog
-	initialDiameters map[string]float64
-	maxIter          int
-	mu               float64
-	tol              float64
-	epsilon          float64
-	numRays          int
-	baseNumRays      int
-	apertureMargin   float64
-	apertureMarginMM float64
-	muConMax         float64
-	workers          int
-	gridRotation     float64
-	logger           dls.Logger
-	centralDiff      bool
-	bfgs             bool
-	adaptiveDamping  *types.AdaptiveDampingConfig
-	hull             *glass.ConvexHull
-	hullMargin       float64
-	hullWeight       float64
-	hullPairs        []glassPair
+	configs         []config
+	variables       []Variable
+	gc              *glass.Catalog
+	maxIter         int
+	mu              float64
+	tol             float64
+	epsilon         float64
+	numRays         int
+	baseNumRays     int
+	gridMargin      float64
+	muConMax        float64
+	workers         int
+	gridRotation    float64
+	logger          dls.Logger
+	centralDiff     bool
+	bfgs            bool
+	adaptiveDamping *types.AdaptiveDampingConfig
+	hull            *glass.ConvexHull
+	hullMargin      float64
+	hullWeight      float64
+	hullPairs       []glassPair
 	// camLink, when set, re-solves the zoom cam airspaces on every evaluation
 	// (see SetCamCoupling): the linkage is geometry, not a variable.
 	camLink *camCoupling
@@ -384,20 +383,6 @@ type Optimizer struct {
 	// skipAttraction/hull are temporary flags for sensitivity computation.
 	skipAttraction bool
 	skipHull       bool
-	// lightApertureSizing reduces the hex-grid ray count for auto-aperture
-	// beam-extent measurement from max(numRays, 256) to numRays. Used by the
-	// PSO explorer where speed matters more than aperture precision.
-	lightApertureSizing bool
-	// jacobianActive signals that sizeAutoApertures should reuse the
-	// diameters cached by the most recent BeginJacobian call instead of
-	// re-tracing beam extents. The Jacobian sweep bracket (BeginJacobian /
-	// EndJacobian) sets this flag; concurrent column goroutines read it
-	// without writing.
-	jacobianActive bool
-	// reuseDiameters holds the per-config, per-surface auto-aperture
-	// diameters computed at the Jacobian base point. Keyed by config ID
-	// and surface ID.
-	reuseDiameters map[string]map[int]float64
 	// roleTargets holds the per-config, per-surface glass-role classification
 	// (paraxial.ElementRole) frozen at the top of each DLS iteration by
 	// updateGlassRoles, so the base-point and Jacobian residuals share one role
@@ -698,11 +683,10 @@ func NewOptimizer(cfg Config) *Optimizer {
 	}
 	opt := newOptimizer(
 		[]config{c}, variables, nil, nil, cfg.GlassCatalog,
-		cfg.MaxIter, cfg.Mu, cfg.Tol, cfg.Epsilon, cfg.ApertureMargin, cfg.NumRays,
+		cfg.MaxIter, cfg.Mu, cfg.Tol, cfg.Epsilon, cfg.GridMargin, cfg.NumRays,
 		cfg.MuConMax, cfg.Workers, cfg.Logger, cfg.Hull, cfg.HullMargin, cfg.HullWeight,
 		cfg.CentralDiff, cfg.BFGS, cfg.AdaptiveDamping, cfg.RegionActive,
 	)
-	opt.SetApertureMarginMM(cfg.ApertureMarginMM)
 	opt.SetDegenerate(cfg.SpotDegenerate, cfg.OPDDegenerate, cfg.WavefrontDegenerate)
 	opt.SetPowerSolve(cfg.PowerSolveSurfaces)
 	if cfg.GlassAttraction != nil {
@@ -715,7 +699,7 @@ func NewOptimizer(cfg Config) *Optimizer {
 // with shared variables (one x driving many bindings), local variables
 // (one x driving a single surface of one config), and variable links
 // (dependent variables computed from other variables).
-func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable, localVars []types.LocalVariableDef, variableLinks []types.VariableLink, gc *glass.Catalog, maxIter int, mu, tol, epsilon, apertureMargin float64, numRays int, muConMax float64, workers int, logger dls.Logger, hull *glass.ConvexHull, hullMargin, hullWeight float64, centralDiff, bfgs bool, adaptiveDamping *types.AdaptiveDampingConfig, raCfg *types.RegionActiveConfig) *Optimizer {
+func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable, localVars []types.LocalVariableDef, variableLinks []types.VariableLink, gc *glass.Catalog, maxIter int, mu, tol, epsilon, gridMargin float64, numRays int, muConMax float64, workers int, logger dls.Logger, hull *glass.ConvexHull, hullMargin, hullWeight float64, centralDiff, bfgs bool, adaptiveDamping *types.AdaptiveDampingConfig, raCfg *types.RegionActiveConfig) *Optimizer {
 	internal := make([]config, len(configs))
 	for i, ci := range configs {
 		resolver := spectral.NewResolver(ci.Wavelengths, ci.Spectrum, ci.ReferenceWavelength)
@@ -887,7 +871,7 @@ func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable,
 
 	return newOptimizer(
 		internal, variables, linkedVars, varNameIndex, gc,
-		maxIter, mu, tol, epsilon, apertureMargin, numRays, muConMax,
+		maxIter, mu, tol, epsilon, gridMargin, numRays, muConMax,
 		workers, logger, hull, hullMargin, hullWeight,
 		centralDiff, bfgs, adaptiveDamping, raCfg,
 	)
@@ -1051,7 +1035,7 @@ func airyRadiusMM(surfaces []types.Surface, stopSurface int, pupilModel *types.R
 	return 0.61 * wavelength / na
 }
 
-func newOptimizer(configs []config, variables []Variable, linkedVars []LinkedVariable, varNameIndex map[string]int, gc *glass.Catalog, maxIter int, mu, tol, epsilon, apertureMargin float64, numRays int, muConMax float64, workers int, logger dls.Logger, hull *glass.ConvexHull, hullMargin, hullWeight float64, centralDiff, bfgs bool, adaptiveDamping *types.AdaptiveDampingConfig, raCfg *types.RegionActiveConfig) *Optimizer {
+func newOptimizer(configs []config, variables []Variable, linkedVars []LinkedVariable, varNameIndex map[string]int, gc *glass.Catalog, maxIter int, mu, tol, epsilon, gridMargin float64, numRays int, muConMax float64, workers int, logger dls.Logger, hull *glass.ConvexHull, hullMargin, hullWeight float64, centralDiff, bfgs bool, adaptiveDamping *types.AdaptiveDampingConfig, raCfg *types.RegionActiveConfig) *Optimizer {
 	if maxIter <= 0 {
 		maxIter = 100
 	}
@@ -1067,10 +1051,10 @@ func newOptimizer(configs []config, variables []Variable, linkedVars []LinkedVar
 	if numRays <= 0 {
 		numRays = 64
 	}
-	// aperture_margin < 1.0 makes the pupil grid smaller than the aperture,
+	// grid_margin < 1.0 makes the pupil grid smaller than the aperture,
 	// which clips rays at surface edges and stalls DLS convergence.
-	if apertureMargin < 1.0 {
-		apertureMargin = 1.0
+	if gridMargin < 1.0 {
+		gridMargin = 1.0
 	}
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
@@ -1162,31 +1146,19 @@ func newOptimizer(configs []config, variables []Variable, linkedVars []LinkedVar
 		}
 	}
 
-	initialDiameters := make(map[string]float64)
-	for ci := range configs {
-		cfg := &configs[ci]
-		for _, s := range cfg.surfaces {
-			if s.AutoAperture {
-				initialDiameters[cfgSurfKey(cfg.id, s.ID)] = s.Diameter
-			}
-		}
-	}
-
 	hullPairs := buildHullPairs(variablesCopy)
 
 	opt := &Optimizer{
 		configs:             configs,
 		variables:           variablesCopy,
 		gc:                  gc,
-		initialDiameters:    initialDiameters,
 		maxIter:             maxIter,
 		mu:                  mu,
 		tol:                 tol,
 		epsilon:             epsilon,
 		numRays:             numRays,
 		baseNumRays:         numRays,
-		apertureMargin:      apertureMargin,
-		apertureMarginMM:    0.2,
+		gridMargin:          gridMargin,
 		muConMax:            muConMax,
 		workers:             workers,
 		logger:              logger,
@@ -1248,7 +1220,7 @@ func (o *Optimizer) Options() dls.Options {
 		Tol:             o.tol,
 		Epsilon:         o.epsilon,
 		NumRays:         o.numRays,
-		ApertureMargin:  o.apertureMargin,
+		ApertureMargin:  o.gridMargin,
 		MuConMax:        o.muConMax,
 		Workers:         o.workers,
 		Logger:          o.logger,
@@ -1408,6 +1380,31 @@ func (o *Optimizer) Optimize() Result {
 func (o *Optimizer) FinalConfigs(x []float64) (map[string][]types.Surface, []types.Glass) {
 	configSurfaces, _, _ := o.applyVariables(x)
 	newGlasses := o.materializeGlasses(configSurfaces, x)
+	// applyVariables clears a fit surface's computed aperture for the solver.
+	// The output document is not an evaluation: restore the declared report so
+	// the saved lens keeps the last fit result.
+	for ci := range o.configs {
+		cfg := &o.configs[ci]
+		out := configSurfaces[cfg.id]
+		for i := range out {
+			if out[i].Diameter > 0 {
+				// A fixed surface's report never exceeds its diameter; a
+				// diameter variable can shrink the hardware below a report
+				// from an earlier fit, so cap it instead of writing an
+				// inconsistent document.
+				if out[i].ComputedDiameter > out[i].Diameter {
+					out[i].ComputedDiameter = out[i].Diameter
+				}
+				continue
+			}
+			for j := range cfg.surfaces {
+				if cfg.surfaces[j].ID == out[i].ID {
+					out[i].ComputedDiameter = cfg.surfaces[j].ComputedDiameter
+					break
+				}
+			}
+		}
+	}
 	return configSurfaces, newGlasses
 }
 

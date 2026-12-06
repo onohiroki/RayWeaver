@@ -102,7 +102,7 @@ configs:
 |---|---|
 | `curvature` | surface curvature (1/mm) |
 | `thickness` | axial thickness (mm) |
-| `diameter` | surface diameter (mm) |
+| `diameter` | fixed surface diameter (mm). A diameter variable writes hardware, so the surface is fixed for that evaluation and a later fit pass reports it rather than resizing it. A `diameter` variable on an `aperture_stop` surface is dead (the stop's clear diameter is re-solved from `chief.aperture`) |
 | `nd` / `vd` | glass refractive index / Abbe number (model glasses) |
 | `conic` | conic constant (on `asphere_polynomial` surfaces) |
 | `a4` / `a6` / `a8` / `a10` / `a12` | even asphere polynomial coefficients (also addressable as `coefficient_0`…`coefficient_4`) |
@@ -380,7 +380,7 @@ run one Huygens PSF per field and wavelength set; use them in a final
 `optimization.diffraction_mtf.num_rays`/`grid_size`, never as a global
 `escape`/`pso` merit. Their `target` is the desired Strehl/MTF (Strehl defaults
 to 1; MTF needs a non-zero target). The PSF uses the optimizer's frozen pupil
-centre and `ApertureRadiusForGrid` radius (including the aperture margin), the
+centre and `ApertureRadiusForGrid` radius (including the grid margin), the
 vignetting ray-count compensation and `optimization.diffraction_mtf.max_grid`
 are forwarded. The gate's physical-pupil PSF can differ by that margin
 oversampling, but the merit and grid terms see the same bundle.
@@ -398,7 +398,7 @@ statistics.rms`/`pv` and `psf_results[].rms_opd`/`pv_opd`. This is the
 quantity the Strehl is computed from, so a `wavefront_sphere_rms` term (with
 `target: 0`) drives the psf-reported Strehl directly, whereas the paraboloid
 kinds drive the low-order coefficients separately. The pupil grid
-follows `optimization.num_rays` and `optimization.aperture_margin`, and — like
+follows `optimization.num_rays` and `optimization.grid_margin`, and — like
 every grid term — is centred on the config's per-iteration frozen pupil, so the
 DLS Jacobian stays consistent. A degenerate fit returns the bounded
 `optimization.degenerate` penalty (see below).
@@ -505,7 +505,7 @@ escape phase and a full local mode during the clean phase). `ray_validity`
 (0…1) is the minimum relaxed beam clearance over every config and field,
 measured against the clearance the design asks for — each surface's
 `beam_clearance` `target` when the config declares one, otherwise 0.5 mm — and
-clamped. It is 0 while a clear aperture clips the beam (or a surface is
+clamped. It is 0 while a fixed clear aperture or a `max_diameter` cap clips the beam (or a surface is
 unreached) and 1 when every measured aperture meets its target (the stop and
 the image surface are excluded). Two refinements keep it honest: the value is
 also the minimum of the field's **physical** surviving-grid fraction (an
@@ -768,7 +768,7 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   and is clipped, which used to collapse every off-axis image-height field onto
   ~0° so the optimizer silently worked them on-axis. The solved angle is then
   **frozen for the whole run** and feeds the merit grid, the `image_height`
-  constraint and the auto-aperture sizing alike. Resolving per evaluation made
+  constraint and the beam-envelope measurement alike. Resolving per evaluation made
   the field a function of the variables: the same field could be the declared
   4.868 mm at one evaluation and a 1.533 mm near-axis field at the next, and a
   spot-only merit is lowered by exactly that substitution — a run could then
@@ -833,80 +833,56 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   ellipse is an input mask on the optical merit (spot / wavefront / OPD are
   traced on the vignetted pupil), not a second definition of vig. The old
   behaviour measured `field_alive` on the ellipsed grid and with
-  `optimization.aperture_margin` applied, so a field that declared 0.8 read 1.0
+  `optimization.grid_margin` applied, so a field that declared 0.8 read 1.0
   there and 0.8 in `zoom`, and a launch margin of 1.2 made the constraint read
   lower than the delivered design.
-- **A clipping clear aperture is reported.** The same incentive has a second
-  cause: a **fixed** (`auto_aperture: false`) diameter nothing sizes to the beam
-  clips the merit grid, and the optimizer would otherwise exploit that
-  silently. At the end of a solve `optimize` measures, per config field and per
-  sizing wavelength, the prescribed beam envelope on a dense grid with the
-  auto-aperture check disabled — the measurement the `beam_clearance` constraint
-  and `chief --clear-aperture` use, at `optimization.aperture_margin` 1.0 so the
-  grid's deliberate overfill is not reported — and warns (stderr) for every
-  **fixed** surface left in deficit, worst first, up to eight entries with a
-  `(+N more)` tail. The stop is exempt (it defines the beam), and so is the
-  reference/image surface (a wide field is supposed to spread there) and the
-  implicit stop-free aperture (the tightest fixed surface is the prepared stop
-  candidate). Size-driven `auto_aperture` surfaces are skipped — their diameter is the
-  sizing's own output, and a 128-ray sampling difference is not a prescription
-  to raise it; a surface whose `max_diameter` cap binds **is** reported, because
-  the cap is a deliberate limiter. A config that already constrains
-  `beam_clearance` / `beam_diameter` or carries a `beam_clearance` merit term is
-  left alone (the constraint/term reporting names the violation there). Warning
-  only; the merit and the diameters are untouched.
-- **Aperture targets that do nothing are reported.** An `auto_aperture` surface's
-  diameter is re-sized from the beam every evaluation and replaced by the chief
-  envelope in the output, so a `diameter` variable (or `diameter` target) on it
-  is a dead variable (zero Jacobian column), and a `beam_clearance` /
-  `beam_diameter` term or constraint on it is tautological (the diameter *is*
-  the beam plus the margin). `optimize` / `escape` / `pso` warn once per
-  (config, surface) when the input contains such a target.
-- **Too little glass at the rim is reported.** The sizing grows an
-  `auto_aperture` diameter to the beam with no edge-thickness guard of its own,
-  so a strongly curved element can end up with less edge than its
-  `min_glass_path` (or a negative edge) unless the document declares an
-  `edge_thickness` constraint. At the end of a solve `optimize` measures every
-  surface that carries `min_glass_path` with the constraint's own formula
-  (centre thickness + back sagitta − front sagitta) at the settled diameter and
-  warns when it is below the minimum.
-- **A zoom shares one clear aperture per element.** `FinalApertures` sizes each
-  position, then takes the **maximum** diameter per surface ID across the
-  configs and writes it to every position. One physical element has one clear
-  aperture; sizing the positions independently wrote a document in which the
-  same element had three different diameters and only the position it was sized
-  for was fully delivered. `optimization.aperture_margin_mm` still adds the
-  physical clearance on top of each position's beam.
-- `optimization.aperture_margin` is clamped to ≥ 1.0; smaller values make the
-  pupil grid smaller than the aperture and stall DLS. It inflates the **launch**
-  (and therefore the per-evaluation auto-aperture sizing, which is deliberately
-  conservative); it does **not** enter the vig denominator — `vignetting_factor`,
-  `ray_validity`, `field_alive` / `pupil_fill` and the throughput check all
-  measure at margin 1.0, the physical pupil.
-- `optimization.aperture_margin_mm` is the physical clearance (mm) added to
-  every sized `auto_aperture` diameter (default `0.4`). The auto-aperture sizing
-  envelopes **every wavelength any merit term evaluates** (`apertureSizingWavelengths`:
-  the config table, custom terms and aggregate/spectral sets), not one
-  representative: transverse colour moves the footprint between wavelengths, and
-  a diameter sized from the narrow one came out below the widest — on a 50 mm
-  f/4 six-element that was 0.12 mm at 23°, enough for the image plane to clip
-  the off-axis bundle and eat into the prescribed per-field vignetting. The
-  clearance covers what remains of that difference, which is why the default is
-  0.4 rather than 0.2. The **final** sizing carries each field's `vignetting`
-  ellipse (`fieldDefsFromItems`) and keeps the fixed apertures, stop and glass
-  path closed; it measures the **surface-local** radial height (the quantity the
-  tracer clips on) and accumulates the reached prefix of a ray that fails
-  further on. That is `chief.BeamEnvelope`, so `vignette`, `chief
-  --clear-aperture` and `optimize` settle the same diameters (an earlier local
-  copy in `vignette` took a global `max(|X|,|Y|)` and dropped a ray at its first
-  failure: on the zoom study it kept a wide field's surfaces at 9.7/21.0 mm
-  where 20.3/45.0 mm were needed, and reported 0.176 prescribed survival where
-  0.297 was reachable). The **per-evaluation** sizing keeps the cheaper 8-ray
-  `dls.TraceFieldExtents8Rays`, which skips the apertures and the glass path so
-  it is a conservative, unclipped envelope: an undersized auto aperture would
-  clip the merit grid and kill a field. A surface may cap the sizing with
-  `max_diameter: D`; the beam beyond the cap is vignetted by design and the
-  value is written back.
+- **A clipping clear aperture is reported.** A declared `diameter` nothing
+  sizes to the beam clips the merit grid, and the optimizer would otherwise
+  exploit that silently. At the end of a solve `optimize` measures, per config
+  field and per sizing wavelength, the prescribed beam envelope on a dense grid
+  with the computed-aperture check disabled — the measurement the
+  `beam_clearance` constraint and `chief --clear-aperture` use, at
+  `optimization.grid_margin` 1.0 so the grid's deliberate overfill is not
+  reported — and warns (stderr) for every surface left in deficit, worst first,
+  up to eight entries with a `(+N more)` tail. The stop is exempt (it defines
+  the beam), and so is the reference/image surface (a wide field is supposed to
+  spread there) and the implicit stop-free aperture (the tightest fixed surface
+  is the prepared stop candidate). A fit-managed surface without a cap is
+  skipped: its fitted report is not a clip, and the solver waits for the
+  explicit fit pass. A surface whose `max_diameter` cap binds **is** reported,
+  because the cap is a deliberate limiter. A config that already constrains
+  `beam_clearance` / `beam_diameter` or carries a `beam_clearance` merit term
+  is left alone (the constraint/term reporting names the violation there).
+  Warning only; the merit and the diameters are untouched.
+- **A dead diameter target on the stop is reported.** With
+  `chief.pupil.mode: aperture_stop`, the stop's clear diameter is re-solved from
+  `chief.aperture` every evaluation, so a `diameter` variable (or shared/local
+  binding) on that surface has a zero Jacobian column. `optimize` / `escape` /
+  `pso` warn once per such target. A `beam_clearance` /
+  `beam_diameter` term on a fit surface is **not** tautological now: the
+  computed report is ignored by the solver, so the measurement sees fixed
+  hardware or a `max_diameter` cap and can guard clipping.
+- **The solver never sizes a fit aperture.** `optimize`, `escape` and
+  `pso` leave `computed_diameter` as the document states it; a declared
+  `diameter` variable is user-requested hardware and is written like any other
+  variable. The one aperture the solver does solve is an `aperture_stop`'s iris
+  diameter from `chief.aperture` (the pupil model, not a fit report). The saved minimum is otherwise the declared prescription. Report
+  commands (`trace`, `psf`, `wavefront`) clip at the document's
+  `computed_diameter`, while the optimizer's terms run on the solver
+  prescription (a fit report is ignored; only `max_diameter` binds), so the two
+  can differ by the last fitted report. Run `vignette` (or
+  `chief --clear-aperture`) afterwards to fit the surfaces without a diameter,
+  and `--freeze` when the result becomes hardware.
+- `optimization.grid_margin` is clamped to ≥ 1.0; smaller values make the
+  pupil grid smaller than the aperture and stall DLS. It inflates the
+  **launch** only; it does **not** enter the vig denominator —
+  `vignetting_factor`, `ray_validity`, `field_alive` / `pupil_fill` and the
+  throughput check all measure at margin 1.0, the physical pupil.
+- `max_diameter: D` is the mechanical cap on a fit-managed surface; it clips
+  the solver and the fit, and a binding cap is reported. Alongside a declared
+  `diameter` it is ignored and removed from the output. The fit clearance
+  itself (`--clearance-mm`, default 0.2 mm) belongs to the fit pass, not to
+  `optimize`.
 - `optimization.cam_solve: true` keeps the zoom linkage inside the solve: every
   merit evaluation re-solves the document's `cam:` airspaces to their per-position
   EFL targets before it measures anything, so a DLS step cannot trade an

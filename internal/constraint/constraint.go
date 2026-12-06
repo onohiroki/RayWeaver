@@ -305,7 +305,7 @@ func evaluateVignettingFactor(surfaces []types.Surface, stopSurface int, pupilZ 
 	//
 	// The grid and the radius are dls.PrescribedSurvival's: the hex lattice
 	// chief / zoom report, at margin 1.0. A polar grid under-samples the pupil
-	// rim, and an optimizer aperture_margin > 1.0 inflated the denominator so
+	// rim, and an optimizer grid_margin > 1.0 inflated the denominator so
 	// the constraint read lower than the delivered design (the wide field of
 	// the zoom study read 0.34 on a polar/full-pupil grid where the prescribed
 	// hex survival was 0.18).
@@ -341,7 +341,7 @@ func nextSurfaceID(surfaces []types.Surface, frontID int) int {
 // frontID and backID, measured at the larger of the element's physical rim
 // min(front, back diameter)/2 and the prescribed entrance-pupil radius.
 //
-// The rim alone was not enough: every auto_aperture diameter is an optimisation
+// The rim alone was not enough: a fixed diameter may be an optimisation
 // variable, so the solver could shrink it and make the sagitta height - and with
 // it the required thickness - disappear, while the beam still lands further out
 // than the rim the band was being measured at. Flooring the height by the pupil
@@ -364,7 +364,7 @@ func evaluateEdgeThickness(surfaces []types.Surface, frontID, backID int, gc *gl
 	}
 
 	center := front.Thickness
-	h := math.Min(front.Diameter, back.Diameter) / 2.0
+	h := math.Min(front.ReportDiameter(), back.ReportDiameter()) / 2.0
 	if r := prescribedPupilRadius(surfaces, gc, stopSurface, epd); r > h {
 		h = r
 	}

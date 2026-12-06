@@ -340,7 +340,7 @@ func determineChiefRays(
 // seedPupilZs returns the initial per-field entrance pupil Z: for an explicit
 // stop the paraxial entrance pupil (the stop's image, where the object-space
 // chief ray crosses the axis — not the stop's own plane), else the
-// fixed-minimum-aperture surface Z (the tightest auto_aperture: false surface —
+// fixed-minimum-aperture surface Z (the tightest fixed-aperture surface —
 // where the beam is physically limited), else the first surface Z.
 func seedPupilZs(system types.System, fields []types.FieldDef, wavelength float64, gc *glass.Catalog) []float64 {
 	seed := 0.0
@@ -771,8 +771,8 @@ func derivedPupilZ(pupilZs []float64, probeZ float64, probeOK bool) float64 {
 }
 
 // IdentifyStopSurface returns the surface ID of the fixed aperture limiter,
-// when one exists. The smallest fixed (auto_aperture: false) surface with a
-// positive diameter is the physical stop candidate; on a tie the first such
+// when one exists. The smallest surface with a declared diameter that is not
+// a fit report is the physical stop candidate; on a tie the first such
 // surface is chosen, because the first aperture the beam reaches is the one
 // that limits it. Preparation prefers this surface over synthesizing a virtual
 // pupil (docs/aperture-redesign.md).
@@ -780,7 +780,7 @@ func IdentifyStopSurface(surfaces []types.Surface) (int, bool) {
 	id := 0
 	minR := math.MaxFloat64
 	for _, s := range surfaces {
-		if s.AutoAperture || s.Diameter <= 0 {
+		if s.Diameter <= 0 {
 			continue
 		}
 		r := s.Diameter / 2
@@ -1028,7 +1028,7 @@ const gridSurviveFraction = 0.25
 // centroidGrid traces the field's pupil grid, keeping the chief-ray centroid
 // target, the spot statistics and the beam-envelope measurement mutually
 // consistent. The FULL-aperture grid is always emitted (grid): BeamEnvelope
-// re-traces its launch origins to size auto_aperture surfaces, so the emitted
+// re-traces its launch origins to fit the clear diameters, so the emitted
 // grid must span the whole pupil even when most rays are vignetted. The spot
 // statistics (statsGrid) and the chief-ray centroid target (cx, cy) come from
 // that same full grid whenever it survives well enough (>= gridSurviveFraction)

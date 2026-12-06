@@ -142,13 +142,13 @@ func TestWavefrontShiftShearScaleIsTheFocalLength(t *testing.T) {
 	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
 	const wl = 0.00058756
 
-	// A stop-free system with only auto apertures, so the paraxial
+	// A stop-free system with only fit-managed apertures, so the paraxial
 	// entrance-pupil radius has to fall back to the first-surface estimate: the
 	// situation that broke the NA.
 	surfaces := []types.Surface{
-		{ID: 1, Type: types.Sphere, Curvature: 1.0 / 70.0, Thickness: 8.0, Material: types.Material{Key: "N-BK7"}, Diameter: 14.0, AutoAperture: true},
-		{ID: 2, Type: types.Sphere, Curvature: -1.0 / 200.0, Thickness: 5.0, Material: types.Material{}, Diameter: 14.0, AutoAperture: true},
-		{ID: 3, Type: types.Sphere, Curvature: -1.0 / 90.0, Thickness: 60.0, Material: types.Material{}, Diameter: 14.0, AutoAperture: true},
+		{ID: 1, Type: types.Sphere, Curvature: 1.0 / 70.0, Thickness: 8.0, Material: types.Material{Key: "N-BK7"}, ComputedDiameter: 14.0},
+		{ID: 2, Type: types.Sphere, Curvature: -1.0 / 200.0, Thickness: 5.0, Material: types.Material{}, ComputedDiameter: 14.0},
+		{ID: 3, Type: types.Sphere, Curvature: -1.0 / 90.0, Thickness: 60.0, Material: types.Material{}, ComputedDiameter: 14.0},
 	}
 	surface.Precompute(surfaces)
 

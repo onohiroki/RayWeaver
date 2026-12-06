@@ -10,14 +10,13 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// backFocusApertureTriplet is the power-solve triplet with one auto_aperture
-// surface set to diameter (the ID-5 surface, the one the back-focus solve of
-// this fixture is aperture-sensitive to).
+// backFocusApertureTriplet is the power-solve triplet with the ID-5 stop
+// diameter set (the surface the back-focus solve of this fixture is
+// aperture-sensitive to).
 func backFocusApertureTriplet(diameter float64) []types.Surface {
 	s := powerSolveTripletSurfaces()
 	for i := range s {
 		if s[i].ID == 5 {
-			s[i].AutoAperture = true
 			s[i].Diameter = diameter
 		}
 	}
@@ -38,7 +37,7 @@ func backFocusTargetThickness(surfaces []types.Surface, id int) float64 {
 // recorded escape minima with a stale image plane: the exported solve dropped
 // the document's virtual entrance pupil, so it focused a different bundle than
 // the merit grid, `psf` and `wavefront` sample — and when that bundle was
-// clipped by a tight auto-aperture the wavefront fit failed ("singular normal
+// clipped by a tight computed aperture the wavefront fit failed ("singular normal
 // matrix"), which the caller swallowed as a 0 mm shift. The solve must forward
 // the pupil model (its result must match the wavefront analysis run with that
 // model) and must report a failure instead of silently keeping the plane it
@@ -160,7 +159,7 @@ func TestBackFocusSolveFollowsThePupilVariable(t *testing.T) {
 	}
 
 	// Reference planes over the pre-solve surfaces: applyVariables performs
-	// exactly one solve and touches nothing else here (no auto_aperture, no
+	// exactly one solve and touches nothing else here (no aperture sizing, no
 	// power solve), so these are the values the solver must reproduce.
 	solveAt := func(z float64) float64 {
 		work := append([]types.Surface(nil), base...)

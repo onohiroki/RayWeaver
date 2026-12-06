@@ -2,9 +2,9 @@ exit: 0
 stderr:
 stdout:
 Optimization (dls):
-Property            Value
-Method                dls
-Aperture Margin  1.000000
+Property        Value
+Method            dls
+Grid Margin  1.000000
 
 Variables:
 Name          Config  Surface  Param            Min       Max  Step  Active

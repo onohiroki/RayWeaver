@@ -23,19 +23,13 @@ import (
 // schedule, config id "config1"), forces the terminal (local) merit mode, and
 // compares the optimizer's own wavefront_sphere_rms term value with the
 // standalone wavefront.AnalyzeField reference-sphere RMS on the same
-// (variable-applied, back-focus-solved) surfaces but with different aperture
-// sources:
-//
-//	(a) the input file's stored auto-aperture diameters, and
-//	(b) the tool-sized apertures (FinalApertures, 512-ray BeamEnvelope).
-//
-// The merit itself sizes the auto apertures with an 8-ray extent
-// (sizeAutoApertures) before every evaluation, so (b) is the comparable
-// column. This harness established that the earlier apparent 2-4x
-// "merit under-measures off-axis" gap was an artefact of comparing against the
-// raw input's stored diameters: the merit matches the tool-sized apertures to
-// within the 8-ray vs 512-ray sizing delta (<=8% here). A saved minimum
-// carries the sized diameters, so the deliverable and the merit agree.
+// (variable-applied, back-focus-solved) surfaces. The solver ignores a fit
+// surface's computed aperture, so the standalone analysis runs with the same
+// declared hardware: a saved minimum's report aperture is not a clip there.
+// The harness established that the earlier apparent 2-4x "merit
+// under-measures off-axis" gap was an artefact of comparing against a
+// differently clipped bundle; on the same prescription the merit matches the
+// standalone analysis.
 //
 // The merit contribution is inverted back to a raw RMS with
 // rms = sqrt(contribution / weight) * wavelength, valid because the term has
@@ -116,23 +110,13 @@ func TestMeritWavefrontMeasurementConsistency(t *testing.T) {
 		savedBackFocusType(input.Optimization), stopSurface, refWl0,
 		input.Configs[0].Fields, input.Configs[0].Wavelengths, gc, chiefRayDefinition(input), nil)
 
-	// Tool-sized apertures (FinalApertures) for the comparable column.
-	sizedSurfaces := append([]types.Surface(nil), meritSurfaces...)
-	if aps := opt.FinalApertures(x)["config1"]; len(aps) > 0 {
-		for i := range sizedSurfaces {
-			if d, ok := aps[sizedSurfaces[i].ID]; ok {
-				sizedSurfaces[i].Diameter = d
-			}
-		}
-	}
-
 	refSurf := psf.DefaultReferenceSurface(surfaces)
 	refWl := effectiveReferenceWavelength(input.Chief)
 	numRays := input.Optimization.NumRays
 	if numRays <= 0 {
 		numRays = 64
 	}
-	margin := input.Optimization.ApertureMargin
+	margin := input.Optimization.GridMargin
 	if margin <= 0 {
 		margin = 1.0
 	}
@@ -153,8 +137,6 @@ func TestMeritWavefrontMeasurementConsistency(t *testing.T) {
 		}
 		storedEntry, _ := wavefront.AnalyzeField(
 			types.System{Surfaces: meritSurfaces}, gc, fd, refSurf, numRays, refWl, margin, fz, pm, chiefRayDefinition(input), wavefront.FieldOptions{})
-		sizedEntry, _ := wavefront.AnalyzeField(
-			types.System{Surfaces: sizedSurfaces}, gc, fd, refSurf, numRays, refWl, margin, fz, pm, chiefRayDefinition(input), wavefront.FieldOptions{})
 
 		key := math.Round(angle*10) / 10
 		mrms, has := meritRMS[key]
@@ -162,9 +144,8 @@ func TestMeritWavefrontMeasurementConsistency(t *testing.T) {
 			t.Logf("field %6.2f°: no wavefront_sphere_rms merit term (skipped)", angle)
 			continue
 		}
-		t.Logf("field %6.2f°: merit=%.6g mm | stored-aperture standalone=%.6g (x%.2f) | final-aperture standalone=%.6g (x%.2f)",
-			angle, mrms, storedEntry.Statistics.RMS, safeRatio(storedEntry.Statistics.RMS, mrms),
-			sizedEntry.Statistics.RMS, safeRatio(sizedEntry.Statistics.RMS, mrms))
+		t.Logf("field %6.2f°: merit=%.6g mm | standalone=%.6g (x%.2f)",
+			angle, mrms, storedEntry.Statistics.RMS, safeRatio(storedEntry.Statistics.RMS, mrms))
 		if mrms <= 0 {
 			t.Errorf("field %.2f°: merit wavefront_sphere_rms term present but zero", angle)
 		}

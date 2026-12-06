@@ -1,21 +1,23 @@
-# `rayweave vignette` — vignetting and aperture-diameter settlement
+# `rayweave vignette` — vignetting and clear-diameter fit
 
 The `vignette` subcommand iteratively settles per-field vignetting and the
-clear diameters of `auto_aperture: true` surfaces using the **prescribed pupil**
-(the stop's paraxial image, a declared entrance-pupil plane, or the derived
-pupil). A stop-free document is prepared as a derived entrance pupil before the
-pass: the estimator locates the aperture plane and images it through the front
-group, so sizing is no longer self-referential. Fixed (`auto_aperture: false`) surfaces act as hard
-limiters and are never re-sized.
+**clear diameter of every surface without a fixed `diameter`** using the
+**prescribed pupil** (the stop's paraxial image, a declared entrance-pupil
+plane, or the derived pupil). A stop-free document is prepared as a derived
+entrance pupil before the pass: the estimator locates the aperture plane and
+images it through the front group, so the fit is not self-referential. A
+surface that declares a `diameter` is fixed hardware: it limits the beam and is
+never resized (the fit writes a bounded `computed_diameter` report for it).
 
 ```
-rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--margin-mm 0.2]
-                  [--wl 0.00058756] [--config ID] [--glass-dir DIR] < system.yaml
+rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--clearance-mm 0.2]
+                  [--freeze] [--wl 0.00058756] [--config ID]
+                  [--glass-dir DIR] < system.yaml
 ```
 
 It reads standard system YAML, writes pipeline-compatible YAML with updated
-`configs[].surfaces[].diameter`, `chief_rays[]`, `rays[]` (marginal rays) and a
-`vignetting_result:` report:
+`configs[].surfaces[].computed_diameter`, `chief_rays[]`, `rays[]` (marginal
+rays) and a `vignetting_result:` report:
 
 ```
 rayweave vignette < lens.yaml | rayweave trace | rayweave plot -o out.png
@@ -27,12 +29,13 @@ rayweave vignette < lens.yaml | rayweave trace | rayweave plot -o out.png
 |---|---|
 | `--iterations N` | number of diameter/pupil passes (default 3) |
 | `--min-glass-path M` | minimum glass path (edge thickness) below which a ray fails, applied to every glass element (mm, default 0.5) |
-| `--margin-mm M` | clearance added to each side of the beam footprint when sizing `auto_aperture` surfaces (mm, default 0.2) |
+| `--clearance-mm M` | clearance added to each side of the fitted clear diameter (mm, default 0.2) |
+| `--freeze` | turn fit-managed surfaces into fixed ones: `computed_diameter` becomes `diameter`, and `computed_diameter` / `max_diameter` are removed |
 | `--wl λ` | reference wavelength for grid ray tracing (default 587.56 nm) |
 | `--config ID` | select config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
 
-Diameter sizing envelopes **every declared config wavelength** and, when the
+Diameter fitting envelopes **every declared config wavelength** and, when the
 document carries a `spectrum`, its 10 nm samples. The per-field vignetting
 report stays at the `--wl` reference wavelength, so the settled diameters cover
 the F/C/g (or continuous) beams while the table remains the design reference.
@@ -47,7 +50,7 @@ effective flag-won values are written back into the output section):
 vignette:
   iterations: 3           # number of diameter/pupil passes
   min_glass_path: 0.5     # minimum glass path (edge thickness) per element (mm)
-  margin_mm: 0.2          # beam-footprint clearance per side (mm)
+  clearance_mm: 0.2       # clearance per side of the fitted clear diameter (mm)
   wavelength: 0.00058756  # reference wavelength (mm)
 ```
 
@@ -72,20 +75,21 @@ chief:
 configs:
   - surfaces:
       - {id: 1, type: sphere, curvature: 0.02, thickness: 6.0,
-         material: {key: N-BK7}, diameter: 30, auto_aperture: true}
+         material: {key: N-BK7}}                    # fit-managed: no diameter
       - {id: 7, type: sphere, curvature: 0.0, thickness: 2.0,
-         material: AIR, diameter: 15.8, auto_aperture: false}   # fixed limiter
+         material: AIR, diameter: 15.8}              # fixed limiter
       # ...
 ```
 
-- `auto_aperture: true` surfaces are re-sized to the beam envelope each pass.
-- `auto_aperture: true` surfaces may carry `max_diameter: D`: the sizing stops
-  at `D` and the beam beyond it is vignetted (the deliberate mechanical-envelope
-  case). A capped surface is reported like any other diameter change.
-- `auto_aperture: false` surfaces are fixed limiters; rays exceeding their
-  clear aperture are vignetted. The `aperture_stop` surface is never an
-  `auto_aperture` surface and is also excluded from re-sizing (a physical stop
-  aperture is a design input).
+- A surface **without** `diameter` is fit-managed: each pass writes its
+  `computed_diameter` from the beam envelope.
+- A fit-managed surface may carry `max_diameter: D`: the fit stops at `D` and
+  the beam beyond it is vignetted (the deliberate mechanical-envelope case). A
+  capped surface is reported like any other fitted diameter.
+- A surface with `diameter: D` is fixed hardware; rays exceeding it are
+  vignetted. Its `computed_diameter` is a report capped at `D` (the beam it
+  actually passes). The `aperture_stop` surface is never fitted (a physical
+  stop aperture is a design input).
 - `min_glass_path` is applied to every glass element's entry surface that does
   not already carry a value (a non-AIR surface whose preceding medium is AIR;
   mirrors are handled by the fold walk). Rays whose edge thickness in any glass
@@ -93,19 +97,19 @@ configs:
 
 ## Behaviour
 
-Each pass re-traces every field's pupil grid against the **current** diameters
+Each pass re-traces every field's pupil grid against the **current** apertures
 and takes two measurements:
 
-1. **Envelope (for sizing)** — the full beam of every field, measured with the
-   auto-aperture check disabled so the surfaces being sized never clip their own
-   measurement (fixed apertures, the stop and the glass path stay closed: a ray
-   blocked there is not part of the delivered beam further on). The envelope is
-   `chief.BeamEnvelope`, the same **surface-local** measurement (the quantity
-   the tracer clips on) that `chief --clear-aperture` and the optimizer's final
-   sizing use, and a ray that fails later still contributes the surfaces it did
-   reach. Each `auto_aperture: true` surface is re-sized to `2 × max extent +
-   2 × margin-mm` over the union of all fields' envelopes, capped by its
-   `max_diameter` when one is set.
+1. **Envelope (for fitting)** — the full beam of every field, measured with the
+   computed aperture and cap opened on fit surfaces so the surfaces being fitted
+   never clip their own measurement (fixed apertures, the stop and the glass
+   path stay closed: a ray blocked there is not part of the delivered beam
+   further on). The envelope is `chief.BeamEnvelope`, the same **surface-local**
+   measurement (the quantity the tracer clips on) that `chief --clear-aperture`
+   uses, and a ray that fails later still contributes the surfaces it did
+   reach. Each fit-managed surface gets `2 × max extent + 2 × clearance_mm`
+   over the union of all fields' envelopes, capped by its `max_diameter` when
+   one is set; a fixed surface gets a report capped at its `diameter`.
 2. **Vignetting (for the report)** — the surviving fraction of each field's
    grid. Rays are dropped when they fail the glass-path (edge-thickness) check,
    exceed a fixed-surface aperture, or fall outside the bounding envelope. In
@@ -119,14 +123,15 @@ chief ray** through its entrance pupil, not a plane perpendicular to the optical
 axis: field 0's marginal-ray envelope casts the reference circle, and each
 off-axis bundle must fit inside it as seen along its chief ray.
 
-The loop runs until the diameters stop changing or `--iterations` passes are
-used up (default 3). The final pass re-derives the per-field marginal rays
-(`Yplus` / `Yminus`) against the settled diameters.
+The loop runs until the fitted diameters stop changing or `--iterations` passes
+are used up (default 3). The final pass re-derives the per-field marginal rays
+(`Yplus` / `Yminus`) against the settled diameters under the **report** policy
+(a computed aperture clips here).
 
 A field declared by `image_height` that the system cannot form at any angle is
 **left out of the solve** (it would be measured at the closest reachable angle,
 i.e. a different field) and reported on stderr; the remaining fields still get
-sized. `chief` and `zoom` treat the same situation as a hard error instead,
+fitted. `chief` and `zoom` treat the same situation as a hard error instead,
 because they measure the field.
 
 ## Output
@@ -139,7 +144,7 @@ vignetting_result:
   diameters:
     - {surface_id: 1, before: 36, after: 22.54226692364057}
     - {surface_id: 2, before: 36, after: 21.37808521496089}
-    # ... only auto_aperture: true surfaces
+    # ... only fit-managed surfaces (no fixed diameter)
   fields:
     - field_index: 0
       angle_deg: 0
@@ -170,12 +175,13 @@ Per-field fields:
 | `bound_lower` / `bound_upper` | field 0's marginal-ray envelope at this field's entrance-pupil plane |
 | `marginal_y_lower` / `marginal_y_upper` | this field's marginal-ray heights there (within the bounds ⇒ not additionally vignetted) |
 
-`diameters[]` lists each `auto_aperture: true` surface's `before`/`after`
-diameter.
+`diameters[]` lists each fit-managed surface's `before`/`after`
+`computed_diameter`.
 
 In addition the output carries:
 
-- updated `configs[].surfaces[].diameter` (and `min_glass_path` where applied),
+- updated `configs[].surfaces[].computed_diameter` (and `min_glass_path` where
+  applied),
 - `chief_rays[]` with the settled per-field chief rays, entrance/exit pupils and
   spot statistics — a field clipped below the grid's 25% survival threshold also
   carries `effective_vignetting`, its estimated effective pupil (see
@@ -192,28 +198,38 @@ rayweave vignette --iterations 3 --min-glass-path 0.5 < lens.yaml \
 rayweave vignette < lens.yaml | rayweave paraxial
 ```
 
+`--freeze` turns the fitted apertures into hardware before piping, so the next
+command sees fixed diameters:
+
+```sh
+rayweave vignette --freeze < lens.yaml | rayweave optimize > opt.yaml
+```
+
 See `samples/vignette-demo.bash` (double-Gauss, physical stop 7) and
 `phase-3` of `samples/6elements-optimization-demo.bash` for end-to-end demos.
 
 ## Notes
 
-- Use `chief --clear-aperture` for a **one-shot** size-to-footprint (no
-  iteration, always grow+shrink); `vignette` is the iterative, glass-path-aware
-  settling tool. Both use `chief.BeamEnvelope` for the sizing measurement, so
-  the diameters they settle agree.
+- Use `chief --clear-aperture` for a **one-shot** fit (iterated to settle, no
+  delivery report); `vignette` is the iterative, glass-path-aware settling tool.
+  Both use `chief.BeamEnvelope` for the measurement, so the diameters they
+  settle agree.
 - The stop (`role: "stop"`) is inert metadata; the pupil is defined by
   `chief.pupil` (or the derived entrance pupil), and the clear apertures by the
-  surfaces' `auto_aperture` flags.
+  presence of `diameter` on each surface.
+- The optimiser never writes a clear aperture. A fit surface's
+  `computed_diameter` is ignored during the solve (only `max_diameter` clips),
+  so run `vignette` (or `chief --clear-aperture`) after the solve, then
+  `--freeze` if the result is the hardware.
 - The entrance-pupil preparation and the interplay of the pupil with fixed
   surfaces / glass-path checks are described in
   [chief-rays-and-spot.md](methods/chief-rays-and-spot.md).
 
 ## Known rough edges
 
-The aperture model has more moving parts than the command surface suggests:
-`diameter` is both an input and a solver output (`auto_aperture`), the optimizer
-sizes per config during a solve but writes the maximum over configs at save, and
-`rim_gap` is measured at a radius derived from the diameter. A varifocal
-campaign that mixes these produced a rim constraint no weight could satisfy
-until the apertures were fixed. The diagnosis, the target model and the interim
-rules are in [aperture-redesign.md](aperture-redesign.md).
+`diameter` is hardware and `computed_diameter` is a report, but the two share
+one `max_diameter` cap and one surface list, so a delivery report must say which
+one it clipped on. The optimizer's warning names a `max_diameter` cap; a
+fixed-diameter deficit is a user prescription and is reported as a beam-clearance
+warning. The design history and the reasons for the split are in
+[aperture-redesign.md](aperture-redesign.md).

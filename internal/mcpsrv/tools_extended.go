@@ -69,13 +69,14 @@ type vignetteIn struct {
 	settings
 	Iterations   int     `json:"iterations,omitempty" jsonschema:"diameter/pupil passes (default 3)"`
 	MinGlassPath float64 `json:"min_glass_path,omitempty" jsonschema:"minimum glass path (edge thickness) in mm"`
-	MarginMM     float64 `json:"margin_mm,omitempty" jsonschema:"clearance added to each side of the beam footprint"`
+	ClearanceMM  float64 `json:"clearance_mm,omitempty" jsonschema:"clearance added to each side of the fitted clear diameter in mm"`
+	Freeze       bool    `json:"freeze,omitempty" jsonschema:"turn fit-managed surfaces into fixed ones (computed_diameter -> diameter)"`
 	Wavelength   float64 `json:"wavelength,omitempty" jsonschema:"reference wavelength in mm"`
 }
 
 func (s *server) addVignette() {
 	addStage(s, "vignette", "Settle vignetting",
-		"Settle the per-field vignetting and auto_aperture diameters with the prescribed (or prepared virtual) pupil.",
+		"Settle the per-field vignetting and fit the clear diameter of surfaces without a fixed diameter, using the prescribed (or prepared virtual) pupil.",
 		"vignette", func(in vignetteIn) []string {
 			return clispec.Args(clispec.Vignette, in, map[string]string{"wavelength": "wl"})
 		})

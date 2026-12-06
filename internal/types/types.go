@@ -67,16 +67,6 @@ const (
 // DefaultWavelength is the fallback design wavelength (587.56 nm) in mm.
 const DefaultWavelength = 0.00058756
 
-// DefaultApertureMarginMM is the physical clearance (mm) added to every sized
-// auto_aperture diameter (optimization.aperture_margin_mm). It has to cover
-// the transverse colour spread between the config's wavelengths plus the
-// difference between the footprint-measurement grid and the merit grid:
-// a surface sized at one wavelength can otherwise come out slightly smaller
-// than the same surface's footprint at another, clipping the image plane (the
-// surface carrying the largest field-dependent extent) and eating into the
-// prescribed per-field vignetting.
-const DefaultApertureMarginMM = 0.4
-
 type JonesVector struct {
 	Ex, Ey complex128
 }
@@ -163,27 +153,36 @@ func (m Material) String() string {
 }
 
 type Surface struct {
-	ID           int            `yaml:"id"`
-	Type         SurfaceType    `yaml:"type"`
-	Curvature    float64        `yaml:"curvature,omitempty"`
-	Conic        float64        `yaml:"conic"`
-	Thickness    float64        `yaml:"thickness"`
-	Material     Material       `yaml:"material"`
+	ID        int         `yaml:"id"`
+	Type      SurfaceType `yaml:"type"`
+	Curvature float64     `yaml:"curvature,omitempty"`
+	Conic     float64     `yaml:"conic"`
+	Thickness float64     `yaml:"thickness"`
+	Material  Material    `yaml:"material"`
+	// Diameter is the fixed clear diameter (mm). A surface with a fixed
+	// diameter clips every trace; a surface without one is fit-managed (the
+	// solver ignores its computed report but clips at MaxDiameter).
 	Diameter     float64        `yaml:"diameter,omitempty"`
 	Coefficients []float64      `yaml:"coefficients,omitempty"`
 	NormRadius   float64        `yaml:"norm_radius,omitempty"`
 	Decenter     []DecenterStep `yaml:"decenter,omitempty"`
 	Coating      string         `yaml:"coating,omitempty"`
 	Role         string         `yaml:"role,omitempty"`
-	AutoAperture bool           `yaml:"auto_aperture,omitempty"`
-	// MaxDiameter caps an auto_aperture surface's sized clear aperture (mm).
-	// The beam beyond it is vignetted — the deliberate-clipping degree of
-	// freedom a mechanical envelope gives — and the run reports the cap when it
-	// binds. Ignored on a fixed surface.
+	// ComputedDiameter is the clear diameter a fit pass computed (mm). On a
+	// fixed surface it is a report and never exceeds Diameter; on a surface
+	// without a fixed diameter it is the realised aperture (capped by
+	// MaxDiameter) used by the report traces while the solver ignores it.
+	ComputedDiameter float64 `yaml:"computed_diameter,omitempty"`
+	// MaxDiameter caps a surface without a fixed diameter (mm). The fit clamps
+	// to it and reports when the beam needs more; the solver clips at it.
+	// Ignored (and dropped from the output) when Diameter is set.
 	MaxDiameter  float64 `yaml:"max_diameter,omitempty"`
 	MinGlassPath float64 `yaml:"min_glass_path,omitempty"`
 	MaxGlassPath float64 `yaml:"max_glass_path,omitempty"`
 	Reflect      bool    `yaml:"reflect,omitempty"`
+	// LegacyAutoAperture decodes the removed auto_aperture key only to reject
+	// it (nil = absent; a pointer distinguishes false from absent).
+	LegacyAutoAperture *bool `yaml:"-"`
 
 	PhaseCoefficients []float64 `yaml:"phase_coefficients,omitempty"`
 	DesignWavelength  float64   `yaml:"design_wavelength,omitempty"`
@@ -195,6 +194,30 @@ type Surface struct {
 	PhysicalZ      float64 `yaml:"-"`
 
 	radiusUsed bool `yaml:"-"`
+}
+
+// ClipDiameter returns the clear diameter a trace clips at. A fixed diameter
+// always wins. Without one, fixedOnly (the solver policy) skips the computed
+// diameter and keeps only MaxDiameter; ignoreOpen (the fit measurement) skips
+// both computed and max, so a fit surface never clips the beam it is sized
+// from. A zero return means no clip.
+func (s *Surface) ClipDiameter(fixedOnly, ignoreOpen bool) float64 {
+	if s.Diameter > 0 {
+		return s.Diameter
+	}
+	if ignoreOpen {
+		return 0
+	}
+	if !fixedOnly && s.ComputedDiameter > 0 {
+		return s.ComputedDiameter
+	}
+	return s.MaxDiameter
+}
+
+// ReportDiameter is the clear diameter a report, plot or export uses: the
+// fixed diameter, else the computed one, else the max cap (0 = no clip).
+func (s *Surface) ReportDiameter() float64 {
+	return s.ClipDiameter(false, false)
 }
 
 func (s *Surface) Radius() float64 {
@@ -257,11 +280,15 @@ type Ray struct {
 	IndexByMaterial    map[Material]float64 `yaml:"-"`
 	SkipGlassPathCheck bool                 `yaml:"-"`
 	SkipApertureCheck  bool                 `yaml:"-"`
-	// SkipAutoApertureCheck skips the aperture check on auto_aperture surfaces
-	// only, so their diameter can be measured from the true beam extent rather
-	// than from a self-clipped set of rays. Fixed (auto_aperture: false)
-	// surfaces still clip.
-	SkipAutoApertureCheck bool `yaml:"-"`
+	// SkipComputedApertureCheck makes the trace use only the fixed diameter
+	// and the max cap: a fit surface's computed_diameter is ignored. The
+	// solver (optimize / escape / pso) sets it so clear apertures do not
+	// constrain the search.
+	SkipComputedApertureCheck bool `yaml:"-"`
+	// IgnoreOpenApertureCaps opens surfaces without a fixed diameter entirely
+	// (computed and max), so the fit measures the required clear aperture from
+	// the true beam instead of a cap-clipped one. Fixed apertures still clip.
+	IgnoreOpenApertureCaps bool `yaml:"-"`
 	// Lenient, when true, traces the ray through all surfaces without enforcing
 	// aperture or glass-path checks, and continues past surfaces the ray misses
 	// or undergoes TIR at, recording each failure in the per-surface result.
@@ -933,23 +960,28 @@ type OptimizationConfig struct {
 	// keeps the process under it. -1 disables the limit; 0 leaves it unset (the
 	// GOMEMLIMIT environment variable / Go default applies). The --mem-limit
 	// CLI flag overrides it (accepting 2GiB / 2048MiB / 2048 / -1).
-	MemLimitMB         float64                   `yaml:"mem_limit_mb,omitempty"`
-	ApertureMargin     float64                   `yaml:"aperture_margin,omitempty"`
-	ApertureMarginMM   float64                   `yaml:"aperture_margin_mm,omitempty"`
-	JacobianWorkers    int                       `yaml:"jacobian_workers,omitempty"`
-	CentralDiff        bool                      `yaml:"central_diff,omitempty"`
-	BFGS               bool                      `yaml:"bfgs,omitempty"`
-	Variables          []OptimizationVariable    `yaml:"variables,omitempty"`
-	SharedVariables    []SharedVariable          `yaml:"shared_variables,omitempty"`
-	LocalVariables     []LocalVariableDef        `yaml:"local_variables,omitempty"`
-	VariableLinks      []VariableLink            `yaml:"variable_links,omitempty"`
-	Constraints        []ConstraintOperand       `yaml:"constraints,omitempty"`
-	GlassHull          *GlassHullConfig          `yaml:"glass_hull,omitempty"`
-	GlassAttraction    *GlassAttractionConfig    `yaml:"glass_attraction,omitempty"`
-	Escape             *EscapeConfig             `yaml:"escape,omitempty"`
-	PSO                *PSOConfig                `yaml:"pso,omitempty"`
-	MeritSchedule      *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
-	MeritNormalization *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
+	MemLimitMB float64 `yaml:"mem_limit_mb,omitempty"`
+	// GridMargin inflates the launch-grid aperture (clamped to >= 1.0). Its
+	// former name, aperture_margin, is a migration error.
+	GridMargin      float64 `yaml:"grid_margin,omitempty"`
+	JacobianWorkers int     `yaml:"jacobian_workers,omitempty"`
+	// LegacyApertureMargin / LegacyApertureMarginMM decode the removed margin
+	// keys only to reject them with the rename target.
+	LegacyApertureMargin   float64                   `yaml:"aperture_margin,omitempty"`
+	LegacyApertureMarginMM float64                   `yaml:"aperture_margin_mm,omitempty"`
+	CentralDiff            bool                      `yaml:"central_diff,omitempty"`
+	BFGS                   bool                      `yaml:"bfgs,omitempty"`
+	Variables              []OptimizationVariable    `yaml:"variables,omitempty"`
+	SharedVariables        []SharedVariable          `yaml:"shared_variables,omitempty"`
+	LocalVariables         []LocalVariableDef        `yaml:"local_variables,omitempty"`
+	VariableLinks          []VariableLink            `yaml:"variable_links,omitempty"`
+	Constraints            []ConstraintOperand       `yaml:"constraints,omitempty"`
+	GlassHull              *GlassHullConfig          `yaml:"glass_hull,omitempty"`
+	GlassAttraction        *GlassAttractionConfig    `yaml:"glass_attraction,omitempty"`
+	Escape                 *EscapeConfig             `yaml:"escape,omitempty"`
+	PSO                    *PSOConfig                `yaml:"pso,omitempty"`
+	MeritSchedule          *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
+	MeritNormalization     *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
 	// WavelengthNormalization selects how a wavelength_set expansion weights
 	// its terms: "sum" (default) normalises the set to Σw = 1 so the expanded
 	// term keeps its balance against the other terms; "none" keeps the raw
@@ -2436,7 +2468,11 @@ type StopInsertFieldCheck struct {
 type VignetteConfig struct {
 	Iterations   int     `yaml:"iterations,omitempty"`
 	MinGlassPath float64 `yaml:"min_glass_path,omitempty"`
-	MarginMM     float64 `yaml:"margin_mm,omitempty"`
+	// ClearanceMM is the physical clearance added to each side of the fitted
+	// clear diameter (mm).
+	ClearanceMM float64 `yaml:"clearance_mm,omitempty"`
+	// LegacyMarginMM decodes the renamed margin_mm key only to reject it.
+	LegacyMarginMM float64 `yaml:"margin_mm,omitempty"`
 }
 
 // PlotConfig configures the `plot` subcommand (the `plot:` YAML section).
@@ -2474,8 +2510,8 @@ type VignettingField struct {
 	MarginalYUpper       float64 `yaml:"marginal_y_upper,omitempty"`
 }
 
-// DiameterState records one surface's diameter before and after a `vignette`
-// pass.
+// DiameterState records one fit-managed surface's computed clear diameter
+// before and after a `vignette` pass.
 type DiameterState struct {
 	SurfaceID int     `yaml:"surface_id"`
 	Before    float64 `yaml:"before"`

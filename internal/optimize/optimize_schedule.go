@@ -418,7 +418,7 @@ func (o *Optimizer) spotDiffractionRatioRaw(x []float64) (float64, bool) {
 			p := pupils[cfg.id]
 			pupilZ := o.gridCentring(cfg, p, fe.angle)
 			points, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ,
-				fe.angle, []float64{0, 1}, wl, o.apertureMargin, o.numRays,
+				fe.angle, []float64{0, 1}, wl, o.gridMargin, o.numRays,
 				o.gridRotation, o.gridWorkers(), p.dia, fe.vig)
 
 			rms := dls.ComputeSpotRMS(points)
@@ -533,7 +533,7 @@ func (o *Optimizer) fieldClearanceValidity(cfg *config, surfaces []types.Surface
 	angle := o.fieldSizingAngle(cfg, field, surfaces, gc, wl)
 	pupilZ := o.gridCentring(cfg, p, angle)
 	extents := dls.TraceFieldGridExtentsRelaxed(gc, surfaces, cfg.stopSurface, pupilZ,
-		angle, []float64{0, 1}, wl, o.apertureMargin, o.numRays, o.gridRotation,
+		angle, []float64{0, 1}, wl, o.gridMargin, o.numRays, o.gridRotation,
 		o.gridWorkers(), p.dia, cfg.fields[field].Vignetting)
 
 	radius := make(map[int]float64, len(surfaces))
@@ -617,7 +617,7 @@ func (o *Optimizer) rayValidity(x []float64) float64 {
 		if len(surfaces) == 0 || len(cfg.fields) == 0 {
 			continue
 		}
-		wls := apertureSizingWavelengths(cfg)
+		wls := evalWavelengths(cfg)
 		if len(wls) == 0 {
 			continue
 		}

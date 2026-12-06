@@ -47,8 +47,8 @@ func computeZPositions(surfaces []types.Surface) []float64 {
 func globalMaxSemiDiameter(surfaces []types.Surface) float64 {
 	maxH := 1.0
 	for _, s := range surfaces {
-		if s.Diameter > 0 {
-			h := s.Diameter / 2
+		if d := s.ReportDiameter(); d > 0 {
+			h := d / 2
 			if h > maxH {
 				maxH = h
 			}

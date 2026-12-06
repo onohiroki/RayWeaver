@@ -40,7 +40,42 @@ The pupil half of this note shipped. Its final shape:
 The sections below are the original campaign note; pupil references in them use
 the spellings of the time and are kept as the rationale for the current model.
 
+## Status: the clear-aperture model (implemented)
+
+The clear-aperture half also shipped. Its final shape:
+
+- **The presence of `diameter` is the state.** A declared diameter is fixed
+  hardware; a surface without one is fit-managed. There is no `aperture:` key.
+- **The solver never sizes a fit aperture.** Optimisation, escape and PSO read
+  the declared diameters only; a fit surface's `computed_diameter` is a report
+  and is ignored during the solve (only `max_diameter` binds). A declared
+  `diameter` variable is ordinary user hardware and is written like any other
+  variable. The one iris the solver does solve is an `aperture_stop`'s diameter
+  from `chief.aperture` (the pupil model). Automatic fit clear apertures may
+  therefore change between designs without the solver chasing them.
+- **Fit passes write `computed_diameter`.** `chief --clear-aperture` and
+  `vignette` fit every surface except the stop, cap the result at `diameter`
+  (fixed) or `max_diameter` (fit), and can `--freeze` the result into a
+  fixed diameter.
+- **Reports clip in one order:** `diameter`, else `computed_diameter`, else
+  `max_diameter`. `trace`, `plot`, `export` and the PSF/wavefront analyses
+  see the delivered aperture.
+- **`max_diameter` is hardware.** It caps the solver and the fit; alongside a
+  `diameter` it is ignored and removed on output.
+- **Removed keys are migration errors.** `auto_aperture`,
+  `optimization.aperture_margin`, `optimization.aperture_margin_mm` and
+  `vignette.margin_mm` name their replacements in the error. The clearance
+  default is 0.2 mm.
+- **`optimization.aperture_margin` became `grid_margin`.** It only ever
+  inflated the launch grid; it does not size a clear aperture.
+
+See [format.md](format.md) for the field table, and [chief.md](chief.md),
+[vignette.md](vignette.md), [optimize.md](optimize.md) for the pass behaviour.
+
 ## Why
+
+The observations below describe the pre-redesign code and are kept as the
+rationale for the model. The status sections above and the manuals are current.
 
 ### Five names, three jobs
 
@@ -242,7 +277,7 @@ measurement contract serves every consumer.**
 
 | Concept | Fields | Rule |
 |---|---|---|
-| aperture geometry | `diameter` (mm), `aperture: fixed \| fit`, `max_diameter` (mm) | one value per surface; `0` means no clip; `fixed` is hardware, `fit` may be updated by a fit pass; `max_diameter` is a deliberate hardware cap |
+| aperture geometry | `diameter` (mm), `max_diameter` (mm), `computed_diameter` (output, mm) | a declared `diameter` is hardware; omitting it makes the surface fit-managed; `max_diameter` is a deliberate hardware cap; a fit pass writes `computed_diameter` |
 | edge / manufacturing | `min_glass_path`, `max_glass_path` on the element entry; `edge_thickness`, rim clearance | a ray-failure or geometric limit; never sized by an aperture fit |
 | pupil / iris | `chief.pupil.stop_surface` (physical), `chief.pupil_model` (specification for `stop`), or the preparation result above | the incident beam; exactly one representation after preparation |
 
@@ -256,32 +291,40 @@ measurement contract serves every consumer.**
 
 ### Aperture is a value; fit is a pass
 
-- Every surface has one `diameter`. `trace`, the merit, the constraints, the
-  diagnostics and the saved document read that number.
-- `aperture: fit` marks a diameter as "a fit pass may update this". It does
-  **not** mean "the solver recalculates it on every merit evaluation". A merit
-  evaluation never writes a diameter, and the Jacobian sees the same diameters
-  the merit does.
-- Fit passes write the value:
-  - `chief --clear-aperture` — one shot;
-  - `vignette` — iterative, with the delivery report;
-  - `optimize` with `aperture_mode: fit` — between DLS runs.
-- The fit writes `diameter = 2 × (extent + clearance)`, capped by
-  `max_diameter`. For a zoom it writes the **maximum over positions** to every
-  position: one physical element has one clear aperture.
-- `max_diameter` is a hardware cap, never a fitted value. When it binds, the
-  run reports it; the surface is a deliberate limiter, not a surface the fit
-  sized.
-- What the fit measures and what it skips is one table:
+- A surface either declares a `diameter` (fixed hardware) or declares none
+  (fit-managed). `trace`, the merit, the constraints, the diagnostics and the
+  saved document read the fixed diameter; a fit-managed surface has no fixed
+  clip and only `max_diameter` binds.
+- A fit pass writes `computed_diameter`; it never writes `diameter`. The solver
+  ignores `computed_diameter`, and the Jacobian sees the same apertures the
+  merit does. This is the separation that lets exploration change the beam
+  without the aperture fit chasing it inside DLS.
+- Fit passes:
+  - `chief --clear-aperture` — one shot (iterated to settle), `--freeze`
+    turns the result into hardware;
+  - `vignette` — iterative, with the delivery report, `--freeze` likewise.
+- The fit writes `computed_diameter = 2 × (extent + clearance)`, capped by
+  `diameter` on a fixed surface and by `max_diameter` on a fit surface. It
+  writes every surface except the stop (the reference/image plane gets a
+  footprint report).
+- `max_diameter` is a hardware cap, never a fitted value; it caps the solver
+  as well as the fit. When it binds, the run reports it; the surface is a
+  deliberate limiter, not a surface the fit sized. On a surface that also
+  declares `diameter`, `max_diameter` is ignored and removed from the output.
+- What the fit measures and what it skips:
 
-| Surface | Fit target | Clips rays | Report |
+| Surface | Fit target | Clips the solver | Report |
 |---|---|---|---|
 | stop | no | yes | defines the beam |
-| reference / image | no | yes | a wide field is supposed to spread; report only |
-| `aperture: fixed` | no | yes | user hardware; a deficit is a warning or a constraint |
-| `aperture: fit` | yes | yes after the fit | the fit output; a binding `max_diameter` is reported |
-| `diameter: 0` (no aperture) | no | no | never a target |
+| reference / image | yes (footprint) | yes (fixed) or no (fit) | a wide field is supposed to spread |
+| fixed `diameter` | report only | yes | user hardware; a deficit is a warning or a constraint |
+| fit-managed (no `diameter`) | yes | no (only `max_diameter`) | `computed_diameter`; a binding cap is reported |
 | stop-free tightest fixed | no | yes | the preparation identifies it as the stop candidate |
+
+The earlier draft used `aperture: fixed | fit` and wrote `diameter` from the
+fit. The implementation dropped the extra key: the presence of `diameter` is
+the state, and the fit result lives in `computed_diameter` (see
+[format.md](format.md)). `optimize` never resizes an aperture.
 
 ### One sizing kernel, explicit policy
 
@@ -310,12 +353,11 @@ writes one value per position or the maximum over positions.
 all call this kernel. A test must assert that the same document and policy give
 the same diameter from all of them.
 
-**Two margins, two names.** `optimization.aperture_margin` (a launch-grid
-inflation, clamped to ≥ 1.0) and `optimization.aperture_margin_mm` (a physical
-clearance in mm) are different quantities with almost the same name. They
-become `grid_margin` and `clearance_mm`. The current defaults also differ
-(`chief` / `vignette` 0.2 mm, `optimize` 0.4 mm); the fit policy should have one
-documented default, with a per-pass override.
+**Two margins, two names.** `optimization.grid_margin` (a launch-grid
+inflation, clamped to ≥ 1.0) and the fit clearance (`--clearance-mm` /
+`vignette.clearance_mm`, a physical clearance in mm, default 0.2) are different
+quantities. They are the renamed `aperture_margin` / `aperture_margin_mm`; the
+fit clearance was consolidated on the 0.2 mm default.
 
 ### One trace contract
 
@@ -369,7 +411,7 @@ is**. Proposed substitutions (provisional):
 | `vignetting_factor`, `field_alive`, `pupil_fill`, `min_throughput_ratio` | `prescribed_delivery` | the same number, different consumers |
 | `beam_clearance` / `beam_diameter` | `clearance` / `beam_diameter` | the same envelope, in mm |
 | `spot_stats` on the surviving grid | `delivered_spot` | a spot measured on the delivered rays |
-| `aperture_margin` / `aperture_margin_mm` | `grid_margin` / `clearance_mm` | launch inflation vs physical clearance |
+| `aperture_margin` / `aperture_margin_mm` | `grid_margin` / `clearance_mm` / `--clearance-mm` | launch inflation vs physical clearance |
 
 ### One evaluation order
 
@@ -414,7 +456,7 @@ aperture; they get their own report.
 |---|---|
 | `chief --clear-aperture` | one-shot fit; writes diameters; no separate survival report |
 | `vignette` | iterative fit plus `prescribed_delivery`, components and marginal rays |
-| `optimize` | with `aperture_mode: fit`, runs the fit between DLS runs; the merit reads fixed diameters |
+| `optimize` | never writes an aperture; the merit reads the declared diameters (a fit surface's computed report is ignored) |
 | `trace` | `strict` by default; `--collect` for a diagnosed trace |
 | `stop` | materializes a virtual pupil; not a fit |
 | `zoom`, `list`, `query` | read `prescribed_delivery`; do not recompute a local definition |
@@ -489,14 +531,15 @@ them.
    `strict | collect` + policy axes; map the old skip flags onto them as shims;
    add a test that the fit's measurement and the merit's trace use the same
    aperture and edge policy.
-3. **Make one value authoritative.** A fit pass writes `diameter`; the merit
-   reads it. `sizeAutoApertures` no longer runs inside `EvaluateMerit`;
-   `FinalApertures` becomes the fit-time max over positions, not a save-time
-   rewrite; the Jacobian reuses the fitted diameters.
-4. **Migrate the document and types.** `auto_aperture: true` becomes
-   `aperture: fit` (or a one-release load-time fit with a warning, then a clear
-   rejection). `max_diameter` stays as the cap. The stop and reference/image
-   surfaces are excluded by the fit policy, not by ad-hoc checks in each caller.
+3. **Make one value authoritative.** The implementation went further than this
+   sketch: a fit pass writes `computed_diameter`, never `diameter`. The merit
+   reads the declared diameters; the solver ignores the computed report;
+   `sizeAutoApertures` and `FinalApertures` are gone. The Jacobian sees the same
+   apertures as the merit.
+4. **Migrate the document and types.** `auto_aperture` is rejected immediately
+   with a migration error; omitting `diameter` means fit-managed. `max_diameter`
+   stays as the cap. The stop is excluded by the fit policy, not by ad-hoc
+   checks in each caller.
 5. **Unify survival and report names.** Make `prescribed_delivery` the one
    predicate; update `vignette`, `zoom`, the optimizer gates, `escape` / `pso`
    and `ray_validity`; state one tolerance.
@@ -560,24 +603,22 @@ design.
 - Should `vignette` remain the command name, or should the operation become
   `aperture fit` with `vignette` as the report? Keeping the command names and
   making "fit" the shared operation is the smaller change.
-- Backward compatibility: one release with `auto_aperture: true` mapping to a
-  load-time fit and a warning, then a clear rejection — or an immediate
-  rejection in the style of a clean break?
-- Is `diameter: 0` ("no clip") enough, or should an explicit `aperture: none`
-  be required so a missing value cannot silently mean "no aperture"?
+- Backward compatibility was settled as an immediate rejection: `auto_aperture`
+  is a migration error naming the replacement.
+- `diameter: 0` is not a special spelling; omitting the key is the fit state.
+  A declared `diameter` is always fixed hardware.
 
 ## Interim rules
 
-Until this is implemented:
+These interim rules are historical; the implemented model is above:
 
-- **Fix the apertures before relying on the rim clearance.** Set
-  `auto_aperture: false` on a zoom whose rims must clear, and let DLS move the
-  airspaces.
+- **Fix the apertures before relying on the rim clearance.** Declare `diameter`
+  on a zoom whose rims must clear, and let DLS move the airspaces.
 - **Verify `image_height` delivery after a global run.** Run `zoom` on every
   saved minimum; a field it cannot form is an error, not a warning.
-- **One diameter per element across positions.** The optimizer's
-  `FinalApertures` already takes the maximum; a per-position value is always a
-  bug.
+- **A fitted clear aperture is a report.** Run `vignette` (or `chief
+  --clear-aperture`) after the solve, then `--freeze` if the hardware is
+  fixed.
 - **Use `prescribed_delivery`, not the delivered spot count, to judge
   vignetting.** The spot is measured on the rays that arrived; it cannot tell
   you how many did not.
@@ -587,5 +628,6 @@ Until this is implemented:
   before calling clipping a bug; it is the preparation pass's stop candidate.
 - **A fit that changes diameters re-runs the mechanical checks.** The merit and
   the saved document must see the same edge and rim values.
-- **Keep the two margins apart.** `aperture_margin` inflates the launch grid;
-  `aperture_margin_mm` is physical clearance. Do not use one as the other.
+- **Keep the two margins apart.** `optimization.grid_margin` inflates the launch
+  grid; `--clearance-mm` / `vignette.clearance_mm` is physical clearance. Do not
+  use one as the other.

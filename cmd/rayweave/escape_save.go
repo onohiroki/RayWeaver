@@ -128,18 +128,13 @@ func writeFileAtomic(path string, data []byte) error {
 
 // materializeSingleInput builds a clean, pipeline-compatible Input for the
 // single-config system with the variable vector x applied to the surfaces.
-// apertures carries the sized auto_aperture diameters at x (nil keeps the
-// stored ones), so the saved minimum traces the same clear apertures the
-// optimizer evaluated — matching the optimize command's FinalApertures
-// write-back. The original input is not mutated; the glass catalog is only
-// read (never written), so the saver is safe to run while DLS workers share
-// the catalog.
+// The original input is not mutated; the glass catalog is only read (never
+// written), so the saver is safe to run while DLS workers share the catalog.
 //
-// The sized apertures are applied before the back-focus solve so the solved
-// image plane is the best focus of the same (sized-diameter) beam the optimizer
-// evaluated; solving first would freeze the plane on the stored-diameter bundle
-// and leave the saved plane offset from the evaluated one.
-func materializeSingleInput(input types.Input, surfaces []types.Surface, variables []optimize.Variable, x []float64, gc *glass.Catalog, apertures map[int]float64) types.Input {
+// The back-focus solve runs after the variable application; the declared
+// diameters are the beam the optimizer evaluated (the solver never writes a
+// clear aperture).
+func materializeSingleInput(input types.Input, surfaces []types.Surface, variables []optimize.Variable, x []float64, gc *glass.Catalog) types.Input {
 	out := cloneChiefForOutput(input)
 	out.Configs = append([]types.Config{}, input.Configs...)
 	if len(out.Configs) == 0 {
@@ -151,7 +146,6 @@ func materializeSingleInput(input types.Input, surfaces []types.Surface, variabl
 		}}
 	}
 	surf, newGlasses := applyEscapeX(surfaces, variables, x, gc)
-	applyApertures(surf, apertures)
 	// The solve focuses this minimum's own entrance pupil, not the declared one:
 	// axial_position/diameter are optimisation variables, and a plane solved at
 	// the declared z lands up to 0.8 mm from the minimum's best focus (v50:
@@ -170,9 +164,7 @@ func materializeSingleInput(input types.Input, surfaces []types.Surface, variabl
 
 // materializeMultiInput builds a clean, pipeline-compatible Input for the
 // multi-config system with the variable vector x applied to every config.
-// apertures carries the sized auto_aperture diameters per config (nil keeps
-// the stored ones).
-func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x []float64, gc *glass.Catalog, apertures map[string]map[int]float64) types.Input {
+func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x []float64, gc *glass.Catalog) types.Input {
 	out := cloneChiefForOutput(input)
 	out.Configs = append([]types.Config{}, input.Configs...)
 	configSurfaces := applyEscapeMulti(input.Configs, opt, x)
@@ -180,7 +172,6 @@ func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x [
 	pupil := pupilModelForXMulti(&out, opt, x)
 	for i := range out.Configs {
 		if s, ok := configSurfaces[out.Configs[i].ID]; ok {
-			applyApertures(s, apertures[out.Configs[i].ID])
 			applySavedBackFocusSolve(input, &out.Configs[i], s, gc, pupil)
 			out.Configs[i].Surfaces = s
 		}
@@ -275,11 +266,10 @@ const backFocusMaxPasses = 3
 // document would be delivered out of focus under its own `all`-plane
 // convention even though the solve ran.
 //
-// The save path already re-derives what the DLS could not know — the
-// auto-aperture diameters are re-sized after the solve (see
-// materializeSingleInput) — so delivering the solve's fixed point rather than
-// its first shot is the same kind of correction: the recorded merit is a
-// search statistic, the document is the deliverable.
+// The save path re-derives what the DLS could not know (the back-focus hard
+// solve, the pupil), so delivering the solve's fixed point rather than its
+// first shot is the same kind of correction: the recorded merit is a search
+// statistic, the document is the deliverable.
 func iterateBackFocusToFixedPoint(input types.Input, cfg *types.Config, surfaces []types.Surface, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
 	shift := 0.0
 	settled := false

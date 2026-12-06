@@ -137,24 +137,25 @@ func parseNDVDMaterial(s string) (nd, vd float64, ok bool) {
 }
 
 type surfaceYAML struct {
-	ID           int            `yaml:"id"`
-	Type         SurfaceType    `yaml:"type"`
-	Radius       float64        `yaml:"radius,omitempty"`
-	Curvature    float64        `yaml:"curvature,omitempty"`
-	Conic        float64        `yaml:"conic"`
-	Thickness    float64        `yaml:"thickness"`
-	Material     Material       `yaml:"material"`
-	Diameter     float64        `yaml:"diameter,omitempty"`
-	Coefficients []float64      `yaml:"coefficients,omitempty"`
-	NormRadius   float64        `yaml:"norm_radius,omitempty"`
-	Decenter     []DecenterStep `yaml:"decenter,omitempty"`
-	Coating      string         `yaml:"coating,omitempty"`
-	Role         string         `yaml:"role,omitempty"`
-	AutoAperture bool           `yaml:"auto_aperture,omitempty"`
-	MaxDiameter  float64        `yaml:"max_diameter,omitempty"`
-	MinGlassPath float64        `yaml:"min_glass_path,omitempty"`
-	MaxGlassPath float64        `yaml:"max_glass_path,omitempty"`
-	Reflect      bool           `yaml:"reflect,omitempty"`
+	ID               int            `yaml:"id"`
+	Type             SurfaceType    `yaml:"type"`
+	Radius           float64        `yaml:"radius,omitempty"`
+	Curvature        float64        `yaml:"curvature,omitempty"`
+	Conic            float64        `yaml:"conic"`
+	Thickness        float64        `yaml:"thickness"`
+	Material         Material       `yaml:"material"`
+	Diameter         float64        `yaml:"diameter,omitempty"`
+	Coefficients     []float64      `yaml:"coefficients,omitempty"`
+	NormRadius       float64        `yaml:"norm_radius,omitempty"`
+	Decenter         []DecenterStep `yaml:"decenter,omitempty"`
+	Coating          string         `yaml:"coating,omitempty"`
+	Role             string         `yaml:"role,omitempty"`
+	AutoAperture     *bool          `yaml:"auto_aperture,omitempty"`
+	ComputedDiameter float64        `yaml:"computed_diameter,omitempty"`
+	MaxDiameter      float64        `yaml:"max_diameter,omitempty"`
+	MinGlassPath     float64        `yaml:"min_glass_path,omitempty"`
+	MaxGlassPath     float64        `yaml:"max_glass_path,omitempty"`
+	Reflect          bool           `yaml:"reflect,omitempty"`
 
 	PhaseCoefficients []float64 `yaml:"phase_coefficients,omitempty"`
 	DesignWavelength  float64   `yaml:"design_wavelength,omitempty"`
@@ -185,7 +186,8 @@ func (s *Surface) UnmarshalYAML(node *yaml.Node) error {
 	s.Decenter = raw.Decenter
 	s.Coating = raw.Coating
 	s.Role = raw.Role
-	s.AutoAperture = raw.AutoAperture
+	s.LegacyAutoAperture = raw.AutoAperture
+	s.ComputedDiameter = raw.ComputedDiameter
 	s.MaxDiameter = raw.MaxDiameter
 	s.MinGlassPath = raw.MinGlassPath
 	s.MaxGlassPath = raw.MaxGlassPath
@@ -209,22 +211,22 @@ func (s *Surface) UnmarshalYAML(node *yaml.Node) error {
 
 func (s Surface) MarshalYAML() (interface{}, error) {
 	raw := surfaceYAML{
-		ID:           s.ID,
-		Type:         s.Type,
-		Conic:        s.Conic,
-		Thickness:    s.Thickness,
-		Material:     s.Material,
-		Diameter:     s.Diameter,
-		Coefficients: s.Coefficients,
-		NormRadius:   s.NormRadius,
-		Decenter:     s.Decenter,
-		Coating:      s.Coating,
-		Role:         s.Role,
-		AutoAperture: s.AutoAperture,
-		MaxDiameter:  s.MaxDiameter,
-		MinGlassPath: s.MinGlassPath,
-		MaxGlassPath: s.MaxGlassPath,
-		Reflect:      s.Reflect,
+		ID:               s.ID,
+		Type:             s.Type,
+		Conic:            s.Conic,
+		Thickness:        s.Thickness,
+		Material:         s.Material,
+		Diameter:         s.Diameter,
+		Coefficients:     s.Coefficients,
+		NormRadius:       s.NormRadius,
+		Decenter:         s.Decenter,
+		Coating:          s.Coating,
+		Role:             s.Role,
+		ComputedDiameter: s.ComputedDiameter,
+		MaxDiameter:      s.MaxDiameter,
+		MinGlassPath:     s.MinGlassPath,
+		MaxGlassPath:     s.MaxGlassPath,
+		Reflect:          s.Reflect,
 
 		PhaseCoefficients: s.PhaseCoefficients,
 		DesignWavelength:  s.DesignWavelength,

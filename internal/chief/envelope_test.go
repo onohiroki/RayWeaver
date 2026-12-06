@@ -25,8 +25,7 @@ func TestBeamEnvelopeKeepsTheReachedPrefix(t *testing.T) {
 		{ID: 1, Type: types.Sphere, Curvature: 0.01, Thickness: 10.0, Material: types.Material{Key: "N-BK7"}, Diameter: 50.0},
 		// The rear aperture is FIXED and deliberately far too small: every ray
 		// clips here, so nothing survives to the reference surface, and the
-		// envelope pass cannot skip the check (only auto_aperture surfaces are
-		// skipped).
+		// envelope pass cannot skip the check (only fit surfaces are opened).
 		{ID: 2, Type: types.Sphere, Curvature: -0.01, Thickness: 100.0, Material: types.Material{}, Diameter: 0.4},
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 100.0},
 	}
@@ -66,7 +65,7 @@ func TestBeamEnvelopeKeepsTheReachedPrefix(t *testing.T) {
 }
 
 // TestBeamEnvelopeSizingConverges pins the sizing loop end to end: measure the
-// envelope, size the auto_aperture surfaces from it, re-trace, repeat — and no
+// envelope, set the fit surfaces' computed diameter from it, re-trace, repeat — and no
 // ray is stopped by a sized surface once the sizes settle. Iteration is needed
 // because the grid centring follows the surviving bundle (the chief aim is the
 // traced centroid), so a nearly dead field starts aimed at the few rays that
@@ -76,8 +75,8 @@ func TestBeamEnvelopeSizingConverges(t *testing.T) {
 	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
 	// Every lens surface starts far too small; the stop is fixed.
 	surfaces := []types.Surface{
-		{ID: 1, Type: types.Sphere, Curvature: 0.02, Thickness: 8.0, Material: types.Material{Key: "N-BK7"}, Diameter: 2.0, AutoAperture: true},
-		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 12.0, Material: types.Material{}, Diameter: 2.0, AutoAperture: true},
+		{ID: 1, Type: types.Sphere, Curvature: 0.02, Thickness: 8.0, Material: types.Material{Key: "N-BK7"}, ComputedDiameter: 2.0},
+		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 12.0, Material: types.Material{}, ComputedDiameter: 2.0},
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 60.0, Material: types.Material{}, Diameter: 8.0},
 		{ID: 4, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 100.0},
 	}
@@ -105,16 +104,16 @@ func TestBeamEnvelopeSizingConverges(t *testing.T) {
 		env := BeamEnvelope([]Result{measure(sized)}, engine, sized, dls.BuildPath(sized), 0.00058756, pol)
 		changed := false
 		for i := range sized {
-			if !sized[i].AutoAperture {
+			if sized[i].Diameter > 0 {
 				continue
 			}
 			e := env[sized[i].ID]
 			if e <= 0 {
 				continue
 			}
-			if d := 2 * (e + 0.05); math.Abs(d-sized[i].Diameter) > 0.01 {
+			if d := 2 * (e + 0.05); math.Abs(d-sized[i].ComputedDiameter) > 0.01 {
 				changed = true
-				sized[i].Diameter = d
+				sized[i].ComputedDiameter = d
 			}
 		}
 		if !changed {
@@ -132,8 +131,8 @@ func TestBeamEnvelopeSizingConverges(t *testing.T) {
 	}
 	for _, gp := range a.GridPoints {
 		if gp.ImageX == nil && gp.ErrorCode == "aperture_stop" && (gp.ErrorSurface == 1 || gp.ErrorSurface == 2) {
-			t.Fatalf("a ray is still clipped at surface %d after the sizes settled (prescribed %d/%d, diam1=%.3f diam2=%.3f)",
-				gp.ErrorSurface, a.PrescribedTraced, a.PrescribedTotal, sized[0].Diameter, sized[1].Diameter)
+			t.Fatalf("a ray is still clipped at surface %d after the sizes settled (prescribed %d/%d, computed1=%.3f computed2=%.3f)",
+				gp.ErrorSurface, a.PrescribedTraced, a.PrescribedTotal, sized[0].ComputedDiameter, sized[1].ComputedDiameter)
 		}
 	}
 }

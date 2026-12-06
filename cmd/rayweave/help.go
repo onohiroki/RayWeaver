@@ -29,10 +29,13 @@ Options:
   --chief-ray NAME     chief-ray definition: entrance_pupil_centre | centroid |
                          vignetting_centre (empty = chief.chief_ray_definition)
   --clear-aperture     trace grid rays (all fields) through every surface and
-                         set auto_aperture: true surfaces' diameter = 2x max
-                         radial extent + 2x --clear-aperture-margin-mm
-  --clear-aperture-margin-mm 0.2   clearance added to each side of the beam
-                         footprint (mm, default 0.2)
+                         write computed_diameter = 2x max radial extent +
+                         2x --clearance-mm on every surface except the stop
+                         (a fixed surface's report is capped at its diameter)
+  --clearance-mm 0.2   clearance added to each side of the fitted clear
+                         diameter (mm, default 0.2)
+  --freeze             with --clear-aperture, turn fit-managed surfaces into
+                         fixed ones (computed_diameter -> diameter)
   --clear-aperture-rays N  ray count for --clear-aperture beam tracing
                          (default: chief.num_rays); use a dense grid for
                          accurate footprints
@@ -322,40 +325,42 @@ Warnings (stderr, exit 0, rendering continues):
     has no aspheric surfaces at all. The global color value is ignored.
 `)
 	case "vignette":
-		fmt.Print(`Usage: rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--margin-mm 0.2] < system.yaml
+		fmt.Print(`Usage: rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--clearance-mm 0.2] [--freeze] < system.yaml
 
-Iteratively settles surface diameters and per-field vignetting using the
-dynamic pupil (per-field entrance/exit pupil from the chief-ray crossings,
-no physical stop required).
+Iteratively settles the fitted clear diameter and per-field vignetting using
+the prepared entrance pupil.
 
 Options:
   --iterations 3        number of diameter/pupil passes (default 3)
   --min-glass-path 0.5  minimum glass path (edge thickness) below which a ray
                           fails, applied to every glass element (mm)
-  --margin-mm 0.2       clearance added to each side of the beam footprint
-                          when sizing auto_aperture surfaces (mm)
+  --clearance-mm 0.2    clearance added to each side of the fitted clear
+                          diameter (mm)
+  --freeze              turn fit-managed surfaces into fixed ones
+                          (computed_diameter -> diameter)
   --wl 0.00058756       reference wavelength (mm)
   --config ID           select config by id (multi-config mode)
   --glass-dir DIR       AGF glass catalog directory
 
-Input: standard system YAML. The chief section supplies fields / grid. Only
-surfaces marked auto_aperture: true are re-sized; auto_aperture: false
-surfaces are fixed limiters (the aperture never moves). Rays are vignetted by
-the glass-path (edge-thickness) check, fixed-surface apertures, and field 0's
-marginal-ray envelope at each field's entrance-pupil plane.
+Input: standard system YAML. The chief section supplies fields / grid. A
+surface without a fixed diameter is fitted (computed_diameter); a surface with
+a diameter is hardware and is never resized (its computed_diameter is a report
+capped at the diameter). Rays are vignetted by the glass-path (edge-thickness)
+check, fixed-surface apertures, and field 0's marginal-ray envelope at each
+field's entrance-pupil plane.
 
 Optional input YAML — vignette section (flags override, effective values are
 written back into the output):
   vignette:
     iterations: 3        # diameter/pupil passes
     min_glass_path: 0.5  # minimum glass path (edge thickness) per element (mm)
-    margin_mm: 0.2       # beam-footprint clearance per side (mm)
+    clearance_mm: 0.2    # clearance per side of the fitted clear diameter (mm)
     wavelength: 0.00058756 # reference wavelength (mm)
 
-Output: YAML with updated configs[].surfaces[].diameter, chief_rays[] with
-per-field entrance_pupil / exit_pupil (dynamic), rays[] = marginal rays, and a
+Output: YAML with updated configs[].surfaces[].computed_diameter, chief_rays[]
+with per-field entrance_pupil / exit_pupil, rays[] = marginal rays, and a
 vignetting_result: report (per-field vignetting, entrance/exit pupil Z,
-bound lower/upper envelope, marginal heights, auto_aperture diameters
+bound lower/upper envelope, marginal heights, fitted diameters
 before/after). Pipe into trace then plot:
 
   rayweave vignette < lens.yaml | rayweave trace | rayweave plot -o out.png
@@ -833,7 +838,7 @@ values are written back):
     id: 0            # 0 = one above the largest existing ID
 
 What is written:
-  - the stop surface (plane, air, auto_aperture: false, role: stop) in every
+  - the stop surface (plane, air, fixed diameter, role: stop) in every
     config's surface list;
   - chief.pupil rewritten to {mode: aperture_stop, stop_surface: N};
   - optimisation variables that targeted the entrance pupil are removed;
@@ -1381,7 +1386,7 @@ Examples:
 `)
 	case "list":
 		fmt.Print(`Usage: rayweave list [--format table|yaml|json|csv] [--config ID]
-                   [--glass-dir DIR] [--curvature] [--auto-aperture] [--all-glasses]
+                   [--glass-dir DIR] [--curvature] [--computed-aperture] [--all-glasses]
                    [--roles] [--summary] [TARGET...] < input.yaml
 
 Read-only listing of an optical system's definition data. Unlike the pipeline
@@ -1392,11 +1397,10 @@ Targets (space-separated, flags may appear before or after them;
 default: surfaces, glasses, paraxial and fields — the keyword "default"
 expands to this set in place, e.g. "list default merit" shows the default
 targets followed by merit; the keyword "all" expands to all ten targets
-and implies --auto-aperture, --all-glasses, and --roles):
+and implies --computed-aperture, --all-glasses, and --roles):
   surfaces   surface table of the selected config (object plane 0 excluded)
-              With --auto-aperture, also shows the per-surface auto_aperture
-              state (auto = resized by vignette/clear-aperture/optimize,
-              fixed = never resized)
+              With --computed-aperture, also shows the per-surface
+              computed_diameter (the last fit result; empty = never fitted)
   glasses    refractive-index table of the glasses used by the selected
              config's surfaces (first-use order) plus unresolved keys.
              With --all-glasses, also includes the remaining glass_catalog entries
@@ -1472,18 +1476,17 @@ Options:
   --config ID                    select config by id (multi-config mode)
   --glass-dir DIR                AGF glass catalog directory
   --curvature                    show curvature instead of radius
-  --auto-aperture                for surfaces: show the auto_aperture state
-                                 column (auto/fixed)
+  --computed-aperture            for surfaces: show the computed_diameter
+                                 column (the last fit result)
   --all-glasses                 for glasses: show all glasses, including
                                  glass_catalog entries not used by any surface
   --roles                        for paraxial: also show element roles table
   --summary                      for rays: show only summary (no per-surface detail)
 
 surfaces columns: ID, Type, Radius[mm] (or Curvature[1/mm] with --curvature),
-Thickness[mm], Material, Diameter[mm], and with --auto-aperture an Auto Ap
-column (auto/fixed; raw auto_aperture bool in yaml/json/csv). A flat surface
-has no finite radius: it is shown as "inf" in tables and null/empty in
-yaml/json/csv.
+Thickness[mm], Material, Diameter[mm], and with --computed-aperture a
+Computed[mm] column (the last fit result). A flat surface has no finite
+radius: it is shown as "inf" in tables and null/empty in yaml/json/csv.
 
 When the config contains aspheric surfaces (asphere_polynomial /
 asphere_zernike), an "Asphere Coefficients:" section follows the Surfaces:
@@ -1567,7 +1570,7 @@ Subcommands:
   zoom       Per-config summary of a multi-config system (first order, spot,
              vignetting)
   tmm        Thin-film coating analysis (transfer-matrix method)
-  vignette   Iteratively settle vignetting and auto_aperture diameters
+  vignette   Iteratively settle vignetting and fit the clear diameters
   plot       Generate SVG cross-section drawing
   optimize   DLS optimization of lens surfaces
   escape     Escape-function global optimization (multiple local minima)

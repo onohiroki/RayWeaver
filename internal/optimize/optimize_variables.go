@@ -147,6 +147,13 @@ func (o *Optimizer) applyVariables(x []float64) (map[string][]types.Surface, *gl
 			if src.Decenter != nil {
 				cp.Decenter = append([]types.DecenterStep(nil), src.Decenter...)
 			}
+			// The solver ignores a fit-managed surface's computed aperture:
+			// only a fixed diameter or max_diameter may clip it. Clearing the
+			// computed value from the evaluation copy is the one place that
+			// policy is applied, so every merit/constraint/PSF trace agrees.
+			if cp.Diameter <= 0 {
+				cp.ComputedDiameter = 0
+			}
 			s[j] = cp
 		}
 		configSurfaces[cfg.id] = s
@@ -374,17 +381,6 @@ func (o *Optimizer) applyVariables(x []float64) (map[string][]types.Surface, *gl
 	// The solve keeps each pinned element's thin-lens power at its initial
 	// value, so the pure glass chromatic optimisation cannot drift the layout.
 	o.applyPowerSolve(configSurfaces, gc)
-
-	// Size the auto_aperture diameters before the back-focus solve so the solve
-	// sees the same beam envelope the merit grid will trace. The evaluators'
-	// restoreDiameters + sizeAutoApertures pair then reproduces identical
-	// diameters, so only the solve's input (the image plane) changes. Without
-	// this the solved plane is the best focus of the stored-diameter bundle and
-	// the saved/evaluated plane drifts from the merit's (observed ~0.46 mm on
-	// the broad campaign).
-	if o.backFocusSolve != nil {
-		o.sizeAperturesForBackFocus(configSurfaces, pupils, gc)
-	}
 
 	// Apply the back-focus solve after the power-preserving solve so the
 	// target surface thickness reflects the final paraxial/spot/wavefront focus.

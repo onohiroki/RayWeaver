@@ -124,8 +124,8 @@ func PreparePupil(req PupilRequest) (types.ResolvedPupil, []types.Surface, error
 		if idx < 0 {
 			return types.ResolvedPupil{}, nil, fmt.Errorf("chief.pupil.stop_surface %d is not present in this config", stopID)
 		}
-		if surfaces[idx].AutoAperture {
-			return types.ResolvedPupil{}, nil, fmt.Errorf("chief.pupil.stop_surface %d is an auto_aperture surface: a stop solved from an aperture specification needs a fixed clear diameter", stopID)
+		if surfaces[idx].Diameter <= 0 {
+			return types.ResolvedPupil{}, nil, fmt.Errorf("chief.pupil.stop_surface %d has no fixed diameter: a stop needs a fixed clear diameter (a surface without one is fit-managed)", stopID)
 		}
 		if aperture == nil {
 			loc, radius, ok := paraxial.EntrancePupil(surfaces, stopID, wl, req.Glass)

@@ -69,7 +69,7 @@ func TestStopMaterializesInteriorPupil(t *testing.T) {
 		t.Fatalf("surfaces = %+v, want 5 with the stop at index 2", surfaces)
 	}
 	stop := surfaces[2]
-	if stop.Role != "stop" || stop.AutoAperture || !stop.Material.IsAir() || stop.Curvature != 0 {
+	if stop.Role != "stop" || !stop.Material.IsAir() || stop.Curvature != 0 {
 		t.Errorf("inserted stop = %+v, want a plane air stop with role stop", stop)
 	}
 	if math.Abs(surfaces[1].Thickness+stop.Thickness-5) > 1e-9 {

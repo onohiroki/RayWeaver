@@ -49,7 +49,7 @@ func TestInteriorStopReproducesPupil(t *testing.T) {
 		t.Fatalf("surface counts = %v, want one config with %d surfaces", len(out), len(src)+1)
 	}
 	inserted := out[0][2]
-	if inserted.ID != 5 || inserted.Role != "stop" || inserted.AutoAperture || !inserted.Material.IsAir() || inserted.Curvature != 0 {
+	if inserted.ID != 5 || inserted.Role != "stop" || !inserted.Material.IsAir() || inserted.Curvature != 0 {
 		t.Errorf("inserted surface = %+v, want a plane air stop with ID 5 and role stop", inserted)
 	}
 	if got := out[0][1].Thickness + out[0][2].Thickness; math.Abs(got-5) > 1e-9 {

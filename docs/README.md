@@ -22,7 +22,7 @@ system → ray bundle → quantities
 | [zoom.md](zoom.md) | `rayweave zoom` | per-config summary of a multi-config (zoom) system: first order, spot RMS, vignetting |
 | [cam.md](cam.md) | `rayweave cam` | first-order cam solve: the group airspaces per zoom position so every position hits its EFL with the focus on one fixed image plane |
 | [tmm.md](tmm.md) | `rayweave tmm` | thin-film coating analysis (transfer-matrix method) |
-| [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and `auto_aperture` diameters with the prescribed (or prepared virtual) pupil |
+| [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and fit the clear diameter of surfaces without a fixed one, with the prescribed (or prepared virtual) pupil |
 | [plot.md](plot.md) | `rayweave plot` | SVG / PNG cross-section diagrams |
 | [scale.md](scale.md) | `rayweave scale` | scale a system so its EFL matches a target |
 | [stop.md](stop.md) | `rayweave stop` | materialize an entrance-pupil plane as a real plane stop |
@@ -73,7 +73,7 @@ record the target design and are not the behaviour reference; the manuals above
 and the code are.
 
 - [seed-redesign.md](seed-redesign.md) — the `seed` revision (sub-command split, grouped schema, enforced document rules, handover)
-- [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil model that shipped (`chief.pupil` position + `chief.aperture` brightness, one resolver), and the aperture-fit/survival work still open
+- [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil and clear-aperture models that shipped (`chief.pupil` position + `chief.aperture` brightness; a diameter-less surface is fitted into `computed_diameter`), and the survival work still open
 
 ## Conventions
 

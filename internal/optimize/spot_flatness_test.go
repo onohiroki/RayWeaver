@@ -25,7 +25,7 @@ const spotFlatField = 10.0
 // the spot-slope fit reports. Surface 1 doubles as the stop (fixed 20 mm
 // aperture, Config.StopSurface 1) so the grid radius is the paraxial
 // entrance-pupil radius instead of a stop-free estimate; the image plane is
-// auto_aperture and gets resized to the measured beam during evaluation.
+// fit-managed (a computed report) and the solver leaves it open.
 // Slow enough that spherical aberration does not dominate the slope fit —
 // the conversion dz = slope * |EFL| is the paraxial one (exact for an
 // aberration-free bundle), so a fast fixture would measure the marginal-ray
@@ -33,11 +33,11 @@ const spotFlatField = 10.0
 func spotFlatLens(backGap float64) []types.Surface {
 	return []types.Surface{
 		{ID: 1, Type: types.Sphere, Curvature: 0.02, Thickness: 8.0,
-			Material: types.Material{Key: "N-BK7"}, Diameter: 20.0, AutoAperture: false},
+			Material: types.Material{Key: "N-BK7"}, Diameter: 20.0},
 		{ID: 2, Type: types.Sphere, Curvature: -0.01, Thickness: backGap,
-			Material: types.Material{}, Diameter: 30.0, AutoAperture: false},
+			Material: types.Material{}, Diameter: 30.0},
 		{ID: 3, Type: types.Sphere, Curvature: 0.0, Thickness: 10.0,
-			Material: types.Material{}, Diameter: 80.0, AutoAperture: true},
+			Material: types.Material{}, ComputedDiameter: 80.0},
 	}
 }
 
