@@ -8,6 +8,30 @@ and the shape it took. Today's behaviour is documented in
 [merit-and-constraints.md](merit-and-constraints.md); if this note and those
 manuals disagree, the manuals and the code are the truth.
 
+## Current status at a glance
+
+Implemented (the code and the manuals are the truth):
+
+- chief.pupil / chief.aperture preparation and types.ResolvedPupil; the
+  runtime dynamic pupil is gone.
+- Fixed diameter vs fit-managed (omit diameter); auto_aperture is rejected with
+  a migration error; a fit pass writes computed_diameter; max_diameter caps a
+  fit-managed surface.
+- The optimiser never resizes an aperture: the merit reads the declared
+  diameters and clips at ClipDiameter(fixedOnly=false) (fixed, else computed,
+  else max_diameter; none = no clip). A fixed diameter always clips.
+- optimization.grid_margin (launch-grid inflation) and the fit clearance
+  (--clearance-mm / vignette.clearance_mm) are separate quantities.
+
+Still open / not implemented (recorded below, not behaviour of the current code):
+
+- The unified RequiredClearAperture sizing kernel and the strict / collect
+  trace contract.
+- The single prescribed_delivery predicate.
+- The image_height policy (re-resolve every evaluation vs freeze the angle),
+  the mechanical-limit policy (constraint vs filter), the iris position
+  freedom, the zoom max_diameter policy and the vignette command name.
+
 ## Status: the entrance-pupil model (implemented)
 
 The pupil half of this note shipped. Its final shape:
@@ -124,7 +148,9 @@ the aperture lesson does not depend on either.
   feasible minima; the best kept `wide rim +0.20`, `tele rim +0.21`, tele fill
   1/1/1.
 
-### Where the complexity comes from
+### Where the complexity came from (before the redesign)
+
+The list describes the model the campaign exposed; the current model is above.
 
 1. **One field, two roles.** `diameter` is declared hardware, but
    `auto_aperture: true` lets the solver overwrite it. Nothing in the document
@@ -326,7 +352,7 @@ fit. The implementation dropped the extra key: the presence of `diameter` is
 the state, and the fit result lives in `computed_diameter` (see
 [format.md](format.md)). `optimize` never resizes an aperture.
 
-### One sizing kernel, explicit policy
+### One sizing kernel, explicit policy (not yet implemented)
 
 `RequiredClearAperture(surfaces, fields, wavelengths, grid, pupil, policy)`
 returns the required clear radius per surface. It replaces the three current
@@ -359,7 +385,7 @@ inflation, clamped to ≥ 1.0) and the fit clearance (`--clearance-mm` /
 quantities. They are the renamed `aperture_margin` / `aperture_margin_mm`; the
 fit clearance was consolidated on the 0.2 mm default.
 
-### One trace contract
+### One trace contract (not yet implemented)
 
 A trace result carries a structured stop reason: `{kind: aperture | edge_path |
 miss | total_internal_reflection, surface}`. A caller no longer infers "where it
@@ -379,7 +405,7 @@ The normal trace is `strict + all + enforce(edge)`. A beam measurement is
 another skip flag. Because the fit and the merit use one contract, "the fit
 measured it" and "the merit sees it" cannot diverge by a flag combination.
 
-### One survival predicate, named auxiliaries
+### One survival predicate, named auxiliaries (not yet implemented)
 
 The primary number is **`prescribed_delivery`**: the fraction of the full
 prescribed pupil that survives the stop, the fixed apertures and the edge
@@ -516,97 +542,87 @@ them.
   where the pupil change moved a number or a claim.
 - `go test ./...` plus the determinism tests after each phase.
 
-## Migration sketch
+## Implementation status of the migration sketch
 
-0. **Add the preparation pass.** Implement the estimator once, with the
-   physical-stop preference and the virtual-pupil fallback. Make `chief`,
-   `paraxial`, `zoom` and the optimizer call it through document preparation;
-   the lower-level trace never sees a "dynamic" mode.
-1. **Extract the sizing kernel.** Move the common measurement out of
-   `chief.BeamEnvelope`, `vignette` and `sizeAutoApertures` /
-   `FinalApertures` into `RequiredClearAperture`; keep the current policies as
-   arguments; add a test that the callers return the same diameter for a sample
-   document.
-2. **Introduce the trace contract.** Add the structured stop reason and the
-   `strict | collect` + policy axes; map the old skip flags onto them as shims;
-   add a test that the fit's measurement and the merit's trace use the same
-   aperture and edge policy.
-3. **Make one value authoritative.** The implementation went further than this
-   sketch: a fit pass writes `computed_diameter`, never `diameter`. The merit
-   reads the declared diameters; the solver ignores the computed report;
-   `sizeAutoApertures` and `FinalApertures` are gone. The Jacobian sees the same
-   apertures as the merit.
-4. **Migrate the document and types.** `auto_aperture` is rejected immediately
-   with a migration error; omitting `diameter` means fit-managed. `max_diameter`
-   stays as the cap. The stop is excluded by the fit policy, not by ad-hoc
-   checks in each caller.
-5. **Unify survival and report names.** Make `prescribed_delivery` the one
-   predicate; update `vignette`, `zoom`, the optimizer gates, `escape` / `pso`
-   and `ray_validity`; state one tolerance.
-6. **Separate the edge constraint and decide `image_height`.** Move
-   `min_glass_path` / `max_glass_path` into the edge-path policy. Re-resolve
-   the angle every evaluation (correct, more expensive) or declare the angle
-   primary and the height a report (cheaper, changes the document's meaning).
+| Step | Status |
+|---|---|
+| 0. Preparation pass | **Done.** chief.PreparePupil / DeriveEntrancePupil; chief, paraxial, zoom and the optimiser resolve the pupil through it. |
+| 1. Extract the sizing kernel into RequiredClearAperture | **Not done.** The optimiser no longer sizes (it reads declared diameters), so the shared kernel is still a target; sizeAutoApertures / FinalApertures were removed rather than unified. |
+| 2. Trace contract (strict / collect, structured stop reason) | **Not done.** The tracer still reports an ErrorCode per ray; the contract is a target. |
+| 3. One authoritative value | **Done, differently.** A fit pass writes computed_diameter; the solver ignores it and clips at the declared fixed diameter or max_diameter; sizeAutoApertures and FinalApertures are gone. |
+| 4. Document and types | **Done.** auto_aperture is rejected; omitting diameter is fit-managed; max_diameter caps; the stop is excluded by the fit policy. |
+| 5. Unify survival as prescribed_delivery | **Not done.** The gate, merit, constraints and global search still use their own survival helpers. |
+| 6. Edge constraint and image_height | **Open.** min_glass_path / max_glass_path remain edge-path constraints; the image_height policy is undecided (see Open questions). |
 
-Gates for every step: `go test ./...`, `GOOS=windows go build ./...`,
-`GOOS=windows go vet ./...`, `staticcheck ./...`, and the determinism tests.
-Fixed-aperture documents must produce the same result before and after phase 3;
-that is the regression that proves the refactor did not change a delivered
-design.
+Gates for every step: go test ./..., GOOS=windows go build ./..., GOOS=windows
+go vet ./..., staticcheck ./..., and the determinism tests. Fixed-aperture
+documents must produce the same result before and after step 3; that is the
+regression that proves the refactor did not change a delivered design.
 
-## Acceptance criteria for the rewrite
+## Acceptance criteria - current status
 
-- For any document, `trace`, the merit, the constraints and the saved document
-  use the same diameter for every surface.
-- `chief --clear-aperture`, `vignette` and the optimizer's fit settle the same
-  diameter from the same document and policy.
-- `prescribed_delivery` is one predicate: the gate, the merit, the constraints
-  and the global-search classification agree within one stated tolerance.
-- A zoom's saved document reproduces the classification the solve reported; one
-  element has one clear aperture.
-- The mechanical limits are functions of declared values. A solve cannot move
-  `edge_thickness` or the rim clearance by resizing an aperture inside an
+- [x] For any document, trace, the merit, the constraints and the saved
+  document use the same diameter for every surface (declared, or the fit's
+  computed_diameter).
+- [ ] chief --clear-aperture, vignette and the optimizer settle the same
+  diameter from the same document and policy: they are separate fits today; the
+  optimiser does not fit.
+- [ ] prescribed_delivery is one predicate shared by the gate, merit,
+  constraints and global-search classification.
+- [ ] A zoom's saved document reproduces the classification the solve reported;
+  one element has one clear aperture (an open item: the shared max_diameter and
+  barrel report).
+- [x] The mechanical limits are functions of declared values: the solver cannot
+  move edge_thickness or the rim clearance by resizing an aperture inside an
   evaluation.
-- Every failed ray carries a structured reason; `strict` and `collect` differ
-  only in whether tracing continues, not in what counts as a violation.
-- A document with no stop and no virtual pupil is prepared once, with a report;
-  no command silently runs a third pupil mode.
-- A field declared by image height is either re-resolved every evaluation or
-  reported as not formed; it is never silently scored at a frozen angle.
-- A binding `max_diameter` and a stop-free implicit limiter are reported as
-  what they are, not as fitted apertures.
-- A fixed-aperture document produces the same result before and after the
+- [ ] Every failed ray carries a structured stop reason; strict and collect
+  differ only in whether tracing continues (an ErrorCode exists, the contract
+  does not).
+- [x] A document with no stop and no virtual pupil is prepared once by the
+  preparation pass; no command silently runs a third pupil mode.
+- [ ] A field declared by image height is either re-resolved every evaluation or
+  reported as not formed (open).
+- [ ] A binding max_diameter and a stop-free implicit limiter are reported as
+  what they are, not as fitted apertures (partially: the fit policy excludes the
+  stop, the report naming is open).
+- [x] A fixed-aperture document produces the same result before and after the
   refactor.
 
 ## Open questions
 
-- Should a fit ever run inside a DLS iteration? If yes, the Jacobian must see
-  the same diameters as the merit; define whether the fit runs at the base
-  state, per column, or only between runs.
+**Resolved by the implementation:**
+
+- Should a fit ever run inside a DLS iteration? **No.** The optimiser never
+  fits; a fit is a declared pass (chief --clear-aperture / vignette) before the
+  solve, so the Jacobian sees the same declared diameters as the merit.
+- Backward compatibility: **settled** as an immediate rejection. auto_aperture
+  is a migration error naming the replacement.
+- diameter: 0 is not a special spelling: **omitting** the key is the fit-managed
+  state; a declared diameter is always fixed hardware.
+
+**Still open:**
+
 - Are mechanical limits constraints (penalized) or filters (a point is
-  infeasible)? Today they are constraints for DLS and a hard test for the
-  escape classification, with a tolerance that can let a rim floor pass with
+  infeasible)? Today they are constraints for DLS and a hard test for the escape
+  classification, with a tolerance that can let a rim floor pass with
   micrometres of interference.
 - How should the iris keep its position freedom (the front air gap) without the
   hidden "rear offset is constant" rule that a materialized stop brings?
-- `image_height`: re-resolve every evaluation, or make the angle primary and
-  the height a report? The first is correct and expensive; the second is cheap
-  and changes the document's meaning.
-- `max_diameter` on a zoom: one shared cap for the element, or a per-position
-  cap? One element has one mechanical envelope, so the shared cap is the likely
+- image_height: re-resolve every evaluation, or make the angle primary and the
+  height a report? The first is correct and expensive; the second is cheap and
+  changes the document's meaning.
+- max_diameter on a zoom: one shared cap for the element, or a per-position cap?
+  One element has one mechanical envelope, so the shared cap is the likely
   answer, but the report must name the binding position.
-- A zoom whose front group changes can now state a pupil per position:
-  `configs[].pupil` overrides `chief.pupil` and `configs[].aperture` overrides
-  the brightness. The open part is the physical barrel: one stop surface shared
-  by every position still images to a different entrance pupil per position,
-  which the stop report warns about.
-- Should `vignette` remain the command name, or should the operation become
-  `aperture fit` with `vignette` as the report? Keeping the command names and
-  making "fit" the shared operation is the smaller change.
-- Backward compatibility was settled as an immediate rejection: `auto_aperture`
-  is a migration error naming the replacement.
-- `diameter: 0` is not a special spelling; omitting the key is the fit state.
-  A declared `diameter` is always fixed hardware.
+- A zoom whose front group changes can state a pupil per position:
+  configs[].pupil overrides chief.pupil and configs[].aperture overrides the
+  brightness. The open part is the physical barrel: one stop surface shared by
+  every position still images to a different entrance pupil per position, which
+  the stop report warns about.
+- Should vignette remain the command name, or should the operation become
+  aperture fit with vignette as the report? Keeping the command names and
+  making "fit" the shared operation is the smaller change (and is what the code
+  does today).
 
 ## Interim rules
 
