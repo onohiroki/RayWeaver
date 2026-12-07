@@ -32,7 +32,7 @@ rayweave vignette < lens.yaml | rayweave trace | rayweave plot -o out.png
 | `--clearance-mm M` | clearance added to each side of the fitted clear diameter (mm, default 0.2) |
 | `--freeze` | turn fit-managed surfaces into fixed ones: `computed_diameter` becomes `diameter`, and `computed_diameter` / `max_diameter` are removed |
 | `--wl λ` | reference wavelength for grid ray tracing (default 587.56 nm) |
-| `--config ID` | select config by id (multi-config mode) |
+| `--config ID` | select config by id (multi-config mode); without it every config is analysed and diameters are sized to the union envelope |
 | `--glass-dir DIR` | AGF glass catalog directory |
 
 Diameter fitting envelopes **every declared config wavelength** and, when the
@@ -58,9 +58,10 @@ vignette:
 
 The system must carry a `chief` section providing the fields (`fields` or
 `field_angles`) plus the grid parameters (`num_rays`, `grid_type`,
-`reference_surface`). `--config ID` (or, without it, `configs[0]`) supplies its
-own `fields` first, exactly as `chief` does, so a zoom position is analysed with
-its own field list. When the pupil is an `aperture_stop`, it is the stop's
+`reference_surface`). `--config ID` selects one config; without it every config
+is analysed (so a zoom lens is sized to the union of all positions). Each config
+supplies its own `fields` first, exactly as `chief` does, so a zoom position is
+analysed with its own field list. When the pupil is an `aperture_stop`, it is the stop's
 paraxial image, shared by every field. A stop-free document is prepared as a
 derived entrance pupil (the aperture plane imaged through the front group);
 **there is no implicit aperture stop**.
@@ -146,7 +147,8 @@ vignetting_result:
     - {surface_id: 2, before: 36, after: 21.37808521496089}
     # ... only fit-managed surfaces (no fixed diameter)
   fields:
-    - field_index: 0
+    - config: wide             # present when more than one config is analysed
+      field_index: 0
       angle_deg: 0
       vignetting: 1.0                  # surviving fraction of the grid
       grid_total: 261
@@ -167,6 +169,7 @@ Per-field fields:
 
 | Field | Meaning |
 |---|---|
+| `config` | config id (present when more than one config is analysed) |
 | `vignetting` | surviving fraction of the pupil grid (1.0 = no vignetting), including the glass-path, fixed-aperture and crossing-frame cuts |
 | `prescribed_vignetting` | survival of the full prescribed pupil (hex, no declared ellipse): the `zoom` / `chief` / `vignetting_factor` definition |
 | `grid_total` / `grid_surviving` | grid points before / after the cuts |
@@ -188,6 +191,19 @@ In addition the output carries:
   [chief-rays-and-spot.md](methods/chief-rays-and-spot.md)),
 - `rays[]` with the per-field marginal rays (`marginal_f<N>_Yplus` /
   `marginal_f<N>_Yminus`) plus the polarization, ready for `trace` / `plot`.
+
+When more than one config is analysed, every config carries its own
+`configs[].rays` and `configs[].chief_rays`; the top-level `rays[]` /
+`chief_rays[]` repeat the first config's. That lets one document draw every
+config and every field angle in a single stacked SVG:
+
+```sh
+rayweave vignette < lens.yaml | rayweave trace \
+  | rayweave plot --multi-config -o zoom.svg
+```
+
+Each panel reads its own config's rays, so a zoom position is traced with its
+own surfaces rather than the first config's.
 
 ## Pipelines
 

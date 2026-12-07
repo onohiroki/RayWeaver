@@ -296,12 +296,30 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 
 	// Crossing-plane bounding: an off-axis field's rays must fall within field
 	// 0's marginal-ray envelope in the field's chief-ray frame, otherwise they
-	// are vignetted (narrowed beam).
+	// are vignetted (narrowed beam). The comparison is relative to each
+	// field's own chief ray: the envelope is re-centered on the off-axis chief
+	// ray so pupil aberration (a beam shift, not a beam cut) is not mistaken
+	// for vignetting.
 	if len(results) >= 2 {
+		chiefH := make([]float64, len(results))
+		chiefHOK := make([]bool, len(results))
+		for fi := range results {
+			pos := traceChiefPositions(engine, work, path, results[fi], pol, opts.Wavelength)
+			if len(pos) > 0 {
+				if h, ok := rayHeightAtPlane(pos, frames[fi]); ok {
+					chiefH[fi], chiefHOK[fi] = h, true
+				}
+			}
+		}
 		for fi := 1; fi < len(results); fi++ {
 			lo, hi, ok := envelopeAtPlane(all[0], frames[fi])
 			if !ok {
 				continue
+			}
+			if chiefHOK[0] && chiefHOK[fi] {
+				shift := chiefH[fi] - chiefH[0]
+				lo += shift
+				hi += shift
 			}
 			keep := all[fi][:0]
 			for _, t := range all[fi] {
@@ -392,6 +410,30 @@ func extremeRays(_ int, traces []tracedRay) (up, lo *tracedRay) {
 		}
 	}
 	return up, lo
+}
+
+// traceChiefPositions traces the field's chief ray and returns its per-surface
+// positions (used to locate the chief ray in the comparison frame).
+func traceChiefPositions(engine *ray.Engine, surfaces []types.Surface, path []int, r chief.Result, pol types.JonesVector, wavelength float64) []types.Vec3 {
+	dir := r.ChiefRay.Initial.Direction
+	if dir.LengthSq() <= 0 {
+		return nil
+	}
+	tr := engine.TraceRay(types.Ray{
+		Wavelength: wavelength,
+		Initial:    types.RayState{Origin: r.ChiefRay.Initial.Origin, Direction: dir.Normalize()},
+		Path:       path,
+		Jones:      pol,
+		Lenient:    true,
+	}, surfaces, false)
+	if tr.Error != "" || len(tr.Surfaces) == 0 {
+		return nil
+	}
+	pos := make([]types.Vec3, len(tr.Surfaces))
+	for i, sr := range tr.Surfaces {
+		pos[i] = sr.Position
+	}
+	return pos
 }
 
 func rayFromTrace(fi int, t tracedRay, tag string, wavelength float64, path []int, pol types.JonesVector) *types.Ray {
