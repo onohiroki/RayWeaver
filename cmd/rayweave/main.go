@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
 )
@@ -105,31 +104,60 @@ func errExitf(format string, args ...any) {
 	os.Exit(1)
 }
 
+// helpSubcommands lists the commands whose second word is a real sub-command
+// with its own help topic (seed sweep, escape extract, ...).
+var helpSubcommands = map[string]map[string]bool{
+	"seed":     {"run": true, "sweep": true, "select": true},
+	"trace":    {"single": true},
+	"optimize": {"snap": true},
+	"escape":   {"extract": true},
+	"pso":      {"extract": true},
+}
+
+// helpTopic resolves the words after `help` (or before --help) to a help key.
+// It stops at the first flag, so "seed run --draws 10 --help" still resolves to
+// "seed run", and joins a known sub-command to its parent.
+func helpTopic(words []string) string {
+	var clean []string
+	for _, w := range words {
+		if strings.HasPrefix(w, "-") {
+			break
+		}
+		clean = append(clean, w)
+	}
+	if len(clean) == 0 {
+		return ""
+	}
+	topic := clean[0]
+	if len(clean) > 1 && helpSubcommands[topic][clean[1]] {
+		topic += " " + clean[1]
+	}
+	return topic
+}
+
 func main() {
 	args := os.Args[1:]
 
 	// Help handling — no stdin required
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		cmd := ""
-		if len(args) >= 2 {
-			cmd = args[1]
-		}
-		printHelp(cmd)
+	if len(args) == 0 {
+		printHelp("")
+		return
+	}
+	if args[0] == "--help" || args[0] == "-h" {
+		printHelp(helpTopic(args[1:]))
 		return
 	}
 	if args[0] == "help" {
-		cmd := ""
-		if len(args) >= 2 {
-			cmd = args[1]
-		}
-		printHelp(cmd)
+		printHelp(helpTopic(args[1:]))
 		return
 	}
 
-	// Subcommand help (no stdin required) — check before any flag parsing
-	for _, a := range args[1:] {
+	// Subcommand help (no stdin required) — check before any flag parsing.
+	// The words before --help name the topic, so "seed sweep --help" reaches
+	// the sweep help rather than the parent seed help.
+	for i, a := range args[1:] {
 		if a == "--help" || a == "-h" {
-			printHelp(args[0])
+			printHelp(helpTopic(args[:i+1]))
 			return
 		}
 	}
@@ -149,24 +177,12 @@ func main() {
 	subcommand := args[0]
 	currentCmd = subcommand
 
-	// --gpu-list is a diagnostic: it needs no document, so it runs before the
-	// stdin read that every pipeline subcommand otherwise requires.
+	// --gpu-list is a diagnostic: it needs no document. It still reads a piped
+	// document so the adapter list can be appended to it as YAML.
 	if subcommand == "seed" {
 		for _, a := range args[1:] {
 			if a == "--gpu-list" {
-				adapters, err := seedgpu.List()
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "rayweave[seed]: Error: %v\n", err)
-					os.Exit(1)
-				}
-				fmt.Fprintf(os.Stderr, "seed: %d WebGPU adapter(s):\n", len(adapters))
-				for _, ad := range adapters {
-					soft := ""
-					if ad.Software {
-						soft = " (software)"
-					}
-					fmt.Fprintf(os.Stderr, "  [%d] %-40s %-10s %-9s %s%s\n", ad.Index, ad.Name, ad.Vendor, ad.Type, ad.Backend, soft)
-				}
+				runSeedGPUList()
 				return
 			}
 		}

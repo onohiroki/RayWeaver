@@ -41,10 +41,17 @@ nothing for the CLI/YAML three-principles rule to apply to.
 | `focus_comparison` | `focus mtf` / `focus psf` / `focus spot` |
 | `wavefront_result` | `wavefront` |
 | `stop_insert_result` | `stop` (the materialization report; the inserted surface and `chief.pupil` stay) |
+| `seed_result` | `seed run` (candidates, families, funnel and parameters) |
+| `seed_sweep_result` | `seed sweep` (campaign totals and `out_dir`) |
+| `seed_selection_result` | `seed select` (the handover list `escape --seeds` / `pso --seeds` reads) |
 | `optimization.field_resolution` | `optimize` / `optimize snap` / `escape` / `pso` (the per-field image-height resolution the run froze at its start geometry) |
 
 Only the fields above are touched; a field that is absent is simply not
 reported (and not listed by `--verbose`).
+
+`seed_selection_result` is a computed result, so `clean` removes it. It is also
+the handover list `escape --seeds` / `pso --seeds` consumes, so clean a
+`seed select` document only when the multi-start list is no longer needed.
 
 ## What is preserved
 

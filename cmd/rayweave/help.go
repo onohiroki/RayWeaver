@@ -1571,6 +1571,26 @@ Examples:
   rayweave focus mtf --frequencies 30,50,80 < lens.yaml | rayweave list focus --format csv
 `)
 	case "seed":
+		fmt.Print(`Usage: rayweave seed <run|sweep|select> [options] < input.yaml
+
+Samples the optimization variable box of the drawn config (config 0, the wide
+end), repairs each draw into a usable first-order layout, gates it on the
+first-order targets and track, scores the survivors on a real-ray spot, and
+groups them into solution families. The kept seeds are starts for ` + "`escape`" + ` / ` + "`pso`" + `.
+
+Sub-commands:
+  run      one draw; writes the augmented document to stdout
+  sweep    repeat run over a chunk campaign (--chunks/--hours, --out DIR)
+  select   cluster a campaign's seeds and write the handover document
+
+Run 'rayweave help seed run', 'rayweave help seed sweep' or
+'rayweave help seed select' for the options of each task.
+
+Common settings live in optimization.seed; CLI flags override them, and only
+the flags actually given are written back. Old flat keys are an error that
+names their replacement.
+`)
+	case "seed run":
 		fmt.Print(`Usage: rayweave seed run [options] < zoom.yaml
 
 Samples the optimization variable box of config 0 — the wide end — with a Sobol
@@ -1671,8 +1691,9 @@ Options:
 Examples:
   rayweave seed run --draws 10000 --keep 10 --verbose < zoom.yaml > seed.yaml
   rayweave seed run --draws 10000 --save seed < zoom.yaml > seed.yaml
-
-Usage: rayweave seed sweep --chunks N --out DIR [options] < zoom.yaml
+`)
+	case "seed sweep":
+		fmt.Print(`Usage: rayweave seed sweep --chunks N --out DIR [options] < zoom.yaml
 
 Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digital shift
 (chunk i uses scramble + i - 1), and writes cN-sM.yaml (or cN-sM.svg with
@@ -1703,8 +1724,9 @@ sample the same point twice.
                          chunk number) and a .svg suffix writes embedded SVG
                          documents with rays instead of YAML
   --device MODE --workers N --verbose --log FILE --glass-dir DIR
-
-Usage: rayweave seed select --dir DIR [options]
+`)
+	case "seed select":
+		fmt.Print(`Usage: rayweave seed select --dir DIR [options]
        rayweave seed select --dirs DIR --dirs DIR ... [options]
        rayweave seed sweep ... | rayweave seed select [options]
 
@@ -1735,6 +1757,63 @@ written back when given).
   --verbose              print the family and selection summary to stderr
   --glass-dir DIR        AGF glass catalog directory
 `)
+	case "trace single":
+		fmt.Print(`Usage: rayweave trace single [FLAGS] < system.yaml
+
+Traces one ray specified by CLI flags and overwrites any existing results.
+
+Options:
+  --origin X,Y,Z        ray origin (mm)
+  --direction DX,DY,DZ  ray direction vector
+  --aim X,Y,Z           aim target (auto-computes direction)
+  --angle-yz DEG        incidence angle in YZ plane (degrees)
+  --pass-through S:Y:X  pass through Y,X on surface S
+  --path 0,1,2,...      surface path (comma-separated; default: sequential)
+  --wavelength MM       wavelength (mm)
+  --id NAME             ray ID (default: "trace_single")
+  --details             add per-surface detail to output YAML
+  --verbose             print per-surface info to stderr
+  --config ID           select config by id (multi-config mode)
+  --glass-dir DIR       AGF glass catalog directory
+  --lenient             skip aperture/glass-path checks
+
+Input YAML — trace_single section (CLI flags win, effective values are
+written back):
+  trace_single:
+    origin: [0, 5, -100]
+    direction: [0, 0, 1]      # or aim / angle_yz / pass_through
+    path: [0, 1, 2, ...]
+    wavelength: 0.00058756
+
+Example:
+  rayweave trace single --origin 0,5,-100 --angle-yz 5 < lens.yaml
+`)
+	case "optimize snap":
+		fmt.Print(`Usage: rayweave optimize snap [--glass-dir DIR] < optimized.yaml
+
+Replaces every declared nd/vd glass variable with the nearest real catalog
+glass (no DLS) and reports the optical-merit cost. Intended for an already
+optimized document.
+
+Options:
+  --glass-dir DIR  AGF glass catalog directory
+`)
+	case "escape extract":
+		fmt.Print(`Usage: rayweave escape extract --index N < escape-output.yaml
+
+Extracts local minimum N from an escape result document as a clean lens YAML.
+
+Options:
+  --index N  minimum index (0-based) to extract
+`)
+	case "pso extract":
+		fmt.Print(`Usage: rayweave pso extract --index N < pso-output.yaml
+
+Extracts local minimum N from a PSO result document as a clean lens YAML.
+
+Options:
+  --index N  minimum index (0-based) to extract
+`)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml
 Strips calculation results from a pipeline document, keeping only
@@ -1744,7 +1823,8 @@ this tool's own identity.
 Removed fields: chief_rays, results, paraxial_result, opt_results,
 global_result, global_minimum, vignetting_result,
 asphere_candidate_result, psf_results, focus_comparison,
-wavefront_result.
+wavefront_result, stop_insert_result, seed_result, seed_sweep_result,
+seed_selection_result.
 
 The "stop" section is preserved (it may be hand-entered as input).
 
