@@ -436,14 +436,28 @@ func seedDeviceInfoFrom(dev *seedgpu.Device, requested string) seedDeviceInfo {
 // once instead of letting every chunk log its own.
 func seedDeviceRequest(input types.Input) (mode string, allowSoftware bool, adapter string) {
 	mode = seedgpu.ModeAuto
-	if input.Optimization == nil || input.Optimization.Seed == nil || input.Optimization.Seed.Device == nil {
+	if input.Optimization == nil || input.Optimization.Seed == nil {
 		return mode, false, ""
 	}
-	d := input.Optimization.Seed.Device
-	if d.Mode != "" {
-		mode = d.Mode
+	if d := input.Optimization.Seed.Device; d != nil {
+		if d.Mode != "" {
+			mode = d.Mode
+		}
+		allowSoftware, adapter = d.AllowSoftware, d.Adapter
 	}
-	return mode, d.AllowSoftware, d.Adapter
+	return mode, allowSoftware, adapter
+}
+
+// seedStopGapRequested reports whether the document asks for the stop.place gap
+// layout. Every chunk of such a run evaluates on the CPU (the device grid
+// cannot start its rays inside the lens), so sweep reports that in its start
+// event instead of claiming the GPU it probed.
+func seedStopGapRequested(input types.Input) bool {
+	if input.Optimization == nil || input.Optimization.Seed == nil || input.Optimization.Seed.Repair == nil {
+		return false
+	}
+	stop := input.Optimization.Seed.Repair.Stop
+	return stop != nil && stop.Place == "gap"
 }
 
 // emitSeedDeviceEvent writes the start-of-run compute-resource record. It is
@@ -3396,12 +3410,19 @@ func runSeedSweep(data []byte, args []string) {
 	// same device themselves; their per-run start event is suppressed through
 	// runSeedWith(..., false).
 	mode, allow, adapter := seedDeviceRequest(input)
-	probe, perr := seedgpu.OpenWith(seedgpu.Options{Mode: mode, AllowSoftware: allow, Adapter: adapter})
+	probeMode := mode
+	if seedStopGapRequested(input) {
+		probeMode, allow, adapter = seedgpu.ModeCPU, false, ""
+	}
+	probe, perr := seedgpu.OpenWith(seedgpu.Options{Mode: probeMode, AllowSoftware: allow, Adapter: adapter})
 	if perr != nil {
 		errExitf("Error: %v", perr)
 	}
 	sweepDevice := seedDeviceInfoFrom(probe, mode)
 	probe.Close()
+	if probeMode != mode {
+		sweepDevice.Reason = "stop.place gap evaluates on the CPU path (the device grid cannot start inside the lens)"
+	}
 	effectiveWorkers := workers
 	if effectiveWorkers <= 0 && input.Optimization != nil && input.Optimization.Seed != nil {
 		effectiveWorkers = input.Optimization.Seed.Workers
