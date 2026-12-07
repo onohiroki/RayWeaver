@@ -76,6 +76,11 @@ func TestHelpEndsWithNewline(t *testing.T) {
 		text := captureHelp(t, func() { printHelp(name) })
 		check(name, text)
 	}
+	// stop dispatches on an action rather than a command name.
+	for _, action := range []string{"insert", "remove"} {
+		text := captureHelp(t, func() { printStopHelp(action) })
+		check("stop "+action, text)
+	}
 }
 
 // helpTail returns the last n bytes of s so a failure shows what the help text
