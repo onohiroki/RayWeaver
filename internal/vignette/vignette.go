@@ -8,8 +8,9 @@
 // every field's full beam, so a vignetted off-axis bundle never shrinks the
 // lens. The on-axis (field 0)
 // marginal-ray envelope bounds the off-axis bundles in the plane perpendicular
-// to each field's own chief ray (through its entrance pupil); rays falling
-// outside that envelope are vignetted.
+// to each field's own chief ray (through its entrance pupil), re-centred on
+// that field's chief ray first so pupil aberration does not read as a cut;
+// rays falling outside that envelope are vignetted.
 package vignette
 
 import (

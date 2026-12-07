@@ -124,6 +124,12 @@ chief ray** through its entrance pupil, not a plane perpendicular to the optical
 axis: field 0's marginal-ray envelope casts the reference circle, and each
 off-axis bundle must fit inside it as seen along its chief ray.
 
+The envelope is then **re-centred on that field's own chief ray** before the
+comparison. Pupil aberration translates an off-axis bundle laterally without
+cutting it, so comparing raw meridional heights against field 0's envelope in
+field 0's frame reported every off-axis ray as vignetted; the reported
+`bound_lower` / `bound_upper` carry the same shift.
+
 The loop runs until the fitted diameters stop changing or `--iterations` passes
 are used up (default 3). The final pass re-derives the per-field marginal rays
 (`Yplus` / `Yminus`) against the settled diameters under the **report** policy
@@ -155,7 +161,8 @@ vignetting_result:
       grid_surviving: 261
       entrance_pupil_z: 11.942597095   # stop's paraxial entrance image (same for every field)
       exit_pupil_z: -10.6054675884     # image-side chief-ray crossing (omitted when unreliable)
-      bound_lower: -6.79067084459      # field 0's marginal envelope at this field's pupil plane
+      bound_lower: -6.79067084459      # field 0's envelope at this field's pupil plane,
+                                       # re-centred on this field's chief ray
       bound_upper: 6.79067084459
       marginal_y_lower: 6.79067084459  # this field's +Y/−Y marginal-ray heights there
       marginal_y_upper: -6.79067084459
@@ -175,7 +182,7 @@ Per-field fields:
 | `grid_total` / `grid_surviving` | grid points before / after the cuts |
 | `entrance_pupil_z` | entrance pupil Z (the stop's paraxial image; the same for every field, absent when ill-conditioned) |
 | `exit_pupil_z` | exit pupil Z from the image-side chief-ray crossing (omitted when unreliable) |
-| `bound_lower` / `bound_upper` | field 0's marginal-ray envelope at this field's entrance-pupil plane |
+| `bound_lower` / `bound_upper` | field 0's marginal-ray envelope at this field's entrance-pupil plane, re-centred on this field's chief ray |
 | `marginal_y_lower` / `marginal_y_upper` | this field's marginal-ray heights there (within the bounds ⇒ not additionally vignetted) |
 
 `diameters[]` lists each fit-managed surface's `before`/`after`

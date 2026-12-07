@@ -153,7 +153,7 @@ Single-ray options:
   --verbose             print per-surface info to stderr
 
 Common options:
-  --config ID           select config by id (default: all configs, union diameters)
+  --config ID           select config by id (multi-config mode)
   --configs "id1,..."   trace only these configs, by id or 0-based index
                           (comma-separated). Without a selector, every config
                           that carries its own rays (chief --all-configs) is
@@ -340,7 +340,7 @@ Options:
   --freeze              turn fit-managed surfaces into fixed ones
                           (computed_diameter -> diameter)
   --wl 0.00058756       reference wavelength (mm)
-  --config ID           select config by id (multi-config mode)
+  --config ID           select config by id (default: every config, union diameters)
   --glass-dir DIR       AGF glass catalog directory
 
 Input: standard system YAML. The chief section supplies fields / grid. A
@@ -348,7 +348,8 @@ surface without a fixed diameter is fitted (computed_diameter); a surface with
 a diameter is hardware and is never resized (its computed_diameter is a report
 capped at the diameter). Rays are vignetted by the glass-path (edge-thickness)
 check, fixed-surface apertures, and field 0's marginal-ray envelope at each
-field's entrance-pupil plane.
+field's entrance-pupil plane, re-centred on that field's own chief ray so pupil
+aberration (a beam shift) is not counted as a cut.
 
 Optional input YAML — vignette section (flags override, effective values are
 written back into the output):

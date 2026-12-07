@@ -2503,8 +2503,8 @@ type PlotConfig struct {
 // subcommand. Vignetting is the surviving fraction of the pupil grid;
 // EntrancePupilZ / ExitPupilZ are the per-field dynamic pupils; BoundLower /
 // BoundUpper are field 0's marginal-ray envelope at the field's entrance pupil
-// plane; MarginalYLower / MarginalYUpper are this field's marginal-ray heights
-// there.
+// plane, re-centred on this field's chief ray; MarginalYLower / MarginalYUpper
+// are this field's marginal-ray heights there.
 type VignettingField struct {
 	Config        string  `yaml:"config,omitempty"`
 	FieldIndex    int     `yaml:"field_index"`
