@@ -481,7 +481,7 @@ the running DLS within one iteration, preserving its best point found so far
 immediately (exit 1). A detached launcher may request the same stages through
 the file named by $RAYWEAVE_STOP_FILE (one stage number per line); rwrun and
 the MCP server use that on Windows, where SIGTERM does not exist.
- `)
+`)
 	case "escape":
 		fmt.Print(`Usage: rayweave escape [--verbose] [--log FILE] [--save FILE]
                      [--keep-infeasible] [--stream BOOL] [--power-solve]
@@ -612,7 +612,7 @@ every discovered local minimum with its full surfaces.
 
   rayweave escape < input.yaml | rayweave trace | rayweave plot
   rayweave escape extract --index 1 < escape-output.yaml > min1.yaml
- `)
+`)
 	case "pso":
 		fmt.Print(`Usage: rayweave pso [--verbose] [--log FILE] [--save FILE]
                      [--keep-infeasible] [--stream BOOL] [--power-solve]
@@ -711,7 +711,7 @@ every discovered local minimum with its full surfaces.
 
   rayweave pso < input.yaml | rayweave trace | rayweave plot
   rayweave pso extract --index 1 < pso-output.yaml > min1.yaml
- `)
+`)
 	case "import":
 		fmt.Print(`Usage: rayweave import --format zemax < lens.zmx > system.yaml
 
