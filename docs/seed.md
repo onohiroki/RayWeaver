@@ -389,9 +389,19 @@ rayweave seed select --dirs campA --dirs campB --n 300 > handover.yaml
 `--node-index` / `--node-count` is the same split without computing the start by
 hand (`--chunk-start` is only for unequal or resumed ranges).
 
-stderr and the log are JSONL events (`chunk`, `seed`, `sweep`). stdout is the
-aggregate pipeline document (same as `sweep_result.yaml`): the input, a
-`seed_sweep_result` summary (including `out_dir`), and the lightweight
+stderr and the log are JSONL events. The stream is deliberately small:
+
+- `sweep_start` once, with the requested/effective device, adapter, reason,
+  `hardware_gpu`, worker count, `GOMAXPROCS`, draws/keep/chunks/hours, out dir and
+  scramble base;
+- one compact `chunk` record per completed chunk (`chunk`, `scramble`, `draws`,
+  `feasible`, `clusters`, `best_score`) — `--resume` reads these;
+- one `seed` record each time a seed is saved, naming its file, score, pattern,
+  element powers, wide gaps, sample index, cluster and stop surface;
+- a final `sweep` summary.
+
+stdout is the aggregate pipeline document (same as `sweep_result.yaml`): the
+input, a `seed_sweep_result` summary (including `out_dir`), and the lightweight
 `seed_result.candidates` list:
 
 ```yaml
@@ -404,7 +414,6 @@ seed_sweep_result:
   best_score: 12.16
   scramble_base: 1
   out_dir: /abs/path/to/campaign
-  files: [chunk-1, chunk-2, ...]
 ```
 
 ## `seed select`
@@ -499,9 +508,14 @@ does not reproduce a prefix of an older run.
 `gpu` (hardware required), `cpu`, or `software` (the SPIR-V interpreter, a debug
 aid). `device.allow_software` lets `auto` land on the interpreter;
 `device.adapter` pins an adapter by index or by a name/vendor substring.
-`--gpu-list` prints the adapters and exits. The device that actually ran is
-written into `params.device`, and a GPU run confirms every candidate it lets
-through with the CPU.
+`--gpu-list` writes the WebGPU adapters as YAML on stdout and exits: a bare
+`rayweave seed --gpu-list` writes a `gpu_adapters` section, and a piped document
+is preserved with the section appended. The device that actually ran is written
+into `params.device` (effective kind), `params.device_requested`, the real
+`params.adapter`, `params.device_reason`, and `params.hardware_gpu`. The same
+information is the first `seed_start` / `sweep_start` log event, so a
+GPU-capable machine can show whether it used the GPU. A GPU run confirms every
+candidate it lets through with the CPU.
 
 ## Apertures are not a gate
 

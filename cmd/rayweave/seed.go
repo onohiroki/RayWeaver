@@ -399,30 +399,118 @@ func seedUsage() {
   sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml (or
           cN-sM.svg with --save ...svg) and campaign.log under --out
   select  cluster a sweep's seeds globally and write the handover document
+
+Run 'rayweave help seed run|sweep|select' for the detailed options.
 `)
 }
 
+// seedDeviceInfo is the effective execution device of a seed run: what was
+// requested, what was used, and why. It is recorded in the document and in the
+// start log so a GPU-capable machine can show whether the GPU was actually used.
+type seedDeviceInfo struct {
+	Requested string
+	Kind      string
+	Adapter   string
+	Reason    string
+	Hardware  bool
+}
+
+func seedDeviceInfoFrom(dev *seedgpu.Device, requested string) seedDeviceInfo {
+	if requested == "" {
+		requested = seedgpu.ModeAuto
+	}
+	if dev == nil {
+		return seedDeviceInfo{Requested: requested, Kind: seedgpu.ModeCPU, Reason: "no device"}
+	}
+	return seedDeviceInfo{
+		Requested: requested,
+		Kind:      dev.Kind,
+		Adapter:   dev.Adapter,
+		Reason:    dev.Reason,
+		Hardware:  dev.Hardware(),
+	}
+}
+
+// seedDeviceRequest reads the device the document (plus its flags, already
+// written back) asks for. It is used by sweep to report the campaign's device
+// once instead of letting every chunk log its own.
+func seedDeviceRequest(input types.Input) (mode string, allowSoftware bool, adapter string) {
+	mode = seedgpu.ModeAuto
+	if input.Optimization == nil || input.Optimization.Seed == nil || input.Optimization.Seed.Device == nil {
+		return mode, false, ""
+	}
+	d := input.Optimization.Seed.Device
+	if d.Mode != "" {
+		mode = d.Mode
+	}
+	return mode, d.AllowSoftware, d.Adapter
+}
+
+// emitSeedDeviceEvent writes the start-of-run compute-resource record. It is
+// always emitted (not only under --verbose), so the campaign log answers "was
+// the GPU used?" without a separate diagnostic run.
+func emitSeedDeviceEvent(event string, info seedDeviceInfo, extra map[string]any) {
+	ev := map[string]any{
+		"event":            event,
+		"requested_device": info.Requested,
+		"device":           info.Kind,
+		"adapter":          info.Adapter,
+		"reason":           info.Reason,
+		"hardware_gpu":     info.Hardware,
+		"gomaxprocs":       runtime.GOMAXPROCS(0),
+	}
+	for k, v := range extra {
+		ev[k] = v
+	}
+	emitLogEvent(ev)
+}
+
+func seedGPUAdapters(adapters []seedgpu.AdapterSummary) []types.GPUAdapterInfo {
+	out := make([]types.GPUAdapterInfo, 0, len(adapters))
+	for _, a := range adapters {
+		out = append(out, types.GPUAdapterInfo{
+			Index:    a.Index,
+			Name:     a.Name,
+			Vendor:   a.Vendor,
+			Type:     a.Type,
+			Backend:  a.Backend,
+			Software: a.Software,
+		})
+	}
+	return out
+}
+
+// runSeedGPUList writes the WebGPU adapters as a YAML `gpu_adapters` section.
+// With a piped document it preserves that document and appends the section; a
+// bare `seed --gpu-list` writes the section (plus metadata) alone.
+func runSeedGPUList() {
+	adapters, err := seedgpu.List()
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+
+	var output types.Output
+	if data, rerr := readStdin(); rerr == nil && len(data) > 0 {
+		output = parseYAML[types.Output](data)
+	} else if rerr != nil && rerr.Error() != "no input data (pipe YAML into stdin)" {
+		errExitf("Error reading stdin: %v", rerr)
+	}
+	output.GPUAdapters = seedGPUAdapters(adapters)
+	withOutputMetadata(&output.Input, "seed", subcmdArgs())
+	writeYAML(&output)
+}
+
 func runSeed(data []byte, args []string) {
+	runSeedWith(data, args, true)
+}
+
+// runSeedWith is runSeed with control over the start-of-run device event. A
+// sweep logs that event once for the campaign, so its chunks stay quiet.
+func runSeedWith(data []byte, args []string, logDevice bool) {
 	fs := flag.NewFlagSet("seed run", flag.ExitOnError)
 	opts := clispec.Bind(clispec.Seed, fs)
 	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
-	}
-
-	if opts.Bool("gpu-list") {
-		adapters, err := seedgpu.List()
-		if err != nil {
-			errExitf("Error: %v", err)
-		}
-		errOut("seed: %d WebGPU adapter(s):", len(adapters))
-		for _, a := range adapters {
-			soft := ""
-			if a.Software {
-				soft = " (software)"
-			}
-			errOut("  [%d] %-40s %-10s %-9s %s%s", a.Index, a.Name, a.Vendor, a.Type, a.Backend, soft)
-		}
-		return
 	}
 
 	// The search allocates a variable vector per sample and a batch of surfaces
@@ -466,18 +554,16 @@ func runSeed(data []byte, args []string) {
 		errExitf("Error: %v", err)
 	}
 	// Resolve the execution device once, before the draw. A named device that
-	// cannot be honoured is an error; `auto` reports what it found. Until the
-	// compute kernel exists, a device that is not the CPU path is reported and
-	// the run stays on the CPU, so the document records what actually ran.
+	// cannot be honoured is an error; `auto` reports what it found. The
+	// effective device, adapter and reason are recorded in the document and in
+	// the start log, so a GPU-capable machine can show whether it used the GPU.
+	requestedDevice := sc.Device.Mode
 	dev, err := seedgpu.OpenWith(seedgpu.Options{Mode: sc.Device.Mode, AllowSoftware: sc.Device.AllowSoftware, Adapter: sc.Device.Adapter})
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
 	defer dev.Close()
-	sc.Device.Mode = dev.Kind
-	if opts.Bool("verbose") && dev.CPU() && dev.Reason != "requested" {
-		errOut("seed: device cpu (%s)", dev.Reason)
-	}
+	deviceInfo := seedDeviceInfoFrom(dev, requestedDevice)
 	opts.WriteBack(&input)
 
 	gc, _ := openGlass(&input, opts.String("glass-dir"))
@@ -773,8 +859,8 @@ func runSeed(data []byte, args []string) {
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
-		sc.Device.Mode = seedgpu.ModeCPU
-		errOut("seed: stop.place gap evaluates on the CPU path (the device grid cannot start inside the lens)")
+		deviceInfo = seedDeviceInfoFrom(dev, requestedDevice)
+		deviceInfo.Reason = "stop.place gap evaluates on the CPU path (the device grid cannot start inside the lens)"
 	}
 	// The paraxial EFL's branch is part of the lens: a refracting system must
 	// converge (positive EFL), and only an odd reflection count flips it. The
@@ -820,6 +906,9 @@ func runSeed(data []byte, args []string) {
 	}
 	if workers < 1 {
 		workers = 1
+	}
+	if logDevice {
+		emitSeedDeviceEvent("seed_start", deviceInfo, map[string]any{"workers": workers})
 	}
 
 	var sobolSampler *seed.SobolSampler
@@ -1504,7 +1593,11 @@ func runSeed(data []byte, args []string) {
 		Candidates:         outCandidates,
 	}
 
-	res.Params.Adapter = dev.Adapter
+	res.Params.Device = deviceInfo.Kind
+	res.Params.DeviceRequested = deviceInfo.Requested
+	res.Params.DeviceReason = deviceInfo.Reason
+	res.Params.HardwareGPU = deviceInfo.Hardware
+	res.Params.Adapter = deviceInfo.Adapter
 	if opts.Bool("verbose") {
 		reportSeed(res)
 	}
@@ -2425,6 +2518,20 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 	if saveStem != "" {
 		m.File = fmt.Sprintf("%s%d%s", saveStem, position, saveExt)
 		saveSeedCandidate(input, opt, cand.X, m.File, cam, ctx)
+		// The campaign log records the seeds as they are saved. This is the only
+		// per-seed record a sweep emits; the aggregate reader
+		// (readSweepAggregateCandidates) consumes exactly these fields.
+		emitLogEvent(map[string]any{
+			"event":          "seed",
+			"file":           m.File,
+			"score":          m.Score,
+			"pattern":        m.PowerPattern,
+			"element_powers": m.ElementPowers,
+			"wide_gaps":      m.WideGaps,
+			"sample_index":   m.SampleIndex,
+			"cluster":        m.Cluster,
+			"stop_surface":   m.StopSurface,
+		})
 	}
 	return m
 }
@@ -3285,6 +3392,33 @@ func runSeedSweep(data []byte, args []string) {
 	errLogWriter = lf
 	defer func() { errLogWriter = oldLog }()
 
+	// Report the campaign's compute resources once. The chunks resolve the
+	// same device themselves; their per-run start event is suppressed through
+	// runSeedWith(..., false).
+	mode, allow, adapter := seedDeviceRequest(input)
+	probe, perr := seedgpu.OpenWith(seedgpu.Options{Mode: mode, AllowSoftware: allow, Adapter: adapter})
+	if perr != nil {
+		errExitf("Error: %v", perr)
+	}
+	sweepDevice := seedDeviceInfoFrom(probe, mode)
+	probe.Close()
+	effectiveWorkers := workers
+	if effectiveWorkers <= 0 && input.Optimization != nil && input.Optimization.Seed != nil {
+		effectiveWorkers = input.Optimization.Seed.Workers
+	}
+	if effectiveWorkers <= 0 {
+		effectiveWorkers = runtime.GOMAXPROCS(0)
+	}
+	emitSeedDeviceEvent("sweep_start", sweepDevice, map[string]any{
+		"workers":       effectiveWorkers,
+		"draws":         draws,
+		"keep":          keep,
+		"chunks":        chunks,
+		"hours":         hours,
+		"out":           absOut,
+		"scramble_base": scramble,
+	})
+
 	sum := types.SeedSweepResult{ScrambleBase: scramble, OutDir: absOut}
 	best := math.Inf(1)
 	doneChunks := map[int]bool{}
@@ -3330,7 +3464,6 @@ func runSeedSweep(data []byte, args []string) {
 		}
 		if doneChunks[global] {
 			sum.Skipped++
-			sum.Files = append(sum.Files, fmt.Sprintf("chunk-%d", global))
 			if st, ok := readSweepChunkStatsFromJSONL(logPath, global); ok {
 				addSweepStats(&sum, st, &best)
 			}
@@ -3371,14 +3504,12 @@ func runSeedSweep(data []byte, args []string) {
 		if verbose {
 			chunkArgs = append(chunkArgs, "--verbose")
 		}
-		t0 := time.Now()
 		doc, err := seedChunkCapture(data, chunkArgs)
 		if err != nil {
 			emitLogEvent(map[string]any{"event": "chunk", "level": "error", "chunk": global, "msg": err.Error()})
 			errExitf("Error: chunk %d: %v", global, err)
 		}
 		sum.Chunks++
-		sum.Files = append(sum.Files, fmt.Sprintf("chunk-%d", global))
 		st := sweepChunkStats{}
 		if doc.SeedResult != nil {
 			r := doc.SeedResult
@@ -3400,16 +3531,14 @@ func runSeedSweep(data []byte, args []string) {
 				seenCandidates[lc.File] = true
 				allCandidates = append(allCandidates, lc)
 			}
+			// One compact chunk record only. readSweepDoneJSONL and
+			// readSweepChunkStatsFromJSONL use these fields for --resume; the
+			// per-seed records come from the save path in buildSeedCandidate.
 			emitLogEvent(map[string]any{
 				"event": "chunk", "chunk": global, "scramble": scramble + int64(global-1),
-				"draws": st.sampled, "evaluated": r.Evaluated, "feasible": r.Feasible, "kept": r.Kept,
-				"funnel": r.Funnel, "rejected": r.Rejected,
-				"clusters": len(r.Clusters), "noise": r.Noise, "best_score": st.best,
-				"elapsed_ms": time.Since(t0).Milliseconds(),
+				"draws": st.sampled, "feasible": st.feasible,
+				"clusters": st.families, "best_score": st.best,
 			})
-			for _, c := range r.Candidates {
-				emitLogEvent(map[string]any{"event": "seed", "chunk": global, "file": c.File, "score": c.Score, "pattern": c.PowerPattern, "element_powers": c.ElementPowers, "wide_gaps": c.WideGaps, "stop_surface": c.StopSurface, "cluster": c.Cluster, "sample_index": c.SampleIndex})
-			}
 		}
 		addSweepStats(&sum, st, &best)
 		writeSweep()
@@ -3447,7 +3576,7 @@ func seedChunkCapture(data []byte, args []string) (types.Output, error) {
 				e = fmt.Errorf("panic: %v", r)
 			}
 		}()
-		runSeed(data, args)
+		runSeedWith(data, args, false)
 		return nil
 	}()
 

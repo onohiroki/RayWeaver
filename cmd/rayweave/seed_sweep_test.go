@@ -155,9 +155,6 @@ func TestSeedSweep(t *testing.T) {
 	if sr2.Samples != sr.Samples || sr2.Feasible != sr.Feasible {
 		t.Fatalf("resume totals %d/%d, want %d/%d", sr2.Samples, sr2.Feasible, sr.Samples, sr.Feasible)
 	}
-	if len(sr2.Files) != 2 {
-		t.Fatalf("resume files %v, want the two chunk documents", sr2.Files)
-	}
 }
 
 // TestSeedSweepAppend appends one chunk to a finished campaign: the new chunk

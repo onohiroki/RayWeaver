@@ -333,15 +333,26 @@ type SeedOutputConfig struct {
 // is recorded so a later extension of the campaign (more chunks) reproduces the
 // chunks that already exist.
 type SeedSweepResult struct {
-	Chunks       int      `yaml:"chunks"`
-	Skipped      int      `yaml:"skipped"`
-	Samples      int64    `yaml:"samples"`
-	Feasible     int      `yaml:"feasible"`
-	Families     int      `yaml:"families"`
-	BestScore    float64  `yaml:"best_score,omitempty"`
-	ScrambleBase int64    `yaml:"scramble_base"`
-	OutDir       string   `yaml:"out_dir,omitempty"`
-	Files        []string `yaml:"files,omitempty"`
+	Chunks       int     `yaml:"chunks"`
+	Skipped      int     `yaml:"skipped"`
+	Samples      int64   `yaml:"samples"`
+	Feasible     int     `yaml:"feasible"`
+	Families     int     `yaml:"families"`
+	BestScore    float64 `yaml:"best_score,omitempty"`
+	ScrambleBase int64   `yaml:"scramble_base"`
+	OutDir       string  `yaml:"out_dir,omitempty"`
+}
+
+// GPUAdapterInfo is one WebGPU adapter reported by `rayweave seed --gpu-list`.
+// It is machine information, not a lens or optimisation setting, so the list
+// lives in its own top-level `gpu_adapters` section.
+type GPUAdapterInfo struct {
+	Index    int    `yaml:"index"`
+	Name     string `yaml:"name"`
+	Vendor   string `yaml:"vendor,omitempty"`
+	Type     string `yaml:"type,omitempty"`
+	Backend  string `yaml:"backend,omitempty"`
+	Software bool   `yaml:"software"`
 }
 
 // SeedResult is the `seed_result` section appended by `rayweave seed`.
@@ -415,18 +426,24 @@ type SeedParams struct {
 	MaxGap               float64            `yaml:"max_gap,omitempty"`
 	MinEdge              float64            `yaml:"min_edge"`
 	RayGateConfigs       []string           `yaml:"ray_gate_configs,omitempty"`
-	Device               string             `yaml:"device,omitempty"`
-	Adapter              string             `yaml:"adapter,omitempty"`
-	ThicknessRepair      bool               `yaml:"thickness_repair"`
-	MaxPoints            int                `yaml:"max_points"`
-	Cluster              bool               `yaml:"cluster"`
-	ClusterFingerprint   string             `yaml:"cluster_fingerprint,omitempty"`
-	MinClusterSize       int                `yaml:"min_cluster_size"`
-	MinSamples           int                `yaml:"min_samples"`
-	ClusterEpsilon       float64            `yaml:"cluster_epsilon,omitempty"`
-	AllowSingleCluster   bool               `yaml:"allow_single_cluster"`
-	Whitening            bool               `yaml:"whitening"`
-	Workers              int                `yaml:"workers"`
+	// Device is the effective execution device (cpu or a backend name).
+	Device          string `yaml:"device,omitempty"`
+	DeviceRequested string `yaml:"device_requested,omitempty"`
+	DeviceReason    string `yaml:"device_reason,omitempty"`
+	// HardwareGPU distinguishes a real adapter from the CPU path and the
+	// SPIR-V software interpreter.
+	HardwareGPU        bool    `yaml:"hardware_gpu"`
+	Adapter            string  `yaml:"adapter,omitempty"`
+	ThicknessRepair    bool    `yaml:"thickness_repair"`
+	MaxPoints          int     `yaml:"max_points"`
+	Cluster            bool    `yaml:"cluster"`
+	ClusterFingerprint string  `yaml:"cluster_fingerprint,omitempty"`
+	MinClusterSize     int     `yaml:"min_cluster_size"`
+	MinSamples         int     `yaml:"min_samples"`
+	ClusterEpsilon     float64 `yaml:"cluster_epsilon,omitempty"`
+	AllowSingleCluster bool    `yaml:"allow_single_cluster"`
+	Whitening          bool    `yaml:"whitening"`
+	Workers            int     `yaml:"workers"`
 }
 
 // SeedSelectionResult is the `seed_selection_result` section `seed select`
