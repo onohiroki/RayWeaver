@@ -53,28 +53,21 @@ func errExitf(format string, args ...any) {
 func main() {
 	args := os.Args[1:]
 
-	// Help handling — no stdin required
+	// Help handling — no stdin required. "rayweave stop insert --help" names a
+	// sub-subcommand, so the help target is the whole prefix before the flag.
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		cmd := ""
-		if len(args) >= 2 {
-			cmd = args[1]
-		}
-		printHelp(cmd)
+		printHelpFor(args[1:])
 		return
 	}
 	if args[0] == "help" {
-		cmd := ""
-		if len(args) >= 2 {
-			cmd = args[1]
-		}
-		printHelp(cmd)
+		printHelpFor(args[1:])
 		return
 	}
 
 	// Subcommand help (no stdin required) — check before any flag parsing
 	for _, a := range args[1:] {
 		if a == "--help" || a == "-h" {
-			printHelp(args[0])
+			printHelpFor(args)
 			return
 		}
 	}
@@ -93,6 +86,25 @@ func main() {
 	optOptimizeGOGC := 0
 	subcommand := args[0]
 	currentCmd = subcommand
+
+	// stop has required sub-subcommands. Validate before stdin is read so a
+	// bare "rayweave stop" fails immediately instead of blocking on a terminal.
+	stopCmd := stopAction("")
+	var stopArgv []string
+	if subcommand == "stop" {
+		if len(args) < 2 {
+			errExitf("Error: stop needs an action: insert | remove. Run 'rayweave help stop'.")
+		}
+		switch args[1] {
+		case string(stopInsert):
+			stopCmd = stopInsert
+		case string(stopRemove):
+			stopCmd = stopRemove
+		default:
+			errExitf("Error: unknown stop action %q (want insert | remove). Run 'rayweave help stop'.", args[1])
+		}
+		stopArgv = args[2:]
+	}
 	optSnapMode := false
 	if subcommand == "optimize" {
 		if len(args) >= 2 && args[1] == "snap" {
@@ -323,7 +335,7 @@ func main() {
 	case "scale":
 		runScale(data)
 	case "stop":
-		runStop(data)
+		runStop(data, stopCmd, stopArgv)
 	case "cam":
 		runCam(data)
 	case "asphere":

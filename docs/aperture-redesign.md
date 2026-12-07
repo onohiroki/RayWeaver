@@ -57,9 +57,10 @@ The pupil half of this note shipped. Its final shape:
   mode); `--epz` switches to `entrance_pupil_position`. The
   `--pupil-model-*` aliases and `pupil_model_*` variables are removed and
   rejected with a migration error.
-- **`stop`** materialises an `entrance_pupil_position` (or the derived pupil)
-  as a physical stop and rewrites `chief.pupil` to `aperture_stop`, keeping
-  `chief.aperture`.
+- **`stop insert`** materialises an `entrance_pupil_position` (or the derived
+  pupil) as a physical stop and rewrites `chief.pupil` to `aperture_stop`,
+  keeping `chief.aperture`; **`stop remove`** deletes that surface again and
+  declares its paraxial image.
 
 The sections below are the original campaign note; pupil references in them use
 the spellings of the time and are kept as the rationale for the current model.

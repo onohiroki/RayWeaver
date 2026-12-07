@@ -2,7 +2,7 @@
 
 The `vignette` subcommand iteratively settles per-field vignetting and the
 **clear diameter of every surface without a fixed `diameter`** using the
-**prescribed pupil** (the stop's paraxial image, a declared entrance-pupil
+**prescribed pupil** (the stop's paraxial image, a stated entrance-pupil
 plane, or the derived pupil). A stop-free document is prepared as a derived
 entrance pupil before the pass: the estimator locates the aperture plane and
 images it through the front group, so the fit is not self-referential. A

@@ -25,7 +25,7 @@ system → ray bundle → quantities
 | [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and fit the clear diameter of surfaces without a fixed one, with the prescribed (or prepared virtual) pupil |
 | [plot.md](plot.md) | `rayweave plot` | SVG / PNG cross-section diagrams |
 | [scale.md](scale.md) | `rayweave scale` | scale a system so its EFL matches a target |
-| [stop.md](stop.md) | `rayweave stop` | materialize an entrance-pupil plane as a real plane stop |
+| [stop.md](stop.md) | `rayweave stop insert\|remove` | convert between the stated entrance-pupil plane and a real plane stop |
 | [optimize.md](optimize.md) | `rayweave optimize` | DLS (damped least squares) local optimization |
 | [webgpu.md](webgpu.md) | _compute reference_ | WebGPU merit tracing: `optimization.device`, `--device`, exploration-only float32 policy, supported surfaces |
 | [merit-and-constraints.md](merit-and-constraints.md) | _optimization reference_ | consolidated catalog of configurable merit terms and constraints (setting, effect, computation) |
@@ -88,6 +88,11 @@ and the code are.
 - Folded (mirror) systems use **positive thicknesses only**. A mirror is folded
   via `decenter: [{tilt: [0, 180, 0], scope: both}]` plus a top-level
   `reflect: true` (tilt in degrees). Negative thicknesses are parse-time errors.
+- Each pupil position source has exactly one phrase: **the stop's paraxial
+  image** (`aperture_stop`), **the stated plane** (`entrance_pupil_position`)
+  or **the derived entrance pupil** (no `chief.pupil`). "Declared pupil" only
+  says that `chief.pupil` is present; see
+  [chief.md](chief.md#entrance-pupil-position-and-brightness).
 - All output documents preserve the input document and add a section; pipelines
   such as `chief → trace → plot` and `chief → paraxial` therefore work.
 - Every document carries a top-level `metadata:` block identifying it as

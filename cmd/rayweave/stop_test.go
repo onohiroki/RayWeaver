@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -43,16 +44,17 @@ optimization:
     - {name: s1_c, target: {type: surface, id: 1, param: curvature}, min: 0, max: 0.1, active: true}
 `
 
-func runStopWithArgs(t *testing.T, args []string, data []byte) []byte {
+func runStopWithArgs(t *testing.T, action string, args []string, data []byte) []byte {
 	t.Helper()
-	return runCommand(t, append([]string{"rayweaver", "stop"}, args...), func() { runStop(data) })
+	argv := append([]string{"rayweaver", "stop", action}, args...)
+	return runCommand(t, argv, func() { runStop(data, stopAction(action), args) })
 }
 
 // TestStopMaterializesInteriorPupil: the interior conversion inserts a plane
 // stop, points chief.stop_surface at it, removes the virtual model and the
 // pupil-model variables, and reports the requested pupil.
 func TestStopMaterializesInteriorPupil(t *testing.T) {
-	out := runStopWithArgs(t, nil, []byte(stopTestSystem))
+	out := runStopWithArgs(t, "insert", nil, []byte(stopTestSystem))
 
 	var doc types.Output
 	if err := yaml.Unmarshal(out, &doc); err != nil {
@@ -124,7 +126,7 @@ rays:
       initial: {origin: [0, 0, -100], direction: [0, 0, 1]}
       path: [0, 1, 2]
 `
-	out := runStopWithArgs(t, nil, []byte(data))
+	out := runStopWithArgs(t, "insert", nil, []byte(data))
 	var doc types.Output
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("yaml.Unmarshal: %v", err)
@@ -151,6 +153,35 @@ rays:
 	if doc.Rays == nil || math.Abs(doc.Rays.Rays[0].Initial.Origin.Z-(-80)) > 1e-9 {
 		t.Errorf("ray origin Z = %v, want -80", doc.Rays.Rays[0].Initial.Origin.Z)
 	}
+
+	// The inverse removes the front stop, restores the plane and undoes the
+	// frame shift.
+	removed := runStopWithArgs(t, "remove", nil, out)
+	var back types.Output
+	if err := yaml.Unmarshal(removed, &back); err != nil {
+		t.Fatalf("yaml.Unmarshal(removed): %v", err)
+	}
+	if back.StopRemoveResult == nil || math.Abs(back.StopRemoveResult.FrameShiftMM-(-20)) > 1e-9 {
+		t.Fatalf("undo frame shift = %+v, want -20", back.StopRemoveResult)
+	}
+	if back.Chief == nil || back.Chief.Pupil == nil || back.Chief.Pupil.Mode != types.PupilModeEntrancePupilPosition {
+		t.Fatalf("pupil after remove = %+v, want entrance_pupil_position", back.Chief)
+	}
+	if back.Chief.Pupil.AxialPosition == nil || math.Abs(*back.Chief.Pupil.AxialPosition-(-20)) > 1e-3 {
+		t.Errorf("axial_position = %v, want -20", back.Chief.Pupil.AxialPosition)
+	}
+	if len(back.Configs[0].Surfaces) != 2 || back.Configs[0].Surfaces[0].ID != 1 {
+		t.Errorf("surfaces after remove = %+v, want the original two", back.Configs[0].Surfaces)
+	}
+	if back.Chief.Fields[0].ObjectZ != -1000 {
+		t.Errorf("object_z = %v, want -1000 again", back.Chief.Fields[0].ObjectZ)
+	}
+	if back.Rays == nil || math.Abs(back.Rays.Rays[0].Initial.Origin.Z-(-100)) > 1e-9 {
+		t.Errorf("ray origin Z = %v, want -100 again", back.Rays.Rays[0].Initial.Origin.Z)
+	}
+	if !reflect.DeepEqual(back.Rays.Rays[0].Path, []int{0, 1, 2}) {
+		t.Errorf("path = %v, want [0 1 2]", back.Rays.Rays[0].Path)
+	}
 }
 
 // TestStopMaterializesDerivedPupil: a document that declares no chief.pupil is
@@ -169,7 +200,7 @@ func TestStopMaterializesDerivedPupil(t *testing.T) {
 	// the derived case has none.
 	yamlData = strings.Replace(yamlData,
 		"    - {name: vp_z, target: {type: entrance_pupil, param: axial_position}, min: 0, max: 20, active: true}\n", "", 1)
-	out := runStopWithArgs(t, nil, []byte(yamlData))
+	out := runStopWithArgs(t, "insert", nil, []byte(yamlData))
 	var doc types.Output
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("yaml.Unmarshal: %v", err)
@@ -192,7 +223,7 @@ func TestStopMaterializesDerivedPupil(t *testing.T) {
 // TestStopDryRunLeavesDocumentAlone: the preview reports the plan but keeps the
 // declared pupil and the surface list.
 func TestStopDryRunLeavesDocumentAlone(t *testing.T) {
-	out := runStopWithArgs(t, []string{"--dry-run"}, []byte(stopTestSystem))
+	out := runStopWithArgs(t, "insert", []string{"--dry-run"}, []byte(stopTestSystem))
 	var doc types.Output
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("yaml.Unmarshal: %v", err)

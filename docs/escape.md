@@ -488,9 +488,9 @@ sampling, which let a point be called feasible with a dead off-axis field while
 `list global` disagreed with a direct trace). Models without that capability —
 hand-built stubs in tests — fall back to a
 `chief.DetermineChiefRaysGrid` trace with the same prepared entrance pupil
-(aperture stop, derived, or declared plane) the DLS used. If validation
-fails, the DLS result is still used for
-the escape bump, so the search is pushed away from the broken basin.
+(the stop's paraxial image, the derived pupil, or the stated plane) the DLS
+used. If validation fails, the DLS result is still used for the escape bump,
+so the search is pushed away from the broken basin.
 
 A run that ends with no feasible minimum writes `global_result.best_index: -1`
 (and a `best_merit` that is not a solution), so it also reports the outcome on

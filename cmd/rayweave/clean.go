@@ -95,6 +95,10 @@ func removeComputedResults(output *types.Output) []removedField {
 		removed = append(removed, removedField{Field: "stop_insert_result", Count: 1})
 		output.StopInsertResult = nil
 	}
+	if output.StopRemoveResult != nil {
+		removed = append(removed, removedField{Field: "stop_remove_result", Count: 1})
+		output.StopRemoveResult = nil
+	}
 	// Per-config ray results (chief --all-configs and trace) live inside
 	// configs[]; their computed sections are removed like the top-level ones.
 	// configs[].rays is a ray definition (like the top-level rays section), so

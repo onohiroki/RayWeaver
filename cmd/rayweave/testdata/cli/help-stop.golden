@@ -1,0 +1,37 @@
+exit: 0
+stderr:
+stdout:
+Usage: rayweave stop insert [OPTIONS] < lens-with-entrance-pupil.yaml > lens-with-stop.yaml
+       rayweave stop remove [OPTIONS] < lens-with-stop.yaml > lens-with-entrance-pupil.yaml
+
+Converts between the two ways a document states where the entrance pupil is.
+An action is required.
+
+  insert   Convert the stated entrance-pupil plane (chief.pupil mode
+           entrance_pupil_position, or the derived pupil of a document that
+           declares none) into a real plane stop: solve the stop plane whose
+           paraxial image is the requested pupil, insert it in every config,
+           and rewrite chief.pupil to aperture_stop.
+
+  remove   Convert a physical stop back into the stated plane: delete the stop
+           surface, splice it out of explicit ray paths, repoint every setting
+           that named it, and declare the plane its paraxial image.
+
+Both actions preserve the beam, the F-number and the per-field vignetting
+definitions, strip computed results (a surface and the ray paths change) and
+report what they did.
+
+Common options:
+  --config ID      reference config by id (default: the first config)
+  --wl MM          reference wavelength for the paraxial pupil solve (written
+                     back only when given)
+  --glass-dir DIR  AGF glass catalog directory
+  --no-verify      skip the chief-ray spot-RMS comparison before/after
+  --dry-run        report the planned conversion without modifying the document
+
+insert only:
+  --anchor MODE    placement in the other configs: rear (default) | front
+  --id N           surface ID to insert (0 = one above the largest ID)
+
+Run 'rayweave help stop insert' or 'rayweave help stop remove' for the YAML
+sections, output sections, examples and errors.

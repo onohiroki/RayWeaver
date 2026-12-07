@@ -2,8 +2,10 @@ package clispec
 
 import "github.com/hiroki/rayweaver/internal/types"
 
-// Stop is the flag surface of `rayweave stop`: materialize the virtual
-// entrance pupil as a real plane stop.
+// Stop is the flag surface of `rayweave stop insert` and `rayweave stop
+// remove`: convert between the stated entrance-pupil plane and a real plane
+// stop. Flags that only make sense for one action are validated in the
+// command (--anchor / --id are insert-only).
 var Stop = Spec{Command: "stop", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "reference config by id (multi-config documents); its stop plane is solved and the other configs follow it"},
@@ -12,9 +14,8 @@ var Stop = Spec{Command: "stop", Flags: []Flag{
 	{Name: "id", Kind: Int, Role: RoleSetting, YAML: "stop_insert.id",
 		Help: "surface ID for the inserted stop (0 = one above the largest existing ID)"},
 	{Name: "wl", Kind: Float, Default: types.DefaultWavelength, Role: RoleSetting,
-		YAML:   "chief.reference_wavelength",
-		Always: true,
-		Help:   "reference wavelength in mm for the paraxial pupil solve"},
+		YAML: "chief.reference_wavelength",
+		Help: "reference wavelength in mm for the paraxial pupil solve (written back only when given)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
 		Help: "AGF glass catalog directory"},
 	{Name: "no-verify", Kind: Bool, Role: RoleAction,

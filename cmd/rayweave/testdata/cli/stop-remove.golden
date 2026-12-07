@@ -1,0 +1,14 @@
+exit: 0
+stderr:
+=== Stop removed ===
+  entrance pupil: Z=15.8590 mm, diameter=19.7277 mm
+  config config0: removed surface 7 at Z=16.9165 mm, diameter 17.5028 mm -> EP Z=15.8590 mm / EPD 19.7277 mm
+  verification: max spot-RMS delta 0.0072 mm (6.56%)
+rayweave[stop]: Warning: config config0: surface 7 carried no role: "stop" (the declared pupil named it)
+rayweave[stop]: Warning: removed the deleted stop 7 from 8 explicit ray path(s)
+probe -r chief.pupil.mode: entrance_pupil_position
+probe -r chief.pupil.axial_position: 15.859028314773443
+probe -r chief.aperture.entrance_pupil_diameter: 19.727734749194163
+probe -r stop_remove_result.configs[0].removed_surface: 7
+probe -r stop_remove_result.configs[0].merged_thickness: 6.697084046177597
+probe --len configs[0].surfaces: 13

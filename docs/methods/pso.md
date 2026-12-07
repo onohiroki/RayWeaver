@@ -152,8 +152,8 @@ with another run that used the same `gbest` value (and the same
 At the start of each PSO iteration, the entrance pupil is recomputed at the
 current global-best position (`UpdatePupils(gbest)`). This matches the DLS
 convention of one pupil update per iteration, keeping the merit landscape
-consistent as the lens changes. The plane is the stop's paraxial entrance pupil
-for an `aperture_stop`, the derived entrance pupil for a stop-free system, and
+consistent as the lens changes. The plane is the stop's paraxial image for an
+`aperture_stop`, the derived entrance pupil for a stop-free system, and
 `chief.pupil.axial_position` in `entrance_pupil_position` mode.
 
 ### Stall detection

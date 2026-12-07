@@ -143,7 +143,7 @@ var cliCases = []cliCase{
 	// solved stop diameter, the resulting pupil, the removed model and the
 	// removed pupil-model variable are all pinned.
 	{name: "stop", stdinFile: "testdata/cli/stop-input.yaml",
-		steps: [][]string{{"stop"}},
+		steps: [][]string{{"stop", "insert"}},
 		probes: [][]string{
 			{"-r", "chief.pupil.stop_surface"},
 			{"-r", "stop_insert_result.configs[0].stop_surface"},
@@ -155,7 +155,24 @@ var cliCases = []cliCase{
 			{"--len", "configs[0].surfaces"},
 		}},
 	{name: "error-stop-already-stopped", stdin: "us2645157.yaml",
-		steps: [][]string{{"stop"}}},
+		steps: [][]string{{"stop", "insert"}}},
+
+	// The inverse of the stop case: a physical stop becomes a stated plane,
+	// the surface disappears and the reference-naming settings are repaired.
+	{name: "stop-remove", stdin: "vignette-demo.yaml",
+		steps: [][]string{{"stop", "remove"}},
+		probes: [][]string{
+			{"-r", "chief.pupil.mode"},
+			{"-r", "chief.pupil.axial_position"},
+			{"-r", "chief.aperture.entrance_pupil_diameter"},
+			{"-r", "stop_remove_result.configs[0].removed_surface"},
+			{"-r", "stop_remove_result.configs[0].merged_thickness"},
+			{"--len", "configs[0].surfaces"},
+		}},
+
+	{name: "help-stop", steps: [][]string{{"--help", "stop"}}},
+	{name: "help-stop-insert", steps: [][]string{{"stop", "insert", "--help"}}},
+	{name: "help-stop-remove", steps: [][]string{{"stop", "remove", "--help"}}},
 
 	{name: "asphere", stdin: "asphere-demo-init.yaml", steps: [][]string{{"asphere"}},
 		probes: [][]string{

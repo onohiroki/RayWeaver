@@ -39,8 +39,22 @@ var pipelineForbiddenArgs = []string{
 const maxPipelineStages = 8
 
 type pipelineStage struct {
-	Command string   `json:"command" jsonschema:"stage subcommand: chief, trace, paraxial, zoom, cam, vignette, optimize, asphere, tmm, scale, psf, focus, wavefront or clean"`
-	Args    []string `json:"args,omitempty" jsonschema:"extra rayweave flags for this stage, e.g. [\"--clear-aperture\",\"--marginal-rays\"]"`
+	Command string   `json:"command" jsonschema:"stage subcommand: chief, trace, paraxial, zoom, cam, vignette, optimize, asphere, tmm, scale, stop, psf, focus, wavefront or clean"`
+	Args    []string `json:"args,omitempty" jsonschema:"extra rayweave arguments for this stage, e.g. [\"--clear-aperture\",\"--marginal-rays\"]; stop takes its action first, [\"insert\"] or [\"remove\"]"`
+}
+
+// stageArgs builds one stage's argv. The server's shared flags (--glass-dir)
+// are prepended, except that a stop action must stay first: "rayweave stop
+// insert --glass-dir D" parses, "rayweave stop --glass-dir D insert" does not.
+func (s *server) stageArgs(st pipelineStage) []string {
+	common := s.commonArgs()
+	if st.Command == "stop" && len(st.Args) > 0 && (st.Args[0] == "insert" || st.Args[0] == "remove") {
+		out := []string{st.Args[0]}
+		out = append(out, common...)
+		out = append(out, st.Args[1:]...)
+		return out
+	}
+	return append(common, st.Args...)
 }
 
 type pipelineIn struct {
@@ -93,7 +107,7 @@ func (s *server) addPipeline() {
 			if bad, ok := forbiddenArg(st.Args); ok {
 				return nil, out, fmt.Errorf("stage %d (%s): flag %s is not allowed in a pipeline (it writes a file or a side result); use the dedicated tool", i+1, st.Command, bad)
 			}
-			args := append(s.commonArgs(), st.Args...)
+			args := s.stageArgs(st)
 			res, err := s.runner.Run(ctx, Call{
 				Command: st.Command,
 				Args:    args,

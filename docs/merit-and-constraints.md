@@ -180,11 +180,11 @@ See [methods/polychromatic.md](methods/polychromatic.md) for the definitions.
 The grid-based and wavefront terms are centred on the config's **per-iteration
 frozen pupil** — settled once per DLS iteration and held for the base point and
 every Jacobian perturbation — so the finite-difference derivative matches the
-merit actually minimized. The plane is the stop's paraxial entrance pupil (the
-same for every field) when the config is an `aperture_stop`, the derived
-entrance pupil prepared for a stop-free system, and `chief.pupil.axial_position`
-in `entrance_pupil_position` mode; that is the same pupil `chief` / `zoom`
-report for the design. The solve also settles the pupil once at its starting
+merit actually minimized. The plane is the stop's paraxial image (the same for
+every field) when the config is an `aperture_stop`, the derived entrance
+pupil prepared for a stop-free system, and `chief.pupil.axial_position` in
+`entrance_pupil_position` mode; that is the same pupil `chief` / `zoom` report
+for the design. The solve also settles the pupil once at its starting
 point before the baseline merit is measured, so the reported "before" merit (and
 the value the first step is accepted against) belongs to the same beam as the
 design. A merit re-evaluated outside a solve — a reported minimum, an escape
@@ -909,8 +909,8 @@ so the optimizer warns about such a target; on a fit-managed surface the
 hardware.
 
 All three beam measures launch the **prepared** pupil: the stop's paraxial
-entrance pupil, the declared plane and diameter, or the derived pupil prepared
-for a stop-free document.
+image, the stated plane and diameter, or the derived entrance pupil for a
+stop-free document.
 `vignetting_factor` is `dls.PrescribedSurvival`: the hex lattice `chief` /
 `zoom` report, margin 1.0 and no declared ellipse. An empty stop argument used
 to select the old stop-free cap and a polar grid under-sampled the pupil rim,

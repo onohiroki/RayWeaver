@@ -91,7 +91,7 @@ Top-level sections (all except `metadata` may be `omitempty`):
 | `psf`               | `psf,omitempty`              | Point-spread-function settings. |
 | `vignette`          | `vignette,omitempty`         | Vignetting solver settings. |
 | `scale`             | `scale,omitempty`            | EFL-scaling settings. |
-| `stop_insert`       | `stop_insert,omitempty`      | `rayweave stop` settings: multi-config placement anchor (`rear` / `front`) and the surface ID to insert. |
+| `stop_insert`       | `stop_insert,omitempty`      | `rayweave stop insert` settings: multi-config placement anchor (`rear` / `front`) and the surface ID to insert. |
 | `cam`               | `cam,omitempty`              | First-order cam-solve settings (cam surfaces, per-position EFL targets, fixed image plane). |
 
 `configs[].wavelengths[]` is the design wavelength table: `value` (mm),

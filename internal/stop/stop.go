@@ -1,4 +1,5 @@
-// Package stop materializes the entrance pupil as a real plane stop.
+// Package stop converts between the stated entrance pupil and a real plane
+// stop.
 //
 // A declared entrance pupil (chief.pupil, mode entrance_pupil_position, or the
 // derived pupil of a document that declares none) is an *entrance-pupil*
@@ -8,11 +9,12 @@
 // of the stop image it into object space, so a stop placed at the pupil plane
 // with the pupil diameter changes the delivered beam.
 //
-// Materialize therefore solves for a plane inside an air gap whose paraxial
-// image is the requested entrance pupil (position and diameter), and inserts a
-// zero-power plane there. The resulting system's first-order pupil is the declared
-// pupil, so the beam, the F-number and the per-field vignetting definitions are
-// unchanged.
+// Materialize solves for a plane inside an air gap whose paraxial image is the
+// requested entrance pupil (position and diameter), and inserts a zero-power
+// plane there. Remove is its exact inverse: it deletes that plane, folds the
+// air gap it occupied back into the surface in front of it and reports the
+// plane the stop imaged. Either direction leaves the beam, the F-number and the
+// per-field vignetting definitions unchanged.
 package stop
 
 import (
@@ -319,8 +321,13 @@ func (req Request) epdFor(ci int) float64 {
 }
 
 func (req Request) configLabel(ci int) string {
-	if ci >= 0 && ci < len(req.ConfigIDs) && req.ConfigIDs[ci] != "" {
-		return req.ConfigIDs[ci]
+	return configLabel(req.ConfigIDs, ci)
+}
+
+// configLabel names a config for a report or an error: its ID, else its index.
+func configLabel(ids []string, ci int) string {
+	if ci >= 0 && ci < len(ids) && ids[ci] != "" {
+		return ids[ci]
 	}
 	return fmt.Sprintf("config %d", ci)
 }

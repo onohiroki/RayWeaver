@@ -1,0 +1,48 @@
+exit: 0
+stderr:
+stdout:
+Usage: rayweave stop remove [--config ID] [--wl MM] [--glass-dir DIR]
+                            [--no-verify] [--dry-run]
+                            < lens-with-stop.yaml > lens-with-entrance-pupil.yaml
+
+Deletes the physical stop surface and restores a stated entrance-pupil plane.
+The declared plane and diameter are the stop's paraxial image measured before
+the removal, so the beam, the F-number and the per-field vignetting definitions
+are unchanged. Unlike 'chief --epz' (which only rewrites the declaration and
+leaves the stop in the beam), this command removes the surface:
+
+  - the air gap the plane occupied is folded back into the surface in front of
+    it; when the stop was the first surface, the absolute-Z inputs are shifted
+    back by its thickness (fields[].object_z, pass_through.coordinate.z,
+    rays[].initial.origin.z, trace_single.origin / aim, cam.image_plane_z);
+  - chief.pupil becomes {mode: entrance_pupil_position, axial_position: EP Z};
+    chief.aperture is kept (brightness is a separate setting), and a per-config
+    pupil / aperture is written where a zoom position differs;
+  - every setting that named the removed surface is repaired: explicit ray
+    paths lose the ID; pass_through, variables, constraints, power_solve,
+    merits' surface_set, glass_surfaces, cam.surfaces, asphere candidates and
+    ray_paths stop_surface are dropped or cleared with a warning; a reference
+    surface (chief, psf, focus, wavefront, back_focus_solve) or cam.image_plane
+    that names the stop is an error;
+  - the stop section and the computed results are removed, and
+    stop_remove_result records the removed surface, the merged gap, the frame
+    shift, the declared pupil, the verification and the warnings.
+
+Options:
+  --config ID      reference config by id (default: the first config)
+  --wl MM          reference wavelength for the paraxial pupil solve (written
+                     back only when given)
+  --glass-dir DIR  AGF glass catalog directory
+  --no-verify      skip the chief-ray spot-RMS comparison before/after
+  --dry-run        report the planned removal without modifying the document
+
+Input requirements:
+  - chief.pupil (or configs[].pupil) must be an aperture_stop in every config,
+    pointing at the same surface;
+  - the stop must be a zero-power plane in an air gap: no curvature, no
+    coefficients, no decenter, air on both sides, and a fixed diameter;
+  - chief.reference_surface must not be the stop.
+
+Examples:
+  rayweave stop remove < stopped.yaml | rayweave paraxial
+  rayweave stop remove --config wide --dry-run < zoom.yaml

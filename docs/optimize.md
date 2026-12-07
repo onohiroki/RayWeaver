@@ -753,8 +753,8 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   derivatives consistent (and why the solve also settles the pupil once at its
   starting point, see
   [merit-and-constraints.md §2](merit-and-constraints.md#2-how-to-configure)).
-  The plane is the stop's **paraxial entrance pupil, the same for every field**,
-  when the config has an explicit `stop_surface` — the pupil `chief` / `zoom`
+  The plane is the stop's **paraxial image, the same for every field**, when
+  the config has an explicit `stop_surface` — the pupil `chief` / `zoom`
   report for the design (the optimiser derives it directly now; it used to run a
   redundant chief pass to obtain the same plane); a **stop-free** config is
   prepared as a derived entrance pupil (the estimated aperture plane imaged
@@ -870,13 +870,13 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   `pso` leave `computed_diameter` as the document states it; a declared
   `diameter` variable is user-requested hardware and is written like any other
   variable. The one aperture the solver does solve is an `aperture_stop`'s iris
-  diameter from `chief.aperture` (the pupil model, not a fit report). The saved minimum is otherwise the declared prescription. Report
-  commands (`trace`, `psf`, `wavefront`) clip at the document's
-  `computed_diameter`, while the optimizer's terms run on the solver
-  prescription (a fit report is ignored; only `max_diameter` binds), so the two
-  can differ by the last fitted report. Run `vignette` (or
-  `chief --clear-aperture`) afterwards to fit the surfaces without a diameter,
-  and `--freeze` when the result becomes hardware.
+  diameter from `chief.aperture` (the pupil specification, not a fit report).
+  The saved minimum is otherwise the declared prescription. Report commands
+  (`trace`, `psf`, `wavefront`) clip at the document's `computed_diameter`,
+  while the optimizer's terms run on the solver prescription (a fit report is
+  ignored; only `max_diameter` binds), so the two can differ by the last fitted
+  report. Run `vignette` (or `chief --clear-aperture`) afterwards to fit the
+  surfaces without a diameter, and `--freeze` when the result becomes hardware.
 - `optimization.grid_margin` is clamped to ≥ 1.0; smaller values make the
   pupil grid smaller than the aperture and stall DLS. It inflates the
   **launch** only; it does **not** enter the vig denominator —

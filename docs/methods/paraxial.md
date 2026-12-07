@@ -57,7 +57,7 @@ first principal point = front focus + |FFL|
 ## 4. Pupils
 
 From the prepared entrance pupil (the `aperture_stop`'s paraxial image, the
-declared plane, or the derived pupil for a stop-free document; the internal
+stated plane, or the derived pupil for a stop-free document; the internal
 fallback is the smallest fixed-diameter surface when no preparation is
 available):
 
