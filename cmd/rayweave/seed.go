@@ -2517,6 +2517,9 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	}
 	applySeedPupil(&clone, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
+	if ctx.stopEnabled && stopID <= 0 {
+		errOut("Warning: seed save %s: could not materialize a physical stop; saving with entrance pupil (no stop marker in SVG)", path)
+	}
 	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	shared := beam[ctx.wideConfig]
 	if len(shared) == 0 {
@@ -2531,6 +2534,21 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 			applySavedApertures(s, shared, stopID)
 			clone.Configs[i].Surfaces = s
 		}
+	}
+	// Keep the entrance-pupil form for ray rendering: a materialized stop can
+	// make chief/marginal resolution fail while the sampled pupil still traces.
+	var rayFallback *types.Input
+	if stopID > 0 && clone.Chief != nil && clone.Chief.Pupil != nil && clone.Chief.Pupil.Mode == types.PupilModeEntrancePupilPosition {
+		fb := clone
+		c := *fb.Chief
+		p := *c.Pupil
+		if p.AxialPosition != nil {
+			z := *p.AxialPosition
+			p.AxialPosition = &z
+		}
+		c.Pupil = &p
+		fb.Chief = &c
+		rayFallback = &fb
 	}
 	applySeedStop(&clone, stopID)
 	// The handover rewrites the variable set; it must not touch the caller's
@@ -2555,7 +2573,7 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		if gcForSVG != nil {
 			gcForSVG = catalogView(gcForSVG, glasses)
 		}
-		data, err = seedSVG(data, &clone, gcForSVG, path)
+		data, err = seedSVG(data, &clone, rayFallback, gcForSVG, path)
 		if err != nil {
 			errExitf("Error rendering seed candidate %s: %v", path, err)
 		}
@@ -2568,11 +2586,11 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 // seedSVG wraps a saved seed in an SVG with marginal rays, matching the
 // escape --save .svg files. A build failure is not a reason to lose the seed:
 // the cross-section fallback still embeds the document.
-func seedSVG(docYAML []byte, input *types.Input, gc *glass.Catalog, path string) ([]byte, error) {
+func seedSVG(docYAML []byte, input *types.Input, rayFallback *types.Input, gc *glass.Catalog, path string) ([]byte, error) {
 	if gc == nil {
 		return renderMinimumSVGPlain(*input, docYAML)
 	}
-	data, err := renderMinimumSVG(*input, docYAML, gc)
+	data, err := renderMinimumSVGWithFallback(*input, rayFallback, docYAML, gc)
 	if err == nil {
 		return data, nil
 	}
@@ -3339,6 +3357,16 @@ func runSeedSweep(data []byte, args []string) {
 		}
 		if workers > 0 {
 			chunkArgs = append(chunkArgs, "--workers", strconv.Itoa(workers))
+		}
+		if opts.Set("stop-materialize") {
+			v, _, err := opts.BoolString("stop-materialize")
+			if err == nil {
+				if v {
+					chunkArgs = append(chunkArgs, "--stop-materialize", "true")
+				} else {
+					chunkArgs = append(chunkArgs, "--stop-materialize", "false")
+				}
+			}
 		}
 		if verbose {
 			chunkArgs = append(chunkArgs, "--verbose")

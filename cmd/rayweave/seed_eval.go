@@ -504,6 +504,13 @@ func (c *seedContext) candidateSurfaces(opt *optimize.Optimizer, x []float64, ca
 			return geo, glasses, id
 		}
 	}
+	if c.stopEnabled && c.passFirst >= 0 && !c.stopGap {
+		// pass2Surfaces failed (cam or stop fit), but the wide layout can still
+		// carry a physical stop so the saved document names and draws a real iris.
+		if id, err := c.materializeStop(geo, c.pupilsAt(x), c.passFirst); err == nil {
+			return geo, glasses, id
+		}
+	}
 	return geo, glasses, 0
 }
 

@@ -230,15 +230,28 @@ func runSeedSelect(data []byte, args []string) {
 		glassDir = stdinDoc.Input.GlassCatalog.Directory
 	}
 	gc, _ := openGlass(loadDoc(0), glassDir)
-	// The handover keeps the seed's physical stop: one plane, one diameter for
-	// every position, rear-anchored in the solved host gap. The pupil position
-	// is a property of the geometry (seed decides it), not a free ep variable;
-	// the DLS may not search unreachable pupils. The stop diameter is one
-	// shared variable (a real iris) and the wide EPD is the only pupil
-	// constraint — the tele F-number is free.
+	// By default keep the entrance-pupil setting; opt in to convert starts to a
+	// physical stop in the handover.
+	materializeStop := false
+	if seedCfg != nil && seedCfg.Repair != nil && seedCfg.Repair.Stop != nil && seedCfg.Repair.Stop.Materialize != nil {
+		materializeStop = *seedCfg.Repair.Stop.Materialize
+	}
+	if opts.Set("stop-materialize") {
+		v, _, err := opts.BoolString("stop-materialize")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		materializeStop = v
+	}
+	// The handover may keep the seed's physical stop: one plane, one diameter
+	// for every position, rear-anchored in the solved host gap. The pupil
+	// position is a property of the geometry (seed decides it), not a free ep
+	// variable; the DLS may not search unreachable pupils.
 	prepare := func(doc *types.Input) *types.Input {
 		cp := cloneSeedDocument(doc)
-		seedHandoverStop(cp)
+		if materializeStop {
+			seedHandoverStop(cp)
+		}
 		return cp
 	}
 	failures := make(map[int]string)

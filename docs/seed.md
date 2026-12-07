@@ -174,7 +174,10 @@ already the next stage's input:
   F-number is free, and `seed select` drops an inherited EPD target from every
   other position rather than leaving it to fight the shared diameter. The drawn
   position sizes the iris, so the handover writes its diameter onto every config
-  and the document describes the same hole the variable drives. A sample whose
+  and the document describes the same hole the variable drives. The aperture
+  spec is dropped at the same time: the stop's fixed diameter is the
+  brightness, and a `chief.aperture` would re-solve the hole in each position
+  (two diameters for one iris). A sample whose
   pupil cannot be placed in an air gap in every config is rejected
   (`stop:<config>` / `stop_fit:<config>`). The `rim_gap` constraint measures
   the element clearance across the stop (see

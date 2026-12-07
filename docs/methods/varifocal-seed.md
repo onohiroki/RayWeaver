@@ -126,8 +126,10 @@ focus, so the reference campaign ran the CPU cam on the surviving samples.
   `diameter`, so the handover is ordinary hardware; the seed's own grid ignores
   a diameter it did not size.
 - The sampled entrance pupil, materialized as the physical stop
-  (`chief.pupil`, mode `aperture_stop`); the brightness stays in
-  `chief.aperture`.
+  (`chief.pupil`, mode `aperture_stop`). The stop's fixed diameter is the
+  brightness; `chief.aperture` is dropped, because an aperture spec would
+  re-solve the hole per position and give one iris two diameters. The drawn
+  position's EPD survives as its optimization constraint.
 - The sampled variable values and the seed's score, in the chunk document's
   `seed_result.candidates[]`.
 

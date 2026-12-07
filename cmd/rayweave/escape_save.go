@@ -433,7 +433,14 @@ func savedBackFocusType(opt *types.OptimizationConfig) string {
 // If chief/trace fails for a config, that config is drawn without rays and a
 // warning is emitted; the save itself still succeeds.
 func renderMinimumSVG(input types.Input, docYAML []byte, gc *glass.Catalog) ([]byte, error) {
-	panels, err := buildMinimumPanels(input, gc, true)
+	return renderMinimumSVGWithFallback(input, nil, docYAML, gc)
+}
+
+// renderMinimumSVGWithFallback is like renderMinimumSVG but, when a config's ray
+// solve fails on input, retries with rayFallback (e.g. the entrance-pupil form
+// of a materialized-stop document) so the diagram still shows rays.
+func renderMinimumSVGWithFallback(input types.Input, rayFallback *types.Input, docYAML []byte, gc *glass.Catalog) ([]byte, error) {
+	panels, err := buildMinimumPanels(input, rayFallback, gc, true)
 	if err != nil {
 		return nil, err
 	}
@@ -443,7 +450,7 @@ func renderMinimumSVG(input types.Input, docYAML []byte, gc *glass.Catalog) ([]b
 // renderMinimumSVGPlain renders a materialized minimum as a cross-section SVG
 // with no rays. It is the fallback when ray generation fails.
 func renderMinimumSVGPlain(input types.Input, docYAML []byte) ([]byte, error) {
-	panels, err := buildMinimumPanels(input, nil, false)
+	panels, err := buildMinimumPanels(input, nil, nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -478,7 +485,7 @@ func encodeMinimumSVG(panels []render.Panel, docYAML []byte) ([]byte, error) {
 	return []byte(svg), nil
 }
 
-func buildMinimumPanels(input types.Input, gc *glass.Catalog, withRays bool) ([]render.Panel, error) {
+func buildMinimumPanels(input types.Input, rayFallback *types.Input, gc *glass.Catalog, withRays bool) ([]render.Panel, error) {
 	if len(input.Configs) == 0 {
 		return nil, fmt.Errorf("no configs")
 	}
@@ -509,6 +516,18 @@ func buildMinimumPanels(input types.Input, gc *glass.Catalog, withRays bool) ([]
 
 		if withRays && gc != nil && input.Chief != nil {
 			chiefRays, rays, err := solveChiefMarginalForSave(input, cfg, surfaces, gc, pol)
+			if err != nil && rayFallback != nil && rayFallback.Chief != nil {
+				fbCfg := cfg
+				if i < len(rayFallback.Configs) {
+					fbCfg = rayFallback.Configs[i]
+				}
+				// A materialized stop can break chief/marginal resolution while the
+				// entrance-pupil form still traces; draw rays from the fallback.
+				if chiefRays2, rays2, err2 := solveChiefMarginalForSave(*rayFallback, fbCfg, surfaces, gc, pol); err2 == nil {
+					errOut("Warning: %s save: config %q: ray solve failed with materialized stop (%v); drew rays with entrance pupil", saveCommandLabel(), configLabel(input.Configs, i), err)
+					chiefRays, rays, err = chiefRays2, rays2, nil
+				}
+			}
 			if err != nil {
 				errOut("Warning: %s save: config %q: chief/marginal rays unavailable (%v); drawing cross-section without rays", saveCommandLabel(), configLabel(input.Configs, i), err)
 			} else {
@@ -543,6 +562,9 @@ func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []t
 	if input.Chief == nil {
 		return nil, nil, fmt.Errorf("no chief section")
 	}
+	// Trace and pupil preparation must see the same surfaces: the caller passes
+	// a prepared copy (cam/stop applied) that may differ from cfg.Surfaces.
+	cfg.Surfaces = surfaces
 	chiefIn := *input.Chief
 	wavelength := chiefIn.ReferenceWavelength
 	if wavelength <= 0 {
@@ -611,12 +633,29 @@ func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []t
 		chiefIn.NumRings, chiefIn.NumSpokes,
 		chiefIn.ChiefRayDefinition,
 	)
-	if err := chiefResolutionError(results); err != nil {
-		return nil, nil, err
+	// Draw what resolved: a partly-resolved config should still show the rays
+	// that did trace, rather than dropping the whole diagram.
+	usable := make([]chief.Result, 0, len(results))
+	skipped := 0
+	for i := range results {
+		if results[i].FieldSolution.Resolved {
+			usable = append(usable, results[i])
+		} else {
+			skipped++
+		}
+	}
+	if skipped > 0 {
+		errOut("Warning: %s save: %d field(s) unresolved; drawing rays for resolved fields only", saveCommandLabel(), skipped)
+	}
+	if len(usable) == 0 {
+		if err := chiefResolutionError(results); err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, fmt.Errorf("no usable chief rays")
 	}
 
-	chiefRays := make([]types.ChiefRayResult, len(results))
-	for i, res := range results {
+	chiefRays := make([]types.ChiefRayResult, len(usable))
+	for i, res := range usable {
 		white, lateral := chief.SummarizeWavelengths(res.Wavelengths, samples, wavelength)
 		chiefRays[i] = types.ChiefRayResult{
 			WhiteSpotStats:      white,
@@ -638,7 +677,7 @@ func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []t
 
 	engine := ray.NewEngine(gc, nil)
 	marginal := make([]types.Ray, 0)
-	for fi, r := range results {
+	for fi, r := range usable {
 		path := dls.BuildPath(surfaces)
 		marginal = append(marginal, chief.MarginalRays(fi, r, stop, surfaces, engine, wavelength, path, pol)...)
 	}

@@ -152,10 +152,13 @@ func TestSeedHandoverWidensExistingBounds(t *testing.T) {
 // bound across all configs.
 func TestSeedHandoverStop(t *testing.T) {
 	in := &types.Input{
-		Chief: &types.ChiefInput{Pupil: &types.PupilConfig{Mode: types.PupilModeApertureStop, StopSurface: 3}},
+		Chief: &types.ChiefInput{
+			Pupil:    &types.PupilConfig{Mode: types.PupilModeApertureStop, StopSurface: 3},
+			Aperture: &types.ApertureConfig{EntrancePupilDiameter: 8.75},
+		},
 		Configs: []types.Config{
 			{ID: "wide", Surfaces: []types.Surface{{ID: 2, Thickness: 1}, {ID: 3, Role: "stop", Diameter: 10, Thickness: 2}, {ID: 4}}},
-			{ID: "tele", Surfaces: []types.Surface{{ID: 2, Thickness: 3}, {ID: 3, Role: "stop", Diameter: 7, Thickness: 0.5}, {ID: 4}}},
+			{ID: "tele", Aperture: &types.ApertureConfig{EntrancePupilDiameter: 8.75}, Surfaces: []types.Surface{{ID: 2, Thickness: 3}, {ID: 3, Role: "stop", Diameter: 7, Thickness: 0.5}, {ID: 4}}},
 		},
 		Optimization: &types.OptimizationConfig{
 			LocalVariables: []types.LocalVariableDef{
@@ -167,6 +170,11 @@ func TestSeedHandoverStop(t *testing.T) {
 	seedHandoverStop(in)
 	if in.Chief.Pupil == nil || in.Chief.Pupil.Mode != types.PupilModeApertureStop || in.Chief.Pupil.StopSurface != 3 {
 		t.Fatalf("handover did not keep the physical stop: %+v", in.Chief.Pupil)
+	}
+	// One iris: the stop's fixed diameter is the brightness, so no aperture
+	// spec may re-solve it per position.
+	if in.Chief.Aperture != nil || in.Configs[0].Aperture != nil || in.Configs[1].Aperture != nil {
+		t.Fatalf("aperture spec survived the physical stop: chief=%+v wide=%+v tele=%+v", in.Chief.Aperture, in.Configs[0].Aperture, in.Configs[1].Aperture)
 	}
 	for _, lv := range in.Optimization.LocalVariables {
 		if _, ok := types.PupilVariableParam(lv.Target); ok {

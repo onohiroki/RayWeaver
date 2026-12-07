@@ -101,7 +101,7 @@ func TestSeedSVGEmbedsDocument(t *testing.T) {
 		},
 	}
 	doc := []byte("metadata:\n  tool:\n    name: RayWeaver\nconfigs:\n  - id: wide\n")
-	svg, err := seedSVG(doc, &input, nil, "seed0.svg")
+	svg, err := seedSVG(doc, &input, nil, nil, "seed0.svg")
 	if err != nil {
 		t.Fatalf("seedSVG: %v", err)
 	}

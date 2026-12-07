@@ -176,12 +176,13 @@ optimization:
     - {name: ep, target: {type: entrance_pupil, param: axial_position}, min: -30, max: -10, active: true}
 `
 
-// TestSeedMaterializesTheSampledStop pins the handover of a virtual pupil: the
-// sampled plane is what the seed scored, and the document it writes carries a
-// real stop that delivers the same beam — the pupil model is gone, so the next
-// stage cannot describe a second aperture.
+// TestSeedMaterializesTheSampledStop pins the opt-in handover of a virtual
+// pupil: the sampled plane is what the seed scored, and when materialization is
+// requested the document it writes carries a real stop that delivers the same
+// beam — the pupil model is gone, so the next stage cannot describe a second
+// aperture.
 func TestSeedMaterializesTheSampledStop(t *testing.T) {
-	out := runSeedForTest(t, seedPupilSmokeYAML, "--draws", "16", "--keep", "2", "--grid-rays", "8")
+	out := runSeedForTest(t, seedPupilSmokeYAML, "--draws", "16", "--keep", "2", "--grid-rays", "8", "--stop-materialize", "true")
 	res := out.SeedResult
 	if res == nil || len(res.Candidates) == 0 {
 		t.Fatal("no kept candidate")

@@ -87,7 +87,9 @@ func seedHandover(input *types.Input, ctx *seedContext, geo map[string][]types.S
 	// describes the lens it actually saved.
 	seedWidenSplitGaps(opt, geo)
 	seedKeepDrawnEPD(input)
-	seedHandoverStop(input)
+	if ctx != nil && ctx.stopEnabled {
+		seedHandoverStop(input)
+	}
 
 	// The cam has delivered its answer; re-solving it would overwrite the
 	// airspaces the seed just wrote.
@@ -153,6 +155,15 @@ func seedHandoverStop(input *types.Input) {
 	input.Chief.Pupil = &types.PupilConfig{
 		Mode:        types.PupilModeApertureStop,
 		StopSurface: stopID,
+	}
+	// The stop is now hardware: its fixed diameter is the brightness. A
+	// document-wide (or per-config) aperture would re-solve the hole from the
+	// EPD in every position — two diameters for one iris — and fight the
+	// shared stop_diameter variable below. Only the drawn position's EPD
+	// target survives, as its optimization constraint.
+	input.Chief.Aperture = nil
+	for ci := range input.Configs {
+		input.Configs[ci].Aperture = nil
 	}
 	local := opt.LocalVariables[:0]
 	for _, lv := range opt.LocalVariables {

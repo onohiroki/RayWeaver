@@ -58,7 +58,10 @@ func resolveSeedStop(sc types.SeedConfig, input *types.Input, configs []optimize
 	pm := ctx.pupilsAt(ctx.initial)
 	fp := pm.For(configs[0].ID)
 	if fp != nil && fp.Mode == types.PupilModeEntrancePupilPosition && fp.Diameter > 0 {
-		ctx.stopEnabled = stopCfg.Materialize == nil || *stopCfg.Materialize
+		// Default: keep the entrance-pupil setting (do not materialize a
+		// physical stop). Opt in with --stop-materialize or
+		// optimization.seed.repair.stop.materialize: true.
+		ctx.stopEnabled = stopCfg.Materialize != nil && *stopCfg.Materialize
 	} else if stopCfg.Materialize != nil && *stopCfg.Materialize {
 		return fmt.Errorf("optimization.seed.repair.stop.materialize needs chief.pupil in entrance_pupil_position mode on %q", configs[0].ID)
 	}
