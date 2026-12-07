@@ -63,19 +63,33 @@ func runVignette(data []byte) {
 
 	gc, _ := openGlass(&input, opts.String("glass-dir"))
 
-	surfaces := surfacesFor(input.Configs, &configFlag)
-
-	// Snapshot the input computed diameters for the before/after report.
-	beforeByID := make(map[int]float64, len(surfaces))
-	for _, s := range surfaces {
-		beforeByID[s.ID] = s.ComputedDiameter
+	// Target configs: --config selects one; otherwise every config is analysed so
+	// the sized diameters cover all zoom positions and the report covers each
+	// config and each field angle.
+	var targetIdx []int
+	if configFlag != "" {
+		idx, err := resolveConfig(input.Configs, configFlag)
+		if idx < 0 {
+			errExitf("Error: %s", err)
+		}
+		targetIdx = []int{idx}
+	} else {
+		for i := range input.Configs {
+			targetIdx = append(targetIdx, i)
+		}
+	}
+	if len(targetIdx) == 0 {
+		errExitf("Error: no configs to process (define configs[].surfaces)")
 	}
 
-	// Resolve field definitions like `chief`: the selected config's own fields
-	// win (see resolveConfigFieldDefs).
-	fields := resolveConfigFieldDefs(input, &configFlag)
-	if len(fields) == 0 {
-		errExitf("Error: 'fields' or 'field_angles' is required")
+	// Snapshot the input computed diameters for the before/after report.
+	beforeByID := make(map[int]float64)
+	for _, ci := range targetIdx {
+		for _, s := range input.Configs[ci].Surfaces {
+			if _, ok := beforeByID[s.ID]; !ok {
+				beforeByID[s.ID] = s.ComputedDiameter
+			}
+		}
 	}
 
 	pol := types.NewCircularJones(true)
@@ -83,135 +97,177 @@ func runVignette(data []byte) {
 		pol = input.Rays.Polarization
 	}
 
-	// Diameter sizing envelopes every declared/evaluated wavelength, not only
-	// the reference: F/C/g (or a continuous spectrum) can shift the footprint
-	// enough that a d-line aperture clips them.
-	sizingWavelengths := []float64{wlEff}
-	seenWL := map[float64]bool{wlEff: true}
-	addWL := func(wl float64) {
-		if wl > 0 && !seenWL[wl] {
-			seenWL[wl] = true
-			sizingWavelengths = append(sizingWavelengths, wl)
+	// Union of settled diameters across configs (max per surface ID).
+	unionDiam := make(map[int]float64)
+	unionMinGlass := make(map[int]float64)
+
+	var allFields []types.VignettingField
+	var stopSurface int
+	minGlassPathReported := minGlassPathEff
+	lastIterations := 0
+
+	for _, ci := range targetIdx {
+		cfg := &input.Configs[ci]
+		if len(cfg.Surfaces) == 0 {
+			errExitf("Error: no surfaces to process (define configs[].surfaces)")
 		}
-	}
-	for _, w := range selectedConfigWavelengths(input.Configs, configFlag) {
-		addWL(w.Value)
-	}
-	if input.Spectrum != nil {
-		samples, err := spectral.SpectralSamples(input.Spectrum, 10)
-		if err != nil {
-			errExitf("Error: %v", err)
+
+		// Resolve field definitions like `chief`: the config's own fields win.
+		cfgFlag := cfg.ID
+		fields := resolveConfigFieldDefs(input, &cfgFlag)
+		if len(fields) == 0 {
+			errExitf("Error: 'fields' or 'field_angles' is required")
 		}
-		for _, s := range samples {
-			addWL(s.Value)
+
+		// Diameter sizing envelopes every declared/evaluated wavelength.
+		sizingWavelengths := []float64{wlEff}
+		seenWL := map[float64]bool{wlEff: true}
+		addWL := func(wl float64) {
+			if wl > 0 && !seenWL[wl] {
+				seenWL[wl] = true
+				sizingWavelengths = append(sizingWavelengths, wl)
+			}
 		}
+		for _, w := range cfg.Wavelengths {
+			addWL(w.Value)
+		}
+		if input.Spectrum != nil {
+			samples, err := spectral.SpectralSamples(input.Spectrum, 10)
+			if err != nil {
+				errExitf("Error: %v", err)
+			}
+			for _, s := range samples {
+				addWL(s.Value)
+			}
+		}
+
+		pupil := prepareConfigPupil(&input, cfg, fields, wlEff, gc)
+		res := vignette.Run(cfg.Surfaces, vignette.Options{
+			Fields:        fields,
+			RefSurface:    input.Chief.ReferenceSurface,
+			StopSurface:   pupil.StopSurface,
+			Pupil:         &pupil,
+			NumRays:       input.Chief.NumRays,
+			GridType:      input.Chief.GridType,
+			Wavelength:    wlEff,
+			Wavelengths:   sizingWavelengths,
+			MinGlassPath:  minGlassPathEff,
+			ClearanceMM:   clearanceMMEff,
+			Iterations:    iterationsEff,
+			RayDefinition: chiefRayDefinition(input),
+		}, gc)
+
+		for _, w := range res.Warnings {
+			fmt.Fprintf(os.Stderr, "rayweave[vignette]: warning: config %q: %s\n", cfg.ID, w)
+		}
+		warnFieldSkips(cfg.ID, res.FieldSolutions)
+
+		for _, s := range res.Surfaces {
+			if s.ComputedDiameter > unionDiam[s.ID] {
+				unionDiam[s.ID] = s.ComputedDiameter
+			}
+			if s.MinGlassPath > unionMinGlass[s.ID] {
+				unionMinGlass[s.ID] = s.MinGlassPath
+			}
+		}
+		if res.StopSurface > 0 {
+			stopSurface = res.StopSurface
+		}
+		if res.MinGlassPath > 0 {
+			minGlassPathReported = res.MinGlassPath
+		}
+		lastIterations = res.Iterations
+
+		// Each config keeps its own marginal rays and chief rays, so a
+		// multi-config plot draws each panel from its own position (the
+		// convention chief --all-configs uses; trace then writes per-config
+		// results). The top-level sections below carry the first config's rays.
+		cfgChiefRays := make([]types.ChiefRayResult, 0, len(res.ChiefRays))
+		for _, r := range res.ChiefRays {
+			cr := types.ChiefRayResult{
+				FieldAngle:          r.FieldAngle,
+				ChiefRay:            r.ChiefRay,
+				ImageHeight:         r.ImageHeight,
+				EntrancePupil:       r.EntrancePupil,
+				ExitPupil:           r.ExitPupil,
+				SpotStats:           r.SpotStats,
+				PupilProbe:          r.ProbeOK,
+				PupilProbeZ:         r.ProbeZ,
+				EffectiveVignetting: r.EffectiveVignetting,
+			}
+			if input.Chief.DumpMap && len(r.GridPoints) > 0 {
+				cr.GridPoints = r.GridPoints
+			}
+			cfgChiefRays = append(cfgChiefRays, cr)
+		}
+		cfgRays := make([]types.Ray, 0, 2*len(res.Fields))
+		for _, f := range res.Fields {
+			if f.MarginalUpper != nil {
+				cfgRays = append(cfgRays, *f.MarginalUpper)
+			}
+			if f.MarginalLower != nil {
+				cfgRays = append(cfgRays, *f.MarginalLower)
+			}
+			vf := f.VignettingField
+			if len(targetIdx) > 1 {
+				vf.Config = cfg.ID
+			}
+			allFields = append(allFields, vf)
+		}
+		cfg.ChiefRays = cfgChiefRays
+		cfg.Rays = &types.RayInput{Polarization: pol, Rays: cfgRays}
 	}
 
-	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, wlEff, gc)
-	res := vignette.Run(surfaces, vignette.Options{
-		Fields:        fields,
-		RefSurface:    input.Chief.ReferenceSurface,
-		StopSurface:   pupil.StopSurface,
-		Pupil:         &pupil,
-		NumRays:       input.Chief.NumRays,
-		GridType:      input.Chief.GridType,
-		Wavelength:    wlEff,
-		Wavelengths:   sizingWavelengths,
-		MinGlassPath:  minGlassPathEff,
-		ClearanceMM:   clearanceMMEff,
-		Iterations:    iterationsEff,
-		RayDefinition: chiefRayDefinition(input),
-	}, gc)
-
-	// Write back the settled diameters and applied min_glass_path values.
-	resByID := make(map[int]types.Surface, len(res.Surfaces))
-	for _, s := range res.Surfaces {
-		resByID[s.ID] = s
-	}
-	for i := range surfaces {
-		if s, ok := resByID[surfaces[i].ID]; ok {
-			surfaces[i].Diameter = s.Diameter
-			surfaces[i].ComputedDiameter = s.ComputedDiameter
-			surfaces[i].MaxDiameter = s.MaxDiameter
-			surfaces[i].MinGlassPath = s.MinGlassPath
+	// Write the union diameters back to every target config.
+	for _, ci := range targetIdx {
+		cfg := &input.Configs[ci]
+		for i := range cfg.Surfaces {
+			if d, ok := unionDiam[cfg.Surfaces[i].ID]; ok && d > 0 {
+				// Only fit-managed surfaces take the computed diameter; fixed
+				// surfaces keep their diameter (the report is capped in Run).
+				if cfg.Surfaces[i].Diameter <= 0 {
+					cfg.Surfaces[i].ComputedDiameter = d
+				} else {
+					cfg.Surfaces[i].ComputedDiameter = math.Min(d, cfg.Surfaces[i].Diameter)
+				}
+			}
+			if mg, ok := unionMinGlass[cfg.Surfaces[i].ID]; ok && mg > 0 && cfg.Surfaces[i].MinGlassPath <= 0 {
+				cfg.Surfaces[i].MinGlassPath = mg
+			}
 		}
-	}
-	if opts.Bool("freeze") {
-		freezeComputedApertures(surfaces)
-	}
-
-	// A field the solve dropped (its declared image_height is not the one the
-	// system forms) is reported, not silently missing from chief_rays and
-	// vignetting_result.fields.
-	for _, w := range res.Warnings {
-		fmt.Fprintf(os.Stderr, "rayweave[vignette]: warning: %s\n", w)
-	}
-	warnFieldSkips("", res.FieldSolutions)
-
-	chiefRays := make([]types.ChiefRayResult, len(res.ChiefRays))
-	rayList := make([]types.Ray, 0, 2*len(res.Fields))
-	for i, r := range res.ChiefRays {
-		cr := types.ChiefRayResult{
-			FieldAngle:    r.FieldAngle,
-			ChiefRay:      r.ChiefRay,
-			ImageHeight:   r.ImageHeight,
-			EntrancePupil: r.EntrancePupil,
-			ExitPupil:     r.ExitPupil,
-			SpotStats:     r.SpotStats,
-			PupilProbe:    r.ProbeOK,
-			PupilProbeZ:   r.ProbeZ,
-			// Nil for a field that was not clipped below the grid's survival
-			// threshold; `omitempty` then leaves it out of the pipeline YAML.
-			EffectiveVignetting: r.EffectiveVignetting,
+		if opts.Bool("freeze") {
+			freezeComputedApertures(cfg.Surfaces)
 		}
-		if input.Chief.DumpMap && len(r.GridPoints) > 0 {
-			cr.GridPoints = r.GridPoints
-		}
-		chiefRays[i] = cr
-	}
-
-	// Chief rays live in chief_rays[].chief_ray (single source); the rays
-	// section carries only the marginal rays (plus polarization) so the output
-	// stays pipe-compatible without duplicating every chief ray.
-	for _, f := range res.Fields {
-		if f.MarginalUpper != nil {
-			rayList = append(rayList, *f.MarginalUpper)
-		}
-		if f.MarginalLower != nil {
-			rayList = append(rayList, *f.MarginalLower)
-		}
-	}
-
-	input.Rays = &types.RayInput{
-		Polarization: pol,
-		Rays:         rayList,
 	}
 
 	vr := &types.VignettingResult{
-		Iterations:   res.Iterations,
-		MinGlassPath: res.MinGlassPath,
-		StopSurface:  res.StopSurface,
-		Fields:       make([]types.VignettingField, len(res.Fields)),
+		Iterations:   lastIterations,
+		MinGlassPath: minGlassPathReported,
+		StopSurface:  stopSurface,
+		Fields:       allFields,
 	}
-	for i, f := range res.Fields {
-		vr.Fields[i] = f.VignettingField
-	}
-	for _, s := range res.Surfaces {
-		// Only a fit-managed surface (no declared diameter) changes its
-		// effective clear aperture here; a fixed surface's computed value is
-		// a report, not a new hardware size.
-		if s.Diameter <= 0 && s.ComputedDiameter > 0 && math.Abs(s.ComputedDiameter-beforeByID[s.ID]) > 1e-9 {
-			vr.Diameters = append(vr.Diameters, types.DiameterState{
-				SurfaceID: s.ID,
-				Before:    beforeByID[s.ID],
-				After:     s.ComputedDiameter,
-			})
+	// Report fit-managed surfaces whose effective clear aperture changed.
+	// Diameters were unioned across configs, so report once from the first.
+	{
+		ci := targetIdx[0]
+		for _, s := range input.Configs[ci].Surfaces {
+			before := beforeByID[s.ID]
+			after := s.ComputedDiameter
+			if s.Diameter <= 0 && after > 0 && math.Abs(after-before) > 1e-9 {
+				vr.Diameters = append(vr.Diameters, types.DiameterState{SurfaceID: s.ID, Before: before, After: after})
+			}
 		}
 	}
 
+	// Top-level rays keep their single-config meaning: the selected config, or
+	// the first one. The per-config copies above are what a multi-config plot
+	// and trace read.
+	first := &input.Configs[targetIdx[0]]
+	input.Rays = first.Rays
+
 	output := types.Output{
 		Input:      input,
-		ChiefRays:  chiefRays,
+		ChiefRays:  first.ChiefRays,
 		Vignetting: vr,
 	}
 	withOutputMetadata(&output.Input, "vignette", subcmdArgs())

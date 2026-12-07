@@ -2506,6 +2506,7 @@ type PlotConfig struct {
 // plane; MarginalYLower / MarginalYUpper are this field's marginal-ray heights
 // there.
 type VignettingField struct {
+	Config        string  `yaml:"config,omitempty"`
 	FieldIndex    int     `yaml:"field_index"`
 	AngleDeg      float64 `yaml:"angle_deg"`
 	Vignetting    float64 `yaml:"vignetting"`

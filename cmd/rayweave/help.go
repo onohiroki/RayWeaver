@@ -153,7 +153,7 @@ Single-ray options:
   --verbose             print per-surface info to stderr
 
 Common options:
-  --config ID           select config by id (multi-config mode)
+  --config ID           select config by id (default: all configs, union diameters)
   --configs "id1,..."   trace only these configs, by id or 0-based index
                           (comma-separated). Without a selector, every config
                           that carries its own rays (chief --all-configs) is
@@ -360,11 +360,14 @@ written back into the output):
 
 Output: YAML with updated configs[].surfaces[].computed_diameter, chief_rays[]
 with per-field entrance_pupil / exit_pupil, rays[] = marginal rays, and a
-vignetting_result: report (per-field vignetting, entrance/exit pupil Z,
+vignetting_result: report (per-config/per-field vignetting, entrance/exit pupil Z,
 bound lower/upper envelope, marginal heights, fitted diameters
-before/after). Pipe into trace then plot:
+before/after). Without --config every config is analysed and each config
+carries its own rays / chief_rays, so one plot can draw them all. Pipe into
+trace then plot:
 
   rayweave vignette < lens.yaml | rayweave trace | rayweave plot -o out.png
+  rayweave vignette < lens.yaml | rayweave trace | rayweave plot --multi-config -o zoom.svg
 `)
 	case "optimize":
 		fmt.Print(`Usage: rayweave optimize [--verbose] [--log FILE] < input.yaml
