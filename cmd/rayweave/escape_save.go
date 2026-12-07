@@ -19,6 +19,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/hiroki/rayweaver/internal/vignette"
 	"gopkg.in/yaml.v3"
 )
 
@@ -493,6 +494,15 @@ func buildMinimumPanels(input types.Input, rayFallback *types.Input, gc *glass.C
 	if input.Rays != nil {
 		pol = input.Rays.Polarization
 	}
+	// Work on config copies with the runtime pupil cleared: a cloned document
+	// (the seed save) can carry the optimiser's prepared pupil, which describes
+	// the surfaces that evaluation used, not the ones drawn here.
+	configs := make([]types.Config, len(input.Configs))
+	copy(configs, input.Configs)
+	for i := range configs {
+		configs[i].PreparedPupil = nil
+	}
+	input.Configs = configs
 	stopSurfaceID := preparedStopSurface(&input)
 	refSurface := chiefRefSurface(input)
 
@@ -501,6 +511,44 @@ func buildMinimumPanels(input types.Input, rayFallback *types.Input, gc *glass.C
 		cfg := input.Configs[i]
 		surfaces := append([]types.Surface(nil), cfg.Surfaces...)
 		surface.Precompute(surfaces)
+
+		var chiefRays []types.ChiefRayResult
+		var rays *types.RayInput
+		if withRays && gc != nil && input.Chief != nil {
+			label := configLabel(input.Configs, i)
+			// Resolve the config the way `vignette` does: fit the clear
+			// apertures and the per-field vignetting, so the drawn bundle is the
+			// one the document's own rims and glass paths pass. The saved
+			// diagram then matches `vignette | trace | plot` instead of an
+			// unvignetted fan of marginal rays.
+			drawn, err := vignetteRaysForSave(input, cfg, surfaces, gc, pol, label)
+			if err == nil {
+				surfaces = drawn.Surfaces
+				surface.Precompute(surfaces)
+				chiefRays, rays = drawn.ChiefRays, drawn.Rays
+				stopSurfaceID = drawn.Stop
+			} else {
+				// The vignette fit can refuse a geometry the plain chief solve
+				// still traces; keep drawing that rather than losing the rays.
+				chiefRays, rays, err = solveChiefMarginalForSave(input, cfg, surfaces, gc, pol)
+				if err != nil && rayFallback != nil && rayFallback.Chief != nil {
+					fbCfg := cfg
+					if i < len(rayFallback.Configs) {
+						fbCfg = rayFallback.Configs[i]
+					}
+					// A materialized stop can break chief/marginal resolution
+					// while the entrance-pupil form still traces; draw rays from
+					// the fallback.
+					if chiefRays2, rays2, err2 := solveChiefMarginalForSave(*rayFallback, fbCfg, surfaces, gc, pol); err2 == nil {
+						errOut("Warning: %s save: config %q: ray solve failed with materialized stop (%v); drew rays with entrance pupil", saveCommandLabel(), label, err)
+						chiefRays, rays, err = chiefRays2, rays2, nil
+					}
+				}
+				if err != nil {
+					errOut("Warning: %s save: config %q: chief/marginal rays unavailable (%v); drawing cross-section without rays", saveCommandLabel(), label, err)
+				}
+			}
+		}
 
 		renderCfg := render.Config{
 			Surfaces:       surfaces,
@@ -512,31 +560,13 @@ func buildMinimumPanels(input types.Input, rayFallback *types.Input, gc *glass.C
 			MaxFanRays:     11,
 			InvalidRays:    render.InvalidRayHide,
 			StopSurfaceID:  stopSurfaceID,
+			ChiefRays:      chiefRays,
 		}
-
-		if withRays && gc != nil && input.Chief != nil {
-			chiefRays, rays, err := solveChiefMarginalForSave(input, cfg, surfaces, gc, pol)
-			if err != nil && rayFallback != nil && rayFallback.Chief != nil {
-				fbCfg := cfg
-				if i < len(rayFallback.Configs) {
-					fbCfg = rayFallback.Configs[i]
-				}
-				// A materialized stop can break chief/marginal resolution while the
-				// entrance-pupil form still traces; draw rays from the fallback.
-				if chiefRays2, rays2, err2 := solveChiefMarginalForSave(*rayFallback, fbCfg, surfaces, gc, pol); err2 == nil {
-					errOut("Warning: %s save: config %q: ray solve failed with materialized stop (%v); drew rays with entrance pupil", saveCommandLabel(), configLabel(input.Configs, i), err)
-					chiefRays, rays, err = chiefRays2, rays2, nil
-				}
-			}
-			if err != nil {
-				errOut("Warning: %s save: config %q: chief/marginal rays unavailable (%v); drawing cross-section without rays", saveCommandLabel(), configLabel(input.Configs, i), err)
-			} else {
-				renderCfg.ChiefRays = chiefRays
-				rayList := gatherTraceRays(rays, chiefRays, pol)
-				if len(rayList) > 0 {
-					engine := ray.NewEngine(gc, nil)
-					renderCfg.Results = traceRayList(rayList, surfaces, engine, false, false, false, pol, configLabel(input.Configs, i))
-				}
+		if len(chiefRays) > 0 {
+			rayList := gatherTraceRays(rays, chiefRays, pol)
+			if len(rayList) > 0 {
+				engine := ray.NewEngine(gc, nil)
+				renderCfg.Results = traceRayList(rayList, surfaces, engine, false, false, false, pol, configLabel(input.Configs, i))
 			}
 		}
 
@@ -548,6 +578,120 @@ func buildMinimumPanels(input types.Input, rayFallback *types.Input, gc *glass.C
 	return panels, nil
 }
 
+// saveRays is one config's drawn bundle: the chief rays, the marginal rays of
+// every field the system could form, and the settled surfaces they were traced
+// on.
+type saveRays struct {
+	ChiefRays []types.ChiefRayResult
+	Rays      *types.RayInput
+	Surfaces  []types.Surface
+	Stop      int
+}
+
+// vignetteRaysForSave resolves one config the way the `vignette` command does:
+// it fits the clear diameters and the per-field vignetting on a render copy of
+// the surfaces, then reports the chief rays and the extreme surviving marginal
+// rays of every field. A field the system cannot form is dropped with the same
+// warning the command prints, so the diagram never draws a field the document
+// does not declare.
+func vignetteRaysForSave(input types.Input, cfg types.Config, surfaces []types.Surface, gc *glass.Catalog, pol types.JonesVector, label string) (saveRays, error) {
+	out := saveRays{Surfaces: surfaces}
+	if input.Chief == nil {
+		return out, fmt.Errorf("no chief section")
+	}
+	fields := configPupilFields(&input, &cfg)
+	if len(fields) == 0 {
+		return out, fmt.Errorf("no fields")
+	}
+	wavelength := input.Chief.ReferenceWavelength
+	if wavelength <= 0 {
+		wavelength = types.DefaultWavelength
+	}
+	// These are the saved surfaces, not the optimiser's evaluation system: a
+	// cached pupil from that evaluation would size the grid for other surfaces
+	// (and can silently drop every off-axis field).
+	cfg.PreparedPupil = nil
+	cfg.Surfaces = surfaces
+	pupil, ok := preparePupilFor(&input, &cfg, fields, wavelength, gc)
+	if !ok {
+		return out, fmt.Errorf("cannot prepare the entrance pupil")
+	}
+	sizing, err := vignetteSizingWavelengths(&input, &cfg, wavelength)
+	if err != nil {
+		return out, err
+	}
+	iterations, minGlassPath, clearanceMM := documentVignetteSettings(input.Vignette)
+	res := vignette.Run(surfaces, vignette.Options{
+		Fields:        fields,
+		RefSurface:    input.Chief.ReferenceSurface,
+		StopSurface:   pupil.StopSurface,
+		Pupil:         &pupil,
+		NumRays:       input.Chief.NumRays,
+		GridType:      input.Chief.GridType,
+		Wavelength:    wavelength,
+		Wavelengths:   sizing,
+		MinGlassPath:  minGlassPath,
+		ClearanceMM:   clearanceMM,
+		Iterations:    iterations,
+		RayDefinition: chiefRayDefinition(input),
+	}, gc)
+	if len(res.ChiefRays) == 0 {
+		return out, fmt.Errorf("no field resolved")
+	}
+	warnFieldSkips(label, res.FieldSolutions)
+
+	out.ChiefRays = make([]types.ChiefRayResult, 0, len(res.ChiefRays))
+	for _, r := range res.ChiefRays {
+		cr := types.ChiefRayResult{
+			FieldAngle:          r.FieldAngle,
+			ChiefRay:            r.ChiefRay,
+			ImageHeight:         r.ImageHeight,
+			EntrancePupil:       r.EntrancePupil,
+			ExitPupil:           r.ExitPupil,
+			SpotStats:           r.SpotStats,
+			PupilProbe:          r.ProbeOK,
+			PupilProbeZ:         r.ProbeZ,
+			EffectiveVignetting: r.EffectiveVignetting,
+		}
+		if input.Chief.DumpMap && len(r.GridPoints) > 0 {
+			cr.GridPoints = r.GridPoints
+		}
+		out.ChiefRays = append(out.ChiefRays, cr)
+	}
+	rays := make([]types.Ray, 0, 2*len(res.Fields))
+	for _, f := range res.Fields {
+		if f.MarginalUpper != nil {
+			rays = append(rays, *f.MarginalUpper)
+		}
+		if f.MarginalLower != nil {
+			rays = append(rays, *f.MarginalLower)
+		}
+	}
+	out.Rays = &types.RayInput{Polarization: pol, Rays: rays}
+	out.Surfaces = res.Surfaces
+	out.Stop = res.StopSurface
+	return out, nil
+}
+
+// documentVignetteSettings is the `vignette` command's effective setting for a
+// document that carries no flags: a value in the `vignette:` section wins,
+// else the command's built-in default.
+func documentVignetteSettings(v *types.VignetteConfig) (iterations int, minGlassPath, clearanceMM float64) {
+	iterations, minGlassPath, clearanceMM = vignette.DefaultIterations, vignette.DefaultMinGlassPath, vignette.DefaultClearanceMM
+	if v == nil {
+		return
+	}
+	if v.Iterations > 0 {
+		iterations = v.Iterations
+	}
+	if v.MinGlassPath > 0 {
+		minGlassPath = v.MinGlassPath
+	}
+	if v.ClearanceMM > 0 {
+		clearanceMM = v.ClearanceMM
+	}
+	return
+}
 func buildMinimumGlassMap(input types.Input, surfaces []types.Surface) map[string]render.GlassInfo {
 	out := types.Output{Input: input}
 	if out.GlassCatalog == nil && input.GlassCatalog != nil {
@@ -607,7 +751,14 @@ func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []t
 		configWavelengths[i] = s.Value
 	}
 
-	pupilModel := ensurePreparedPupil(&input, &cfg, gc)
+	// Prepare the pupil for these surfaces: a cached cfg.PreparedPupil may
+	// describe the optimiser's evaluation system, not the saved one, and a
+	// stale pupil silently drops off-axis fields.
+	cfg.PreparedPupil = nil
+	var pupilModel *types.ResolvedPupil
+	if p, ok := preparePupilFor(&input, &cfg, fields, wavelength, gc); ok {
+		pupilModel = &p
+	}
 	stop := preparedStopSurface(&input)
 	if pupilModel != nil {
 		stop = pupilModel.StopSurface

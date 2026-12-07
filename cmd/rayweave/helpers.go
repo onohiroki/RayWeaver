@@ -417,6 +417,36 @@ func ensurePreparedPupil(input *types.Input, cfg *types.Config, gc *glass.Catalo
 	return &p
 }
 
+// vignetteSizingWavelengths is the wavelength set the clear-diameter fit must
+// envelope: the reference wavelength plus every declared spectrum and config
+// sample. `vignette` and the saved-diagram ray solve share it, so a drawn clear
+// aperture fits the same beams the command reports.
+func vignetteSizingWavelengths(input *types.Input, cfg *types.Config, ref float64) ([]float64, error) {
+	out := []float64{ref}
+	seen := map[float64]bool{ref: true}
+	add := func(wl float64) {
+		if wl > 0 && !seen[wl] {
+			seen[wl] = true
+			out = append(out, wl)
+		}
+	}
+	if cfg != nil {
+		for _, w := range cfg.Wavelengths {
+			add(w.Value)
+		}
+	}
+	if input != nil && input.Spectrum != nil {
+		samples, err := spectral.SpectralSamples(input.Spectrum, 10)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range samples {
+			add(s.Value)
+		}
+	}
+	return out, nil
+}
+
 // prepareSelectedSurfaces resolves the selected config's pupil and returns it
 // with the config's surfaces (the solved stop diameter is copied into the
 // document's own slice).

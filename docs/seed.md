@@ -323,11 +323,14 @@ is the input unchanged.
 `--save PREFIX` writes every kept seed to `PREFIX0.yaml`, `PREFIX1.yaml`, … and
 records the file in `seed_result.candidates[].file`. A `.svg` PREFIX
 (`--save seeds/seed.svg`) writes `seed0.svg`, `seed1.svg`, … instead: each is a
-lens drawing with marginal rays and the pipeline document embedded in its
-`<metadata>` (the same container `plot` and `escape --save` write). Every tool
-that consumes a seed (including `seed select`) unwraps the embedded document, so
-the two forms are interchangeable. `--log FILE` writes a JSONL copy of the
-progress stream.
+lens drawing with rays and the pipeline document embedded in its `<metadata>`
+(the same container `plot` and `escape --save` write). The rays come from the
+same clear-aperture fit `vignette` runs: the drawn diameters and the per-field
+vignetting are the ones `vignette` would report, so the diagram matches
+`vignette | trace | plot` instead of an unvignetted fan (a field the system
+cannot form is dropped with a warning). Every tool that consumes a seed
+(including `seed select`) unwraps the embedded document, so the two forms are
+interchangeable. `--log FILE` writes a JSONL copy of the progress stream.
 
 ## `seed sweep`
 

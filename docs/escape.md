@@ -424,10 +424,13 @@ applied, ready for `chief`/`trace`/`plot` or a re-optimisation):
   treated as the extension). If `FILE` ends with `.svg`, the files are
   `FILE0.svg`, `FILE1.svg`, …: each is an SVG cross-section with the same
   document embedded in `<metadata>` (so it can be read back by RayWeaver like a
-  normal document). For SVG saves RayWeaver also traces marginal rays
-  (`--marginal-rays` equivalent) in-process so the diagram shows rays; if
-  chief/trace fails for a minimum, it saves a cross-section without rays and
-  prints a warning (the save itself does not fail).
+  normal document). For SVG saves RayWeaver resolves the minimum the way
+  `vignette` does — fitting the clear apertures and the per-field vignetting —
+  and draws the chief ray plus the surviving marginal rays of every field, so
+  the diagram matches `vignette | trace | plot`. If that solve refuses the
+  geometry it falls back to the plain chief/marginal solve, and if that fails
+  too it saves a cross-section without rays and prints a warning (the save
+  itself does not fail).
 - When a minimum is improved, the current `FILE N.<ext>` is renamed to
   `FILE N.<version>.<ext>` (the old, worse version is kept) and the better point
   is written to `FILE N.<ext>`. The version files are the improvement history:
