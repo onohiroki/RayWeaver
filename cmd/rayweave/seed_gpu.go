@@ -719,11 +719,8 @@ const camKernelAirspaces = 6
 // the dynamic pupil instead shifts the beam inside the lens, and the diameters
 // written from it then clip the virtual-pupil bundle.
 //
-// rays is the grid resolution and outerOnly asks for the widest field alone.
-// The save measures the full envelope; the cascade's near-miss ranking measures
-// a coarse one (its number only orders the candidates, and the save measures
-// again), and the widest field is the one that sets every height.
-func (c *seedContext) beamDiametersAt(geo map[string][]types.Surface, stopID int, pm seedPupils, rays int, outerOnly bool) map[string]map[int]float64 {
+// rays is the grid resolution.
+func (c *seedContext) beamDiametersAt(geo map[string][]types.Surface, stopID int, pm seedPupils, rays int) map[string]map[int]float64 {
 	out := make(map[string]map[int]float64, len(c.configs))
 	engine := ray.NewEngine(c.gc, nil)
 	wavelengths := []float64{c.wavelength}
@@ -744,11 +741,6 @@ func (c *seedContext) beamDiametersAt(geo map[string][]types.Surface, stopID int
 		}
 		sys := types.System{Surfaces: surfaces, StopSurface: stop}
 		fields := fieldDefsFromItems(cfg.Fields)
-		if outerOnly {
-			if outer := seedOutermostField(fields); outer >= 0 {
-				fields = []types.FieldDef{fields[outer]}
-			}
-		}
 		var results []chief.Result
 		for fi := range fields {
 			res := chief.DetermineChiefRaysGridMode(
@@ -766,30 +758,19 @@ func (c *seedContext) beamDiametersAt(geo map[string][]types.Surface, stopID int
 	return out
 }
 
-// seedRankRays is the envelope resolution the cascade's near-miss ranking uses.
-// The rim gate needs the sized diameters, and sizing needs a beam; the ranking
-// pays for a coarse grid because its number only orders candidates, while the
-// save measures the full envelope and its verdict is the one that counts.
-const seedRankRays = 32
-
 // savedApertureHeights measures the clear diameters every saved config is sized
 // from: the drawn (wide) position's beam envelope. A zoom shares one piece of
 // glass per element, so one diameter per surface has to cover every position;
 // the wide end is the position that sets it.
 //
 // It returns the shared height map (nil when no envelope could be measured), so
-// the callers apply the same diameters the document will carry. rank asks for
-// the cheap envelope (every config's widest field, a coarse grid), which is all
-// the cascade's ranking needs; rays <= 0 means the save's full envelope.
-func (c *seedContext) savedApertureHeights(geo map[string][]types.Surface, stopID int, x []float64, rays int) map[int]float64 {
-	outerOnly := rays > 0
-	if rays <= 0 {
-		rays = c.coarseRays
-		if rays < beamRays {
-			rays = beamRays
-		}
+// the callers apply the same diameters the document will carry.
+func (c *seedContext) savedApertureHeights(geo map[string][]types.Surface, stopID int, x []float64) map[int]float64 {
+	rays := c.coarseRays
+	if rays < beamRays {
+		rays = beamRays
 	}
-	beam := c.beamDiametersAt(geo, stopID, saveBeamPupil(c, x, stopID), rays, outerOnly)
+	beam := c.beamDiametersAt(geo, stopID, saveBeamPupil(c, x, stopID), rays)
 	shared := beam[c.wideConfig]
 	if len(shared) == 0 {
 		shared = sharedBeam(beam)

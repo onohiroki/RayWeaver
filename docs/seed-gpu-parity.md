@@ -145,14 +145,15 @@ across the plane).
   can only worsen the rim (measured: 1.5× diameters took a seed from −7.31 to
   −22.9 mm), so a gate anywhere earlier would accept layouts that the saved
   document cannot build.
-- **Cascade guidance in the same change.** A hard gate with no gradient deletes
-  most of the pool (the CPU's usable rate is near zero today). The cascade's
-  violation score (`seed_cascade.go`, where `gateEdge` is combined) must include
-  the rim violation at the same time as the gate, so the polish has a direction
-  to move layouts into clearance instead of discarding them. The ranking cannot
-  use the saved diameters (the save sizes them, and the polish runs per sample),
-  so it sizes a provisional envelope: every config's widest field on a 32-ray
-  grid, which is the cheap form of the same `beamDiametersAt` the save uses.
+- **Cascade guidance was tried and removed.** A hard gate with no gradient
+  deletes most of the pool, so the cascade's violation score (`seed_cascade.go`,
+  where `gateEdge` is combined) also carried the rim clearance, measured on a
+  provisional envelope (each config's widest field, 32 rays) because the save is
+  what sizes the diameters. Measured on the 10-chunk pair below it cost 3.2× the
+  CPU wall time and 30× the GPU wall time per chunk and recovered **no** seed, so
+  it is gone. A ranking term is not the mechanism: the pool has no samples within
+  a polish step of the floor, and the polish's variables (the drawn config's gaps
+  and the shared curvatures) move the other position's rim only indirectly.
 
 Expected effect: saved seeds drop to roughly the usable set on both paths (CPU
 near zero from the sampled validation, GPU at ~4/32), and the yield metric
@@ -161,29 +162,39 @@ number that replaces it is usable starts per hour.
 
 ### Phase 0 as implemented: measured
 
-The gate and the guidance are in the working tree; the numbers below are one
-`seed run` each on the r6 input (`--keep 10`), identical draws except the flag,
-validated with `zoom`:
+The gate is in the working tree. Numbers are from the r6 input on an M4, ten
+50 k-draw chunks per run (`seed sweep --draws 50000 --chunks 10 --scramble 1
+--stop-materialize true`), one run at a time so the wall time is not contended,
+and the 100-chunk column is the identical 5 M-sample stream with the device as
+the only difference:
 
-| run | wall | feasible | kept | tele rim of the kept seeds |
-|---|---:|---:|---:|---|
-| CPU, 1 M draws, `--min-rim 0` | 27.3 s | 17 | 10 | −4.2 … −11.8 mm |
-| CPU, 1 M draws, default 0.2 mm | 31.9 s | 17 | 0 | – |
-| GPU, 5 M draws, `--min-rim 0` | 50.5 s | 2 | 1 | −1.05 mm |
-| GPU, 5 M draws, default 0.2 mm | 65.3 s | 2 | 0 | – |
+| | wall (10 chunks) | saved | 100 chunks: feasible / saved |
+|---|---:|---:|---:|
+| CPU, gate off (`rim: {min: 0}`) | 12.8 s | 2 | 38 / 32 (pre-gate campaign) |
+| CPU, gate on | 12.2 s | 0 | 39 / **0** |
+| GPU, gate off | 6.9 s | 0 | 12 / 2 (pre-gate campaign) |
+| GPU, gate on | 6.9 s | 0 | 12 / **0** |
+| CPU, gate on + cascade guidance | 40.8 s | 0 | – |
+| GPU, gate on + cascade guidance | 207.6 s | 0 | – |
 
-So the gate does what it claims (nothing unusable is saved, and every rejected
-sample would have been a start with touching rims) and the ranking costs 17 %
-(CPU) and 29 % (GPU) of the wall time. It recovered nothing at these sample
-counts: the pool simply has no samples within a polish step of the floor, and the
-polish's variables (the drawn config's gaps and the shared curvatures) can only
-move the tele rim indirectly. An earlier version ranked with the full envelope
-(six fields, 64 rays) and cost 2× on the CPU and 2.5× on the GPU for the same
-result — the coarse envelope is what makes the guidance affordable.
+Three results, in order of importance:
 
-Conclusion to act on: the hard gate is the deliverable; the guidance is cheap
-enough to keep but is not yet a yield mechanism. The campaign-scale
-`--chunks 100` comparison below is what decides whether it stays.
+1. **The gate is free.** Sizing and judging the rim costs nothing measurable at
+   chunk scale (12.2 s vs 12.8 s on the CPU, 6.9 s vs 6.9 s on the GPU): it runs
+   once per kept seed, and a campaign's kept seeds are rare.
+2. **Nothing passes it.** On 5 M samples the identical stream yields 39 (CPU) and
+   12 (GPU) feasible samples, and **0** of them can be saved. The pre-gate
+   campaign saved 32 and 2 of those, and the sampled validation already said
+   none of the 32 was usable. This is the honest state of the pipeline: on this
+   document the seed's box produces no buildable start.
+3. **The guidance does not pay for itself.** Ranking near-misses on the rim cost
+   3.2× (CPU) and 30× (GPU) wall time per chunk and saved nothing, so it was
+   removed rather than tuned.
+
+Conclusion to act on: the hard gate is the deliverable and the box is the
+problem. Raising the seed's yield needs a mechanism that can *produce* clearance
+— a repair step that opens the air gap or limits the clear diameter before the
+gate — not a better ranking.
 
 ### A. Confirm at feasible time, not at kept time
 
@@ -272,11 +283,12 @@ grep -a 'saved: dropped\|confirm: dropped' <stderr log>
 
 ## Open questions
 
-- How much does Phase 0 alone cost? The measured answer is 17 % (CPU) and 29 %
-  (GPU) of wall time on the r6 input at 1–5 M draws, with no seed recovered. A
-  campaign-scale comparison decides whether the guidance earns that; if it does
-  not, the rim needs a repair step (grow the glass or the air gap) rather than a
-  ranking term, because the polish cannot reach the floor from the pool.
+- The rim needs a mechanism that produces clearance. The two candidates are a
+  repair step (open every element gap to the square root of the floor, or reduce
+  the clear diameter before the gate) and a box that cannot produce touching
+  rims (a `max_diameter` cap or a tighter curvature bound). The first keeps the
+  design space; the second is cheaper and may exclude the forms that make the
+  varifocal work.
 - Is B1 alone enough in practice, or does B2 carry most of the recovery? B2
   changes the device's ray cost, so it must be measured, not assumed.
 - Should the aim threshold be a constant in `seed_gates.go` or a document knob

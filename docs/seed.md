@@ -156,10 +156,11 @@ this section, so the check is local to the command rather than a global
    clearance is measured on those diameters and a seed below `gates.rim.min` is
    rejected as `rim:<config>/<surface>`. The rim is only meaningful once the
    diameters are final, so the gate runs after the sizing and nowhere earlier.
-   The cascade ranks near-misses on the same clearance, measured on a coarse
-   provisional envelope (each config's widest field, 32 rays), because it is the
-   only gate that needs the sizes; the save measures the full envelope again and
-   only that measurement decides the seed.
+   It is judged once per saved seed, so it does not add measurable cost to a
+   campaign (`seed-gpu-parity.md` has the measurement). The cascade does **not**
+   rank on it: a ranking term was measured and removed (3.2× CPU, 30× GPU per
+   chunk, no seed recovered), because the pool has no sample near the floor for
+   a polish step to reach.
 
 ## What the saved seed contains
 

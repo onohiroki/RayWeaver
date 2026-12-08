@@ -1700,7 +1700,7 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 	// The solver never sizes a clear aperture; the saved document's diameters
 	// come from the beam measured on the saved geometry, so the scored lens and
 	// the written lens describe the same bundle.
-	shared := ctx.savedApertureHeights(geo, stopID, x, 0)
+	shared := ctx.savedApertureHeights(geo, stopID, x)
 	pm := ctx.pupilsAt(x)
 	for ci := range ctx.configs {
 		cfg := &ctx.configs[ci]
@@ -2601,7 +2601,7 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
 	// A zoom shares one piece of glass: size every config from the wide
 	// position's beam so no surface gets a per-config diameter.
-	shared := ctx.savedApertureHeights(geo, stopID, x, 0)
+	shared := ctx.savedApertureHeights(geo, stopID, x)
 	for i := range input.Configs {
 		id := input.Configs[i].ID
 		if s, ok := geo[id]; ok {
@@ -2644,7 +2644,7 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	if ctx.stopEnabled && stopID <= 0 {
 		errOut("Warning: seed save %s: could not materialize a physical stop; saving with entrance pupil (no stop marker in SVG)", path)
 	}
-	shared := ctx.savedApertureHeights(geo, stopID, x, 0)
+	shared := ctx.savedApertureHeights(geo, stopID, x)
 	for i := range clone.Configs {
 		id := clone.Configs[i].ID
 		if s, ok := geo[id]; ok {
