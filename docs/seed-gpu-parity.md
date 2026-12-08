@@ -170,6 +170,7 @@ validated with `zoom`:
 | CPU, gate off (`rim: {min: 0}`) | 38 | 32 | 123 s | 40.6 k |
 | CPU, gate on, no repair | 39 | 0 | – | – |
 | CPU, gate + repair | 38 | 20 | 123 s | 40.6 k |
+| CPU, + edge at the beam and the aperture shrink (final) | 213 | 113 | 673 s | 7.4 k |
 | GPU, gate + repair, before Phase A | 11 | 2 | 68.8 s | 72.6 k |
 | GPU, gate + repair, Phase A (3× height allowance) | 3 | 2 | 107.6 s | 46.5 k |
 | GPU, Phase A + aligned height | 2 | 1 | 86.0 s | 58.1 k |
@@ -295,15 +296,15 @@ measurement: both paths judge it at the **beam footprint** the grid reaches. The
 CPU takes the per-surface extent from the trace it already makes
 (`chief.Result.BeamHeights`, the same number `chief.BeamEnvelope` reports and the
 kernel reports as `hmax`), so the measurement is free but it happens *after* the
-grid: on the r6 stream the CPU path goes from 123 s to 671 s per 100 chunks, and
+grid: on the r6 stream the CPU path goes from 123 s to 673 s per 100 chunks, and
 from 38 feasible / 20 saved to 213 / 113 at the same rate per seed (5.9 s against
 6.2 s). The old pre-grid gate was cheaper because it rejected at a heuristic
 radius (an estimate from the first surface, not the declared pupil) — and that
 estimate was rejecting buildable layouts.
 
 The save then measures the edge at the diameters it writes and **warns instead of
-rejecting** (see `seed.md`): 31 of 34 saved seeds on a 30-chunk CPU run are at or
-above the floor after the aperture shrink, and the three that are not have a
+rejecting** (see `seed.md`): after the aperture shrink 103 of the 113 seeds of a
+100-chunk CPU campaign are at or above the floor, and the ten that are not have a
 negative edge at any aperture (the element's centre thickness is too small, which
 is design freedom for the next stage, not an aperture size).
 

@@ -619,13 +619,19 @@ not a smaller hole, so they are reported instead of shrunk further.
 ## Performance
 
 Measured on the 35–70 mm varifocal campaign (8 elements, two configs, one
-wavelength) at 50 k draws per chunk: about 40.6 k samples/s on the CPU path and
-58.1 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
+wavelength) at 50 k draws per chunk: about 7.4 k samples/s on the CPU path and
+60 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
 5 k draws both paths lose about half their wall time to the per-chunk cascade
 polish, so chunk size matters more than the device. A single-config 35 mm search
 ran about 64 k/s. The device's speed comes from the samples its screen rejects;
 every sample it accepts is re-measured on the CPU grid, and that share is what
-sets the rate (see [seed-gpu-parity.md](seed-gpu-parity.md)).
+sets the rate ([seed-gpu-parity.md](seed-gpu-parity.md) has the measurements).
+
+The CPU rate is what the gates cost: judging the glass edge at the beam needs the
+grid trace, so the samples an earlier pre-grid estimate used to discard (6 % of
+draws on this document, many of them buildable) are now traced. The price is wall
+time, not yield — 113 seeds per 5 M draws instead of 20, at 6.0 s per seed
+against 6.2 s.
 
 A saved seed is a start, not a design, so the yield that matters is **usable
 starts per hour**: validating the saved documents with `zoom` (the minimum rim
