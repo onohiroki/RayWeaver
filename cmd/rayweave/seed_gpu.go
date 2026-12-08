@@ -108,8 +108,14 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 		},
 		margin: screenMargin,
 	}
+	// The screen judges the same first-order gates the CPU does, including the
+	// drawn position's back-focus floor. Leaving it to the CPU made the screen
+	// accept a third of the stage-1 draws the CPU rejects with `bfd` (a 10 mm
+	// short back focus is not a boundary case), which put the two paths'
+	// near-miss lists — and with them the cascade's centres — on different
+	// samples. The screen's 10 % margin (s.margin) keeps a boundary sample on
+	// the CPU.
 	gateCopy := *ctx
-	gateCopy.backFocus = 0
 	s.gate = &gateCopy
 	for ci := range configs {
 		cfg := &configs[ci]

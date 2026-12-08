@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"math"
 	"math/rand"
@@ -1012,6 +1013,9 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 					}
 					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d, screen != nil)
 					r.cand.Index = base + i
+					if !stage2 {
+						dumpSeedLayout(ctx, opt, xs[i], cam, base+i)
+					}
 					out[j] = r
 				}
 			}()
@@ -1043,6 +1047,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 						preps[j], whys[j] = prepareSamplePass2(opt, xs[idxs[j]], ctx, screen)
 					} else {
 						preps[j], whys[j] = prepareSample(opt, xs[idxs[j]], ctx, screen)
+						dumpPreparedLayout(ctx, preps[j], whys[j], sampleIndex+idxs[j])
 					}
 					if preps[j] == nil {
 						// The prep failed (focus, stop); the caller quotes whys
@@ -1692,6 +1697,100 @@ func filterSavedSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 		out = append(out, cand)
 	}
 	return out, rejected
+}
+
+// dumpSeedLayout writes one JSONL line per sample when RAYWEAVE_SEED_PREP is set:
+// the first order and a checksum of the geometry the path actually judged, per
+// config. It answers the question the rejection tallies cannot — whether the two
+// paths are looking at the same lens at all — because `cam` is the device's
+// solved cam on the device path and nil on the CPU path (where `repairFirstPass`
+// rewrote `x` in place instead).
+//
+// The checksum covers curvature and thickness at 1e-4, i.e. the part of the
+// prescription the repair moves; the EFL/BFD are separate because two different
+// layouts can still have the same first order, and that distinction is the point.
+func dumpSeedLayout(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam *solvedCam, index int) {
+	if os.Getenv("RAYWEAVE_SEED_PREP") == "" {
+		return
+	}
+	geo, _ := opt.FinalConfigs(x)
+	rows := make([]map[string]any, 0, len(ctx.configs))
+	for ci := range ctx.configs {
+		cfg := &ctx.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			continue
+		}
+		if cam != nil {
+			cam.apply(cfg.ID, surfaces)
+		}
+		surface.Precompute(surfaces)
+		pr := paraxial.Compute(types.System{Surfaces: surfaces}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		sum := fnv.New64a()
+		for i := range surfaces {
+			fmt.Fprintf(sum, "%.4f|%.4f|", surfaces[i].Curvature, surfaces[i].Thickness)
+		}
+		row := map[string]any{
+			"id":     cfg.ID,
+			"efl":    pr.FocalLength,
+			"bfd":    pr.SecondPrincipalFocus,
+			"track":  pr.TotalTrack,
+			"layout": fmt.Sprintf("%016x", sum.Sum64()),
+		}
+		if cam != nil {
+			if thick, ok := cam.thick[cfg.ID]; ok {
+				row["cam"] = thick
+			}
+		}
+		rows = append(rows, row)
+	}
+	emitLogEvent(map[string]any{"event": "layout", "index": index, "configs": rows})
+}
+
+// dumpPreparedLayout is dumpSeedLayout for the device path: it reports the layout
+// the sample was prepared into (before the cam), reconstructed from the kernels'
+// paraxial surfaces. It covers every drawn sample, not only the ones that reach
+// the CPU, which is what makes the two paths comparable at all.
+func dumpPreparedLayout(ctx *seedContext, prep *preparedSample, why string, index int) {
+	if os.Getenv("RAYWEAVE_SEED_PREP") == "" {
+		return
+	}
+	ev := map[string]any{"event": "layout", "index": index, "path": "device"}
+	if why != "" {
+		ev["why"] = why
+	}
+	rows := make([]map[string]any, 0, len(ctx.configs))
+	for ci := range ctx.configs {
+		cfg := &ctx.configs[ci]
+		if prep == nil {
+			continue
+		}
+		pc, ok := prep.cfg[cfg.ID]
+		if !ok || len(pc.para) == 0 {
+			continue
+		}
+		surfaces := make([]types.Surface, len(pc.para))
+		sum := fnv.New64a()
+		for i := range pc.para {
+			var curv float64
+			if pc.para[i].Radius != 0 {
+				curv = 1 / pc.para[i].Radius
+			}
+			surfaces[i] = types.Surface{ID: i + 1, Type: types.Sphere, Curvature: curv, Thickness: pc.para[i].Thickness, Material: types.Material{ND: pc.para[i].Index}}
+			fmt.Fprintf(sum, "%.4f|%.4f|", curv, pc.para[i].Thickness)
+		}
+		surface.Precompute(surfaces)
+		pr := paraxial.Compute(types.System{Surfaces: surfaces}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		rows = append(rows, map[string]any{
+			"id":     cfg.ID,
+			"efl":    pr.FocalLength,
+			"bfd":    pr.SecondPrincipalFocus,
+			"track":  pr.TotalTrack,
+			"layout": fmt.Sprintf("%016x", sum.Sum64()),
+		})
+	}
+	ev["configs"] = rows
+	emitLogEvent(ev)
 }
 
 // dumpSeedVerdicts writes one JSONL line per sample when RAYWEAVE_SEED_VERDICTS

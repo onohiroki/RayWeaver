@@ -172,7 +172,8 @@ validated with `zoom`:
 | CPU, gate + repair | 38 | 20 | 123 s | 40.6 k |
 | GPU, gate + repair, before Phase A | 11 | 2 | 68.8 s | 72.6 k |
 | GPU, gate + repair, Phase A (3× height allowance) | 3 | 2 | 107.6 s | 46.5 k |
-| GPU, Phase A + aligned height (final) | 2 | 1 | 86.0 s | 58.1 k |
+| GPU, Phase A + aligned height | 2 | 1 | 86.0 s | 58.1 k |
+| GPU, + BFD gate on the device (final) | 6 | 1 | 81.4 s | 61.4 k |
 
 Four results, in order of importance:
 
@@ -188,39 +189,50 @@ Four results, in order of importance:
    speed.** The GPU's 11 feasible samples are 3 after the CPU grid, and the CPU
    grid on ~1 % of draws takes the campaign from 72.6 k to 46.5 k samples/s. The
    aligned height allowance wins part of that back (58.1 k, 1.43× the CPU).
-4. **The device's remaining loss is its *rejections*.** The screen drops
-   CPU-feasible samples, so the device pool is a thin subset of the CPU's (3
-   feasible against the CPU's 38 on the same stream). The aim gate (B1) recovered
-   the speed the CPU grid cost, but not that yield: the screen's own ray and cam
-   verdicts are what B2 has to make agree with the CPU's.
+4. **The remaining yield difference is the cascade, not the gates.** The two
+   paths prepare the same draw into the same layout and now gate it the same way;
+   what differs is which near-misses the cascade redraws around (see *What the
+   per-sample comparison shows*), so the feasible sets are different populations
+   and only their rates are comparable.
 
-### Where the gap comes from: the two paths build different layouts
+### What the per-sample comparison shows
 
-`RAYWEAVE_SEED_VERDICTS=1` writes one JSONL line per sample (its path-independent
-index, stage, key, and the screen's own score when it had one), so two runs over
-one draw stream can be joined on index. On the r6 document at `--draws 5000000`
-the result is blunt:
+Two environment variables make the paths comparable. `RAYWEAVE_SEED_VERDICTS=1`
+writes one JSONL line per sample (path-independent index, stage, key, the screen's
+own score when it had one), and `RAYWEAVE_SEED_PREP=1` writes the layout the
+sample was prepared into (per config: EFL, BFD, track, and a checksum of the
+curvatures and thicknesses). On the r6 document at `--draws 300000` (stage 1 is
+the first 150 000 draws; the rest are the cascade's local redraws):
 
-| | CPU path | device path |
-|---|---:|---:|
-| feasible samples | 35 | 3 |
-| overlap between the two sets | **0** | **0** |
-
-None of the device's feasible samples is a sample the CPU path calls feasible, and
-none of the CPU's 35 is accepted by the device. The reason is not the gates: the
-same draw is *repaired into a different layout* on each path (the CPU runs
-`repairFirstPass` on the sampled geometry; the device prepares the sample with its
-cam/focus kernels and the CPU confirmation judges that layout). The device's keys
-on the 35 CPU-feasible draws spread across the whole pipeline — 13 `gpu:chief`,
-6 `focus`, 6 `gpu:height`, 5 `efl`, 2 `gpu:edge`, 2 `gpu:air`, 1 `gpu:gap` —
-which is what a different layout, not a different verdict, looks like.
-
-So the yield gap is a **preparation** gap. Comparing gates (or densifying the ray
-grid) cannot close it; the next measurement has to compare the prepared layouts
-themselves (the paraxial EFL, the back focal distance, the cam airspaces and the
-stop plane) for the same draws on both paths, and then make the device's
-preparation match the CPU's or accept that the device path explores a different
-population.
+1. **The repair is shared and deterministic.** Wherever the repair succeeds on
+   both paths, the layout checksum is *identical* — 47 762 of 47 762 comparable
+   samples. The device's prep is `repairFirstPass` itself (the kernels only
+   accelerate the cam and the free-space geometry), so this is the expected
+   answer, and it means the divergence is never "two different repairs".
+2. **The paraxial gate ordering was the divergence, and it is now aligned.** The
+   screen used to switch the drawn position's back-focus floor off and leave it to
+   the CPU, which rejected 41 315 stage-1 samples at `bfd` (BFD ≈ 10 mm against a
+   20 mm floor) where the screen accepted them and failed them later at
+   `gpu:chief`/`gpu:height`. The screen now applies the same gate; on 150 000
+   draws the two paths agree on `bfd` in all but 17 samples, and those 41 k
+   samples stop costing a CPU grid pass. Stage-1 agreement went from 68.8 % to
+   68.2 % only because the key prefixes differ (`bfd` against `gpu:bfd`); the
+   remaining disagreements are the edge rule below.
+3. **The edge rule is the last disagreement.** 2 779 + 908 stage-1 samples are
+   rejected by the CPU at `edge` (the glass edge at the declared diameter or the
+   prescribed pupil) and only later by the screen at `gpu:chief`/`gpu:height`.
+   The screen judges the edge at the *beam footprint*, which is the documented
+   intent of the seed (an aperture is sized to the beam, so the element has to
+   survive the beam's sagitta, not the nominal diameter). Aligning this means
+   changing the CPU path, not the screen, and it is a yield decision rather than a
+   parity fix.
+4. **Beyond stage 1 the two paths are different populations by construction.**
+   Stage 1 finds no feasible sample on either path at 300 k draws; every feasible
+   sample comes from the cascade's local redraw, and the redraw centres are the
+   paths' own near-misses. An earlier 5 M measurement that compared the two
+   feasible sets by index (35 against 3, no overlap) was therefore reading the
+   cascade, not a layout divergence. Sample-level identity beyond stage 1 is
+   meaningless; the comparison that counts is the rate — usable starts per hour.
 
 ### A. Confirm at feasible time, not at kept time — implemented
 
@@ -263,30 +275,23 @@ the gate was neither helping nor hurting in a principled way — it was filterin
 on the size of a correction that is not a miss. The aim stays as a reported
 diagnostic and the kernel/twin test pins it.
 
-### B2. Align the height tolerance — implemented; the ray grid is not the lever
+### B2. Align the height tolerance and the paraxial gate order — implemented
 
-Both paths now judge a field's height with `seedHeightTolerance`: the screen's
-three-times-the-EFL-tolerance allowance is gone. The grid stays at Rings 3 /
-Spokes 8, because the sample-level measurement below shows the gap is not a ray
-resolution problem.
+Both paths judge a field's height with `seedHeightTolerance` (the screen's
+three-times-the-EFL-tolerance allowance is gone), and the screen now applies the
+drawn position's back-focus floor instead of leaving it to the CPU. That is the
+change the per-sample comparison called for: 41 315 of 150 000 stage-1 draws were
+being rejected by the CPU at `bfd` after the screen had already spent a grid pass
+on them, and the paths now agree on `bfd` in all but 17 of 150 000. On the
+100-chunk campaign the device goes from 2 feasible / 86.0 s to 6 feasible / 81.4 s
+with the saved count unchanged.
 
-| 100-chunk GPU campaign | feasible | saved | wall |
-|---|---:|---:|---:|
-| Phase A only (3× height allowance) | 3 | 2 | 107.6 s |
-| Phase A + aligned height | 2 | 1 | 86.0 s |
-| Phase A + aligned height + aim gate | 3 | 2 | 71.3 s |
-
-At these counts (1–5 feasible per 5 M draws) the differences are sample-level, not
-statistical, so no gate tuning follows from them.
-
-### B2. Align the ray grid (open, and not the current lever)
-
-The screen traces Rings 3 / Spokes 8 (25 rays). Its throughput agrees with the
-CPU's (1.000 vs 1.000 on scored samples), and the 1 M-draw comparison above shows
-the yield gap opens *before* the ray grid: the paraxial/BFD populations differ
-because the two paths prepare the sample differently. Densify the grid only after
-a per-sample comparison shows that a screen-rejected, CPU-feasible sample is
-rejected for a ray reason.
+The ray grid stays at Rings 3 / Spokes 8: the comparison shows the gap is not a
+ray resolution problem, and its throughput already agrees with the CPU's (1.000
+vs 1.000 on scored samples). The remaining *rule* difference is the glass-edge
+gate (the CPU judges it at the declared diameter or prescribed pupil, the screen
+at the beam footprint — 3 687 stage-1 samples), which is a yield decision on the
+CPU path rather than a parity fix.
 
 ### B3. Fallback: CPU re-check of ray-rejected near-misses
 
