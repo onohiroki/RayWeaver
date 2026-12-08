@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/cam"
+	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/constraint"
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
@@ -256,5 +257,92 @@ func TestRepairRimKeepsGeometryWhenTheSolveFails(t *testing.T) {
 			t.Fatalf("tele surface %d thickness %v, want the unchanged %v",
 				surfaces[i].ID, geo["tele"][i].Thickness, surfaces[i].Thickness)
 		}
+	}
+}
+
+// TestSeedBeamHeights pins the reduction from one config's per-field extents to
+// the per-surface envelope, and the fallback when a tracer reported none.
+func TestSeedBeamHeights(t *testing.T) {
+	results := []chief.Result{
+		{BeamHeights: []float64{1, 5, 0}},
+		{BeamHeights: []float64{3, 2, 4}},
+	}
+	got := seedBeamHeights(results)
+	want := []float64{3, 5, 4}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("beam heights = %v, want %v", got, want)
+		}
+	}
+	if seedBeamHeights([]chief.Result{{}}) != nil {
+		t.Fatal("a result without heights must report nil, not a zero envelope")
+	}
+}
+
+// TestGateEdgeAtBeam pins the glass-edge gate both paths now share: the element
+// is judged at the beam the grid reaches, not at the document's diameter, so a
+// strongly curved element can pass a wide beam and fail a narrow one.
+func TestGateEdgeAtBeam(t *testing.T) {
+	// One element: 3 mm of glass, front flat, rear R = 20 (curving away), so the
+	// edge at radius r is 3 + sag(20, r).
+	edge := []seedEdgeSurface{
+		{ID: 1, Curvature: 0, Thickness: 3},
+		{ID: 2, Curvature: -1.0 / 20, Thickness: 0},
+	}
+	c := &seedContext{minEdge: 0.5, edgeSurfaces: []int{1}}
+	// A 4 mm beam rim: sag(20, 4) = 0.40, edge 2.60 — clear.
+	if g := c.gateEdgeAtBeam("wide", edge, []float64{2, 4}); g.failed() {
+		t.Fatalf("a narrow beam was rejected: %+v", g)
+	}
+	// A 12 mm rim: sag(20, 12) = 4.0, edge -1.0 — the glass runs out first.
+	g := c.gateEdgeAtBeam("wide", edge, []float64{2, 12})
+	if g.Reason != "edge:wide/1" {
+		t.Fatalf("reason = %q, want edge:wide/1", g.Reason)
+	}
+	if g.Violation <= 1 {
+		t.Fatalf("violation = %v, want > 1", g.Violation)
+	}
+	// No heights: the gate cannot measure and must not invent a verdict.
+	if g := c.gateEdgeAtBeam("wide", edge, nil); g.failed() {
+		t.Fatalf("a missing measurement was judged: %+v", g)
+	}
+}
+
+// TestSavedEdgeReportsTheSizedRim pins the save-time measurement: the edge is
+// taken at the diameters the save wrote (element 1 sized to 30 mm, which is
+// thinner at the rim than its declared 20 mm), and the config/surface that carry
+// it are named.
+func TestSavedEdgeReportsTheSizedRim(t *testing.T) {
+	wide := []types.Surface{
+		{ID: 1, Type: types.Sphere, Material: types.Material{ND: 1.5168, VD: 64.17}, Curvature: 0, Thickness: 3, Diameter: 30},
+		{ID: 2, Type: types.Sphere, Curvature: -1.0 / 20, Thickness: 0, Diameter: 30},
+	}
+	tele := append([]types.Surface{}, wide...)
+	for i := range tele {
+		tele[i].Diameter = 20 // a shared element at the derived position
+	}
+	c := &seedContext{
+		gc:         glass.NewCatalog(),
+		wavelength: types.DefaultWavelength,
+		configs: []optimize.ConfigInput{
+			{ID: "wide", Surfaces: wide},
+			{ID: "tele", Surfaces: tele},
+		},
+	}
+	geo := map[string][]types.Surface{"wide": wide, "tele": tele}
+	thickness, config, surface := c.savedEdge(geo, 0)
+	if config != "wide" || surface != 1 {
+		t.Fatalf("edge carried by %s/%d, want wide/1 (the wider clear aperture is thinner)", config, surface)
+	}
+	want, _ := constraint.MinEdgeThickness(wide, c.gc, 0, 0)
+	if math.Abs(thickness-want) > 1e-12 {
+		t.Fatalf("edge %v, want %v", thickness, want)
+	}
+	if thickness >= 0.5 {
+		t.Fatalf("fixture does not report a thin edge: %v", thickness)
+	}
+	// The warning is only about reporting: a thin edge never rejects.
+	if why := c.repairRim(geo); why != "" {
+		t.Fatalf("the rim repair touched a lens it should not: %q", why)
 	}
 }

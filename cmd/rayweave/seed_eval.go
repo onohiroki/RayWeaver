@@ -246,9 +246,13 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	// the CPU path applies. The device's own score is kept as a calibration
 	// number (printed under RAYWEAVE_SEED_DEBUG), never as the seed's value.
 
-	// The solver never sizes a clear aperture, so the edge gate measures the
-	// declared diameters (or the prescribed pupil when none is declared).
-	if !beamEdgeJudged {
+	// The solver never sizes a clear aperture. In grid mode the edge is judged
+	// at the beam footprint the grid reaches (below, from the trace that scores
+	// the field), because an aperture is sized to the beam afterwards: the
+	// element has to survive the beam's sagitta, not the document's nominal
+	// diameter. The fan mode traces no grid, so it keeps the declared/prescribed
+	// radius as the only available measurement.
+	if !beamEdgeJudged && ctx.rays == "fan" {
 		for ei := range evals {
 			e := &evals[ei]
 			stop := e.cfg.StopSurface
@@ -310,6 +314,25 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			)
 			if len(results) == 0 {
 				return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
+			}
+			// The glass edge at the beam this grid reached. The heights come with
+			// the trace (chief.Result.BeamHeights), so this is arithmetic; the
+			// device screen measures the same number from its kernel's hmax, and
+			// a sample without them (a grid mode the tracer could not fill)
+			// falls back to the declared/prescribed radius.
+			if !beamEdgeJudged {
+				heights := seedBeamHeights(results)
+				if heights == nil {
+					stop := e.cfg.StopSurface
+					if stage2 && stopID > 0 {
+						stop = stopID
+					}
+					if g := ctx.gateEdge(e.cfg.ID, e.surfaces, stop); g.failed() {
+						return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+					}
+				} else if g := ctx.gateEdgeAtBeam(e.cfg.ID, seedEdgeSurfacesOf(e.sys.Surfaces), heights); g.failed() {
+					return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
+				}
 			}
 			// Rank the ray miss by survival: a sample that keeps most of a
 			// field's pupil is a better near-miss than one that keeps none, and

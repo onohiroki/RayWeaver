@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/constraint"
 	"github.com/hiroki/rayweaver/internal/raymath"
 	"github.com/hiroki/rayweaver/internal/types"
@@ -192,6 +193,41 @@ func (c *seedContext) gateEdge(cfgID string, surfaces []types.Surface, stop int)
 		}
 	}
 	return g
+}
+
+// seedEdgeSurfacesOf flattens a config's surfaces for gateEdgeAtBeam.
+func seedEdgeSurfacesOf(surfaces []types.Surface) []seedEdgeSurface {
+	out := make([]seedEdgeSurface, len(surfaces))
+	for i := range surfaces {
+		out[i] = seedEdgeSurface{ID: surfaces[i].ID, Curvature: surfaces[i].Curvature, Thickness: surfaces[i].Thickness}
+	}
+	return out
+}
+
+// seedBeamHeights folds one config's per-field beam extents into the per-surface
+// envelope, the same reduction chief.BeamEnvelope makes. nil means the tracer
+// reported no heights (an older path, or a fan), and the caller falls back to
+// the declared/prescribed radius.
+func seedBeamHeights(results []chief.Result) []float64 {
+	var out []float64
+	for i := range results {
+		h := results[i].BeamHeights
+		if len(h) == 0 {
+			continue
+		}
+		if out == nil {
+			out = make([]float64, len(h))
+		}
+		if len(h) != len(out) {
+			continue
+		}
+		for k := range h {
+			if h[k] > out[k] {
+				out[k] = h[k]
+			}
+		}
+	}
+	return out
 }
 
 // gateRim checks the element-to-element clearance at the shared clear-aperture

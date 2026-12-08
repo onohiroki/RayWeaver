@@ -288,10 +288,24 @@ with the saved count unchanged.
 
 The ray grid stays at Rings 3 / Spokes 8: the comparison shows the gap is not a
 ray resolution problem, and its throughput already agrees with the CPU's (1.000
-vs 1.000 on scored samples). The remaining *rule* difference is the glass-edge
-gate (the CPU judges it at the declared diameter or prescribed pupil, the screen
-at the beam footprint — 3 687 stage-1 samples), which is a yield decision on the
-CPU path rather than a parity fix.
+vs 1.000 on scored samples).
+
+The last rule difference — the glass edge — is now aligned too, to the device's
+measurement: both paths judge it at the **beam footprint** the grid reaches. The
+CPU takes the per-surface extent from the trace it already makes
+(`chief.Result.BeamHeights`, the same number `chief.BeamEnvelope` reports and the
+kernel reports as `hmax`), so the measurement is free but it happens *after* the
+grid: on the r6 stream the CPU path goes from 123 s to 671 s per 100 chunks, and
+from 38 feasible / 20 saved to 213 / 113 at the same rate per seed (5.9 s against
+6.2 s). The old pre-grid gate was cheaper because it rejected at a heuristic
+radius (an estimate from the first surface, not the declared pupil) — and that
+estimate was rejecting buildable layouts.
+
+The save then measures the edge at the diameters it writes and **warns instead of
+rejecting** (see `seed.md`): 31 of 34 saved seeds on a 30-chunk CPU run are at or
+above the floor after the aperture shrink, and the three that are not have a
+negative edge at any aperture (the element's centre thickness is too small, which
+is design freedom for the next stage, not an aperture size).
 
 ### B3. Fallback: CPU re-check of ray-rejected near-misses
 

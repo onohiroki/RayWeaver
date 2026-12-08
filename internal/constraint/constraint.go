@@ -395,6 +395,59 @@ func evaluateEdgeThickness(surfaces []types.Surface, frontID, backID int, gc *gl
 	return center + Sagitta(back.Curvature, h) - Sagitta(front.Curvature, h)
 }
 
+// EdgeGap is one element's glass edge: the axial thickness left at the rim of
+// the element whose front surface is Surface (its centre thickness is that
+// surface's thickness, its rear the next surface in order).
+type EdgeGap struct {
+	Thickness float64
+	Surface   int
+}
+
+// EdgeThickness returns the glass edge of every element in a surface list, in
+// system order. An element is a glass surface and the surface after it (the
+// document stores an element's centre thickness on its front surface and the
+// rear surface's material is the medium the light enters), so a cemented group
+// contributes one entry per piece of glass, which is what a grinder has to hold.
+//
+// The rim radius is the smaller of the pair's report diameters, raised to the
+// prescribed pupil when that is wider: a saved document has its diameters sized,
+// so this is the edge the finished part has; an unsized one falls back to the
+// pupil, which is what the seed's own gate measures before the save.
+func EdgeThickness(surfaces []types.Surface, gc *glass.Catalog, stopSurface int, epd float64) []EdgeGap {
+	out := make([]EdgeGap, 0, len(surfaces)/2)
+	for i := 0; i+1 < len(surfaces); i++ {
+		if surfaces[i].Material.IsAir() {
+			continue
+		}
+		front, back := &surfaces[i], &surfaces[i+1]
+		h := math.Min(front.ReportDiameter(), back.ReportDiameter()) / 2.0
+		if r := prescribedPupilRadius(surfaces, gc, stopSurface, epd); r > h {
+			h = r
+		}
+		out = append(out, EdgeGap{
+			Thickness: front.Thickness + Sagitta(back.Curvature, h) - Sagitta(front.Curvature, h),
+			Surface:   front.ID,
+		})
+	}
+	return out
+}
+
+// MinEdgeThickness returns the tightest glass edge of a surface list and the
+// front surface of the element that carries it (0 for a list with no glass).
+func MinEdgeThickness(surfaces []types.Surface, gc *glass.Catalog, stopSurface int, epd float64) (float64, int) {
+	edges := EdgeThickness(surfaces, gc, stopSurface, epd)
+	if len(edges) == 0 {
+		return 0, 0
+	}
+	best := edges[0]
+	for _, e := range edges[1:] {
+		if e.Thickness < best.Thickness {
+			best = e
+		}
+	}
+	return best.Thickness, best.Surface
+}
+
 // prescribedPupilRadius is the radius at which the prescribed beam reaches the
 // element. The caller's explicit entrance-pupil diameter wins (the virtual
 // entrance pupil resolves it once per evaluation and needs no catalogue), else

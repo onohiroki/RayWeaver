@@ -118,3 +118,56 @@ func TestRimGapsWalk(t *testing.T) {
 		}
 	}
 }
+
+// TestEdgeThicknessWalk pins the glass-edge report the seed's save and zoom
+// share: one entry per piece of glass, measured at the element's own clear
+// aperture rim, with the front surface naming it. A cemented group contributes
+// one entry per element (each glass surface carries its own centre thickness).
+func TestEdgeThicknessWalk(t *testing.T) {
+	surfaces := []types.Surface{
+		// Element A: front R=50, rear flat, 4 mm of glass, 20 mm clear.
+		{ID: 1, Type: types.Sphere, Curvature: 1.0 / 50, Thickness: 4, Diameter: 20},
+		// Element B (cemented): front flat, rear R=-20, 6 mm, 20 mm clear.
+		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 6, Diameter: 20},
+		{ID: 3, Type: types.Sphere, Curvature: -1.0 / 20, Thickness: 0, Diameter: 20},
+		// Elements take the material of the surface they start at.
+	}
+	surfaces[0].Material = types.Material{ND: 1.5168}
+	surfaces[1].Material = types.Material{ND: 1.6}
+	surfaces[2].Material = types.Material{}
+	edges := EdgeThickness(surfaces, nil, 0, 0)
+	if len(edges) != 2 {
+		t.Fatalf("edges = %+v, want the two pieces of glass", edges)
+	}
+	if edges[0].Surface != 1 || edges[1].Surface != 2 {
+		t.Fatalf("edge surfaces = %d, %d, want 1, 2", edges[0].Surface, edges[1].Surface)
+	}
+	r := 10.0
+	wantA := 4 + Sagitta(surfaces[1].Curvature, r) - Sagitta(surfaces[0].Curvature, r)
+	if math.Abs(edges[0].Thickness-wantA) > 1e-12 {
+		t.Fatalf("element A edge %v, want %v", edges[0].Thickness, wantA)
+	}
+	// Element B is plano-convex facing the other way: the rim is thinner than
+	// its centre by the rear surface's sag.
+	wantB := 6 + Sagitta(surfaces[2].Curvature, r) - Sagitta(surfaces[1].Curvature, r)
+	if math.Abs(edges[1].Thickness-wantB) > 1e-12 {
+		t.Fatalf("element B edge %v, want %v", edges[1].Thickness, wantB)
+	}
+	if wantB >= 6 {
+		t.Fatalf("fixture does not thin at the rim: %v", wantB)
+	}
+	// A (a convex front thinning at the rim) is the tightest of the two.
+	if wantA >= wantB {
+		t.Fatalf("fixture assumption broken: A %v, B %v", wantA, wantB)
+	}
+	best, at := MinEdgeThickness(surfaces, nil, 0, 0)
+	if at != 1 || math.Abs(best-wantA) > 1e-12 {
+		t.Fatalf("MinEdgeThickness = %v at %d, want %v at 1", best, at, wantA)
+	}
+	// The prescribed pupil widens the measurement radius: a wider rim is
+	// thinner, so the reported edge can only fall.
+	wide, _ := MinEdgeThickness(surfaces, nil, 0, 40)
+	if wide > best {
+		t.Fatalf("a wider prescribed pupil raised the edge: %v -> %v", best, wide)
+	}
+}

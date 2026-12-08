@@ -1840,10 +1840,11 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 	// come from the beam measured on the saved geometry, so the scored lens and
 	// the written lens describe the same bundle. savedGeometry also sizes them
 	// and repairs the rims, and returns the failing key when it cannot.
-	geo, _, stopID, why := ctx.savedGeometry(opt, x, cam)
-	if why != "" {
-		return why
+	lens := ctx.savedGeometry(opt, x, cam)
+	if lens.why != "" {
+		return lens.why
 	}
+	geo, stopID := lens.geo, lens.stopID
 	pm := ctx.pupilsAt(x)
 	for ci := range ctx.configs {
 		cfg := &ctx.configs[ci]
@@ -2619,7 +2620,15 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 			Name: vars[j].Name, Param: vars[j].Param, Surface: vars[j].SurfaceID, Value: cand.X[j],
 		})
 	}
-	geo, _, stopID := ctx.candidateSurfaces(opt, cand.X, cam)
+	// The candidate's metrics and its thin-edge warning describe the lens that is
+	// written (sized apertures, repaired rims), not the one the pass scored: the
+	// numbers a handover carries have to be the saved lens's own.
+	lens := ctx.savedGeometry(opt, cand.X, cam)
+	geo, stopID := lens.geo, lens.stopID
+	if geo == nil {
+		geo, _, stopID = ctx.candidateSurfaces(opt, cand.X, cam)
+	}
+	m.MinEdgeThickness, m.MinEdgeConfig, m.MinEdgeSurface = lens.edge, lens.edgeConfig, lens.edgeSurface
 	// The saved stop can differ from the one the pass gated (a single-config
 	// seed materializes it only here), so the reported pattern is recomputed
 	// from the geometry that is actually written.
@@ -2678,20 +2687,25 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 	}
 	if saveStem != "" {
 		m.File = fmt.Sprintf("%s%d%s", saveStem, position, saveExt)
+		// The writer warns: one warning per saved file (and one for the best
+		// candidate's document), never two for the same lens.
 		saveSeedCandidate(input, opt, cand.X, m.File, cam, ctx)
 		// The campaign log records the seeds as they are saved. This is the only
 		// per-seed record a sweep emits; the aggregate reader
 		// (readSweepAggregateCandidates) consumes exactly these fields.
 		emitLogEvent(map[string]any{
-			"event":          "seed",
-			"file":           m.File,
-			"score":          m.Score,
-			"pattern":        m.PowerPattern,
-			"element_powers": m.ElementPowers,
-			"wide_gaps":      m.WideGaps,
-			"sample_index":   m.SampleIndex,
-			"cluster":        m.Cluster,
-			"stop_surface":   m.StopSurface,
+			"event":            "seed",
+			"file":             m.File,
+			"score":            m.Score,
+			"pattern":          m.PowerPattern,
+			"element_powers":   m.ElementPowers,
+			"wide_gaps":        m.WideGaps,
+			"sample_index":     m.SampleIndex,
+			"cluster":          m.Cluster,
+			"stop_surface":     m.StopSurface,
+			"min_edge":         m.MinEdgeThickness,
+			"min_edge_config":  m.MinEdgeConfig,
+			"min_edge_surface": m.MinEdgeSurface,
 		})
 	}
 	return m
@@ -2741,9 +2755,28 @@ func sharedBeam(beam map[string]map[int]float64) map[int]float64 {
 // (applySeedCandidate, saveSeedCandidate) go through here, so the lens that is
 // judged is the lens that is written.
 //
-// It returns the reason the geometry cannot be saved ("" when it can), which is
-// the same `beam:`/`rim:` key the gates report.
-func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *solvedCam) (map[string][]types.Surface, []types.Glass, int, string) {
+// savedLens is the geometry a save writes, plus the measurements the report
+// needs: the stop it materialized, the tightest glass edge at the sized
+// diameters, and (when the lens cannot be saved) the gate key that says why.
+type savedLens struct {
+	geo     map[string][]types.Surface
+	glasses []types.Glass
+	stopID  int
+	why     string
+	// edge is the tightest glass edge at the clear-aperture rims the save wrote
+	// (mm), with the config and element front surface that carry it. The seed
+	// does not gate on it: a thin edge is reported and the start is saved,
+	// because the next stage may thicken the element (the thickness is design
+	// freedom), while the rim gate has no such freedom (an air gap either exists
+	// or the elements collide).
+	edge        float64
+	edgeConfig  string
+	edgeSurface int
+}
+
+// savedGeometry builds the lens the save writes and measures it. The reason a
+// lens cannot be saved is a `beam:`/`rim:` key, the same keys the gates report.
+func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *solvedCam) savedLens {
 	geo, glasses, stopID := c.candidateSurfaces(opt, x, cam)
 	// A zoom shares one piece of glass: size every config from the wide
 	// position's beam so no surface gets a per-config diameter.
@@ -2757,10 +2790,126 @@ func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *s
 		// A materialized stop with no measurable beam is a failed handover: the
 		// document cannot describe the bundle it would save.
 		if !applySavedApertures(s, shared, stopID) {
-			return nil, nil, stopID, "beam:" + id
+			return savedLens{stopID: stopID, why: "beam:" + id}
 		}
 	}
-	return geo, glasses, stopID, c.repairRim(geo)
+	lens := savedLens{geo: geo, glasses: glasses, stopID: stopID}
+	// The sized diameter is generous by construction (the beam plus 20 % plus
+	// 1 mm), and that generosity costs glass at the rim: a strongly curved
+	// element loses most of its centre thickness there. Bring the aperture back
+	// to what the beam needs, which is also the smallest aperture that still
+	// passes the bundle the seed scored.
+	c.shrinkAperturesForEdge(geo, shared, stopID)
+	if why := c.repairRim(geo); why != "" {
+		lens.why = why
+		return lens
+	}
+	lens.edge, lens.edgeConfig, lens.edgeSurface = c.savedEdge(geo, stopID)
+	return lens
+}
+
+// edgeShrinkMargin is how much more than the measured beam an aperture keeps when
+// the glass edge forces it down. The beam is sampled on a finite grid, so the
+// saved document's own grid must not clip it; the peak clearance sizing adds is
+// not affordable for every element, and this margin is the smallest that keeps
+// the grid inside.
+const edgeShrinkMargin = 1.02
+
+// shrinkAperturesForEdge lowers an element's clear diameter until its glass edge
+// reaches the floor, never below the beam it has to pass. It is the cheap repair
+// for the save-time edge measurement: an aperture does not enter the first order
+// (no EFL change, no cam re-solve) and a smaller rim has more glass, and it can
+// only raise the neighbouring air clearances, so the rim gate is unaffected.
+//
+// A lens whose edge is still short at the beam keeps its diameters and is
+// reported (the save warns); the next stage can thicken the element.
+func (c *seedContext) shrinkAperturesForEdge(geo map[string][]types.Surface, beam map[int]float64, stopID int) {
+	if c.minEdge <= 0 {
+		return
+	}
+	for ci := range c.configs {
+		cfg := &c.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) < 2 {
+			continue
+		}
+		for i := 0; i+1 < len(surfaces); i++ {
+			front, back := &surfaces[i], &surfaces[i+1]
+			if front.Material.IsAir() || front.ID == stopID || back.ID == stopID {
+				continue
+			}
+			edgeAt := func(r float64) float64 {
+				return front.Thickness + constraint.Sagitta(back.Curvature, r) - constraint.Sagitta(front.Curvature, r)
+			}
+			// The beam this element has to pass: the larger of its two surfaces'
+			// measured extents, with the sizing's finite-grid margin.
+			beamR := math.Max(beam[front.ID], beam[back.ID]) * edgeShrinkMargin
+			if beamR <= 0 {
+				continue
+			}
+			rNow := math.Min(front.Diameter, back.Diameter) / 2
+			if rNow <= 0 || edgeAt(rNow) >= c.minEdge || beamR >= rNow {
+				continue // nothing to gain, or the beam already fills the rim
+			}
+			// Bisect the radius that meets the floor between the beam bound and
+			// the current rim. edgeAt falls as r grows for a normal element; if
+			// the floor is met at the beam already, take the beam.
+			lo, hi := beamR, rNow
+			if edgeAt(lo) < c.minEdge {
+				continue // the beam itself needs more glass than the element has
+			}
+			for it := 0; it < 24; it++ {
+				mid := (lo + hi) / 2
+				if edgeAt(mid) >= c.minEdge {
+					lo = mid
+				} else {
+					hi = mid
+				}
+			}
+			d := 2 * lo
+			if d < front.Diameter {
+				front.Diameter = d
+			}
+			if d < back.Diameter {
+				back.Diameter = d
+			}
+		}
+	}
+}
+
+// savedEdge returns the tightest glass edge of the saved geometry: every
+// element is measured at its own sized clear-aperture rim, which is the part a
+// grinder gets (the edge a lens has at the diameter the document states).
+func (c *seedContext) savedEdge(geo map[string][]types.Surface, stopID int) (float64, string, int) {
+	best, config, surface := 0.0, "", 0
+	for ci := range c.configs {
+		cfg := &c.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			continue
+		}
+		stop := cfg.StopSurface
+		if stopID > 0 {
+			stop = stopID
+		}
+		thickness, at := constraint.MinEdgeThickness(surfaces, c.gc, stop, 0)
+		if surface == 0 || thickness < best {
+			best, config, surface = thickness, cfg.ID, at
+		}
+	}
+	return best, config, surface
+}
+
+// warnThinEdge reports a saved lens whose glass edge is below the floor. The
+// seed saves it (the thickness is design freedom for the next stage) but the
+// number goes into the candidate record and the campaign log, so a handover can
+// be selected and validated on it.
+func warnThinEdge(ctx *seedContext, lens savedLens, artifact string) {
+	if ctx.minEdge <= 0 || lens.why != "" || lens.edgeConfig == "" || lens.edge >= ctx.minEdge {
+		return
+	}
+	errOut("Warning: seed %s: glass edge %.3f mm at %s/%d is below gates.edge.min %.3f mm (saved anyway)",
+		artifact, lens.edge, lens.edgeConfig, lens.edgeSurface, ctx.minEdge)
 }
 
 // applySeedCandidate writes one candidate's prescription (with the cam solve
@@ -2768,13 +2917,15 @@ func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *s
 func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
 	applySeedPupil(input, ctx, x)
 	// The same geometry the verdict judged: sized apertures and opened rims.
-	geo, glasses, stopID, why := ctx.savedGeometry(opt, x, cam)
-	if why != "" {
+	lens := ctx.savedGeometry(opt, x, cam)
+	if lens.why != "" {
 		// filterSavedSeeds rejected every seed that cannot be saved, so this is
 		// a bug rather than a data condition; refuse to write a document whose
 		// surfaces do not match the verdict instead of saving an unjudged lens.
-		errExitf("Error: seed save: %s", why)
+		errExitf("Error: seed save: %s", lens.why)
 	}
+	warnThinEdge(ctx, lens, "document")
+	geo, glasses, stopID := lens.geo, lens.glasses, lens.stopID
 	for i := range input.Configs {
 		id := input.Configs[i].ID
 		if s, ok := geo[id]; ok {
@@ -2809,10 +2960,12 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		clone.Chief = &chief
 	}
 	applySeedPupil(&clone, ctx, x)
-	geo, glasses, stopID, why := ctx.savedGeometry(opt, x, cam)
-	if why != "" {
-		errExitf("Error: seed save %s: %s", path, why)
+	lens := ctx.savedGeometry(opt, x, cam)
+	if lens.why != "" {
+		errExitf("Error: seed save %s: %s", path, lens.why)
 	}
+	warnThinEdge(ctx, lens, path)
+	geo, glasses, stopID := lens.geo, lens.glasses, lens.stopID
 	if ctx.stopEnabled && stopID <= 0 {
 		errOut("Warning: seed save %s: could not materialize a physical stop; saving with entrance pupil (no stop marker in SVG)", path)
 	}
@@ -3715,6 +3868,18 @@ func runSeedSweep(data []byte, args []string) {
 					st.best = c.BestScore
 				}
 			}
+			// A seed whose glass edge is under the floor is saved with a warning;
+			// the tally says how many of the campaign's starts would need a
+			// thicker element, so a reader does not have to open every file.
+			if floor := r.Params.MinEdge; floor > 0 {
+				for _, c := range r.Candidates {
+					// 0 means "not measured" (a document without an element);
+					// a negative edge is the worst case and must count.
+					if c.MinEdgeThickness != 0 && c.MinEdgeThickness < floor {
+						st.belowEdge++
+					}
+				}
+			}
 			// Keep lightweight candidates in the aggregate result. A chunk that
 			// is re-run (--resume false) names its files again, so a file
 			// already in the aggregate replaces nothing.
@@ -3733,14 +3898,14 @@ func runSeedSweep(data []byte, args []string) {
 			emitLogEvent(map[string]any{
 				"event": "chunk", "chunk": global, "scramble": scramble + int64(global-1),
 				"draws": st.sampled, "feasible": st.feasible,
-				"clusters": st.families, "best_score": st.best,
+				"clusters": st.families, "below_edge": st.belowEdge, "best_score": st.best,
 			})
 		}
 		addSweepStats(&sum, st, &best)
 		writeSweep()
 	}
 	writeSweep()
-	emitLogEvent(map[string]any{"event": "sweep", "chunks": sum.Chunks, "skipped": sum.Skipped, "samples": sum.Samples, "feasible": sum.Feasible, "families": sum.Families, "best_score": sum.BestScore})
+	emitLogEvent(map[string]any{"event": "sweep", "chunks": sum.Chunks, "skipped": sum.Skipped, "samples": sum.Samples, "feasible": sum.Feasible, "families": sum.Families, "below_edge": sum.BelowEdge, "best_score": sum.BestScore})
 	output := types.Output{
 		Input:           input,
 		SeedSweepResult: &sum,
@@ -3823,15 +3988,16 @@ func readSweepChunkStatsFromJSONL(path string, chunk int) (sweepChunkStats, bool
 	found := false
 	for sc.Scan() {
 		var ev struct {
-			Event    string  `json:"event"`
-			Chunk    int     `json:"chunk"`
-			Draws    int     `json:"draws"`
-			Feasible int     `json:"feasible"`
-			Clusters int     `json:"clusters"`
-			Best     float64 `json:"best_score"`
+			Event     string  `json:"event"`
+			Chunk     int     `json:"chunk"`
+			Draws     int     `json:"draws"`
+			Feasible  int     `json:"feasible"`
+			Clusters  int     `json:"clusters"`
+			BelowEdge int     `json:"below_edge"`
+			Best      float64 `json:"best_score"`
 		}
 		if json.Unmarshal(sc.Bytes(), &ev) == nil && ev.Event == "chunk" && ev.Chunk == chunk {
-			st = sweepChunkStats{sampled: ev.Draws, feasible: ev.Feasible, families: ev.Clusters, best: ev.Best}
+			st = sweepChunkStats{sampled: ev.Draws, feasible: ev.Feasible, families: ev.Clusters, belowEdge: ev.BelowEdge, best: ev.Best}
 			found = true
 		}
 	}
@@ -3880,25 +4046,31 @@ func readSweepAggregateCandidates(out, logPath string) []types.SeedCandidate {
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
 		var ev struct {
-			Event         string    `json:"event"`
-			File          string    `json:"file"`
-			Score         float64   `json:"score"`
-			Pattern       string    `json:"pattern"`
-			ElementPowers []float64 `json:"element_powers"`
-			WideGaps      []float64 `json:"wide_gaps"`
-			SampleIndex   int       `json:"sample_index"`
+			Event          string    `json:"event"`
+			File           string    `json:"file"`
+			Score          float64   `json:"score"`
+			Pattern        string    `json:"pattern"`
+			ElementPowers  []float64 `json:"element_powers"`
+			WideGaps       []float64 `json:"wide_gaps"`
+			SampleIndex    int       `json:"sample_index"`
+			MinEdge        float64   `json:"min_edge"`
+			MinEdgeConfig  string    `json:"min_edge_config"`
+			MinEdgeSurface int       `json:"min_edge_surface"`
 		}
 		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Event != "seed" || ev.File == "" || seen[ev.File] {
 			continue
 		}
 		seen[ev.File] = true
 		cands = append(cands, types.SeedCandidate{
-			File:          ev.File,
-			Score:         ev.Score,
-			PowerPattern:  ev.Pattern,
-			ElementPowers: ev.ElementPowers,
-			WideGaps:      ev.WideGaps,
-			SampleIndex:   ev.SampleIndex,
+			File:             ev.File,
+			Score:            ev.Score,
+			PowerPattern:     ev.Pattern,
+			ElementPowers:    ev.ElementPowers,
+			WideGaps:         ev.WideGaps,
+			SampleIndex:      ev.SampleIndex,
+			MinEdgeThickness: ev.MinEdge,
+			MinEdgeConfig:    ev.MinEdgeConfig,
+			MinEdgeSurface:   ev.MinEdgeSurface,
 		})
 	}
 	return cands
@@ -3907,6 +4079,7 @@ func readSweepAggregateCandidates(out, logPath string) []types.SeedCandidate {
 // sweepChunkStats is one chunk's tally for the campaign summary.
 type sweepChunkStats struct {
 	sampled, feasible, families int
+	belowEdge                   int
 	best                        float64
 }
 
@@ -3914,6 +4087,7 @@ func addSweepStats(sum *types.SeedSweepResult, st sweepChunkStats, best *float64
 	sum.Samples += int64(st.sampled)
 	sum.Feasible += st.feasible
 	sum.Families += st.families
+	sum.BelowEdge += st.belowEdge
 	if st.best > 0 && st.best < *best {
 		*best = st.best
 	}

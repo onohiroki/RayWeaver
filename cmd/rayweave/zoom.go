@@ -199,6 +199,11 @@ func runZoom(data []byte) {
 			Color:                    color,
 		}
 		row.MinRimGap, row.MinRimGapSurface = constraint.MinRimGap(surfaces, gc)
+		// The glass edge at the clear-aperture rim, measured the way the save
+		// does: a saved document carries its sized diameters, so this is the part
+		// a mechanic gets. The seed warns (and records) on it instead of
+		// rejecting, so a start can be reported with a thin edge here.
+		row.MinEdgeThickness, row.MinEdgeThicknessSurface = constraint.MinEdgeThickness(surfaces, gc, pupil.StopSurface, pupil.Diameter)
 		for i, r := range results {
 			field := types.ZoomFieldSummary{
 				FieldIndex:  i,

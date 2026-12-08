@@ -65,8 +65,13 @@ type Result struct {
 	PrescribedTotal  int
 	PrescribedTraced int
 	RayFan           *types.RayFan
-	PerSurfaceMaxY   []float64
-	Wavelengths      []types.WavelengthStats
+	// BeamHeights is the beam extent the traced grid reached at each surface,
+	// in the system's surface order: the largest surface-local radius. It is the
+	// same number chief.BeamEnvelope measures and the device ray kernel reports
+	// (hmax), and it is what the glass edge is judged at, because an aperture is
+	// sized to the beam rather than to the document's nominal diameter.
+	BeamHeights []float64
+	Wavelengths []types.WavelengthStats
 	// ProbeZ is the aperture Z found by the low-angle (≈1°) probe: the Z where
 	// the probe's centroid chief ray crosses the optical axis. 0 when the probe
 	// did not run or failed.
@@ -1127,15 +1132,15 @@ func centroidGrid(
 	gridType types.GridType,
 	vig *types.VignettingDef,
 	numRings, numSpokes int,
-) (cx, cy float64, grid, statsGrid []types.GridPoint, effectiveVignetting *types.VignettingDef) {
-	cx, cy, grid = tracePupilGrid(system, engine, path, numRays, apertureRadius,
+) (cx, cy float64, grid, statsGrid []types.GridPoint, effectiveVignetting *types.VignettingDef, heights []float64) {
+	cx, cy, grid, heights = tracePupilGridHeights(system, engine, path, numRays, apertureRadius,
 		pupilCenterX, pupilCenterY, zStart, rayDir, types.Vec3{},
 		refSurfaceID, pol, wavelength, dumpMap, gridType, vig, nil, numRings, numSpokes)
 	if math.Abs(thetaRad) <= 0.0873 { // ≤ ~5°: no vignetting expected
-		return cx, cy, grid, grid, nil
+		return cx, cy, grid, grid, nil, heights
 	}
 	if float64(tracedRays(grid)) >= float64(numRays)*gridSurviveFraction {
-		return cx, cy, grid, grid, nil
+		return cx, cy, grid, grid, nil, heights
 	}
 	// Heavily clipped: what passes is an off-centre, non-circular effective
 	// pupil, so fit it from the surviving rays and re-lay the stats/centroid
@@ -1151,7 +1156,7 @@ func centroidGrid(
 		traced := tracedRays(stats)
 		if traced >= minEffectiveVignettingRays &&
 			float64(traced) >= float64(numRays)*gridSurviveFraction {
-			return scx, scy, grid, stats, eff
+			return scx, scy, grid, stats, eff, heights
 		}
 	}
 	radius := probeGridRadius(system, engine, path,
@@ -1167,9 +1172,9 @@ func centroidGrid(
 	// the full grid delivered 7/31 — which would erase a spot statistic that
 	// the design does support.
 	if tracedRays(stats) < tracedRays(grid) {
-		return cx, cy, grid, grid, nil
+		return cx, cy, grid, grid, nil, heights
 	}
-	return scx, scy, grid, stats, nil
+	return scx, scy, grid, stats, nil, heights
 }
 
 // tracedRays counts the grid points that reached the reference surface.
@@ -1283,7 +1288,7 @@ func computeChiefRayAngleGrid(
 	// prescribed-pupil definition takes the analytic wavefront-plane point
 	// whose ray passes through the aim — the object-space chief ray of the
 	// prescribed pupil, with no search and no dependence on the trace.
-	cx, cy, grid, statsGrid, effectiveVignetting := centroidGrid(system, engine, path, thetaRad, numRays, apertureRadius,
+	cx, cy, grid, statsGrid, effectiveVignetting, heights := centroidGrid(system, engine, path, thetaRad, numRays, apertureRadius,
 		pupilCenterX, pupilCenterY, zStart, rayDir, refSurfaceID,
 		pol, wavelength, dumpMap, gridType, vig, numRings, numSpokes)
 
@@ -1303,7 +1308,7 @@ func computeChiefRayAngleGrid(
 		}
 		origin = types.Vec3{X: originX, Y: originY, Z: zStart}
 	}
-	res := buildResult(engine, system, path, origin, rayDir, refSurfaceID, pol, wavelength, cx, cy, apertureRadius, grid, statsGrid, dumpMap)
+	res := buildResult(engine, system, path, origin, rayDir, refSurfaceID, pol, wavelength, cx, cy, apertureRadius, grid, statsGrid, heights, dumpMap)
 	res.EffectiveVignetting = effectiveVignetting
 	return res
 }
@@ -1742,12 +1747,12 @@ func computeChiefRayAngleGridWithPassThrough(
 
 	// One grid serves the centroid target, the spot statistics and the output
 	// grid_points, so the reported image point stays on the measured centroid.
-	cx, cy, grid, statsGrid, effectiveVignetting := centroidGrid(system, engine, path, thetaRad, numRays, apertureRadius,
+	cx, cy, grid, statsGrid, effectiveVignetting, heights := centroidGrid(system, engine, path, thetaRad, numRays, apertureRadius,
 		pupilCenterX, pupilCenterY, zStart, rayDir, refSurfaceID,
 		pol, wavelength, dumpMap, gridType, vig, numRings, numSpokes)
 
 	res := buildResult(engine, system, path, origin, rayDir, refSurfaceID,
-		pol, wavelength, cx, cy, apertureRadius, grid, statsGrid, dumpMap)
+		pol, wavelength, cx, cy, apertureRadius, grid, statsGrid, heights, dumpMap)
 	res.EffectiveVignetting = effectiveVignetting
 	return res
 }
@@ -1801,12 +1806,12 @@ func computeChiefRayHeightGridWithPassThrough(
 		}
 	}
 
-	cx, cy, grid := tracePupilGrid(system, engine, path, numRays, apertureRadius,
+	cx, cy, grid, heights := tracePupilGridHeights(system, engine, path, numRays, apertureRadius,
 		0, 0, zStart, refinedDir, objectPoint,
 		refSurfaceID, pol, wavelength, dumpMap, gridType, vig, nil, numRings, numSpokes)
 
 	return buildResult(engine, system, path, objectPoint, refinedDir, refSurfaceID,
-		pol, wavelength, cx, cy, apertureRadius, grid, nil, dumpMap)
+		pol, wavelength, cx, cy, apertureRadius, grid, nil, heights, dumpMap)
 }
 
 // --- height-based (finite conjugate) ---
@@ -1841,7 +1846,7 @@ func computeChiefRayHeightGrid(
 	}.Normalize()
 
 	// Sample grid and get centroid.
-	cx, cy, grid := tracePupilGrid(system, engine, path, numRays, apertureRadius,
+	cx, cy, grid, heights := tracePupilGridHeights(system, engine, path, numRays, apertureRadius,
 		0, 0, zStart, baseDir, objectPoint,
 		refSurfaceID, pol, wavelength, dumpMap, gridType, vig, nil, numRings, numSpokes)
 
@@ -1867,7 +1872,7 @@ func computeChiefRayHeightGrid(
 	}
 
 	return buildResult(engine, system, path, objectPoint, refinedDir, refSurfaceID,
-		pol, wavelength, cx, cy, apertureRadius, grid, nil, dumpMap)
+		pol, wavelength, cx, cy, apertureRadius, grid, nil, heights, dumpMap)
 }
 
 // --- binary search helpers ---
@@ -2251,6 +2256,38 @@ func tracePupilGrid(
 	remap *types.VignettingDef,
 	numRings, numSpokes int,
 ) (cx, cy float64, grid []types.GridPoint) {
+	cx, cy, grid, _ = tracePupilGridHeights(system, engine, path, numRays, apertureRadius,
+		pupilCenterX, pupilCenterY, zStart, rayDir, rayOrigin,
+		refSurfaceID, pol, wavelength, dumpMap, gridType, vig, remap, numRings, numSpokes)
+	return cx, cy, grid
+}
+
+// tracePupilGridHeights is tracePupilGrid with the beam extent it measured as a
+// by-product: heights[k] is the largest surface-local radius any grid ray
+// reached on system.Surfaces[k], in that slice's order. It is the number
+// chief.BeamEnvelope reports (the envelope an aperture is sized to) and the
+// number the device's ray kernel reports as hmax, collected here because the
+// crossings were already traced — measuring it again would double the ray work.
+//
+// The surfaces must be precomputed (GlobalToLocal), like every other chief
+// measurement that clips on an aperture.
+func tracePupilGridHeights(
+	system types.System,
+	engine *ray.Engine,
+	path []int,
+	numRays int,
+	apertureRadius float64,
+	pupilCenterX, pupilCenterY, zStart float64,
+	rayDir, rayOrigin types.Vec3,
+	refSurfaceID int,
+	pol types.JonesVector,
+	wavelength float64,
+	dumpMap bool,
+	gridType types.GridType,
+	vig *types.VignettingDef,
+	remap *types.VignettingDef,
+	numRings, numSpokes int,
+) (cx, cy float64, grid []types.GridPoint, heights []float64) {
 	var totalWeight float64
 	var weightedX, weightedY float64
 
@@ -2299,10 +2336,34 @@ func tracePupilGrid(
 	}
 	pupil.Trace(engine, path, system.Surfaces, samples, wavelength, pol, 0)
 
+	heights = make([]float64, len(system.Surfaces))
+	surfaceIndex := make(map[int]int, len(system.Surfaces))
+	for k := range system.Surfaces {
+		surfaceIndex[system.Surfaces[k].ID] = k
+	}
+	surfacePrecomputed := len(system.Surfaces) > 0 &&
+		system.Surfaces[0].GlobalToLocal != (types.Mat4{})
+
 	for _, s := range samples {
 		px := pupilCenterX + s.PupilX
 		py := pupilCenterY + s.PupilY
 
+		if s.OK {
+			for _, sr := range s.Surfaces {
+				k, known := surfaceIndex[sr.SurfaceID]
+				if !known {
+					continue
+				}
+				x, y := sr.Position.X, sr.Position.Y
+				if surfacePrecomputed {
+					p := system.Surfaces[k].GlobalToLocal.MultiplyPoint(sr.Position)
+					x, y = p.X, p.Y
+				}
+				if e := math.Hypot(x, y); e > heights[k] {
+					heights[k] = e
+				}
+			}
+		}
 		if !s.OK {
 			failed := 0
 			if n := len(s.Surfaces); n > 0 {
@@ -2504,6 +2565,7 @@ func buildResult(
 	wavelength float64,
 	cx, cy, apertureRadius float64,
 	grid, statsGrid []types.GridPoint,
+	heights []float64,
 	dumpMap bool,
 ) Result {
 	chiefRay := types.Ray{
@@ -2536,6 +2598,7 @@ func buildResult(
 		EntrancePupil:   &types.Pupil{Radius: apertureRadius},
 		ChiefRay:        chiefRay,
 		GridPoints:      grid,
+		BeamHeights:     heights,
 	}
 	// The prescribed-pupil survival: the full grid, never the reduced one the
 	// spot statistics may use. Counted here so every caller reports the same

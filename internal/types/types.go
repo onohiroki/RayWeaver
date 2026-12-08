@@ -2616,9 +2616,16 @@ type ZoomConfigSummary struct {
 	// their shared clear-aperture rim (mm), and MinRimGapSurface the pair's front
 	// surface. It is the mechanical gap a barrel has to leave; a zoom whose
 	// positions share one element needs it to stay positive at every position.
-	MinRimGap        float64            `yaml:"min_rim_gap,omitempty"`
-	MinRimGapSurface int                `yaml:"min_rim_gap_surface,omitempty"`
-	Fields           []ZoomFieldSummary `yaml:"fields,omitempty"`
+	MinRimGap        float64 `yaml:"min_rim_gap,omitempty"`
+	MinRimGapSurface int     `yaml:"min_rim_gap_surface,omitempty"`
+	// MinEdgeThickness is the tightest glass edge of the config's elements at
+	// their own clear-aperture rim (mm), and MinEdgeThicknessSurface the front
+	// surface of the element that carries it. The seed reports it on a saved lens
+	// whose glass is thin at the edge (it warns instead of rejecting), so the same
+	// number appears here for a saved start.
+	MinEdgeThickness        float64            `yaml:"min_edge_thickness,omitempty"`
+	MinEdgeThicknessSurface int                `yaml:"min_edge_thickness_surface,omitempty"`
+	Fields                  []ZoomFieldSummary `yaml:"fields,omitempty"`
 }
 
 // ZoomSummary is the report emitted by the `zoom` subcommand: one row per

@@ -894,7 +894,11 @@ reported with a warning rather than freezing the solve.
 
 For `edge_thickness`, `back_surface` may be omitted; the rear surface then
 defaults to the next surface in system order (the surface the front's thickness
-is measured to).
+is measured to). `seed` and `zoom` share one implementation of it
+(`constraint.EdgeThickness`): one entry per piece of glass, measured at the
+element's own clear-aperture rim, with the front surface naming it — so the number
+a seed reports (`min_edge_thickness`) is the one `zoom` reports for the saved
+document.
 
 `rim_gap` is the **mechanical air gap between two elements** and takes the same
 default rear surface. A materialized plane stop inside the gap is not a

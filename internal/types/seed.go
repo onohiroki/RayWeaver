@@ -338,11 +338,15 @@ type SeedOutputConfig struct {
 // is recorded so a later extension of the campaign (more chunks) reproduces the
 // chunks that already exist.
 type SeedSweepResult struct {
-	Chunks       int     `yaml:"chunks"`
-	Skipped      int     `yaml:"skipped"`
-	Samples      int64   `yaml:"samples"`
-	Feasible     int     `yaml:"feasible"`
-	Families     int     `yaml:"families"`
+	Chunks   int   `yaml:"chunks"`
+	Skipped  int   `yaml:"skipped"`
+	Samples  int64 `yaml:"samples"`
+	Feasible int   `yaml:"feasible"`
+	Families int   `yaml:"families"`
+	// BelowEdge counts the seeds saved with a glass edge under
+	// gates.edge.min: the seed warns and saves them, so a campaign can see how
+	// many of its starts would need a thicker element before they are built.
+	BelowEdge    int     `yaml:"below_edge,omitempty"`
 	BestScore    float64 `yaml:"best_score,omitempty"`
 	ScrambleBase int64   `yaml:"scramble_base"`
 	OutDir       string  `yaml:"out_dir,omitempty"`
@@ -489,21 +493,30 @@ type SeedCluster struct {
 
 // SeedCandidate is one kept seed.
 type SeedCandidate struct {
-	Index         int            `yaml:"index"`
-	SampleIndex   int            `yaml:"sample_index"`
-	Score         float64        `yaml:"score"`
-	Cluster       int            `yaml:"cluster"`
-	Membership    float64        `yaml:"membership,omitempty"`
-	Outlier       float64        `yaml:"outlier,omitempty"`
-	PowerPattern  string         `yaml:"power_pattern"`
-	ElementPowers []float64      `yaml:"element_powers,omitempty"`
-	EFL           []SeedMetric   `yaml:"efl,omitempty"`
-	EPD           []SeedMetric   `yaml:"epd,omitempty"`
-	BFD           []SeedMetric   `yaml:"bfd,omitempty"`
-	Track         []SeedMetric   `yaml:"track,omitempty"`
-	ThroughputMin float64        `yaml:"throughput_min"`
-	MaxSpotRMS    float64        `yaml:"max_spot_rms,omitempty"`
-	Variables     []SeedVariable `yaml:"variables,omitempty"`
+	Index         int          `yaml:"index"`
+	SampleIndex   int          `yaml:"sample_index"`
+	Score         float64      `yaml:"score"`
+	Cluster       int          `yaml:"cluster"`
+	Membership    float64      `yaml:"membership,omitempty"`
+	Outlier       float64      `yaml:"outlier,omitempty"`
+	PowerPattern  string       `yaml:"power_pattern"`
+	ElementPowers []float64    `yaml:"element_powers,omitempty"`
+	EFL           []SeedMetric `yaml:"efl,omitempty"`
+	EPD           []SeedMetric `yaml:"epd,omitempty"`
+	BFD           []SeedMetric `yaml:"bfd,omitempty"`
+	Track         []SeedMetric `yaml:"track,omitempty"`
+	ThroughputMin float64      `yaml:"throughput_min"`
+	MaxSpotRMS    float64      `yaml:"max_spot_rms,omitempty"`
+	// MinEdgeThickness is the tightest glass edge of the saved lens at its sized
+	// clear-aperture rims (mm), with MinEdgeConfig/MinEdgeSurface naming where it
+	// is. The seed warns and saves a start below gates.edge.min instead of
+	// rejecting it (the element thickness is design freedom for the next stage),
+	// so this is where a thin edge is visible to `seed select` and to a
+	// campaign reader.
+	MinEdgeThickness float64        `yaml:"min_edge_thickness,omitempty"`
+	MinEdgeConfig    string         `yaml:"min_edge_config,omitempty"`
+	MinEdgeSurface   int            `yaml:"min_edge_surface,omitempty"`
+	Variables        []SeedVariable `yaml:"variables,omitempty"`
 	// StopSurface is the materialized plane stop's surface ID when the seed
 	// converted the first pass's virtual pupil (0 = the document has none).
 	StopSurface int `yaml:"stop_surface,omitempty"`

@@ -145,27 +145,41 @@ this section, so the check is local to the command rather than a global
    `edge` is the axial thickness left at the glass edge of one element, `rim` is
    the axial clearance between two elements at their shared rim (the same
    `min_rim_gap` `zoom` reports, see
-   [merit-and-constraints.md](merit-and-constraints.md)). `gates.rim.min`
-   defaults to 0.2 mm and 0 turns the gate off. The rim is measured at save time
-   on the sized diameters (step 6), because it depends on them; a pair whose
-   document declares no diameter is not judged (there is no rim to measure yet).
+   [merit-and-constraints.md](merit-and-constraints.md)). Both are measured at
+   the radius the beam reaches — the grid's per-surface extent, the same number
+   the device screen reports as `hmax` — because an aperture is sized to the beam
+   afterwards; the elements the document names with an `edge_thickness`
+   constraint are judged at `gates.edge.min` (default 0.1 mm, 0 = no gate). A
+   fan score (no grid) falls back to the declared/prescribed radius.
+   `gates.rim.min` defaults to 0.2 mm and 0 turns the gate off. The rim is
+   measured at save time on the sized diameters (step 6), because it depends on
+   them; a pair whose document declares no diameter is not judged (there is no
+   rim to measure yet).
 5. **Score** — the pupil-grid spot RMS (or the 3-ray fan with
    `score.mode: fan`).
-6. **Size, repair and gate the apertures** — the saved document's diameters are
-   sized from its own beam envelope (*Apertures are not a gate*), then the rim
-   clearance is measured on those diameters. A pair below `gates.rim.min` is
-   **repaired** first: the air gap is opened by the deficit and the derived
-   position is solved again for its EFL target with that gap held, so the
-   clearance comes from the air space (the sagitta difference is fixed by the
-   clear diameters and the curvatures). A seed whose gap cannot be opened — the
-   drawn position's gaps are the sampled design, or the cam cannot reach the EFL
-   with the gap held — is rejected as `rim:<config>/<surface>`. The rim is only
-   meaningful once the diameters are final, so this runs after the sizing and
-   nowhere earlier, and it is judged once per saved seed, so it does not add
-   measurable cost to a campaign (`seed-gpu-parity.md` has the measurement). The
-   cascade does **not** rank on it: a ranking term was measured and removed
-   (3.2× CPU, 30× GPU per chunk, no seed recovered), because the pool has no
-   sample near the floor for a polish step to reach.
+6. **Size, adjust and measure the apertures** — the saved document's diameters
+   are sized from its own beam envelope (*Apertures are not a gate*), then:
+   - **the glass edge is brought back to the floor by shrinking the aperture**,
+     never below the beam the element has to pass (a smaller rim has more glass,
+     and an aperture does not enter the first order, so no EFL or cam re-solve is
+     involved);
+   - the **rim clearance** is measured on the final diameters. A pair below
+     `gates.rim.min` is **repaired** — the air gap is opened by the deficit and
+     the derived position is solved again for its EFL target with that gap held,
+     because the sagitta difference is fixed by the clear diameters and the
+     curvatures and the vertex gap is the only term that can move. A seed whose
+     gap cannot be opened (the drawn position's gaps are the sampled design, or
+     the cam cannot reach the EFL with the gap held) is rejected as
+     `rim:<config>/<surface>`;
+   - the **glass edge is measured again on the final diameters and reported**:
+     below `gates.edge.min` the save warns, records `min_edge_thickness` /
+     `min_edge_config` / `min_edge_surface` on the candidate and writes the seed
+     anyway, and the sweep summary counts them as `below_edge`. The seed does not
+     reject on it: the element thickness is design freedom for the next stage,
+     while an air gap either exists or the elements collide (which is why the rim
+     *is* a gate). The cascade does **not** rank on the rim: a ranking term was
+     measured and removed (3.2× CPU, 30× GPU per chunk, no seed recovered),
+     because the pool has no sample near the floor for a polish step to reach.
 
 ## What the saved seed contains
 
@@ -326,6 +340,9 @@ seed_result:
         - {config: wide, value: 313.249}
       throughput_min: 0.9375
       max_spot_rms: 0.0298
+      min_edge_thickness: 0.51  # glass edge at the written diameters (mm)
+      min_edge_config: wide
+      min_edge_surface: 3
       variables:
         - {name: s1_curvature, param: curvature, surf: 1, value: 0.00412}
       file: seed0.yaml          # only with --save (seed0.svg for --save seed.svg)
@@ -333,8 +350,10 @@ seed_result:
 
 `funnel` counts samples that passed each stage (`rays` is the real-ray grid), and
 `rejected` counts them by the gate that stopped them, so a run that finds no seed
-says why. `best_index` is the position in `candidates[]` (0 = the best seed); the
-sampler position is `candidates[0].sample_index`. `candidates` lists the kept
+says why. A candidate saved with a glass edge under `gates.edge.min` says so on
+stderr (and in the log) and carries the number in `min_edge_thickness`.
+`best_index` is the position in `candidates[]` (0 = the best seed); the sampler
+position is `candidates[0].sample_index`. `candidates` lists the kept
 seeds; each is a start for `optimize` / `escape`, not a converged design.
 
 `clusters[].candidates` lists the **kept** seeds of that family (sample
@@ -440,10 +459,18 @@ seed_sweep_result:
   samples: 100000000
   feasible: 4211
   families: 1832
+  below_edge: 7                 # seeds saved with a glass edge under gates.edge.min
   best_score: 12.16
   scramble_base: 1
   out_dir: /abs/path/to/campaign
 ```
+
+`below_edge` is the count of saved seeds whose glass edge is thinner than
+`gates.edge.min` at the diameters the save wrote: the seed warns and saves them
+(the element thickness is design freedom for the next stage), so the number is
+how many starts a campaign produced that would need a thicker element before they
+are built. The per-seed value is on `seed_result.candidates[].min_edge_thickness`, and
+`zoom` reports the same measurement as `min_edge_thickness`.
 
 ## `seed select`
 
@@ -574,12 +601,20 @@ alone, and a materialized seed whose beam cannot be measured is rejected as
 `beam:<config>`.
 
 Sizing is not free: the rim clearance is the axial distance between two element
-rims, and a larger diameter moves the rim further out along a curved surface,
-which *reduces* the clearance. The rim is therefore judged **after** the sizes
-are written, with `gates.rim.min` (default 0.2 mm), and never at the beam — a
-gate earlier would accept seeds whose saved prescription has touching edges. This
-is the reason a seed can pass every first-order gate and still be rejected at the
-save.
+rims, and the glass edge is the thickness left at an element's own rim. A larger
+diameter moves both further out along a curved surface, which *reduces* them, so
+both are measured **after** the sizes are written and never at the beam — a
+threshold earlier would accept seeds whose saved prescription has touching or
+paper-thin edges. This is the reason a seed can pass every first-order gate and
+still fail at the save.
+
+The generous size (20 % + 1 mm over the beam) is what costs the glass: on the
+35–70 mm campaign most saved lenses had *negative* edge thickness at the size the
+sizing chose (the rear surface had passed the front at the rim), which is
+unbuildable at any aperture. Bringing the aperture back to `1.02 ×` the beam the
+element has to pass fixed almost all of them — the saved seeds land on the
+`gates.edge.min` floor exactly — and the ones that remain need a thicker element,
+not a smaller hole, so they are reported instead of shrunk further.
 
 ## Performance
 
