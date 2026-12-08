@@ -194,6 +194,33 @@ Four results, in order of importance:
    the speed the CPU grid cost, but not that yield: the screen's own ray and cam
    verdicts are what B2 has to make agree with the CPU's.
 
+### Where the remaining 1 M-draw gap comes from
+
+One `seed run --draws 1000000 --keep 10 --device gpu|cpu` on the r6 document,
+compared by rejection key (the two paths gate in different order, so the keys are
+counted where each path applies them):
+
+| rejection key | GPU | CPU |
+|---|---:|---:|
+| `efl` | 300,558 | 303,491 |
+| `bfd` | 8,872 | 336,833 |
+| `focus` | 225,366 | 283,450 |
+| `gpu:chief` | 246,473 | – |
+| `gpu:aim` | 136,177 | – |
+| `gpu:height` | 73,825 | – |
+| `height` / `height_flip` | – | 6,954 / 792 |
+| funnel: paraxial → rays | 457,130 → 1 | 9,547 → 17 |
+
+Both paths discard about the same number of draws, but *not the same draws*: the
+CPU rejects 336,833 at the back-focus gate where the device rejects 8,872 and
+then loses 246,473 at the outermost chief. In other words the two paths' repaired
+geometries are different objects by the time the gates run — the device prepares
+(cam, stop, focus) with its kernels and the CPU checks that result, while the CPU
+path runs `repairFirstPass` itself — so the pools are populations, not samples
+with two verdicts. Nothing in B2's ray grid changes that; measuring parity needs a
+per-sample dump of both paths' outcomes on the same draw stream before any gate
+density is retuned.
+
 ### A. Confirm at feasible time, not at kept time — implemented
 
 When the screen marks a sample feasible, the CPU evaluates it immediately on its
@@ -238,14 +265,14 @@ field, while the correction it needed can.
   height signal is also the precondition for trusting the screen's *rejections*,
   which is what a device path needs to skip the CPU grid.
 
-### B2. Align the ray grid (open)
+### B2. Align the ray grid (open, and not the current lever)
 
-The screen still traces Rings 3 / Spokes 8 (25 rays). Its ray verdict agrees with
-the CPU's throughput (1.000 vs 1.000 on scored samples) but it does not see the
-field losses the CPU's denser grid does, and the device path now finds 3 feasible
-where the CPU finds 38: the screen's *rejections* are the remaining yield gap.
-The density is a cost/accuracy trade-off and must be decided by measurement (the
-100-chunk column), not assumed.
+The screen traces Rings 3 / Spokes 8 (25 rays). Its throughput agrees with the
+CPU's (1.000 vs 1.000 on scored samples), and the 1 M-draw comparison above shows
+the yield gap opens *before* the ray grid: the paraxial/BFD populations differ
+because the two paths prepare the sample differently. Densify the grid only after
+a per-sample comparison shows that a screen-rejected, CPU-feasible sample is
+rejected for a ray reason.
 
 ### B3. Fallback: CPU re-check of ray-rejected near-misses
 
