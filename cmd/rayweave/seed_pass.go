@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/hiroki/rayweaver/internal/cam"
+	"github.com/hiroki/rayweaver/internal/constraint"
 	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
@@ -1028,6 +1029,190 @@ func (c *seedContext) materializeStop(geo map[string][]types.Surface, pm seedPup
 	return rep.StopID, nil
 }
 
+// detectorZ returns the drawn position's detector Z. Every derived position is
+// solved onto that plane, so a zoom shares one image plane.
+func (c *seedContext) detectorZ(surfaces []types.Surface) float64 {
+	if c.camOpts.ImagePlane <= 0 || len(surfaces) == 0 {
+		return c.camOpts.ImagePlaneZ
+	}
+	surface.Precompute(surfaces)
+	for i := range surfaces {
+		if surfaces[i].ID == c.camOpts.ImagePlane {
+			return surfaces[i].PhysicalZ
+		}
+	}
+	return c.camOpts.ImagePlaneZ
+}
+
+// rimRepairRounds is how many times the repair re-solves a position after opening
+// the gaps whose element rims touch. One round fixes what the sizing revealed; a
+// later round is needed when opening one gap pulls another pair below the floor.
+const rimRepairRounds = 2
+
+// rimRepairMargin is the slack a repaired gap is given beyond the deficit, so the
+// pair lands inside the floor instead of exactly on it (a solve that only just
+// touches would be rejected again by the same measurement).
+const rimRepairMargin = 0.05
+
+// repairRim opens the air gaps whose element rims would touch, then solves the
+// derived position again for its EFL with those gaps held. The sagitta
+// difference between two facing surfaces is fixed by the clear diameters and the
+// curvatures, and the vertex gap is the only term the seed can move without
+// changing the form — so the gap carries the deficit.
+//
+// Only a cam position is repaired. The drawn position's gaps are the sampled
+// variables and its EFL is held by the closing curvature, so opening one of its
+// gaps would move the focal length the sample was found for; such a layout is
+// reported instead (and rejected by the gate).
+//
+// It returns "" when every pair clears the floor, else the `rim:` reason of the
+// worst remaining pair — the same key the gate reports.
+func (c *seedContext) repairRim(geo map[string][]types.Surface) string {
+	if c.minRim <= 0 {
+		return ""
+	}
+	// A gap the repair has opened is held from then on: every later solve of
+	// that position leaves it alone, or the cam would spend the freedom by
+	// pulling it back to the floor it just left.
+	held := make(map[string]map[int]bool, len(c.configs))
+	for round := 0; round <= rimRepairRounds; round++ {
+		var opens []rimOpen
+		for ci := range c.configs {
+			cfg := &c.configs[ci]
+			surfaces := geo[cfg.ID]
+			if len(surfaces) == 0 {
+				continue
+			}
+			for _, pair := range constraint.RimGaps(surfaces, c.gc) {
+				if !pair.Declared || pair.Gap >= c.minRim {
+					continue
+				}
+				opens = append(opens, rimOpen{config: cfg.ID, surface: pair.Surface, add: c.minRim - pair.Gap})
+			}
+		}
+		if len(opens) == 0 {
+			return ""
+		}
+		changed := false
+		if round < rimRepairRounds {
+			for _, o := range opens {
+				if c.openRimGap(geo, o, held) {
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			return c.worstRimReason(geo)
+		}
+	}
+	return c.worstRimReason(geo)
+}
+
+// rimOpen is one gap the repair has to widen: the config, the air surface the
+// gap starts at, and how much air it is short of the floor.
+type rimOpen struct {
+	config  string
+	surface int
+	add     float64
+}
+
+// openRimGap widens one cam gap by the deficit and re-solves its position for the
+// EFL target with that gap held, so the position keeps its focal length. It
+// reports whether the gap could be opened: a drawn position, a gap past the cam's
+// ceiling, or a solve that no longer converges is left alone (the gate then
+// rejects the seed).
+func (c *seedContext) openRimGap(geo map[string][]types.Surface, o rimOpen, held map[string]map[int]bool) bool {
+	debug := os.Getenv("RAYWEAVE_SEED_DEBUG") != ""
+	target := c.camTargets[o.config]
+	if target <= 0 {
+		return false
+	}
+	surfaces := geo[o.config]
+	at := -1
+	for i := range surfaces {
+		if surfaces[i].ID == o.surface {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return false
+	}
+	thick := surfaces[at].Thickness + o.add + rimRepairMargin
+	if c.camOpts.MaxAirspace > 0 && thick > c.camOpts.MaxAirspace {
+		if debug {
+			errOut("seed-debug: rim repair %s/%d needs %.2f mm, past the %.2f mm ceiling", o.config, o.surface, thick, c.camOpts.MaxAirspace)
+		}
+		return false
+	}
+	if c.camOpts.MinAirspace > 0 && thick < c.camOpts.MinAirspace {
+		return false
+	}
+	// Work on a copy: a solve that cannot reach the target must leave the
+	// geometry exactly as it was, or the seed would be judged (and saved) with a
+	// gap opened and the focal length unbalanced.
+	work := append([]types.Surface(nil), surfaces...)
+	work[at].Thickness = thick
+
+	// The held gaps leave the moving set; the rest of the position's airspaces
+	// absorb the EFL.
+	if held[o.config] == nil {
+		held[o.config] = make(map[int]bool)
+	}
+	held[o.config][o.surface] = true
+	opts := c.camOpts
+	opts.Surfaces = nil
+	for _, id := range c.camOpts.Surfaces {
+		if !held[o.config][id] {
+			opts.Surfaces = append(opts.Surfaces, id)
+		}
+	}
+	if len(opts.Surfaces) == 0 {
+		return false
+	}
+	if c.passFirst >= 0 {
+		opts.ImagePlaneZ = c.detectorZ(geo[c.configs[c.passFirst].ID])
+	}
+	res, err := cam.Solve([]cam.Config{{ID: o.config, Surfaces: work, TargetEFL: target}}, c.gc, opts)
+	if err != nil {
+		if debug {
+			errOut("seed-debug: rim repair %s/%d cam solve failed: %v", o.config, o.surface, err)
+		}
+		return false
+	}
+	if len(res.Configs) == 0 || !res.Configs[0].Converged {
+		if debug && len(res.Configs) > 0 {
+			cr := res.Configs[0]
+			errOut("seed-debug: rim repair %s/%d cam did not converge (efl %.3f of %.3f, floor %v, ceiling %v)",
+				o.config, o.surface, cr.EFL, target, cr.HitFloor, cr.HitCeiling)
+		}
+		return false
+	}
+	if len(res.Configs[0].Surfaces) != len(work) {
+		return false
+	}
+	geo[o.config] = append([]types.Surface{}, res.Configs[0].Surfaces...)
+	if debug {
+		errOut("seed-debug: rim repair %s/%d opened %.2f -> %.2f mm", o.config, o.surface, thick-o.add-rimRepairMargin, thick)
+	}
+	return true
+}
+
+// worstRimReason returns the `rim:` key and config of the tightest pair the
+// geometry still carries, so a repaired-but-still-failing seed is reported with
+// the same reason the gate would give.
+func (c *seedContext) worstRimReason(geo map[string][]types.Surface) string {
+	worst, reason := 0.0, "rim:unknown"
+	for ci := range c.configs {
+		cfg := &c.configs[ci]
+		g := c.gateRim(cfg.ID, geo[cfg.ID])
+		if g.failed() && (reason == "rim:unknown" || g.Violation > worst) {
+			worst, reason = g.Violation, g.Reason
+		}
+	}
+	return reason
+}
+
 // pass2Surfaces builds the second pass's geometry: materialize the virtual
 // pupil as a plane stop, then solve the cam on that layout. Materializing first
 // keeps the image-plane frame correct even when the stop lands at the front.
@@ -1055,15 +1240,8 @@ func (c *seedContext) pass2Surfaces(opt *optimize.Optimizer, x []float64, solved
 	// sample's focus airspace, so it cannot come from the run-level option.
 	camOpts := c.camOpts
 	if first := c.configs[c.passFirst].ID; c.passFirst >= 0 {
-		plane := out[first]
-		if len(plane) > 0 {
-			surface.Precompute(plane)
-			for i := range plane {
-				if plane[i].ID == camOpts.ImagePlane {
-					camOpts.ImagePlaneZ = plane[i].PhysicalZ
-					break
-				}
-			}
+		if plane := out[first]; len(plane) > 0 {
+			camOpts.ImagePlaneZ = c.detectorZ(plane)
 		}
 	}
 	for id, target := range c.camTargets {

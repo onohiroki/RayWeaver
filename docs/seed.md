@@ -151,16 +151,21 @@ this section, so the check is local to the command rather than a global
    document declares no diameter is not judged (there is no rim to measure yet).
 5. **Score** — the pupil-grid spot RMS (or the 3-ray fan with
    `score.mode: fan`).
-6. **Size and gate the apertures** — the saved document's diameters are sized
-   from its own beam envelope (*Apertures are not a gate*), then the rim
-   clearance is measured on those diameters and a seed below `gates.rim.min` is
-   rejected as `rim:<config>/<surface>`. The rim is only meaningful once the
-   diameters are final, so the gate runs after the sizing and nowhere earlier.
-   It is judged once per saved seed, so it does not add measurable cost to a
-   campaign (`seed-gpu-parity.md` has the measurement). The cascade does **not**
-   rank on it: a ranking term was measured and removed (3.2× CPU, 30× GPU per
-   chunk, no seed recovered), because the pool has no sample near the floor for
-   a polish step to reach.
+6. **Size, repair and gate the apertures** — the saved document's diameters are
+   sized from its own beam envelope (*Apertures are not a gate*), then the rim
+   clearance is measured on those diameters. A pair below `gates.rim.min` is
+   **repaired** first: the air gap is opened by the deficit and the derived
+   position is solved again for its EFL target with that gap held, so the
+   clearance comes from the air space (the sagitta difference is fixed by the
+   clear diameters and the curvatures). A seed whose gap cannot be opened — the
+   drawn position's gaps are the sampled design, or the cam cannot reach the EFL
+   with the gap held — is rejected as `rim:<config>/<surface>`. The rim is only
+   meaningful once the diameters are final, so this runs after the sizing and
+   nowhere earlier, and it is judged once per saved seed, so it does not add
+   measurable cost to a campaign (`seed-gpu-parity.md` has the measurement). The
+   cascade does **not** rank on it: a ranking term was measured and removed
+   (3.2× CPU, 30× GPU per chunk, no seed recovered), because the pool has no
+   sample near the floor for a polish step to reach.
 
 ## What the saved seed contains
 

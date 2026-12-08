@@ -54,10 +54,10 @@ Two mechanisms explain the CPU's unusable surplus:
 1. **The rim is never gated.** The saved diameters are the beam envelope grown
    by 20 % + 1 mm (`seed.md`, *Apertures are not a gate*), and
    `min_rim_gap`/`rim_gap` is measured on those diameters (element-to-element
-   axial clearance at the rim). Nothing in the seed pipeline measures that
-   number, on either path. A layout whose air gaps sit at the `gates.gap.min`
-   floor and whose beam is wide passes every gate and writes a prescription whose
-   elements touch at their edges.
+   axial clearance at the rim). At the time of this measurement nothing in the
+   seed pipeline measured that number, on either path. A layout whose air gaps
+   sit at the `gates.gap.min` floor and whose beam is wide passes every gate and
+   writes a prescription whose elements touch at their edges.
 2. **The CPU path is where the floor-hugging layouts end up.** Tele airspaces at
    the 0.2 mm floor: CPU mean 2.8 per seed (8 of 31 have five or more), GPU mean
    1.0 (none has five or more). The CPU's extra saved seeds are concentrated in
@@ -125,17 +125,17 @@ the yield metric into something the funnel can count; **A** makes the feasible
 set mean the same thing on both paths; **B1** and **B2** close the speed/yield
 gap; **B3** is a fallback if they do not.
 
-### Phase 0. Gate the rim at save time, and steer the cascade toward it
+### Phase 0. Gate the rim at save time, and repair the gap it exposes
 
 At the point the save sizes the apertures
 (`savedSeedReject` → `candidateSurfaces` → `beamDiameters` →
 `applySavedApertures`), measure the shared clear-aperture rim clearance on the
-**saved, beam-sized diameters** and reject a seed below `gates.rim.min`
-(default 0.2 mm). Measure it with the same function `zoom` uses for
-`min_rim_gap`, so the seed gate and the report can never disagree: one exported
-helper (`constraint.MinRimGap`) replaces `cmd/rayweave/zoom.go:minRimGap`, with
-the same stop-crossing rule (`nextMechanicalSurface` + the stop's own thickness
-across the plane).
+**saved, beam-sized diameters**, repair a failing pair, and reject a seed below
+`gates.rim.min` (default 0.2 mm) that cannot be repaired. Measure it with the
+same function `zoom` uses for `min_rim_gap`, so the seed gate and the report can
+never disagree: one exported helper (`constraint.RimGaps`/`MinRimGap`) replaces
+`cmd/rayweave/zoom.go:minRimGap`, with the same stop-crossing rule
+(`nextMechanicalSurface` + the stop's own thickness across the plane).
 
 - Document key: `optimization.seed.gates.rim.min` — a document setting like the
   other gates, written back only when a flag sets it, not a constant in the code.
@@ -145,15 +145,13 @@ across the plane).
   can only worsen the rim (measured: 1.5× diameters took a seed from −7.31 to
   −22.9 mm), so a gate anywhere earlier would accept layouts that the saved
   document cannot build.
-- **Cascade guidance was tried and removed.** A hard gate with no gradient
-  deletes most of the pool, so the cascade's violation score (`seed_cascade.go`,
-  where `gateEdge` is combined) also carried the rim clearance, measured on a
-  provisional envelope (each config's widest field, 32 rays) because the save is
-  what sizes the diameters. Measured on the 10-chunk pair below it cost 3.2× the
-  CPU wall time and 30× the GPU wall time per chunk and recovered **no** seed, so
-  it is gone. A ranking term is not the mechanism: the pool has no samples within
-  a polish step of the floor, and the polish's variables (the drawn config's gaps
-  and the shared curvatures) move the other position's rim only indirectly.
+- **Repair, not a wider box.** A hard gate with no gradient deletes most of the
+  pool, so Phase 0 also repairs: a pair whose sized rims touch has its air gap
+  opened by the deficit, and the derived position is solved again for its EFL
+  with that gap held. The sagitta difference between two facing surfaces is fixed
+  by the diameters and the curvatures; the vertex gap is the one term that can
+  move without changing the form. This is what turns 0 usable seeds into 20 of 38
+  feasible on the CPU (see the measurement below).
 
 Expected effect: saved seeds drop to roughly the usable set on both paths (CPU
 near zero from the sampled validation, GPU at ~4/32), and the yield metric
@@ -162,39 +160,44 @@ number that replaces it is usable starts per hour.
 
 ### Phase 0 as implemented: measured
 
-The gate is in the working tree. Numbers are from the r6 input on an M4, ten
-50 k-draw chunks per run (`seed sweep --draws 50000 --chunks 10 --scramble 1
---stop-materialize true`), one run at a time so the wall time is not contended,
-and the 100-chunk column is the identical 5 M-sample stream with the device as
-the only difference:
+The gate and the repair are in the working tree. Numbers are from the r6 input on
+an M4, ten 50 k-draw chunks per run (`seed sweep --draws 50000 --chunks 10
+--scramble 1 --stop-materialize true`), one run at a time so the wall time is not
+contended, and the 100-chunk columns are the identical 5 M-sample stream with the
+device as the only difference:
 
 | | wall (10 chunks) | saved | 100 chunks: feasible / saved |
 |---|---:|---:|---:|
 | CPU, gate off (`rim: {min: 0}`) | 12.8 s | 2 | 38 / 32 (pre-gate campaign) |
-| CPU, gate on | 12.2 s | 0 | 39 / **0** |
+| CPU, gate on, no repair | 12.2 s | 0 | 39 / **0** |
+| CPU, gate + repair | 12.2 s | 2 | 38 / **20** |
 | GPU, gate off | 6.9 s | 0 | 12 / 2 (pre-gate campaign) |
-| GPU, gate on | 6.9 s | 0 | 12 / **0** |
-| CPU, gate on + cascade guidance | 40.8 s | 0 | – |
-| GPU, gate on + cascade guidance | 207.6 s | 0 | – |
+| GPU, gate on, no repair | 6.9 s | 0 | 12 / **0** |
+| GPU, gate + repair | 6.9 s | 0 | 11 / **2** |
+| CPU, gate + cascade guidance | 40.8 s | 0 | – |
+| GPU, gate + cascade guidance | 207.6 s | 0 | – |
 
-Three results, in order of importance:
+Four results, in order of importance:
 
 1. **The gate is free.** Sizing and judging the rim costs nothing measurable at
-   chunk scale (12.2 s vs 12.8 s on the CPU, 6.9 s vs 6.9 s on the GPU): it runs
-   once per kept seed, and a campaign's kept seeds are rare.
-2. **Nothing passes it.** On 5 M samples the identical stream yields 39 (CPU) and
-   12 (GPU) feasible samples, and **0** of them can be saved. The pre-gate
-   campaign saved 32 and 2 of those, and the sampled validation already said
-   none of the 32 was usable. This is the honest state of the pipeline: on this
-   document the seed's box produces no buildable start.
-3. **The guidance does not pay for itself.** Ranking near-misses on the rim cost
-   3.2× (CPU) and 30× (GPU) wall time per chunk and saved nothing, so it was
-   removed rather than tuned.
+   chunk scale: it runs once per kept seed, and a campaign's kept seeds are rare.
+2. **The repair recovers most of the pool on the CPU.** Every seed the gate
+   rejected had a tele rim of −1 to −12 mm at a 0.2–0.4 mm airspace; opening the
+   cam gap by the deficit and re-solving the position for its 70 mm takes the
+   kept seeds from 0 to 20 of 38 feasible (8 of 10 kept seeds in a single 1 M-draw
+   run, each validated with `zoom`: tele rim +0.25 mm, EFL 70.00, vignetting
+   ≥ 0.56). The two that fail need a gap the cam cannot give while holding the
+   EFL (`HitFloor` + `HitCeiling` in the solve).
+3. **The GPU's remaining loss is not the rim.** Its 11 feasible samples lose 9 at
+   `confirmKeptSeeds` (`height:wide/1|2`, `height:tele/2`, one `efl:tele`) — the
+   screen/CPU predicate asymmetry of this document — and only one at the save.
+   That is Phase A/B1/B2 below, now the binding constraint on the device path.
+4. **The cascade guidance does not pay for itself.** Ranking near-misses on the
+   rim cost 3.2× (CPU) and 30× (GPU) wall time per chunk and saved nothing, so it
+   was removed rather than tuned.
 
-Conclusion to act on: the hard gate is the deliverable and the box is the
-problem. Raising the seed's yield needs a mechanism that can *produce* clearance
-— a repair step that opens the air gap or limits the clear diameter before the
-gate — not a better ranking.
+Conclusion to act on: the rim gate is the deliverable, the gap repair is what
+makes it yield, and the device path now needs the parity work (A, B1, B2).
 
 ### A. Confirm at feasible time, not at kept time
 
@@ -283,12 +286,12 @@ grep -a 'saved: dropped\|confirm: dropped' <stderr log>
 
 ## Open questions
 
-- The rim needs a mechanism that produces clearance. The two candidates are a
-  repair step (open every element gap to the square root of the floor, or reduce
-  the clear diameter before the gate) and a box that cannot produce touching
-  rims (a `max_diameter` cap or a tighter curvature bound). The first keeps the
-  design space; the second is cheaper and may exclude the forms that make the
-  varifocal work.
+- The repair cannot open a drawn position's gaps (its EFL is held by the closing
+  curvature, and opening a sampled gap changes the design the sample was found
+  for), so a wide-position rim failure still rejects the seed. On the r6
+  measurement the CPU loses none that way and the GPU loses one; if a document's
+  drawn position fails more often, the next lever is a closing-curvature re-solve
+  on the saved geometry, not a wider box.
 - Is B1 alone enough in practice, or does B2 carry most of the recovery? B2
   changes the device's ray cost, so it must be measured, not assumed.
 - Should the aim threshold be a constant in `seed_gates.go` or a document knob

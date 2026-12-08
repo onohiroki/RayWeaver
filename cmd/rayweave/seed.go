@@ -1694,22 +1694,24 @@ func filterSavedSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 }
 
 // savedSeedReject rebuilds the geometry the save writes and judges its
-// outermost field with the same chief-ray gate the pass uses.
+// outermost field with the same chief-ray gate the pass uses. The geometry is
+// ctx.savedGeometry, i.e. the exact surfaces (sized apertures, opened rims) the
+// save writes, so the verdict and the document cannot disagree.
 func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam *solvedCam) string {
-	geo, _, stopID := ctx.candidateSurfaces(opt, x, cam)
 	// The solver never sizes a clear aperture; the saved document's diameters
 	// come from the beam measured on the saved geometry, so the scored lens and
-	// the written lens describe the same bundle.
-	shared := ctx.savedApertureHeights(geo, stopID, x)
+	// the written lens describe the same bundle. savedGeometry also sizes them
+	// and repairs the rims, and returns the failing key when it cannot.
+	geo, _, stopID, why := ctx.savedGeometry(opt, x, cam)
+	if why != "" {
+		return why
+	}
 	pm := ctx.pupilsAt(x)
 	for ci := range ctx.configs {
 		cfg := &ctx.configs[ci]
 		surfaces := geo[cfg.ID]
 		if len(surfaces) == 0 {
 			return "no_geometry:" + cfg.ID
-		}
-		if !applySavedApertures(surfaces, shared, stopID) {
-			return "beam:" + cfg.ID
 		}
 		// The rim is the element-to-element clearance at the shared clear
 		// aperture, and it depends on the diameters just written: a wider clear
@@ -2594,21 +2596,50 @@ func sharedBeam(beam map[string]map[int]float64) map[int]float64 {
 	return out
 }
 
+// savedGeometry builds the geometry the save writes: the candidate's surfaces
+// with the stop materialized and the cam solved, the clear diameters sized from
+// the saved beam, and the element gaps opened where the sized rims would touch.
+// Both the save's verdict (savedSeedReject) and the document
+// (applySeedCandidate, saveSeedCandidate) go through here, so the lens that is
+// judged is the lens that is written.
+//
+// It returns the reason the geometry cannot be saved ("" when it can), which is
+// the same `beam:`/`rim:` key the gates report.
+func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *solvedCam) (map[string][]types.Surface, []types.Glass, int, string) {
+	geo, glasses, stopID := c.candidateSurfaces(opt, x, cam)
+	// A zoom shares one piece of glass: size every config from the wide
+	// position's beam so no surface gets a per-config diameter.
+	shared := c.savedApertureHeights(geo, stopID, x)
+	for ci := range c.configs {
+		id := c.configs[ci].ID
+		s, ok := geo[id]
+		if !ok {
+			continue
+		}
+		// A materialized stop with no measurable beam is a failed handover: the
+		// document cannot describe the bundle it would save.
+		if !applySavedApertures(s, shared, stopID) {
+			return nil, nil, stopID, "beam:" + id
+		}
+	}
+	return geo, glasses, stopID, c.repairRim(geo)
+}
+
 // applySeedCandidate writes one candidate's prescription (with the cam solve
 // and the sized apertures) into the output document.
 func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
 	applySeedPupil(input, ctx, x)
-	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
-	// A zoom shares one piece of glass: size every config from the wide
-	// position's beam so no surface gets a per-config diameter.
-	shared := ctx.savedApertureHeights(geo, stopID, x)
+	// The same geometry the verdict judged: sized apertures and opened rims.
+	geo, glasses, stopID, why := ctx.savedGeometry(opt, x, cam)
+	if why != "" {
+		// filterSavedSeeds rejected every seed that cannot be saved, so this is
+		// a bug rather than a data condition; refuse to write a document whose
+		// surfaces do not match the verdict instead of saving an unjudged lens.
+		errExitf("Error: seed save: %s", why)
+	}
 	for i := range input.Configs {
 		id := input.Configs[i].ID
 		if s, ok := geo[id]; ok {
-			// filterSavedSeeds already rejected a materialized stop with no
-			// measurable beam; if one ever reaches here, keep the surfaces
-			// unchanged rather than size them from an absent beam.
-			applySavedApertures(s, shared, stopID)
 			input.Configs[i].Surfaces = s
 		}
 	}
@@ -2640,18 +2671,16 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		clone.Chief = &chief
 	}
 	applySeedPupil(&clone, ctx, x)
-	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
+	geo, glasses, stopID, why := ctx.savedGeometry(opt, x, cam)
+	if why != "" {
+		errExitf("Error: seed save %s: %s", path, why)
+	}
 	if ctx.stopEnabled && stopID <= 0 {
 		errOut("Warning: seed save %s: could not materialize a physical stop; saving with entrance pupil (no stop marker in SVG)", path)
 	}
-	shared := ctx.savedApertureHeights(geo, stopID, x)
 	for i := range clone.Configs {
 		id := clone.Configs[i].ID
 		if s, ok := geo[id]; ok {
-			// filterSavedSeeds already rejected a materialized stop with no
-			// measurable beam; if one ever reaches here, keep the surfaces
-			// unchanged rather than size them from an absent beam.
-			applySavedApertures(s, shared, stopID)
 			clone.Configs[i].Surfaces = s
 		}
 	}
