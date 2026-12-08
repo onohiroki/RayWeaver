@@ -423,16 +423,14 @@ func (c *seedContext) gateEdgeAtBeam(cfgID string, surfaces []seedEdgeSurface, h
 	return g
 }
 
-// screenHeightTolerance is the field-height allowance of the device screen,
-// relative to the config's EFL tolerance. The kernel aims the chief with one
-// linear step, so it lands a couple of percent off; the CPU confirmation
-// applies the exact tolerance, and a seed that is off there is dropped (or
-// recorded when confirm_keep is on).
-const screenHeightTolerance = 3.0
-
-// seedHeightTolerance is the CPU field-height allowance, relative to the
-// config's EFL tolerance. It is half the chief solver's own 1 % resolution
-// tolerance: the seed's compiled grid and the `chief` command solve the field
-// slightly differently, and a seed that sits on the boundary would be reported
-// unreachable by the command a later stage runs.
+// seedHeightTolerance is the field-height allowance, relative to the config's
+// EFL tolerance, and both paths judge a field's height with it. It is half the
+// chief solver's own 1 % resolution tolerance: the seed's compiled grid and the
+// `chief` command solve the field slightly differently, and a seed that sits on
+// the boundary would be reported unreachable by the command a later stage runs.
+//
+// The device applies it to the height the kernel achieved *after* aiming the
+// field at the declared one, so on the device it is a consistency check; the
+// question "can this prescription form the field" is answered by the aim
+// correction (seedAimTolerance) and, exactly, by the CPU confirmation.
 const seedHeightTolerance = 0.5

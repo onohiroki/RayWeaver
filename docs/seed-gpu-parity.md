@@ -172,6 +172,7 @@ validated with `zoom`:
 | CPU, gate + repair | 38 | 20 | 123 s | 40.6 k |
 | GPU, gate + repair, before Phase A | 11 | 2 | 68.8 s | 72.6 k |
 | GPU, gate + repair, Phase A | 3 | 2 | 107.6 s | 46.5 k |
+| GPU, Phase A + B1 (aim gate) | 3 | 2 | 71.3 s | 70.1 k |
 
 Four results, in order of importance:
 
@@ -188,10 +189,69 @@ Four results, in order of importance:
    and the CPU grid on ~1 % of draws takes the campaign from 72.6 k to 46.5 k
    samples/s (1.8× the CPU → 1.15×).
 4. **The device's remaining loss is its *rejections*.** The screen drops
-   CPU-feasible samples (`height:*`, the coarse 25-ray grid), so the device pool
-   is a thin subset of the CPU's. That is B1/B2, and it is also what gives the
-   speed back: a screen whose height gate is honest rejects the ~99 % it should,
-   and the CPU grid then runs only on true survivors.
+   CPU-feasible samples, so the device pool is a thin subset of the CPU's (3
+   feasible against the CPU's 38 on the same stream). The aim gate (B1) recovered
+   the speed the CPU grid cost, but not that yield: the screen's own ray and cam
+   verdicts are what B2 has to make agree with the CPU's.
+
+### A. Confirm at feasible time, not at kept time — implemented
+
+When the screen marks a sample feasible, the CPU evaluates it immediately on its
+own grid (the same `evaluateSeedPass` the CPU path runs) and the pool, the
+cascade and the clustering see that verdict. The screen's own score is kept only
+as a calibration number (`RAYWEAVE_SEED_DEBUG` prints device vs CPU side by
+side); it never becomes a candidate's score.
+
+- Effect: `feasible` means the same thing on both paths. On the r6 stream the
+  device's 11 feasible samples became 3 (8 were screen-only), and on a benign
+  two-config fixture the screen accepted all 32 draws while the CPU confirmed
+  none (28 lost a field on its grid, 4 missed the EFL).
+- Cost: the CPU grid runs on every *screen-accepted* sample. The screen is
+  deliberately looser than the CPU (10 % ray margin, three times the height
+  allowance), so on the r6 stream that is ~1 % of draws. Measured with the cascade
+  polish off (12.0 s → 15.7 s per 20 chunks) the cost is the grid, not the polish.
+- Calibration from the same runs: on samples both paths score, the screen's spot
+  is systematically larger (×1.2 … ×2.5: 4914.9 vs 3112.3, 44366.3 vs 33107.4,
+  49106.3 vs 19232.0) while its throughput is identical (1.000 vs 1.000). The
+  screen's number is a different measurement of a different ray set, so a pool
+  ranked on it (the old behaviour) ranked noise.
+
+### B1. Report the aim and reject a large correction — implemented
+
+The kernel reports the aim scale it applied (`TraceResult.Aim`: asked direction
+over aimed direction) and the screen rejects a sample whose aim had to move the
+field by more than `seedAimTolerance` (0.1, enforced with the screen's 10 %
+margin, so 11 %) with `gpu:aim:<config>/<field>`. It is the cheap proxy for the
+CPU's exact height verdict: the kernel *forces* the chief onto the declared
+height, so the achieved height cannot say whether the prescription forms the
+field, while the correction it needed can.
+
+- Calibration on the r6 document (one 50 k-draw run): 13,936 field traces on
+  screen survivors, 52 % of them beyond the 11 % gate; aim ranged 0.43 … 2.89.
+  Those are the samples whose chief would land 30–60 % off the declared height on
+  the CPU's unaimed trace — the band that produced the `height:*` drops.
+- Effect on the 100-chunk stream: `feasible` 3 and `saved` 2 unchanged (no seed
+  lost), wall time 107.6 s → 71.3 s per 100 chunks: 46.5 k → 70.1 k samples/s, so
+  the device's advantage over the CPU goes back from 1.15× to 1.73×.
+- Why: the samples the aim gate drops are ones the CPU grid would have
+  re-measured and rejected anyway, so it removes CPU work, not seeds. An honest
+  height signal is also the precondition for trusting the screen's *rejections*,
+  which is what a device path needs to skip the CPU grid.
+
+### B2. Align the ray grid (open)
+
+The screen still traces Rings 3 / Spokes 8 (25 rays). Its ray verdict agrees with
+the CPU's throughput (1.000 vs 1.000 on scored samples) but it does not see the
+field losses the CPU's denser grid does, and the device path now finds 3 feasible
+where the CPU finds 38: the screen's *rejections* are the remaining yield gap.
+The density is a cost/accuracy trade-off and must be decided by measurement (the
+100-chunk column), not assumed.
+
+### B3. Fallback: CPU re-check of ray-rejected near-misses
+
+If B2 leaves a gap, confirm the screen's ray-rejected near-misses on the CPU
+during the polish stage (they are already in the keep list). Only if the measured
+gap justifies the cost.
 
 ## Acceptance
 

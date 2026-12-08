@@ -10,9 +10,9 @@ import (
 // diameter, because neither does the kernel. It validates the shader port; the
 // optical conventions themselves are checked against internal/ray by the
 // paraxial kernel's tests.
-func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, rings, spokes int) (rms float64, surviving int, heights []float64, imageH float64) {
+func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, rings, spokes int) (rms float64, surviving int, heights []float64, imageH, aim float64) {
 	if len(sys.Surfaces) == 0 {
-		return 0, 0, nil, -1
+		return 0, 0, nil, -1, 1
 	}
 	heights = make([]float64, len(sys.Surfaces))
 	// twinRay traces one ray and returns its image point plus the heights it
@@ -89,6 +89,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	}
 
 	d := normalize3([3]float64{dx, dy, dz})
+	dAsked := d
 	imageH = -1
 	if targetH > 0 {
 		for it := 0; it < 4; it++ {
@@ -132,8 +133,12 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 		}
 		pts = append(pts, p)
 	}
+	aim = 1.0
+	if targetH > 0 && math.Abs(d[1]) > 1e-6 {
+		aim = dAsked[1] / d[1]
+	}
 	if len(pts) == 0 {
-		return 0, 0, heights, -1
+		return 0, 0, heights, -1, aim
 	}
 	var sx, sy float64
 	for _, p := range pts {
@@ -145,7 +150,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	for _, p := range pts {
 		sum += (p[0]-cx)*(p[0]-cx) + (p[1]-cy)*(p[1]-cy)
 	}
-	return math.Sqrt(sum / float64(len(pts))), len(pts), heights, imageH
+	return math.Sqrt(sum / float64(len(pts))), len(pts), heights, imageH, aim
 }
 
 // twinStart is the launch point of a grid ray: on the line through its pupil
@@ -193,8 +198,8 @@ func TestTraceKernelMatchesTheTwin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Trace: %v", err)
 	}
-	wantRMS, wantSurv, wantH, wantHImg := twinTrace(sys, opts.Pupil, sys.Dir[0], sys.Dir[1], sys.Dir[2], opts.TargetHeight, opts.Rings, opts.Spokes)
-	t.Logf("gpu: rms %.6f surviving %d/%d h %.4f   twin: rms %.6f surviving %d h %.4f", got[0].RMS, got[0].Surviving, got[0].Total, got[0].ImageHeight, wantRMS, wantSurv, wantHImg)
+	wantRMS, wantSurv, wantH, wantHImg, wantAim := twinTrace(sys, opts.Pupil, sys.Dir[0], sys.Dir[1], sys.Dir[2], opts.TargetHeight, opts.Rings, opts.Spokes)
+	t.Logf("gpu: rms %.6f surviving %d/%d h %.4f aim %.4f   twin: rms %.6f surviving %d h %.4f aim %.4f", got[0].RMS, got[0].Surviving, got[0].Total, got[0].ImageHeight, got[0].Aim, wantRMS, wantSurv, wantHImg, wantAim)
 	// One linear step: the residual is the lens's distortion over the field, well
 	// inside the seed's own image-height allowance.
 	if math.Abs(got[0].ImageHeight-5) > 0.05 {
@@ -202,6 +207,12 @@ func TestTraceKernelMatchesTheTwin(t *testing.T) {
 	}
 	if math.Abs(got[0].ImageHeight-wantHImg) > 1e-3 {
 		t.Fatalf("image height: gpu %.4f, twin %.4f", got[0].ImageHeight, wantHImg)
+	}
+	// The reported aim scale must be the correction the kernel actually used:
+	// the caller gates on it, so a kernel that aimed differently from its twin
+	// would gate on a number nobody measured.
+	if math.Abs(got[0].Aim-wantAim) > 1e-3 {
+		t.Fatalf("aim scale: gpu %.6f, twin %.6f", got[0].Aim, wantAim)
 	}
 	if got[0].Surviving != wantSurv {
 		t.Fatalf("surviving: gpu %d, twin %d", got[0].Surviving, wantSurv)
@@ -268,7 +279,7 @@ func TestTraceVignettedPupil(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Trace: %v", err)
 	}
-	wantRMS, wantSurv, wantH, _ := twinTrace(sys, pupil, 0, 0, 1, opts.TargetHeight, opts.Rings, opts.Spokes)
+	wantRMS, wantSurv, wantH, _, _ := twinTrace(sys, pupil, 0, 0, 1, opts.TargetHeight, opts.Rings, opts.Spokes)
 	if got[0].Surviving != wantSurv {
 		t.Fatalf("surviving: gpu %d, twin %d", got[0].Surviving, wantSurv)
 	}

@@ -547,11 +547,13 @@ GPU-capable machine can show whether it used the GPU.
 
 The screen is an *accelerator*, not a second opinion: a sample it marks feasible
 is re-measured on the CPU's own grid as soon as it is found, and the pool holds
-only what the CPU evaluator accepts. The screen's height allowance is three times
-the CPU's and its ray grid is coarser, so its verdict is a filter, never the
-seed's value or its feasibility. The kept seeds are confirmed once more before
-the save, which is where the materialized stop and the sized apertures exist.
-The measurement and the plan for the remaining device gap are in
+only what the CPU evaluator accepts. The screen's verdict is a filter, never the
+seed's value or its feasibility. Two signals make that filter usable: the chief
+aim the kernel needed to land the field on its declared image height (a large
+correction means the prescription does not form the field, `gpu:aim:<config>/<field>`),
+and the glass edge at the beam footprint. The kept seeds are confirmed once more
+before the save, which is where the materialized stop and the sized apertures
+exist. The measurement and the plan for the remaining device gap are in
 [seed-gpu-parity.md](seed-gpu-parity.md).
 
 ## Apertures are not a gate
@@ -582,7 +584,7 @@ save.
 
 Measured on the 35–70 mm varifocal campaign (8 elements, two configs, one
 wavelength) at 50 k draws per chunk: about 40.6 k samples/s on the CPU path and
-46.5 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
+70.1 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
 5 k draws both paths lose about half their wall time to the per-chunk cascade
 polish, so chunk size matters more than the device. A single-config 35 mm search
 ran about 64 k/s. The device's speed comes from the samples its screen rejects;

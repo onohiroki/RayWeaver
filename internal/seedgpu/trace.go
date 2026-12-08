@@ -46,6 +46,7 @@ struct Params {
 @group(0) @binding(2) var<storage, read_write> heights: array<f32>;
 @group(0) @binding(3) var<storage, read_write> out: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> dirs: array<vec4<f32>>;
+@group(0) @binding(5) var<storage, read_write> aims: array<f32>;
 
 var<private> hits: array<vec2<f32>, 65>;
 var<private> hmax: array<f32, 24>;
@@ -194,6 +195,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // says it should be, instead of scoring a field the sensor never sees.
     var dv = dirs[i];
     var d = normalize(vec3<f32>(dv.x, dv.y, dv.z));
+    // The caller's field direction, kept so the aim correction can be reported:
+    // how much the direction had to move to land the chief on the declared
+    // height is the honest measure of whether this prescription forms the field.
+    let dAsked = d;
     // The pupil plane is per sample: the virtual entrance pupil's axial position
     // is a sampled variable, so two samples do not share a pupil plane.
     let pupilZ = dv.w;
@@ -230,6 +235,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // so the envelope starts here.
     for (var k: u32 = 0u; k < P.s; k = k + 1u) {
         hmax[k] = 0.0;
+    }
+    // aims[i] is the linear aim scale the kernel applied (1 = the caller's
+    // direction). It is the ratio of the y components of the asked and the aimed
+    // direction, which is the same factor for an on-axis sphere system.
+    aims[i] = 1.0;
+    if (P.targetH > 0.0 && abs(d.y) > 1e-6) {
+        aims[i] = dAsked.y / d.y;
     }
     let total: u32 = 1u + P.rings * P.spokes;
     for (var g: u32 = 0u; g < total; g = g + 1u) {
@@ -348,6 +360,12 @@ type TraceResult struct {
 	// the image plane. It is a diagnostic: the score is measured on the field
 	// the prescription can reach, which is what the CPU's grid mode does too.
 	ImageHeight float64
+	// Aim is the scale the kernel applied to the field direction to land the
+	// chief on TargetHeight (1 = the caller's direction was kept). The kernel
+	// aims by construction, so the achieved height cannot say whether the
+	// prescription forms the field; the correction it needed can, and the caller
+	// rejects a large one.
+	Aim float64
 }
 
 // Trace runs the grid trace on a batch of prescriptions of equal shape.
@@ -409,9 +427,15 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 		return nil, err
 	}
 	defer outBuf.Release()
-	// One read-back buffer holds the heights followed by the per-sample verdict,
-	// so a single map covers the whole batch.
-	readBytes := heightBytes + outBytes
+	aimBytes := uint64(n * 4)
+	aimBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-aims", Size: aimBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopySrc})
+	if err != nil {
+		return nil, err
+	}
+	defer aimBuf.Release()
+	// One read-back buffer holds the heights, then the per-sample verdict, then
+	// the aim corrections, so a single map covers the whole batch.
+	readBytes := heightBytes + outBytes + aimBytes
 	readBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-read", Size: readBytes, Usage: wgpu.BufferUsageMapRead | wgpu.BufferUsageCopyDst})
 	if err != nil {
 		return nil, err
@@ -479,6 +503,7 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 		{Binding: 2, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
 		{Binding: 3, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
 		{Binding: 4, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeReadOnlyStorage}},
+		{Binding: 5, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage}},
 	}})
 	if err != nil {
 		return nil, err
@@ -500,6 +525,7 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 		{Binding: 2, Buffer: heightBuf, Size: heightBytes},
 		{Binding: 3, Buffer: outBuf, Size: outBytes},
 		{Binding: 4, Buffer: dirBuf, Size: dirBytes},
+		{Binding: 5, Buffer: aimBuf, Size: aimBytes},
 	}})
 	if err != nil {
 		return nil, err
@@ -520,6 +546,7 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	pass.End()
 	enc.CopyBufferToBuffer(heightBuf, 0, readBuf, 0, heightBytes)
 	enc.CopyBufferToBuffer(outBuf, 0, readBuf, heightBytes, outBytes)
+	enc.CopyBufferToBuffer(aimBuf, 0, readBuf, heightBytes+outBytes, aimBytes)
 	cmdBuf, err := enc.Finish()
 	if err != nil {
 		return nil, err
@@ -539,7 +566,8 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	}
 	flat := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), int(readBytes/4))
 	heights := flat[:n*s]
-	raw := flat[n*s:]
+	raw := flat[n*s : n*s+n*4]
+	aims := flat[n*s+n*4:]
 	res := make([]TraceResult, n)
 	for i := range res {
 		res[i] = TraceResult{
@@ -549,6 +577,7 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 			Heights:     make([]float64, s),
 			FailAt:      float64(raw[i*4+2]),
 			ImageHeight: float64(raw[i*4+3]),
+			Aim:         float64(aims[i]),
 		}
 		for k := 0; k < s; k++ {
 			res[i].Heights[k] = float64(heights[i*s+k])
