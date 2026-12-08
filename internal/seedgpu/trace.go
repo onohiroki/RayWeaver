@@ -361,10 +361,11 @@ type TraceResult struct {
 	// the prescription can reach, which is what the CPU's grid mode does too.
 	ImageHeight float64
 	// Aim is the scale the kernel applied to the field direction to land the
-	// chief on TargetHeight (1 = the caller's direction was kept). The kernel
-	// aims by construction, so the achieved height cannot say whether the
-	// prescription forms the field; the correction it needed can, and the caller
-	// rejects a large one.
+	// chief on TargetHeight (1 = the caller's direction was kept). It is a
+	// diagnostic: the *size* of a successful correction says nothing about
+	// whether the prescription forms the field (the CPU's chief solver aims the
+	// same way and accepts large ones), while a correction that failed to
+	// converge shows up as ImageHeight missing TargetHeight.
 	Aim float64
 }
 

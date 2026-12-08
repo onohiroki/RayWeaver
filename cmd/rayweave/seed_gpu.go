@@ -86,14 +86,6 @@ type gpuScreenField struct {
 // rejection would silently shrink the feasible set.
 const screenMargin = 1.10
 
-// seedAimTolerance is how far the screen's field direction may be rescaled
-// before the sample is judged unable to form the field. The kernel aims the
-// chief at the declared image height, which hides a prescription that cannot
-// reach it; the correction the aim needed is the signal the CPU's exact trace
-// would see as a height miss. The margin (screenMargin) keeps a boundary sample
-// on the CPU.
-const seedAimTolerance = 0.1
-
 // newGPUScreen prepares the screen from a resolved document. It returns nil when
 // the device is the CPU path or the document has no cam to solve, in which case
 // the seed behaves exactly as before.
@@ -576,21 +568,13 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					badField[k] = fi
 				}
 				// The kernel aims the chief onto the declared height by
-				// construction, so the achieved height cannot say whether the
-				// prescription forms the field. The correction it needed can:
-				// a sample whose direction had to move by more than the aim
-				// tolerance does not form that field on the CPU's own trace
-				// either (B1 in docs/seed-gpu-parity.md).
-				if mis := math.Abs(r.Aim - 1); r.Aim > 0 && mis > seedAimTolerance*s.margin {
-					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
-						errOut("seed-debug: aim %s/%d scale %.4f", c.id, fi, r.Aim)
-					}
-					reject(i, 2, mis/seedAimTolerance, fmt.Sprintf("gpu:aim:%s/%d", c.id, fi))
-					continue
-				}
-				if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && math.Abs(r.Aim-1) > 0.01 {
-					errOut("seed-debug: aim %s/%d scale %.4f (inside the gate)", c.id, fi, r.Aim)
-				}
+				// construction, so the achieved height is the residual of that
+				// aim, not a property of the prescription: a sample whose aim
+				// could not converge is the one that cannot form the field,
+				// exactly as on the CPU, whose chief solver aims the same way.
+				// The size of a *successful* correction says nothing (the CPU
+				// accepts large ones, and so must the screen); it is reported as
+				// TraceResult.Aim for calibration only.
 				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && g.Violation > s.margin {
 					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 						errOut("seed-debug: height %s/%d want %.3f got %.3f", c.id, fi, field.field.ImageHeight, r.ImageHeight)

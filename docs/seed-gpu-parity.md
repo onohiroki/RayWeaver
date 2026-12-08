@@ -171,8 +171,8 @@ validated with `zoom`:
 | CPU, gate on, no repair | 39 | 0 | – | – |
 | CPU, gate + repair | 38 | 20 | 123 s | 40.6 k |
 | GPU, gate + repair, before Phase A | 11 | 2 | 68.8 s | 72.6 k |
-| GPU, gate + repair, Phase A | 3 | 2 | 107.6 s | 46.5 k |
-| GPU, Phase A + B1 (aim gate) | 3 | 2 | 71.3 s | 70.1 k |
+| GPU, gate + repair, Phase A (3× height allowance) | 3 | 2 | 107.6 s | 46.5 k |
+| GPU, Phase A + aligned height (final) | 2 | 1 | 86.0 s | 58.1 k |
 
 Four results, in order of importance:
 
@@ -185,41 +185,42 @@ Four results, in order of importance:
    tele rim +0.25 mm, EFL 70.00, vignetting ≥ 0.56. The ones that still fail need
    a gap the cam cannot give while holding the EFL (`HitFloor` + `HitCeiling`).
 3. **Phase A makes "feasible" mean the same thing, and costs the device its
-   speed.** The GPU's 11 feasible samples are 3 after the CPU grid, saved stays 2,
-   and the CPU grid on ~1 % of draws takes the campaign from 72.6 k to 46.5 k
-   samples/s (1.8× the CPU → 1.15×).
+   speed.** The GPU's 11 feasible samples are 3 after the CPU grid, and the CPU
+   grid on ~1 % of draws takes the campaign from 72.6 k to 46.5 k samples/s. The
+   aligned height allowance wins part of that back (58.1 k, 1.43× the CPU).
 4. **The device's remaining loss is its *rejections*.** The screen drops
    CPU-feasible samples, so the device pool is a thin subset of the CPU's (3
    feasible against the CPU's 38 on the same stream). The aim gate (B1) recovered
    the speed the CPU grid cost, but not that yield: the screen's own ray and cam
    verdicts are what B2 has to make agree with the CPU's.
 
-### Where the remaining 1 M-draw gap comes from
+### Where the gap comes from: the two paths build different layouts
 
-One `seed run --draws 1000000 --keep 10 --device gpu|cpu` on the r6 document,
-compared by rejection key (the two paths gate in different order, so the keys are
-counted where each path applies them):
+`RAYWEAVE_SEED_VERDICTS=1` writes one JSONL line per sample (its path-independent
+index, stage, key, and the screen's own score when it had one), so two runs over
+one draw stream can be joined on index. On the r6 document at `--draws 5000000`
+the result is blunt:
 
-| rejection key | GPU | CPU |
+| | CPU path | device path |
 |---|---:|---:|
-| `efl` | 300,558 | 303,491 |
-| `bfd` | 8,872 | 336,833 |
-| `focus` | 225,366 | 283,450 |
-| `gpu:chief` | 246,473 | – |
-| `gpu:aim` | 136,177 | – |
-| `gpu:height` | 73,825 | – |
-| `height` / `height_flip` | – | 6,954 / 792 |
-| funnel: paraxial → rays | 457,130 → 1 | 9,547 → 17 |
+| feasible samples | 35 | 3 |
+| overlap between the two sets | **0** | **0** |
 
-Both paths discard about the same number of draws, but *not the same draws*: the
-CPU rejects 336,833 at the back-focus gate where the device rejects 8,872 and
-then loses 246,473 at the outermost chief. In other words the two paths' repaired
-geometries are different objects by the time the gates run — the device prepares
-(cam, stop, focus) with its kernels and the CPU checks that result, while the CPU
-path runs `repairFirstPass` itself — so the pools are populations, not samples
-with two verdicts. Nothing in B2's ray grid changes that; measuring parity needs a
-per-sample dump of both paths' outcomes on the same draw stream before any gate
-density is retuned.
+None of the device's feasible samples is a sample the CPU path calls feasible, and
+none of the CPU's 35 is accepted by the device. The reason is not the gates: the
+same draw is *repaired into a different layout* on each path (the CPU runs
+`repairFirstPass` on the sampled geometry; the device prepares the sample with its
+cam/focus kernels and the CPU confirmation judges that layout). The device's keys
+on the 35 CPU-feasible draws spread across the whole pipeline — 13 `gpu:chief`,
+6 `focus`, 6 `gpu:height`, 5 `efl`, 2 `gpu:edge`, 2 `gpu:air`, 1 `gpu:gap` —
+which is what a different layout, not a different verdict, looks like.
+
+So the yield gap is a **preparation** gap. Comparing gates (or densifying the ray
+grid) cannot close it; the next measurement has to compare the prepared layouts
+themselves (the paraxial EFL, the back focal distance, the cam airspaces and the
+stop plane) for the same draws on both paths, and then make the device's
+preparation match the CPU's or accept that the device path explores a different
+population.
 
 ### A. Confirm at feasible time, not at kept time — implemented
 
@@ -243,27 +244,40 @@ side); it never becomes a candidate's score.
   screen's number is a different measurement of a different ray set, so a pool
   ranked on it (the old behaviour) ranked noise.
 
-### B1. Report the aim and reject a large correction — implemented
+### B1. Report the aim and reject a large correction — tried, rejected
 
-The kernel reports the aim scale it applied (`TraceResult.Aim`: asked direction
-over aimed direction) and the screen rejects a sample whose aim had to move the
-field by more than `seedAimTolerance` (0.1, enforced with the screen's 10 %
-margin, so 11 %) with `gpu:aim:<config>/<field>`. It is the cheap proxy for the
-CPU's exact height verdict: the kernel *forces* the chief onto the declared
-height, so the achieved height cannot say whether the prescription forms the
-field, while the correction it needed can.
+The kernel now reports the aim scale it applied (`TraceResult.Aim`), and an
+earlier version of this change rejected a sample whose aim exceeded 0.1 (11 %
+with the screen's margin). The gate was removed after it was measured: **the
+premise was wrong.** The CPU's chief solver aims the field at the declared image
+height exactly the way the kernel does, so a large *successful* correction is
+normal and accepted on the CPU; only a correction that fails to converge means
+the prescription cannot form the field, and that is what the height gate
+(`seedHeightTolerance`) measures — the aim residual, on both paths.
 
-- Calibration on the r6 document (one 50 k-draw run): 13,936 field traces on
-  screen survivors, 52 % of them beyond the 11 % gate; aim ranged 0.43 … 2.89.
-  Those are the samples whose chief would land 30–60 % off the declared height on
-  the CPU's unaimed trace — the band that produced the `height:*` drops.
-- Effect on the 100-chunk stream: `feasible` 3 and `saved` 2 unchanged (no seed
-  lost), wall time 107.6 s → 71.3 s per 100 chunks: 46.5 k → 70.1 k samples/s, so
-  the device's advantage over the CPU goes back from 1.15× to 1.73×.
-- Why: the samples the aim gate drops are ones the CPU grid would have
-  re-measured and rejected anyway, so it removes CPU work, not seeds. An honest
-  height signal is also the precondition for trusting the screen's *rejections*,
-  which is what a device path needs to skip the CPU grid.
+Measured on the same draws, the gate changed single-digit counts in both
+directions: at 5 M draws the device found 5 feasible samples without it and 3 with
+it; on the 100-chunk campaign 1 saved without it and 2 with it, at 86.0 s and
+71.3 s respectively. The counts are that small because of the finding below, so
+the gate was neither helping nor hurting in a principled way — it was filtering
+on the size of a correction that is not a miss. The aim stays as a reported
+diagnostic and the kernel/twin test pins it.
+
+### B2. Align the height tolerance — implemented; the ray grid is not the lever
+
+Both paths now judge a field's height with `seedHeightTolerance`: the screen's
+three-times-the-EFL-tolerance allowance is gone. The grid stays at Rings 3 /
+Spokes 8, because the sample-level measurement below shows the gap is not a ray
+resolution problem.
+
+| 100-chunk GPU campaign | feasible | saved | wall |
+|---|---:|---:|---:|
+| Phase A only (3× height allowance) | 3 | 2 | 107.6 s |
+| Phase A + aligned height | 2 | 1 | 86.0 s |
+| Phase A + aligned height + aim gate | 3 | 2 | 71.3 s |
+
+At these counts (1–5 feasible per 5 M draws) the differences are sample-level, not
+statistical, so no gate tuning follows from them.
 
 ### B2. Align the ray grid (open, and not the current lever)
 
@@ -318,6 +332,14 @@ rayweave zoom < c1-s0.svg        # w_rim / t_rim >= 0.2, t_vigmin >= 0.5
 # drop reasons (saved:/confirm: lines), fatal log volume: 2.6 GB for 30 chunks
 RAYWEAVE_SEED_DEBUG=1 rayweave seed sweep --draws 50000 --chunks 30 ...
 grep -a 'saved: dropped\|confirm: dropped' <stderr log>
+
+# per-sample comparison of the two paths on one draw stream: one JSONL line per
+# sample (index, stage, key, the screen's score when it had one)
+RAYWEAVE_SEED_VERDICTS=1 rayweave seed run --draws 5000000 --device cpu < doc.yaml > cpu.yaml 2> cpu.jsonl
+RAYWEAVE_SEED_VERDICTS=1 rayweave seed run --draws 5000000 --device gpu < doc.yaml > gpu.yaml 2> gpu.jsonl
+grep '"stage":4' cpu.jsonl | sed -E 's/.*"index":([0-9]+).*/\1/' | sort -n > cpu.ok
+grep '"stage":4' gpu.jsonl | sed -E 's/.*"index":([0-9]+).*/\1/' | sort -n > gpu.ok
+comm -23 cpu.ok gpu.ok | while read i; do grep -F "\"index\":$i," gpu.jsonl; done
 ```
 
 ## Open questions

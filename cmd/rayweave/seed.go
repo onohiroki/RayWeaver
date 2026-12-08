@@ -1198,6 +1198,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				}
 			}
 		}
+		dumpSeedVerdicts(sampleIndex, results, dev1)
 		sampleIndex += n
 
 		for i := range results {
@@ -1691,6 +1692,44 @@ func filterSavedSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 		out = append(out, cand)
 	}
 	return out, rejected
+}
+
+// dumpSeedVerdicts writes one JSONL line per sample when RAYWEAVE_SEED_VERDICTS
+// is set: its path-independent index, the stage and key the evaluator reached,
+// and (on the device path) the screen's own score. Two runs over one draw stream
+// then join on index, which is the only way to see which *samples* one path
+// rejects and the other accepts — the rejection tallies count different
+// populations because the paths gate in a different order.
+//
+// It is a diagnostic for bounded draw counts (one line per sample, so a 100 M
+// sample campaign would write hundreds of millions of lines); the seed_start and
+// sweep_start events stay the loudest thing a normal run emits.
+func dumpSeedVerdicts(base int, results []seedSampleResult, dev []*seedPassDevice) {
+	if os.Getenv("RAYWEAVE_SEED_VERDICTS") == "" {
+		return
+	}
+	for i := range results {
+		r := results[i]
+		ev := map[string]any{
+			"event":     "verdict",
+			"index":     base + i,
+			"stage":     r.stage,
+			"violation": r.violation,
+		}
+		if r.reason != "" {
+			ev["key"] = seedGateName(r.reason)
+			ev["reason"] = r.reason
+		}
+		if r.stage >= 4 {
+			ev["score"] = r.cand.Score
+			ev["throughput"] = r.cand.ThroughputMin
+		}
+		if dev != nil && i < len(dev) && dev[i] != nil {
+			ev["device_score"] = dev[i].score
+			ev["device_throughput"] = dev[i].throughput
+		}
+		emitLogEvent(ev)
+	}
 }
 
 // savedSeedReject rebuilds the geometry the save writes and judges its
