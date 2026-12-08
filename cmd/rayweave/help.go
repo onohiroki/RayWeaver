@@ -1653,6 +1653,9 @@ Options:
   --max-gap MM           largest internal airspace a sample may carry (0 = no
                          ceiling; the back focus is exempt)
   --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
+  --min-rim MM           element-to-element clearance at the shared rim,
+                         measured at save on the sized diameters (default 0.2;
+                         0 = no gate)
   --back-focus MM        gate the paraxial back focal distance (last surface ->
                          focus) to MM (0 = no gate)
   --back-focus-tolerance R   relative back-focal tolerance (default 0.05)

@@ -9,7 +9,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/constraint"
-	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/surface"
@@ -199,7 +198,7 @@ func runZoom(data []byte) {
 			ImagePlaneZ:              referenceSurfaceZ(surfaces, refSurface),
 			Color:                    color,
 		}
-		row.MinRimGap, row.MinRimGapSurface = minRimGap(surfaces, gc)
+		row.MinRimGap, row.MinRimGapSurface = constraint.MinRimGap(surfaces, gc)
 		for i, r := range results {
 			field := types.ZoomFieldSummary{
 				FieldIndex:  i,
@@ -243,27 +242,6 @@ func runZoom(data []byte) {
 	output := types.Output{Input: input, ZoomSummary: summary}
 	withOutputMetadata(&output.Input, "zoom", subcmdArgs())
 	writeYAML(&output)
-}
-
-// minRimGap returns the tightest axial air clearance between adjacent elements
-// at their shared rim, and the pair's front surface. It walks the internal air
-// gaps (an air surface followed by a glass one) and leaves the object-side air
-// and the back focus out: those are not between two elements.
-func minRimGap(surfaces []types.Surface, gc *glass.Catalog) (float64, int) {
-	best, at := 0.0, 0
-	set := false
-	for i := 0; i+1 < len(surfaces); i++ {
-		if !surfaces[i].Material.IsAir() || surfaces[i+1].Material.IsAir() {
-			continue
-		}
-		g := constraint.Evaluate(types.ConstraintOperand{
-			Measure: types.MeasureRimGap, Surface: surfaces[i].ID, Active: true,
-		}, surfaces, 0, gc, 0, 0, 0, 0, 0)
-		if !set || g < best {
-			best, at, set = g, surfaces[i].ID, true
-		}
-	}
-	return best, at
 }
 
 // wavelengthValues returns a config's wavelength table as plain values.

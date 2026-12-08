@@ -4,11 +4,14 @@ import (
 	"math"
 	"testing"
 
+	"github.com/hiroki/rayweaver/internal/constraint"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
 // TestZoomMinRimGap pins the zoom summary's mechanical clearance: the air gap
-// between two elements at their shared rim, not the vertex gap.
+// between two elements at their shared rim, not the vertex gap. zoom reports
+// constraint.MinRimGap, the same helper the seed's rim gate measures, so this
+// test also pins the gate's number.
 func TestZoomMinRimGap(t *testing.T) {
 	surfaces := []types.Surface{
 		{ID: 1, Material: types.Material{ND: 1.5168}, Thickness: 5, Diameter: 20},
@@ -19,7 +22,7 @@ func TestZoomMinRimGap(t *testing.T) {
 		{ID: 4, Thickness: 10, Diameter: 20},
 		{ID: 5, Thickness: 0, Diameter: 20},
 	}
-	got, at := minRimGap(surfaces, nil)
+	got, at := constraint.MinRimGap(surfaces, nil)
 	if at != 2 {
 		t.Fatalf("min rim gap surface %d, want 2", at)
 	}

@@ -103,6 +103,7 @@ type seedContext struct {
 	minGap         float64
 	maxGap         float64
 	minEdge        float64
+	minRim         float64
 	minThroughput  float64
 	eflTol         float64
 	eflTolByConfig map[string]float64
@@ -238,6 +239,7 @@ var seedKeyTree = map[string]any{
 		"track":                map[string]any{"max": nil},
 		"gap":                  map[string]any{"min": nil, "max": nil},
 		"edge":                 map[string]any{"min": nil},
+		"rim":                  map[string]any{"min": nil},
 		"back_focus":           map[string]any{"target": nil, "tolerance": nil, "kind": nil},
 		"back_focus_by_config": nil,
 		"ray_configs":          nil,
@@ -828,6 +830,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		minGap:           sc.Gates.Gap.Min,
 		maxGap:           sc.Gates.Gap.Max,
 		minEdge:          sc.Gates.Edge.Min,
+		minRim:           sc.Gates.Rim.Min,
 		thicknessRepair:  sc.Repair.Thickness,
 		edgeVars:         seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.Repair.Thickness),
 		minThroughput:    sc.Gates.Throughput.Min,
@@ -1697,11 +1700,7 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 	// The solver never sizes a clear aperture; the saved document's diameters
 	// come from the beam measured on the saved geometry, so the scored lens and
 	// the written lens describe the same bundle.
-	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
-	shared := beam[ctx.wideConfig]
-	if len(shared) == 0 {
-		shared = sharedBeam(beam)
-	}
+	shared := ctx.savedApertureHeights(geo, stopID, x, 0)
 	pm := ctx.pupilsAt(x)
 	for ci := range ctx.configs {
 		cfg := &ctx.configs[ci]
@@ -1711,6 +1710,14 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 		}
 		if !applySavedApertures(surfaces, shared, stopID) {
 			return "beam:" + cfg.ID
+		}
+		// The rim is the element-to-element clearance at the shared clear
+		// aperture, and it depends on the diameters just written: a wider clear
+		// aperture moves the rim outward along a curved surface and lowers the
+		// clearance, so it can only be judged here. This is `zoom`'s
+		// min_rim_gap, measured through the same helper.
+		if g := ctx.gateRim(cfg.ID, surfaces); g.failed() {
+			return g.Reason
 		}
 		fields := fieldDefsFromItems(cfg.Fields)
 		outer := seedOutermostField(fields)
@@ -2592,13 +2599,9 @@ func sharedBeam(beam map[string]map[int]float64) map[int]float64 {
 func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
 	applySeedPupil(input, ctx, x)
 	geo, glasses, stopID := ctx.candidateSurfaces(opt, x, cam)
-	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
 	// A zoom shares one piece of glass: size every config from the wide
 	// position's beam so no surface gets a per-config diameter.
-	shared := beam[ctx.wideConfig]
-	if len(shared) == 0 {
-		shared = sharedBeam(beam)
-	}
+	shared := ctx.savedApertureHeights(geo, stopID, x, 0)
 	for i := range input.Configs {
 		id := input.Configs[i].ID
 		if s, ok := geo[id]; ok {
@@ -2641,11 +2644,7 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 	if ctx.stopEnabled && stopID <= 0 {
 		errOut("Warning: seed save %s: could not materialize a physical stop; saving with entrance pupil (no stop marker in SVG)", path)
 	}
-	beam := ctx.beamDiameters(geo, stopID, saveBeamPupil(ctx, x, stopID))
-	shared := beam[ctx.wideConfig]
-	if len(shared) == 0 {
-		shared = sharedBeam(beam)
-	}
+	shared := ctx.savedApertureHeights(geo, stopID, x, 0)
 	for i := range clone.Configs {
 		id := clone.Configs[i].ID
 		if s, ok := geo[id]; ok {
@@ -2819,6 +2818,14 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	}
 	edge.Min = seedFloat(o, "min-edge", edge.Min, 0.1)
 	gates.Edge = &edge
+	rim := types.SeedMinGate{Min: 0.2}
+	if gates.Rim != nil {
+		rim = *gates.Rim
+	}
+	if o.Set("min-rim") {
+		rim.Min = o.Float("min-rim")
+	}
+	gates.Rim = &rim
 	bfTarget, bfTol, bfKind := 0.0, 0.0, ""
 	if gates.BackFocus != nil {
 		bfTarget, bfTol, bfKind = gates.BackFocus.Target, gates.BackFocus.Tolerance, gates.BackFocus.Kind
@@ -3032,7 +3039,7 @@ func validateSeedConfig(sc types.SeedConfig) error {
 		}
 	}
 	g := sc.Gates
-	if g == nil || g.EFL == nil || g.EPD == nil || g.Throughput == nil || g.Track == nil || g.Gap == nil || g.Edge == nil {
+	if g == nil || g.EFL == nil || g.EPD == nil || g.Throughput == nil || g.Track == nil || g.Gap == nil || g.Edge == nil || g.Rim == nil {
 		return fmt.Errorf("optimization.seed.gates is incomplete (this is a bug: resolve the config first)")
 	}
 	if g.EFL.Tolerance < 0 || g.EPD.Tolerance < 0 {
@@ -3052,8 +3059,8 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if g.Track.Max < 0 {
 		return fmt.Errorf("optimization.seed.gates.track.max must not be negative (got %v)", g.Track.Max)
 	}
-	if g.Gap.Min < 0 || g.Edge.Min < 0 || g.Gap.Max < 0 {
-		return fmt.Errorf("optimization.seed.gates gap/edge bounds must not be negative")
+	if g.Gap.Min < 0 || g.Edge.Min < 0 || g.Gap.Max < 0 || g.Rim.Min < 0 {
+		return fmt.Errorf("optimization.seed.gates gap/edge/rim bounds must not be negative")
 	}
 	if g.Gap.Max > 0 && g.Gap.Max < g.Gap.Min {
 		return fmt.Errorf("optimization.seed.gates.gap.max (%v) is below gap.min (%v)", g.Gap.Max, g.Gap.Min)
@@ -3133,6 +3140,7 @@ func seedParams(sc types.SeedConfig, drawConfig string, workers int, cam bool) t
 		MinGap:               sc.Gates.Gap.Min,
 		MaxGap:               sc.Gates.Gap.Max,
 		MinEdge:              sc.Gates.Edge.Min,
+		MinRim:               sc.Gates.Rim.Min,
 		RayGateConfigs:       sc.Gates.RayConfigs,
 		Device:               sc.Device.Mode,
 		Adapter:              sc.Device.Adapter,

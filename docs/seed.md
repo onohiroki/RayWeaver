@@ -145,8 +145,10 @@ this section, so the check is local to the command rather than a global
    `edge` is the axial thickness left at the glass edge of one element, `rim` is
    the axial clearance between two elements at their shared rim (the same
    `min_rim_gap` `zoom` reports, see
-   [merit-and-constraints.md](merit-and-constraints.md)). The rim is measured at
-   save time on the sized diameters (step 6), because it depends on them.
+   [merit-and-constraints.md](merit-and-constraints.md)). `gates.rim.min`
+   defaults to 0.2 mm and 0 turns the gate off. The rim is measured at save time
+   on the sized diameters (step 6), because it depends on them; a pair whose
+   document declares no diameter is not judged (there is no rim to measure yet).
 5. **Score** — the pupil-grid spot RMS (or the 3-ray fan with
    `score.mode: fan`).
 6. **Size and gate the apertures** — the saved document's diameters are sized
@@ -154,6 +156,10 @@ this section, so the check is local to the command rather than a global
    clearance is measured on those diameters and a seed below `gates.rim.min` is
    rejected as `rim:<config>/<surface>`. The rim is only meaningful once the
    diameters are final, so the gate runs after the sizing and nowhere earlier.
+   The cascade ranks near-misses on the same clearance, measured on a coarse
+   provisional envelope (each config's widest field, 32 rays), because it is the
+   only gate that needs the sizes; the save measures the full envelope again and
+   only that measurement decides the seed.
 
 ## What the saved seed contains
 

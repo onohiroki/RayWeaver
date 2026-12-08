@@ -112,6 +112,32 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 			worst = g.Violation
 		}
 	}
+	// The rim is the one gate that needs the saved clear diameters, so ranking
+	// it means sizing a provisional envelope. It runs last because sizing
+	// changes what the other gates would read, and it is coarse because this
+	// number only orders near-misses: the save measures the full envelope and
+	// its verdict is the one that decides the seed.
+	if c.minRim > 0 && first < len(c.configs) {
+		stopID := 0
+		for _, s := range geo[c.configs[first].ID] {
+			if s.Role == "stop" {
+				stopID = s.ID
+				break
+			}
+		}
+		if shared := c.savedApertureHeights(geo, stopID, x, seedRankRays); len(shared) > 0 {
+			for ci := first; ci < last; ci++ {
+				cfg := &c.configs[ci]
+				surfaces := geo[cfg.ID]
+				if len(surfaces) == 0 || !applySavedApertures(surfaces, shared, stopID) {
+					continue
+				}
+				if g := c.gateRim(cfg.ID, surfaces); g.Violation > worst {
+					worst = g.Violation
+				}
+			}
+		}
+	}
 	if math.IsNaN(worst) || math.IsInf(worst, 0) {
 		return 10
 	}

@@ -128,6 +128,11 @@ type SeedGatesConfig struct {
 	Gap *SeedRangeGate `yaml:"gap,omitempty"`
 	// Edge is the geometric glass-edge floor.
 	Edge *SeedMinGate `yaml:"edge,omitempty"`
+	// Rim is the smallest element-to-element clearance at the shared
+	// clear-aperture rim, measured at save time on the sized diameters (0 = no
+	// gate). It is the same number `zoom` reports as min_rim_gap: the glass edge
+	// is inside one element, the rim is the air between two.
+	Rim *SeedMinGate `yaml:"rim,omitempty"`
 	// BackFocus gates the drawn config's paraxial back focal distance.
 	BackFocus *SeedBackFocusConfig `yaml:"back_focus,omitempty"`
 	// BackFocusByConfig gates another config's back focal distance to a range
@@ -425,6 +430,7 @@ type SeedParams struct {
 	MinGap               float64            `yaml:"min_gap"`
 	MaxGap               float64            `yaml:"max_gap,omitempty"`
 	MinEdge              float64            `yaml:"min_edge"`
+	MinRim               float64            `yaml:"min_rim"`
 	RayGateConfigs       []string           `yaml:"ray_gate_configs,omitempty"`
 	// Device is the effective execution device (cpu or a backend name).
 	Device          string `yaml:"device,omitempty"`

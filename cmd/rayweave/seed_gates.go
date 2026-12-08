@@ -194,6 +194,33 @@ func (c *seedContext) gateEdge(cfgID string, surfaces []types.Surface, stop int)
 	return g
 }
 
+// gateRim checks the element-to-element clearance at the shared clear-aperture
+// rim, on the clear diameters the surfaces carry. A pair without a declared rim
+// is skipped: the measurement would fall back to the one aperture the pair has,
+// which is not the mechanical clearance the saved document will have.
+//
+// The rim is measured on the clear diameters, never at the beam: a wider
+// diameter moves the rim outward along a curved surface and can only lower the
+// clearance (measured: 1.5x the diameters took a seed from -7.3 to -22.9 mm),
+// so an earlier measurement would pass seeds the written prescription cannot
+// build. constraint.RimGaps is the same walk zoom reports as min_rim_gap.
+func (c *seedContext) gateRim(cfgID string, surfaces []types.Surface) seedGate {
+	var g seedGate
+	if c.minRim <= 0 {
+		return g
+	}
+	for _, pair := range constraint.RimGaps(surfaces, c.gc) {
+		if !pair.Declared || pair.Gap >= c.minRim {
+			continue
+		}
+		g.worse(floorMiss(c.minRim-pair.Gap, c.minRim))
+		if g.Reason == "" {
+			g.Reason = fmt.Sprintf("rim:%s/%d", cfgID, pair.Surface)
+		}
+	}
+	return g
+}
+
 // gateFieldImageHeight checks that the traced chief actually reaches the
 // declared image height. A grid scored at a field the shape cannot form is not
 // a start: the chief solver returns the closest reachable field, and ranking

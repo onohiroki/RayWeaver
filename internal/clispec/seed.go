@@ -60,6 +60,8 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "largest internal airspace a sample may carry (0 = no ceiling; the back focus is exempt)"},
 	{Name: "min-edge", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.gates.edge.min",
 		Help: "geometric glass-edge floor of the gate (default 0.1 mm)"},
+	{Name: "min-rim", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.gates.rim.min",
+		Help: "element-to-element clearance at the shared rim, measured at save on the sized diameters (default 0.2 mm; 0 = no gate)"},
 	{Name: "back-focus", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.gates.back_focus.target",
 		Help: "gate the paraxial back focal distance to this many mm (0 = no gate)"},
 	{Name: "back-focus-tolerance", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.gates.back_focus.tolerance",
