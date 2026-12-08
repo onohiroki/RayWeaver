@@ -75,6 +75,7 @@ record the target design and are not the behaviour reference; the manuals above
 and the code are.
 
 - [seed-redesign.md](seed-redesign.md) — the `seed` revision (sub-command split, grouped schema, enforced document rules, handover)
+- [seed-gpu-parity.md](seed-gpu-parity.md) — measured `seed` yield: saved seeds are mostly not usable starts (the rim clearance is never gated until it is sized), and the device screen's "feasible" is not the CPU's; the plan to gate the rim and align the two predicates
 - [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil and clear-aperture models that shipped (`chief.pupil` position + `chief.aperture` brightness; a diameter-less surface is fitted into `computed_diameter`), and the survival work still open
 
 ## Conventions

@@ -1,0 +1,255 @@
+# Seed yield: usable starts, the rim gate, and GPU/CPU parity — plan
+
+**Status: plan only.** Nothing in this document is implemented. It records two
+measured problems of `rayweave seed` — the saved seeds are mostly not usable
+starts, and the device screen and the CPU confirmation do not mean the same
+thing by "feasible" — the changes that address them, and how each change is
+verified. When the work lands the facts move into [seed.md](seed.md) and this
+file is removed.
+
+The current behaviour reference is [seed.md](seed.md); the method write-up of the
+varifocal workflow is [methods/varifocal-seed.md](methods/varifocal-seed.md).
+
+## The metric is usable starts per hour, not saved seeds
+
+Measured 2026-12-08 on an Apple M4 (10 cores, Metal) with the r6 varifocal input
+(35–70 mm, 8 BK7 elements, two configs, materialized stop, fit-managed
+diameters), `--draws 50000 --chunks 0 --hours 1 --scramble 1 --stop-materialize
+true --save 'c%d-s.svg'`, identical flags except `--device`:
+
+| | CPU | GPU | GPU/CPU |
+|---|---:|---:|---:|
+| samples in 1 h | 132,200,000 | 254,650,000 | 1.93× |
+| samples/s | 36,700 | 70,594 | 1.92× |
+| feasible | 1,056 | 499 | 0.47× |
+| saved seeds | 961 | 159 | 0.17× |
+
+The controlled run over an identical sample stream (chunks 1–100, 5,000,000
+samples) gives the same picture: CPU 124.8 s, 38 feasible, 32 saved; GPU 69.1 s
+(1.81×), 11 feasible, 2 saved.
+
+Saved seeds are not the objective. A seed is a start, and it is usable only if
+the prescription it writes survives the physics the next stage will ask of it.
+Two saved properties decide that on this document: the axial clearance between
+two elements at their shared clear-aperture rim, and the tele throughput.
+
+Validating saved seeds with `zoom` on the saved document (minimum rim gap per
+config, minimum vignetting factor per config; usable = both configs' rim
+`>= 0.2 mm` and the tele vignetting factor `>= 0.5`) gives:
+
+| sample | rim-positive (wide / tele) | usable |
+|---|---:|---:|
+| CPU, 31 saved seeds | 0 / 0 | **0** |
+| GPU, 32 saved seeds | 5 / 5 | **4** |
+
+The CPU path saves six times as many seeds per hour and none of the sampled ones
+is a usable start: in 31 of 31 the tele rim is below 0.2 mm. The GPU's 159 seeds
+per hour are fewer but include usable ones. The same measurement on the 300-start
+handover (`seed select --n 236 --fingerprint wide_powers+gaps --confirm drop
+--stop-materialize true`) is 3 of 61 selected seeds usable, 5 rim-positive; an
+hour of `escape` from that handover yields 10 usable of 56 starts.
+
+Two mechanisms explain the CPU's unusable surplus:
+
+1. **The rim is never gated.** The saved diameters are the beam envelope grown
+   by 20 % + 1 mm (`seed.md`, *Apertures are not a gate*), and
+   `min_rim_gap`/`rim_gap` is measured on those diameters (element-to-element
+   axial clearance at the rim). Nothing in the seed pipeline measures that
+   number, on either path. A layout whose air gaps sit at the `gates.gap.min`
+   floor and whose beam is wide passes every gate and writes a prescription whose
+   elements touch at their edges.
+2. **The CPU path is where the floor-hugging layouts end up.** Tele airspaces at
+   the 0.2 mm floor: CPU mean 2.8 per seed (8 of 31 have five or more), GPU mean
+   1.0 (none has five or more). The CPU's extra saved seeds are concentrated in
+   the region of the box the rim rejects.
+
+So the 961-vs-159 comparison flatters the CPU by roughly an order of magnitude.
+The deliverable is **usable starts per hour**, and every change below is judged
+on it.
+
+## Root cause of the yield gap: "feasible" is not the same predicate on the two paths
+
+Three asymmetries, all in the seed path:
+
+1. **Field height.** The device trace *aims* the chief at
+   `TraceOptions.TargetHeight` (one linear rescale and re-trace,
+   `internal/seedgpu/trace.go`), and `seedgpu.TraceSurface` carries only radius,
+   thickness and index — **no clear aperture and no stop clipping**. The device
+   can therefore put the chief on the requested height whenever the geometry is
+   traceable at all, and its height gate (`screenHeightTolerance = 3.0`, three
+   times the EFL tolerance, `cmd/rayweave/seed_gates.go`) almost never fires. The
+   CPU re-measures the same geometry with the physical stop and the exact grid;
+   measured on dropped seeds: `want 15.000 got 11.592`, `want 21.633 got 18.038`,
+   `want 21.633 got 20.154` — 20–25 % off, far outside `seedHeightTolerance =
+   0.5`. `confirmKeptSeeds` drops the seed, and `seedConfirmKeepable` deliberately
+   rescues only `throughput:` and `rays:` reasons.
+2. **Ray verdict.** The screen traces Rings 3 / Spokes 8 (25 rays) per field with
+   a 10 % margin; the CPU grid is denser (`grid_rays` plus rings/spokes). The two
+   estimates disagree at the pupil edge, and they disagree in both directions:
+   the screen passes samples the CPU rejects and rejects samples the CPU accepts.
+3. **Gate staging.** The device screen switches the back-focus gate off and
+   defers it to the CPU, and the CPU's authoritative gates run only in
+   `confirmKeptSeeds` / `filterSavedSeeds` — after the feasible pool and the
+   clustering have been built on the device verdict. Funnel over 200,000
+   identical draws:
+
+   | stage | CPU | GPU |
+   |---|---:|---:|
+   | geometry | 185,419 | 193,210 |
+   | paraxial | 1,391 | 84,489 |
+   | rays | 1 | 1 |
+   | feasible | 1 | 1 |
+
+   The paths apply the gates at different stages and with different strictness,
+   so a GPU "feasible" sample is not the object the CPU path calls feasible.
+
+Net effect on the device side: the GPU pool mixes device-feasible /
+CPU-infeasible samples (wasted families, dropped at confirmation) with a
+systematic miss of CPU-feasible samples (the 25-ray gate). Measured drops:
+with `RAYWEAVE_SEED_DEBUG=1` over 30 chunks the CPU path dropped 1 of 10 kept
+seeds (`chief:tele/2`, the outermost field of the saved geometry), while the GPU
+path dropped **all five** screen-feasible seeds earlier, in `confirmKeptSeeds`
+(`height:wide/1` ×2, `height:wide/2` ×2, `height:tele/2` ×1), and saved none.
+
+A separate result from the same session: chunk size matters more than device
+choice. At `--draws 5000` both paths spend about half their wall time in the
+per-chunk cascade polish (`cascade.polish: {top: 40, iters: 6}`) and in the chunk
+tail; at `--draws 50000` the CPU rate goes from 20.1 k to 36.7 k samples/s and
+the GPU from 24.2 k to 70.6 k. The campaign examples in seed.md already use 500 k
+per chunk.
+
+## Plan
+
+Order matters. **Phase 0** makes "saved" mean "usable" on both paths and turns
+the yield metric into something the funnel can count; **A** makes the feasible
+set mean the same thing on both paths; **B1** and **B2** close the speed/yield
+gap; **B3** is a fallback if they do not.
+
+### Phase 0. Gate the rim at save time, and steer the cascade toward it
+
+At the point the save sizes the apertures
+(`savedSeedReject` → `candidateSurfaces` → `beamDiameters` →
+`applySavedApertures`), measure the shared clear-aperture rim clearance on the
+**saved, beam-sized diameters** and reject a seed below `gates.rim.min`
+(default 0.2 mm). Measure it with the same function `zoom` uses for
+`min_rim_gap`, so the seed gate and the report can never disagree: one exported
+helper (`constraint.MinRimGap`) replaces `cmd/rayweave/zoom.go:minRimGap`, with
+the same stop-crossing rule (`nextMechanicalSurface` + the stop's own thickness
+across the plane).
+
+- Document key: `optimization.seed.gates.rim.min` — a document setting like the
+  other gates, written back only when a flag sets it, not a constant in the code.
+- Rejection reason: `rim:<config>/<surface>` (the surface whose rim is nearest to
+  violation), counted in `seed_result.rejected` and the `sweep` funnel.
+- The gate is judged **after** sizing, not at the beam: enlarging the diameters
+  can only worsen the rim (measured: 1.5× diameters took a seed from −7.31 to
+  −22.9 mm), so a gate anywhere earlier would accept layouts that the saved
+  document cannot build.
+- **Cascade guidance in the same change.** A hard gate with no gradient deletes
+  most of the pool (the CPU's usable rate is near zero today). The cascade's
+  violation score (`seed_cascade.go`, where `gateEdge` is combined) must include
+  the rim violation at the same time as the gate, so the polish has a direction
+  to move layouts into clearance instead of discarding them.
+
+Expected effect: saved seeds drop to roughly the usable set on both paths (CPU
+near zero from the sampled validation, GPU at ~4/32), and the yield metric
+becomes comparable. This is a deliberate, large reduction in reported output; the
+number that replaces it is usable starts per hour.
+
+### A. Confirm at feasible time, not at kept time
+
+When the screen marks a sample feasible (stage 4), run the CPU
+`evaluateFullSeed` on it immediately (with the device cam) and demote a failure
+to a near-miss. The pool, the cascade and the clustering then see the CPU's
+predicate, and `confirmKeptSeeds` becomes redundant for those samples.
+
+- Cost: screen-feasible samples are rare (≈0.1 per 50 k-draw chunk, ≈500 per
+  GPU hour), each one CPU grid trace of a few milliseconds — under 1 % of the
+  run.
+- Effect: removes wasted cluster families and the misleading `feasible` count;
+  it does not by itself add seeds.
+- Risk: height-marginal samples enter the near-miss list and compete for the
+  polish budget; the list is ordered by violation, so this is bounded.
+
+### B1. Report the aim and reject a large correction
+
+Return the aim rescale from the trace kernel and reject a sample whose aim
+needed more than a small correction (start at `|scale − 1| > 0.1`, calibrate)
+with `gpu:aim`. This is the direct signal that the paraxial direction does not
+describe the field, which is what the CPU's unresolved-aim verdict means.
+
+- Effect: expected to remove most `height:*` confirmation drops.
+- Risk: the threshold needs calibration against the CPU verdict on the same
+  samples.
+
+### B2. Align the height tolerance and the ray grid
+
+Once B1 makes the aim honest, judge the screen's field height with
+`seedHeightTolerance` instead of three times the EFL tolerance, and trace the
+screen's fields on a grid close to the CPU's (denser rings/spokes or
+`grid_rays`).
+
+- Effect: closes the false-negative band (samples the CPU accepts, the screen
+  rejects).
+- Cost: more device ray work. The density/speed trade-off is decided by the
+  100-chunk measurement below, not assumed; there is room at 70.6 k samples/s
+  with 25 rays.
+
+### B3. Fallback: CPU re-check of ray-rejected near-misses
+
+If B1/B2 leave a gap, confirm the screen's ray-rejected near-misses on the CPU
+during the polish stage (they are already in the keep list). Only if the
+measured gap justifies the cost.
+
+## Acceptance
+
+1. Identical 100-chunk stream (`--draws 50000 --chunks 100 --scramble 1
+   --stop-materialize true`, device the only difference): wall time, samples/s
+   and **post-gate saved** are reported; GPU feasible within 10 % of the CPU's
+   38 and post-gate saved within 10 % of the CPU's.
+2. 1 h campaign at 50 k chunks: GPU samples/s at least 1.5× the CPU's, and GPU
+   **usable starts** at least 90 % of the CPU's, where usable is the `zoom`
+   validation above.
+3. The rim gate's own evidence: every saved seed passes `zoom`'s `min_rim_gap >=
+   gates.rim.min` bit-for-bit, on both paths, for any worker count.
+4. `go test ./...`, `go vet ./...`, `GOOS=windows go build/vet`,
+   `staticcheck` (2026.2.2 or newer).
+5. seed.md's *Gates*, *Apertures are not a gate*, *Device selection* and
+   *Performance* sections describe the final behaviour; this file is removed and
+   its facts folded into seed.md.
+
+## Reproducing the measurements
+
+```sh
+# 1 h campaign, both devices, identical chunk size
+rayweave seed sweep --draws 50000 --chunks 0 --hours 1 --scramble 1 \
+    --stop-materialize true --save 'c%d-s.svg' --device cpu --out camp-cpu
+rayweave seed sweep --draws 50000 --chunks 0 --hours 1 --scramble 1 \
+    --stop-materialize true --save 'c%d-s.svg' --device gpu --out camp-gpu
+
+# identical sample stream (chunks 1..100): wall time, samples/s, post-gate saved
+rayweave seed sweep --draws 50000 --chunks 100 --scramble 1 \
+    --stop-materialize true --device cpu --out range-cpu
+rayweave seed sweep --draws 50000 --chunks 100 --scramble 1 \
+    --stop-materialize true --device gpu --out range-gpu
+
+# usable-start validation of a saved seed (or a sample of a campaign)
+rayweave zoom < c1-s0.svg        # w_rim / t_rim >= 0.2, t_vigmin >= 0.5
+
+# drop reasons (saved:/confirm: lines), fatal log volume: 2.6 GB for 30 chunks
+RAYWEAVE_SEED_DEBUG=1 rayweave seed sweep --draws 50000 --chunks 30 ...
+grep -a 'saved: dropped\|confirm: dropped' <stderr log>
+```
+
+## Open questions
+
+- How much does Phase 0 alone cost? If the cascade guidance does not recover a
+  meaningful part of the pool, the rim gate needs a repair step (grow the glass
+  or the air gap) rather than a rejection.
+- Is B1 alone enough in practice, or does B2 carry most of the recovery? B2
+  changes the device's ray cost, so it must be measured, not assumed.
+- Should the aim threshold be a constant in `seed_gates.go` or a document knob
+  (`optimization.seed.gates.aim`)? A constant keeps the document surface small;
+  a knob is justified only if campaigns differ in tolerance.
+- The same device/CPU asymmetry may affect `pso` and `optimize` device
+  exploration. Out of scope here; check separately before assuming parity.

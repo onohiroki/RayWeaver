@@ -74,6 +74,7 @@ optimization:
       track: {max: 300}
       gap: {min: 0.2, max: 100}
       edge: {min: 0.5}
+      rim: {min: 0.2}
       back_focus: {target: 0, tolerance: 0.05, kind: target}
       back_focus_by_config: {tele: {min: 5, max: 100}}
       ray_configs: []
@@ -140,8 +141,19 @@ this section, so the check is local to the command rather than a global
    height, and the chief must land on the declared side of the axis. A reversed
    image (`height_flip:<config>/<field>`) or a lost chief (`chief:<config>/<field>`)
    is rejected before the save.
+   The glass-edge gate and the clear-aperture rim gate ask different questions:
+   `edge` is the axial thickness left at the glass edge of one element, `rim` is
+   the axial clearance between two elements at their shared rim (the same
+   `min_rim_gap` `zoom` reports, see
+   [merit-and-constraints.md](merit-and-constraints.md)). The rim is measured at
+   save time on the sized diameters (step 6), because it depends on them.
 5. **Score** — the pupil-grid spot RMS (or the 3-ray fan with
    `score.mode: fan`).
+6. **Size and gate the apertures** — the saved document's diameters are sized
+   from its own beam envelope (*Apertures are not a gate*), then the rim
+   clearance is measured on those diameters and a seed below `gates.rim.min` is
+   rejected as `rim:<config>/<surface>`. The rim is only meaningful once the
+   diameters are final, so the gate runs after the sizing and nowhere earlier.
 
 ## What the saved seed contains
 
@@ -244,6 +256,7 @@ seed_result:
     efl:config3: 9211
     rays:config1/4: 551
     track:config1: 39
+    rim:tele/2: 12
   params:
     sampler: sobol
     box: bounds
@@ -259,6 +272,7 @@ seed_result:
     max_track: 350
     min_gap: 0.05
     min_edge: 0.1
+    min_rim: 0.2
     thickness_repair: false
     max_points: 20000
     cluster: true
@@ -517,8 +531,13 @@ is preserved with the section appended. The device that actually ran is written
 into `params.device` (effective kind), `params.device_requested`, the real
 `params.adapter`, `params.device_reason`, and `params.hardware_gpu`. The same
 information is the first `seed_start` / `sweep_start` log event, so a
-GPU-capable machine can show whether it used the GPU. A GPU run confirms every
-candidate it lets through with the CPU.
+GPU-capable machine can show whether it used the GPU. A GPU run confirms the
+seeds it keeps with the CPU — the cluster representatives it would save, not
+every sample the screen marks feasible. The screen and the CPU judge the field
+height differently and the screen's ray grid is coarser, so on some documents a
+device campaign marks more samples feasible yet saves fewer seeds per hour than
+the CPU path; the measurement and the plan to align the two predicates are in
+[seed-gpu-parity.md](seed-gpu-parity.md).
 
 ## Apertures are not a gate
 
@@ -536,15 +555,32 @@ twice the envelope plus the seed clearance (20% + 1 mm, capped by
 alone, and a materialized seed whose beam cannot be measured is rejected as
 `beam:<config>`.
 
+Sizing is not free: the rim clearance is the axial distance between two element
+rims, and a larger diameter moves the rim further out along a curved surface,
+which *reduces* the clearance. The rim is therefore judged **after** the sizes
+are written, with `gates.rim.min` (default 0.2 mm), and never at the beam — a
+gate earlier would accept seeds whose saved prescription has touching edges. This
+is the reason a seed can pass every first-order gate and still be rejected at the
+save.
+
 ## Performance
 
 Measured on the 35–70 mm varifocal campaign (8 elements, two configs, one
-wavelength): about 33 k samples/s on the GPU path, 500 k samples per chunk in
-about 15 s. A single-config 35 mm search ran about 64 k/s. The sampling loop sets
-`GOGC=400` unless the environment sets it: the live set is small (one batch plus
-the feasible pool), and the default heap goal otherwise runs the collector about
-a thousand times a second. `--cpuprofile` / `--memprofile` cover the sampling
-loop and the clustering.
+wavelength) at 50 k draws per chunk: about 36.7 k samples/s on the CPU path and
+70.6 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
+5 k draws both paths lose about half their wall time to the per-chunk cascade
+polish, so chunk size matters more than the device. A single-config 35 mm search
+ran about 64 k/s.
+
+A saved seed is a start, not a design, so the yield that matters is **usable
+starts per hour**: validating the saved documents with `zoom` (the minimum rim
+gap and the minimum throughput of every config) is what says whether a start can
+be built. The current measurement, the rim gate that makes "saved" mean "usable",
+and the device/CPU gap are in [seed-gpu-parity.md](seed-gpu-parity.md). The
+sampling loop sets `GOGC=400` unless the environment sets it: the live set is
+small (one batch plus the feasible pool), and the default heap goal otherwise
+runs the collector about a thousand times a second. `--cpuprofile` /
+`--memprofile` cover the sampling loop and the clustering.
 
 ## Examples
 
