@@ -160,89 +160,38 @@ number that replaces it is usable starts per hour.
 
 ### Phase 0 as implemented: measured
 
-The gate and the repair are in the working tree. Numbers are from the r6 input on
-an M4, ten 50 k-draw chunks per run (`seed sweep --draws 50000 --chunks 10
---scramble 1 --stop-materialize true`), one run at a time so the wall time is not
-contended, and the 100-chunk columns are the identical 5 M-sample stream with the
-device as the only difference:
+The gate and the repair are in the working tree (Phase A as well). Numbers are
+from the r6 input on an M4 (`--draws 50000 --chunks 100 --scramble 1
+--stop-materialize true`, one run at a time so the wall time is not contended),
+validated with `zoom`:
 
-| | wall (10 chunks) | saved | 100 chunks: feasible / saved |
-|---|---:|---:|---:|
-| CPU, gate off (`rim: {min: 0}`) | 12.8 s | 2 | 38 / 32 (pre-gate campaign) |
-| CPU, gate on, no repair | 12.2 s | 0 | 39 / **0** |
-| CPU, gate + repair | 12.2 s | 2 | 38 / **20** |
-| GPU, gate off | 6.9 s | 0 | 12 / 2 (pre-gate campaign) |
-| GPU, gate on, no repair | 6.9 s | 0 | 12 / **0** |
-| GPU, gate + repair | 6.9 s | 0 | 11 / **2** |
-| CPU, gate + cascade guidance | 40.8 s | 0 | – |
-| GPU, gate + cascade guidance | 207.6 s | 0 | – |
+| run | feasible | saved | wall | samples/s |
+|---|---:|---:|---:|---:|
+| CPU, gate off (`rim: {min: 0}`) | 38 | 32 | 123 s | 40.6 k |
+| CPU, gate on, no repair | 39 | 0 | – | – |
+| CPU, gate + repair | 38 | 20 | 123 s | 40.6 k |
+| GPU, gate + repair, before Phase A | 11 | 2 | 68.8 s | 72.6 k |
+| GPU, gate + repair, Phase A | 3 | 2 | 107.6 s | 46.5 k |
 
 Four results, in order of importance:
 
-1. **The gate is free.** Sizing and judging the rim costs nothing measurable at
-   chunk scale: it runs once per kept seed, and a campaign's kept seeds are rare.
+1. **The rim gate is free.** Sizing and judging the rim runs once per kept seed,
+   and a campaign's kept seeds are rare (12.2 s vs 12.8 s per 10 chunks).
 2. **The repair recovers most of the pool on the CPU.** Every seed the gate
    rejected had a tele rim of −1 to −12 mm at a 0.2–0.4 mm airspace; opening the
-   cam gap by the deficit and re-solving the position for its 70 mm takes the
-   kept seeds from 0 to 20 of 38 feasible (8 of 10 kept seeds in a single 1 M-draw
-   run, each validated with `zoom`: tele rim +0.25 mm, EFL 70.00, vignetting
-   ≥ 0.56). The two that fail need a gap the cam cannot give while holding the
-   EFL (`HitFloor` + `HitCeiling` in the solve).
-3. **The GPU's remaining loss is not the rim.** Its 11 feasible samples lose 9 at
-   `confirmKeptSeeds` (`height:wide/1|2`, `height:tele/2`, one `efl:tele`) — the
-   screen/CPU predicate asymmetry of this document — and only one at the save.
-   That is Phase A/B1/B2 below, now the binding constraint on the device path.
-4. **The cascade guidance does not pay for itself.** Ranking near-misses on the
-   rim cost 3.2× (CPU) and 30× (GPU) wall time per chunk and saved nothing, so it
-   was removed rather than tuned.
-
-Conclusion to act on: the rim gate is the deliverable, the gap repair is what
-makes it yield, and the device path now needs the parity work (A, B1, B2).
-
-### A. Confirm at feasible time, not at kept time
-
-When the screen marks a sample feasible (stage 4), run the CPU
-`evaluateFullSeed` on it immediately (with the device cam) and demote a failure
-to a near-miss. The pool, the cascade and the clustering then see the CPU's
-predicate, and `confirmKeptSeeds` becomes redundant for those samples.
-
-- Cost: screen-feasible samples are rare (≈0.1 per 50 k-draw chunk, ≈500 per
-  GPU hour), each one CPU grid trace of a few milliseconds — under 1 % of the
-  run.
-- Effect: removes wasted cluster families and the misleading `feasible` count;
-  it does not by itself add seeds.
-- Risk: height-marginal samples enter the near-miss list and compete for the
-  polish budget; the list is ordered by violation, so this is bounded.
-
-### B1. Report the aim and reject a large correction
-
-Return the aim rescale from the trace kernel and reject a sample whose aim
-needed more than a small correction (start at `|scale − 1| > 0.1`, calibrate)
-with `gpu:aim`. This is the direct signal that the paraxial direction does not
-describe the field, which is what the CPU's unresolved-aim verdict means.
-
-- Effect: expected to remove most `height:*` confirmation drops.
-- Risk: the threshold needs calibration against the CPU verdict on the same
-  samples.
-
-### B2. Align the height tolerance and the ray grid
-
-Once B1 makes the aim honest, judge the screen's field height with
-`seedHeightTolerance` instead of three times the EFL tolerance, and trace the
-screen's fields on a grid close to the CPU's (denser rings/spokes or
-`grid_rays`).
-
-- Effect: closes the false-negative band (samples the CPU accepts, the screen
-  rejects).
-- Cost: more device ray work. The density/speed trade-off is decided by the
-  100-chunk measurement below, not assumed; there is room at 70.6 k samples/s
-  with 25 rays.
-
-### B3. Fallback: CPU re-check of ray-rejected near-misses
-
-If B1/B2 leave a gap, confirm the screen's ray-rejected near-misses on the CPU
-during the polish stage (they are already in the keep list). Only if the
-measured gap justifies the cost.
+   cam gap by the deficit and re-solving the position for its 70 mm takes the kept
+   seeds from 0 to 20 of 38 feasible. Each repaired seed validates with `zoom`:
+   tele rim +0.25 mm, EFL 70.00, vignetting ≥ 0.56. The ones that still fail need
+   a gap the cam cannot give while holding the EFL (`HitFloor` + `HitCeiling`).
+3. **Phase A makes "feasible" mean the same thing, and costs the device its
+   speed.** The GPU's 11 feasible samples are 3 after the CPU grid, saved stays 2,
+   and the CPU grid on ~1 % of draws takes the campaign from 72.6 k to 46.5 k
+   samples/s (1.8× the CPU → 1.15×).
+4. **The device's remaining loss is its *rejections*.** The screen drops
+   CPU-feasible samples (`height:*`, the coarse 25-ray grid), so the device pool
+   is a thin subset of the CPU's. That is B1/B2, and it is also what gives the
+   speed back: a screen whose height gate is honest rejects the ~99 % it should,
+   and the CPU grid then runs only on true survivors.
 
 ## Acceptance
 

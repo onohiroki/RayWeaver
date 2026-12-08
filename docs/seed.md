@@ -543,12 +543,15 @@ is preserved with the section appended. The device that actually ran is written
 into `params.device` (effective kind), `params.device_requested`, the real
 `params.adapter`, `params.device_reason`, and `params.hardware_gpu`. The same
 information is the first `seed_start` / `sweep_start` log event, so a
-GPU-capable machine can show whether it used the GPU. A GPU run confirms the
-seeds it keeps with the CPU — the cluster representatives it would save, not
-every sample the screen marks feasible. The screen and the CPU judge the field
-height differently and the screen's ray grid is coarser, so on some documents a
-device campaign marks more samples feasible yet saves fewer seeds per hour than
-the CPU path; the measurement and the plan to align the two predicates are in
+GPU-capable machine can show whether it used the GPU.
+
+The screen is an *accelerator*, not a second opinion: a sample it marks feasible
+is re-measured on the CPU's own grid as soon as it is found, and the pool holds
+only what the CPU evaluator accepts. The screen's height allowance is three times
+the CPU's and its ray grid is coarser, so its verdict is a filter, never the
+seed's value or its feasibility. The kept seeds are confirmed once more before
+the save, which is where the materialized stop and the sized apertures exist.
+The measurement and the plan for the remaining device gap are in
 [seed-gpu-parity.md](seed-gpu-parity.md).
 
 ## Apertures are not a gate
@@ -578,11 +581,13 @@ save.
 ## Performance
 
 Measured on the 35–70 mm varifocal campaign (8 elements, two configs, one
-wavelength) at 50 k draws per chunk: about 36.7 k samples/s on the CPU path and
-70.6 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
+wavelength) at 50 k draws per chunk: about 40.6 k samples/s on the CPU path and
+46.5 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
 5 k draws both paths lose about half their wall time to the per-chunk cascade
 polish, so chunk size matters more than the device. A single-config 35 mm search
-ran about 64 k/s.
+ran about 64 k/s. The device's speed comes from the samples its screen rejects;
+every sample it accepts is re-measured on the CPU grid, and that share is what
+sets the rate (see [seed-gpu-parity.md](seed-gpu-parity.md)).
 
 A saved seed is a start, not a design, so the yield that matters is **usable
 starts per hour**: validating the saved documents with `zoom` (the minimum rim

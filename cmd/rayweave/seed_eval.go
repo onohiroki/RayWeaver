@@ -237,25 +237,14 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		return nil
 	}
 
-	// The device traced this pass's grid, measured the spot score and judged
-	// the glass edge at the beam footprint, so the CPU's chief grid and the
-	// auto-aperture sizing are both redundant here. The kept seeds are
-	// re-measured on the CPU once the pool is ranked, so this shortcut never
-	// reaches the report unconfirmed.
-	if dev != nil {
-		desc := seed.NewDescriptorWithStop(powersOf(), ctx.stopPatternGap(geo, stopID))
-		return seedSampleResult{
-			cand: seed.Candidate{
-				X:             x,
-				Score:         dev.score,
-				Descriptor:    ctx.fingerprintVector(desc.Powers, geo),
-				Pattern:       desc.Pattern,
-				ThroughputMin: dev.throughput,
-				MaxSpot:       dev.maxSpot,
-			},
-			stage: 4,
-		}
-	}
+	// A screen verdict is not a feasibility verdict. The device's height gate is
+	// the EFL tolerance times screenHeightTolerance (three times the CPU's
+	// allowance), its ray grid is coarser (25 rays against grid_rays plus
+	// rings/spokes), and its kernel has no clear aperture and no stop clipping.
+	// A sample it marks feasible is therefore measured here, on the CPU's grid,
+	// and the pool holds only what this evaluator accepts — the same predicate
+	// the CPU path applies. The device's own score is kept as a calibration
+	// number (printed under RAYWEAVE_SEED_DEBUG), never as the seed's value.
 
 	// The solver never sizes a clear aperture, so the edge gate measures the
 	// declared diameters (or the prescribed pupil when none is declared).
@@ -416,6 +405,12 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	}
 	if math.IsNaN(score) || math.IsInf(score, 0) {
 		return seedSampleResult{stage: 3, reason: "numerical", violation: 10}
+	}
+	if dev != nil && os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+		// The calibration number for the screen's ray verdict: how far the
+		// device's score and survival sit from the CPU's on the same geometry.
+		errOut("seed-debug: device-vs-cpu score %.1f / %.1f throughput %.3f / %.3f maxspot %.4f / %.4f",
+			dev.score, score, dev.throughput, throughputMin, dev.maxSpot, maxSpot)
 	}
 	desc := seed.NewDescriptorWithStop(powers, ctx.stopPatternGap(geo, stopID))
 	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && ctx.passFirst >= 0 {
