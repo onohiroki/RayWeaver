@@ -204,6 +204,10 @@ type seedContext struct {
 	// eflSign is the sign the paraxial EFL must carry per config: positive for a
 	// refracting system, negative after an odd number of reflections.
 	eflSign map[string]float64
+	// materialVars reports whether an active variable can change a surface's
+	// refractive index (a glass variable); only then do the paraxial indices
+	// differ between draws.
+	materialVars bool
 	// focusVar is the variable of the first pass's image-plane airspace and
 	// focusSurface the surface it follows. The wide focus is solved (the plane
 	// is put on the paraxial back focus), not drawn.
@@ -944,6 +948,15 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			sign = -1
 		}
 		ctx.eflSign[configs[ci].ID] = sign
+	}
+	// Only a material variable can change a surface's refractive index between
+	// draws; when there is none the paraxial index vector is a property of the
+	// document and the device prep computes it once per batch.
+	for i := range vars {
+		if vars[i].Param == "nd" || vars[i].Param == "vd" {
+			ctx.materialVars = true
+			break
+		}
 	}
 	// The closing curvature is solved from the first pass's EFL, not drawn:
 	// dropping it from the sampling set removes one dimension and makes the EFL

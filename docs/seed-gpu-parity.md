@@ -495,12 +495,22 @@ On the aligned profile, 5 chunks of 500 k draws (2.5 M):
 | run | feasible | saved | wall | usable |
 |---|---:|---:|---:|---:|
 | device, every class deferred | 32 | 13 | 42.8 s | 11 / 13 |
-| **device, chief class rejected** | 27 | **13** | **24.0 s** | **11 / 13** |
+| device, chief class rejected | 27 | **13** | 24.0 s | **11 / 13** |
+| **device, chief class rejected + patch commit** | 27 | **13** | **22.5 s** | **11 / 13** |
 | CPU, same document | 41 | 21 | 58.2 s | 20 / 21 |
 
-So the device is **2.4x** the CPU's speed and delivers **1.34x its usable starts
+So the device is **2.6x** the CPU's speed and delivers **1.4x its usable starts
 per hour** (11 of 13 saved are usable, against 20 of 21). At 50 k chunks the same
-comparison is 28.8 s against 70.4 s (2.4x).
+comparison is 27.5 s against 70.4 s (2.6x).
+
+**The commit patches the layout instead of rebuilding it.** The prep's second
+`FinalConfigs` (after the kernel returns the solved curvatures) is gone: the first
+pass reads one config, so the solved curvatures and the focus thickness are
+patched into the flattened layout the screen already holds — and into x, for the
+CPU confirmation to rebuild from. The paraxial index vector is computed once per
+batch, because only a material variable would move it. Prep fell from 2.34 s to
+2.04 s per 500 k draws, and the per-sample comparison still agrees (87 378 of
+87 378 solved samples, mean EFL difference 9e-6 mm).
 
 **The aim no longer pays for a grid it does not read.** For a prescribed pupil
 (`entrance_pupil_centre` or `vignetting_centre`) the height is the chief's hit and

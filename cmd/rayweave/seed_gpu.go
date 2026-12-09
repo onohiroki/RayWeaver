@@ -1153,6 +1153,16 @@ func seedPrepDevice(ctx *seedContext) bool {
 	return seedTraceable(cfg.Surfaces)
 }
 
+// seedSurfaceAt returns the position of a surface ID in a layout, or -1.
+func seedSurfaceAt(surfaces []types.Surface, id int) int {
+	for k := range surfaces {
+		if surfaces[k].ID == id {
+			return k
+		}
+	}
+	return -1
+}
+
 // prepBatchDevice repairs the first pass of every sample on the device and
 // flattens the result for the screen. ok is false when a sample cannot be laid
 // out or the kernel failed, in which case the caller repairs on the CPU: the
@@ -1160,17 +1170,50 @@ func seedPrepDevice(ctx *seedContext) bool {
 func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]float64, idx []int, ctx *seedContext, workers int) (preps []*preparedSample, whys []string, ok bool) {
 	id := ctx.configs[ctx.passFirst].ID
 	n := len(idx)
-	systems := make([]seedgpu.FirstOrderSystem, n)
-	built := make([]bool, n)
-	check := os.Getenv("RAYWEAVE_SEED_PREP_CHECK") != ""
-	orig := make([][]float64, n)
+	if n == 0 {
+		return nil, nil, false
+	}
 	bounds := make([][2]float64, len(ctx.repairVars))
 	for j := range bounds {
 		bounds[j] = [2]float64{ctx.repairLo[j], ctx.repairHi[j]}
 	}
 	target := ctx.eflTargets[id] * ctx.eflSign[id]
-	// Phase 1: apply the variables and lay the base prescription out in the
-	// kernel's form. Nothing varies per sample except the surfaces.
+	// The repair positions and the paraxial indices are properties of the
+	// document, not of the draw: the wide config's surface IDs and its materials
+	// do not move between samples (a material variable would move the indices,
+	// and then they are computed per sample). One FinalConfigs pays for both.
+	baseGeo, _ := factory().FinalConfigs(xs[idx[0]])
+	base := baseGeo[id]
+	if len(base) == 0 {
+		return nil, nil, false
+	}
+	at := make([]int, len(ctx.repairSurface))
+	for j, sid := range ctx.repairSurface {
+		at[j] = seedSurfaceAt(base, sid)
+		if at[j] < 0 {
+			return nil, nil, false
+		}
+	}
+	focusAt := -1
+	if ctx.focusSurface > 0 {
+		focusAt = seedSurfaceAt(base, ctx.focusSurface)
+		if focusAt < 0 {
+			return nil, nil, false
+		}
+	}
+	indices := paraxial.Indices(base, ctx.wavelength, ctx.gc)
+
+	systems := make([]seedgpu.FirstOrderSystem, n)
+	built := make([]bool, n)
+	check := os.Getenv("RAYWEAVE_SEED_PREP_CHECK") != ""
+	orig := make([][]float64, n)
+	preps = make([]*preparedSample, n)
+	whys = make([]string, n)
+	// Phase 1: apply the variables, lay the base prescription out in the
+	// kernel's form, and flatten it for the screen. The commit below then
+	// patches the solved curvatures in place: the first pass reads one config,
+	// so rebuilding the whole document for it was a second FinalConfigs per draw
+	// for surfaces nothing reads (docs/seed-gpu-parity.md).
 	tBuild := time.Now()
 	seedPool(n, workers, factory, func(opt *optimize.Optimizer, i int) {
 		if check {
@@ -1181,7 +1224,10 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 		if len(surfaces) == 0 {
 			return
 		}
-		ind := paraxial.Indices(surfaces, ctx.wavelength, ctx.gc)
+		ind := indices
+		if ctx.materialVars {
+			ind = paraxial.Indices(surfaces, ctx.wavelength, ctx.gc)
+		}
 		para := make([]seedgpu.ParaxialSurface, len(surfaces))
 		for k := range surfaces {
 			para[k] = seedgpu.ParaxialSurface{
@@ -1189,31 +1235,6 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 				Thickness: surfaces[k].Thickness,
 				Index:     ind[k],
 				Reflect:   surfaces[k].Reflects(),
-			}
-		}
-		at := make([]int, len(ctx.repairSurface))
-		for j, sid := range ctx.repairSurface {
-			at[j] = -1
-			for k := range surfaces {
-				if surfaces[k].ID == sid {
-					at[j] = k
-					break
-				}
-			}
-			if at[j] < 0 {
-				return
-			}
-		}
-		focusAt := -1
-		if ctx.focusSurface > 0 {
-			for k := range surfaces {
-				if surfaces[k].ID == ctx.focusSurface {
-					focusAt = k
-					break
-				}
-			}
-			if focusAt < 0 {
-				return
 			}
 		}
 		systems[i] = seedgpu.FirstOrderSystem{
@@ -1226,6 +1247,7 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 			Target:          target,
 			BackFocusTarget: ctx.bfdTarget,
 		}
+		preps[i] = flattenPrepared(geo, s, ctx.pupilsAt(xs[idx[i]]), ctx, 0)
 		built[i] = true
 	})
 	sel := make([]int, 0, n)
@@ -1261,8 +1283,6 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 		errOut("seed-debug: first-order kernel repaired %d/%d", len(out)-fail, len(out))
 	}
 	solved := make([]seedgpu.FirstOrderOutput, n)
-	preps = make([]*preparedSample, n)
-	whys = make([]string, n)
 	for k, i := range sel {
 		solved[i] = out[k]
 		switch out[k].Status {
@@ -1272,12 +1292,13 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 			whys[i] = "focus:" + id
 		}
 	}
-	// Phase 2: write the solved curvatures and focus back and rebuild the
-	// prescription. The document's curvature variables are shared between the
-	// zoom positions, so the rebuild is what carries the wide solve into the
-	// other configs — the same commit the CPU repair performs.
+	// Phase 2: commit the solved curvatures and focus to x, and patch the
+	// flattened layout the screen already holds. The document's curvature
+	// variables are shared between the zoom positions, so x carries the solve
+	// into every config; the screen's first pass reads only this one, and the
+	// CPU confirmation rebuilds from x itself.
 	tCommit := time.Now()
-	seedPool(n, workers, factory, func(opt *optimize.Optimizer, i int) {
+	seedPool(n, workers, nil, func(_ *optimize.Optimizer, i int) {
 		// The screen dereferences every entry: a sample the prep rejected is
 		// an empty layout, not a nil one.
 		if !built[i] {
@@ -1296,8 +1317,20 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 		if ctx.focusVar >= 0 {
 			xs[idx[i]][ctx.focusVar] = o.Focus
 		}
-		geo, _ := opt.FinalConfigs(xs[idx[i]])
-		preps[i] = flattenPrepared(geo, s, ctx.pupilsAt(xs[idx[i]]), ctx, 0)
+		if pc, found := preps[i].cfg[id]; found {
+			for j, k := range at {
+				c := o.Curvatures[j]
+				pc.para[k].Radius = 0
+				if c != 0 {
+					pc.para[k].Radius = 1 / c
+				}
+				pc.geom[k].Curvature = c
+			}
+			if focusAt >= 0 {
+				pc.para[focusAt].Thickness = o.Focus
+				pc.geom[focusAt].Thickness = o.Focus
+			}
+		}
 		if !check {
 			return
 		}
