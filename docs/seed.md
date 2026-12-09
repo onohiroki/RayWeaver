@@ -728,12 +728,13 @@ not a smaller hole, so they are reported instead of shrunk further.
 
 ## Performance
 
-Measured on the 35-70 mm varifocal campaign (8 elements, two configs, one
-wavelength) at 50 k draws per chunk: about 36 k samples/s on the CPU path and
-94 k on the GPU path once the evaluation is aligned to the device's own
-conventions (2.7x); the campaign example above uses 500 k draws per chunk, where
-the rates are 43 k and 115 k. Before the alignment the device ran about four
-times faster, on a much simpler measurement. The device's speed comes from the
+The final measurement is a six-run benchmark of 400 M draws each (40 chunks of
+10 M) on the 35-70 mm campaign: **66.9 k samples/s on the CPU path and 151.0 k on
+the GPU path (2.26x)**, with 2.4x the usable starts per hour, on a Mac mini M4
+(10 cores, 24 GB; the full table, the environment and the option comparisons are
+in [seed-gpu-parity.md](seed-gpu-parity.md#final-benchmark)). At 50 k chunks the
+rates are 36 k and 94 k. Before the alignment the device ran about four times
+faster, on a much simpler measurement. The device's speed comes from the
 samples its screen rejects. Every sample it accepts is re-measured on the CPU
 grid - that share was 59 % of the draws before the field gate was aligned, 6 %
 after the field model and 1 % after the class decision, and the first-order

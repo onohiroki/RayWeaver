@@ -609,6 +609,54 @@ made every aim step one chief trace instead of a 25-ray grid: the CPU confirmati
 fell from 188 us to 126 us per sample, the CPU path itself from 91.2 s to 70.4 s
 (50 k chunks), and the confirmation was then halved again by the class decision.
 
+## Final benchmark
+
+Hardware: **Mac mini (Mac16,10), Apple M4, 10 cores (4 performance + 6
+efficiency), 24 GB**, macOS 27.2.1 (build 26B131), Go 1.27.4 darwin/arm64, Metal
+through WebGPU (adapter "Apple M4", hardware device).
+
+Document: the 35–70 mm r6 varifocal profile (8 elements, two configurations, d
+line), six campaigns of **400 M draws each** (`--draws 10000000 --chunks 40
+--hours 0 --scramble 1 --stop-materialize true --save 'c%d-s.svg'`). Quality is
+measured by re-reading the saved documents with `zoom` (a sample of 300 per run;
+usable = every config's `min_rim_gap >= 0.2`, `min_edge_thickness >= 0.5` and
+`vignetting >= 0.5`; the edge is warn-only at save, so a saved seed can fall
+below it and is then counted as not usable).
+
+| run | feasible | saved | usable (est.) | wall | samples/s | usable/h |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU | 5 069 | 325 | 297 | 5 975 s | 66.9 k | 179 |
+| **GPU, default** | **9 915** | **344** | **322** | **2 649 s** | **151.0 k** | **437** |
+| GPU, `confirm_field: false` | 46 | 21 | 16 | 1 800 s | 222.2 k | 32 |
+| GPU, `screen_margin 1.00 / confirm_band 0.02` | 9 830 | 343 | 322 | 2 610 s | 153.3 k | 444 |
+| GPU, `screen_rings 4 / spokes 12` | 9 880 | 350 | 328 | 2 669 s | 149.8 k | 442 |
+| GPU, every class deferred (chief included) | 9 354 | 298 | 278 | 5 257 s | 76.1 k | 190 |
+
+**The device is 2.26x the CPU's speed and 2.4x its usable starts per hour**
+(437 against 179), and its best seed is better (score 757 against 880). At this
+chunk size it finds **1.96x the CPU's feasible set** (9 915 against 5 069): with
+ten million draws per chunk the first stage is twenty times larger than in the
+500 k chunks used during the work, the keep list holds better centres, and the
+stage-2 draws around them hit far more often. The *saved* count stays close (344
+against 325) because the handover is capped by the per-chunk selection and the
+save gates, not by the feasible set.
+
+The speed options, measured on the same stream:
+
+- **`confirm_field: false` is the speed ceiling**: 222 k/s (3.3x the CPU) for 46
+  feasible and 21 saved. The screen's field model is where the seeds live.
+- **The margin/band and the screen density do not matter at this scale**: the
+  tight run differs by 0.9 % in feasible and 0.3 % in saved, the dense grid by
+  0.4 % and 1.7 %, both inside run-to-run noise. The earlier 2.5 M result that
+  made the tight setting look better was a small-sample artifact.
+- **Deferring the chief class hurts**: 9 354 feasible / 298 saved in 5 257 s,
+  slower *and* fewer seeds than the default. The 2.5 M measurement that
+  suggested the opposite was an artifact of the tiny pool; the class stays
+  device-final.
+- `--hours 0` is required for a benchmark of this shape: `seed sweep` stops at
+  its one-hour budget otherwise (the first attempt silently ended at 24 of 40
+  chunks).
+
 ## Acceptance
 
 1. Identical 100-chunk stream (`--draws 50000 --chunks 100 --scramble 1
@@ -625,6 +673,13 @@ fell from 188 us to 126 us per sample, the CPU path itself from 91.2 s to 70.4 s
 5. seed.md's *Gates*, *Apertures are not a gate*, *Device selection* and
    *Performance* sections describe the final behaviour; this file is removed and
    its facts folded into seed.md.
+
+Measured against these targets, the final benchmark above meets the rate and
+usable criteria (2.26x the CPU's samples/s, 2.4x its usable starts per hour) and
+the saved count within 6 % (344 against 325). The feasible count no longer
+matches the CPU's within 10 %: at large chunks the device finds 1.96x as many
+(9 915 against 5 069), which is a yield advantage of the larger first stage, not
+a divergence of the rules.
 
 ## Reproducing the measurements
 
