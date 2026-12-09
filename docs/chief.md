@@ -30,7 +30,7 @@ rayweave chief [flags] < system.yaml
 | `--ray-fan` | compute ray fan (transverse aberration) for each field (YZ + XZ planes) |
 | `--fan-plane yz\|xz` | compute only the YZ (meridional) or XZ (sagittal) fan (implies `--ray-fan`) |
 | `--fan-rotation DEG` | compute fans in planes rotated by DEG around Z (0 = XZ, 90 = YZ; implies `--ray-fan`; repeatable or space-separated: `--fan-rotation 0 45 90`) |
-| `--epz Z` | entrance-pupil axial position Z (mm); switches `chief.pupil` to `entrance_pupil_position` (the stop designation is dropped; the surface and its clear diameter stay for clipping) |
+| `--epz Z` | entrance-pupil axial position Z (mm); switches `chief.pupil` to `entrance_pupil_position` (the stop designation is dropped; the surface and its clear diameter stay for clipping). This only rewrites the declaration: to delete the stop surface and repair the references to it, run `rayweave stop remove` |
 | `--epd D` | entrance-pupil diameter (mm): sets `chief.aperture`; an `aperture_stop`'s clear diameter is solved from it. Does not change the pupil mode |
 | `--fnum N` | F-number N; sets `chief.aperture.f_number` (EPD = `|paraxial EFL| / N`) |
 | `--pupil-model-*` | removed; use `chief.pupil` + `chief.aperture` (or `--epz` / `--epd` / `--fnum`) |
@@ -160,11 +160,11 @@ rayweave chief --chief-ray entrance_pupil_centre < lens.yaml | rayweave trace
 
 ### Entrance pupil: position and brightness
 
-The entrance pupil is the stop's image through the front group, or a plane the
-document states outright. It has two independent properties:
+The entrance pupil is the stop's paraxial image through the front group, or a
+plane the document states outright. It has two independent properties:
 
 - **Position** — `chief.pupil`: mode `aperture_stop` (the paraxial image of
-  `stop_surface`) or mode `entrance_pupil_position` (the given
+  `stop_surface`) or mode `entrance_pupil_position` (the stated
   `axial_position`). The mode is required.
 - **Brightness** — `chief.aperture`: exactly one of `entrance_pupil_diameter`,
   `f_number` (EPD = `|EFL| / N`) or `numerical_aperture`
@@ -172,6 +172,18 @@ document states outright. It has two independent properties:
   `paraxial_result` reports. An `aperture_stop` re-solves the stop's clear
   diameter so the delivered EPD matches the stated brightness; the YAML's
   stop diameter becomes the realised iris.
+
+Each position source has exactly one phrase in prose:
+
+| Source | Phrase |
+|---|---|
+| `aperture_stop` | the stop's paraxial image |
+| `entrance_pupil_position` | the stated plane |
+| no `chief.pupil` | the derived entrance pupil |
+
+"Declared pupil" is the umbrella term for a document that states `chief.pupil`
+at all (either mode); it never means one mode. `derived` is a runtime value,
+not a `mode` a document may write.
 
 A config may override either property: `configs[].pupil` states that
 position's pupil (a different stop surface, or its own plane) and
@@ -199,11 +211,13 @@ drops the stop designation), `--epd D` (sets `chief.aperture`), and `--fnum N`
 `chief.aperture` stated; they do not change the pupil mode (an aperture stop
 keeps its stop and solves its clear diameter from the new brightness).
 
-To turn a given entrance-pupil plane into a physical stop — solving the stop
+To turn a stated entrance-pupil plane into a physical stop — solving the stop
 plane whose paraxial image is the requested entrance pupil and the clear
-diameter that keeps the EPD — run [`rayweave stop`](stop.md). `stop` sets
-`chief.pupil` to `aperture_stop` and keeps `chief.aperture`, so the design no
-longer depends on the stated plane.
+diameter that keeps the EPD — run [`rayweave stop insert`](stop.md).
+`stop insert` sets `chief.pupil` to `aperture_stop` and keeps
+`chief.aperture`, so the design no longer depends on the stated plane. The
+inverse, [`rayweave stop remove`](stop.md), deletes the surface, merges its air
+gap and declares the plane again; `--epz` above changes only the declaration.
 
 Flags override the corresponding YAML values (`--wl` → `chief.reference_wavelength`,
 `--pass-through` → `pass_through.surface`); the effective values are written
@@ -217,7 +231,7 @@ Augmented YAML with a `chief_rays[]` section, one entry per field:
 - `chief_ray` — the chief ray itself (single source of chief-ray geometry;
   `rayweave trace` reads it from here)
 - `entrance_pupil` — radius and centre of the resolved pupil: the stop's
-  paraxial image, the derived preparation pupil, or the stated plane
+  paraxial image, the derived entrance pupil, or the stated plane
 - `spot_stats` — `centroid`, `rms_x`/`rms_y`/`rms_r`, min/max extent,
   `traced_rays`/`missed_rays`. These are measured on the **delivered** pupil:
   the full-aperture grid when the beam is clear enough, else a reduced grid
@@ -251,7 +265,7 @@ Augmented YAML with a `chief_rays[]` section, one entry per field:
   spread relative to the reference wavelength
 - `pupil_probe` / `pupil_probe_z` — legacy diagnostic fields. The prepared
   path uses the derived entrance pupil and leaves them at their zero values; an
-  `aperture_stop` or a declared plane does not populate them either.
+  `aperture_stop` or a stated plane does not populate them either.
 
 The top-level `rays` section carries only the extras needed for tracing
 (marginal rays with `--marginal-rays`) plus the polarization, so the chief-ray

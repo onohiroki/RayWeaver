@@ -41,7 +41,6 @@ type meritScheduler struct {
 type meritRequest struct {
 	systems   []MeritSystem
 	skipAp    bool
-	skipAuto  bool
 	skipGlass bool
 	done      chan struct{}
 	res       [][]MeritResult
@@ -125,13 +124,12 @@ func (s *meritScheduler) dispatch(batch []*meritRequest) {
 	type groupKey struct {
 		nSurf int
 		ap    bool
-		auto  bool
 		glass bool
 	}
 	groups := make(map[groupKey][]*meritRequest, 4)
 	var order []groupKey
 	for _, r := range batch {
-		k := groupKey{len(r.systems[0].Surfaces), r.skipAp, r.skipAuto, r.skipGlass}
+		k := groupKey{len(r.systems[0].Surfaces), r.skipAp, r.skipGlass}
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
 		}
@@ -145,7 +143,7 @@ func (s *meritScheduler) dispatch(batch []*meritRequest) {
 			if len(chunk) == 0 {
 				return
 			}
-			err := s.traceRequests(chunk, k.ap, k.auto, k.glass)
+			err := s.traceRequests(chunk, k.ap, k.glass)
 			for _, r := range chunk {
 				if err != nil {
 					r.err = err
@@ -177,7 +175,7 @@ func systemsRayCount(systems []MeritSystem) int {
 
 // traceRequests flattens a chunk of requests into one system slice, traces it
 // in one dispatch and splits the result back per request.
-func (s *meritScheduler) traceRequests(g []*meritRequest, ap, auto, glass bool) error {
+func (s *meritScheduler) traceRequests(g []*meritRequest, ap, glass bool) error {
 	flat := make([]MeritSystem, 0, len(g))
 	offsets := make([]int, len(g)+1)
 	for i, r := range g {
@@ -185,7 +183,7 @@ func (s *meritScheduler) traceRequests(g []*meritRequest, ap, auto, glass bool) 
 		flat = append(flat, r.systems...)
 	}
 	offsets[len(g)] = len(flat)
-	res, err := s.dev.traceMeritBatchDirect(flat, ap, auto, glass)
+	res, err := s.dev.traceMeritBatchDirect(flat, ap, glass)
 	if err != nil {
 		return err
 	}

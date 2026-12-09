@@ -223,8 +223,8 @@ or when `pso_iterations` is exhausted (status "max_iterations").
 The pupil grid (entrance-pupil Z) is recomputed at the global-best position at
 the start of each PSO iteration, matching the DLS convention of one pupil update
 per iteration. This keeps the merit landscape consistent with the moving lens.
-The plane is the stop's paraxial entrance pupil (the same for every field) when
-the config is an `aperture_stop`, the derived entrance pupil prepared for a
+The plane is the stop's paraxial image (the same for every field) when the
+config is an `aperture_stop`, the derived entrance pupil prepared for a
 stop-free system, and `chief.pupil.axial_position` in
 `entrance_pupil_position` mode.
 

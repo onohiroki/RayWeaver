@@ -2405,6 +2405,10 @@ type CamConfig struct {
 	// drifts to degenerate layouts (one huge group gap, a collapsed back
 	// focus) that meet the paraxial EFL but cannot form the field.
 	MaxAirspace float64 `yaml:"max_airspace,omitempty"`
+	// Infer asks cam and cam prune to read cam.surfaces / cam.targets out of
+	// the document's optimization declarations when they are absent or stale.
+	// The inferred values are written back and the flag itself is cleared.
+	Infer bool `yaml:"infer,omitempty"`
 }
 
 // CamAirspace is one solved cam variable: the airspace following Surface, from
@@ -2447,6 +2451,25 @@ type CamStroke struct {
 	Values  []CamStrokeValue `yaml:"values"`
 }
 
+// CamPruneDrop is one cam airspace the prune stopped solving. FixedThickness
+// is the value written into every solved position; it is absent when the
+// policy left the per-position values alone, so the airspace still moves.
+type CamPruneDrop struct {
+	Surface        int     `yaml:"surface"`
+	FixedThickness float64 `yaml:"fixed_thickness,omitempty"`
+}
+
+// CamPruneResult is the report emitted by `cam prune`. Applied false means no
+// feasible reduction was found: the document's cam.surfaces and thicknesses are
+// then unchanged and the reason is on stderr as well.
+type CamPruneResult struct {
+	Applied  bool           `yaml:"applied"`
+	Mode     string         `yaml:"mode"`
+	Reason   string         `yaml:"reason,omitempty"`
+	Surfaces []int          `yaml:"surfaces"`
+	Dropped  []CamPruneDrop `yaml:"dropped,omitempty"`
+}
+
 // CamResult is the report emitted by the `cam` subcommand. The solved
 // thicknesses are also written back into configs[].surfaces[].thickness.
 type CamResult struct {
@@ -2463,8 +2486,8 @@ type StopInfo struct {
 	Diameter  float64 `yaml:"diameter"`
 }
 
-// StopInsertConfig configures `rayweave stop` (the `stop_insert:` YAML
-// section): how the stop follows the reference config in a multi-config
+// StopInsertConfig configures `rayweave stop insert` (the `stop_insert:`
+// YAML section): how the stop follows the reference config in a multi-config
 // document, and which surface ID to insert. Both fields are optional; the
 // command fills the defaults and writes the effective values back when the
 // corresponding flag is given.
@@ -2477,22 +2500,23 @@ type StopInsertConfig struct {
 	ID int `yaml:"id,omitempty"`
 }
 
-// StopInsertPupil is the entrance pupil `rayweave stop` consumed: the plane
-// it imaged and the diameter it delivered.
-type StopInsertPupil struct {
+// StopPupil is the entrance pupil a stop conversion consumed or produced:
+// the position mode, the axial position (mm, measured from the first surface
+// vertex along the unfolded axis) and the diameter.
+type StopPupil struct {
 	Mode          PupilMode `yaml:"mode"`
 	AxialPosition float64   `yaml:"axial_position"`
 	Diameter      float64   `yaml:"diameter"`
 }
 
-// StopInsertResult is the report emitted by `rayweave stop`: the entrance pupil
-// it consumed, the stop it inserted per config, and the front-group
-// magnification that converts the entrance-pupil diameter into the stop's
-// clear diameter.
+// StopInsertResult is the report emitted by `rayweave stop insert`: the
+// entrance pupil it consumed, the stop it inserted per config, and the
+// front-group magnification that converts the entrance-pupil diameter into the
+// stop's clear diameter.
 type StopInsertResult struct {
-	EntrancePupil   StopInsertPupil `yaml:"entrance_pupil"`
-	Anchor          string          `yaml:"anchor"`
-	ReferenceConfig string          `yaml:"reference_config,omitempty"`
+	EntrancePupil   StopPupil `yaml:"entrance_pupil"`
+	Anchor          string    `yaml:"anchor"`
+	ReferenceConfig string    `yaml:"reference_config,omitempty"`
 	// FrameShiftMM is the rigid translation applied to the document when the
 	// stop becomes the new first surface (the entrance pupil lies at or in
 	// front of the first surface). Absolute-Z inputs are shifted with it.
@@ -2519,6 +2543,38 @@ type StopInsertConfigResult struct {
 	NextSurface           int     `yaml:"next_surface,omitempty"`
 	GapFrontMM            float64 `yaml:"gap_front_mm"`
 	GapRearMM             float64 `yaml:"gap_rear_mm"`
+}
+
+// StopRemoveConfigResult reports one config's dematerialized stop.
+type StopRemoveConfigResult struct {
+	ConfigID        string  `yaml:"id,omitempty"`
+	Reference       bool    `yaml:"reference,omitempty"`
+	RemovedSurface  int     `yaml:"removed_surface"`
+	RemovedZ        float64 `yaml:"removed_z"`
+	RemovedDiameter float64 `yaml:"removed_diameter"`
+	PreviousSurface int     `yaml:"previous_surface,omitempty"`
+	NextSurface     int     `yaml:"next_surface,omitempty"`
+	// MergedThickness is the air gap the removed plane occupied, folded back
+	// into the surface in front of it (0 when the stop was the first surface).
+	MergedThickness       float64 `yaml:"merged_thickness,omitempty"`
+	EntrancePupilZ        float64 `yaml:"entrance_pupil_z"`
+	EntrancePupilDiameter float64 `yaml:"entrance_pupil_diameter"`
+	Magnification         float64 `yaml:"magnification,omitempty"`
+}
+
+// StopRemoveResult is the report emitted by `rayweave stop remove`: the
+// entrance pupil now declared, the surface removed per config, the frame shift
+// undone, the verification and the reference-repair warnings.
+type StopRemoveResult struct {
+	EntrancePupil   StopPupil `yaml:"entrance_pupil"`
+	ReferenceConfig string    `yaml:"reference_config,omitempty"`
+	// FrameShiftMM is the translation this command applied (the negative of the
+	// one stop insert recorded) when the removed stop was the first surface.
+	FrameShiftMM float64                  `yaml:"frame_shift_mm,omitempty"`
+	DryRun       bool                     `yaml:"dry_run,omitempty"`
+	Configs      []StopRemoveConfigResult `yaml:"configs"`
+	Verification *StopInsertVerification  `yaml:"verification,omitempty"`
+	Warnings     []string                 `yaml:"warnings,omitempty"`
 }
 
 // StopInsertVerification compares the entrance-pupil system with the
@@ -2563,8 +2619,8 @@ type PlotConfig struct {
 // subcommand. Vignetting is the surviving fraction of the pupil grid;
 // EntrancePupilZ / ExitPupilZ are the per-field dynamic pupils; BoundLower /
 // BoundUpper are field 0's marginal-ray envelope at the field's entrance pupil
-// plane; MarginalYLower / MarginalYUpper are this field's marginal-ray heights
-// there.
+// plane, re-centred on this field's chief ray; MarginalYLower / MarginalYUpper
+// are this field's marginal-ray heights there.
 type VignettingField struct {
 	Config        string  `yaml:"config,omitempty"`
 	FieldIndex    int     `yaml:"field_index"`
@@ -3329,6 +3385,7 @@ type Output struct {
 	GlobalResult     *GlobalResult           `yaml:"global_result,omitempty"`
 	Vignetting       *VignettingResult       `yaml:"vignetting_result,omitempty"`
 	ZoomSummary      *ZoomSummary            `yaml:"zoom_summary,omitempty"`
+	CamPruneResult   *CamPruneResult         `yaml:"cam_prune,omitempty"`
 	SeedResult       *SeedResult             `yaml:"seed_result,omitempty"`
 	SeedSweepResult  *SeedSweepResult        `yaml:"seed_sweep_result,omitempty"`
 	SeedSelection    *SeedSelectionResult    `yaml:"seed_selection_result,omitempty"`
@@ -3340,6 +3397,7 @@ type Output struct {
 	WavefrontResults *WavefrontResult        `yaml:"wavefront_result,omitempty"`
 	Stop             *StopInfo               `yaml:"stop,omitempty"`
 	StopInsertResult *StopInsertResult       `yaml:"stop_insert_result,omitempty"`
+	StopRemoveResult *StopRemoveResult       `yaml:"stop_remove_result,omitempty"`
 }
 
 type TMMInput struct {

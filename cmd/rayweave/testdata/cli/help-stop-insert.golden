@@ -1,0 +1,62 @@
+exit: 0
+stderr:
+stdout:
+Usage: rayweave stop insert [--config ID] [--anchor rear|front] [--id N]
+                           [--wl MM] [--glass-dir DIR] [--no-verify] [--dry-run]
+                           < lens-with-entrance-pupil.yaml > lens-with-stop.yaml
+
+Materializes a declared entrance-pupil plane (chief.pupil mode
+entrance_pupil_position, or the derived pupil of a document that declares
+none) as a real plane stop. The entrance pupil is an object-space plane and
+diameter, so the stop is not simply placed at the pupil plane: the surfaces in
+front of the stop image it, and a stop at the pupil plane with the pupil
+diameter would change the delivered beam. The command solves for the plane
+inside an air gap whose paraxial image is the requested entrance pupil and sets
+the clear diameter to the pupil diameter divided by the front-group
+magnification, so the beam, F-number and per-field vignetting definitions are
+unchanged. chief.pupil is then rewritten to aperture_stop and chief.aperture
+(the brightness specification) is preserved.
+
+In a multi-config (zoom) document the reference config's stop plane is solved
+and the other configs follow the anchor rule, with the diameter computed from
+each config's effective aperture. One physical stop cannot hold every
+zoom position's pupil position, so each config's resulting entrance pupil is
+reported.
+
+Options:
+  --config ID      reference config by id (default: the first config)
+  --anchor MODE    placement in the other configs: rear (default; keep the
+                     distance to the surface behind the stop) | front (keep the
+                     distance to the surface in front). front is an error when
+                     the reference stop becomes the first surface (the
+                     entrance pupil at Z <= 0), because there is no front
+                     surface then.
+  --id N           surface ID to insert (0 = one above the largest ID)
+  --wl MM          reference wavelength for the paraxial pupil solve (written
+                     back only when given)
+  --glass-dir DIR  AGF glass catalog directory
+  --no-verify      skip the chief-ray spot-RMS comparison before/after
+  --dry-run        report the planned stop without modifying the document
+
+Input YAML — stop_insert section (optional; flags override and the effective
+values are written back):
+  stop_insert:
+    anchor: rear     # rear (default) | front
+    id: 0            # 0 = one above the largest existing ID
+
+What is written:
+  - the stop surface (plane, air, fixed diameter, role: stop) in every
+    config's surface list;
+  - chief.pupil rewritten to {mode: aperture_stop, stop_surface: N};
+  - optimisation variables that targeted the entrance pupil are removed;
+  - computed result sections (chief_rays, results, paraxial_result, ...) are
+    stripped like 'clean' (stored rays describe the pre-conversion geometry);
+  - stop_insert_result: the entrance pupil, per-config stop plane/diameter,
+    magnification, resulting entrance pupil and errors, the verification, and
+    warnings.
+
+The inverse is 'rayweave stop remove', which deletes the surface again.
+
+Example:
+  rayweave escape extract --index 0 < run.yaml \
+    | rayweave clean | rayweave stop insert | rayweave paraxial

@@ -174,15 +174,15 @@ func TestGPUTraceMeritBatchMatchesSingles(t *testing.T) {
 	sysA := mk(surfsA, 0)
 	sysB := mk(surfsB, 10)
 
-	soloA, err := dev.TraceMerit(sysA.Surfaces, sysA.Rays, false, false, true)
+	soloA, err := dev.TraceMerit(sysA.Surfaces, sysA.Rays, false, true)
 	if err != nil {
 		t.Fatalf("solo A: %v", err)
 	}
-	soloB, err := dev.TraceMerit(sysB.Surfaces, sysB.Rays, false, false, true)
+	soloB, err := dev.TraceMerit(sysB.Surfaces, sysB.Rays, false, true)
 	if err != nil {
 		t.Fatalf("solo B: %v", err)
 	}
-	batch, err := dev.TraceMeritBatch([]seedgpu.MeritSystem{sysA, sysB}, false, false, false)
+	batch, err := dev.TraceMeritBatch([]seedgpu.MeritSystem{sysA, sysB}, false, false)
 	if err != nil {
 		t.Fatalf("batch: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestGPUTraceMeritCoalescedMatchesSingles(t *testing.T) {
 
 	solo := make([][][]seedgpu.MeritResult, nReq)
 	for k := range reqs {
-		got, err := dev.TraceMeritBatch(reqs[k], false, false, false)
+		got, err := dev.TraceMeritBatch(reqs[k], false, false)
 		if err != nil {
 			t.Fatalf("solo %d: %v", k, err)
 		}
@@ -296,7 +296,7 @@ func TestGPUTraceMeritCoalescedMatchesSingles(t *testing.T) {
 		wg.Add(1)
 		go func(k int) {
 			defer wg.Done()
-			conc[k], errs[k] = dev.TraceMeritBatch(reqs[k], false, false, false)
+			conc[k], errs[k] = dev.TraceMeritBatch(reqs[k], false, false)
 		}(k)
 	}
 	wg.Wait()
@@ -398,6 +398,56 @@ func TestFitManagedApertureClippingPolicy(t *testing.T) {
 			}
 			if !tc.wantOK && ok == len(pts) {
 				t.Fatalf("all %d rays survived, want the aperture to clip", len(pts))
+			}
+		})
+	}
+}
+
+// TestGPUFitManagedClipMatchesCPU pins the kernel's clip diameter against the
+// CPU for fit-managed surfaces: the packed value is ClipDiameter(false, false),
+// so a computed diameter and a max_diameter clip exactly where the CPU does,
+// and a surface with neither stays open.
+func TestGPUFitManagedClipMatchesCPU(t *testing.T) {
+	dev := openTestGPU(t)
+	gc := glass.NewCatalog()
+	mk := func(fixed, computed, max float64) []types.Surface {
+		s := []types.Surface{
+			{ID: 1, Type: "sphere", Curvature: 0, Thickness: 5, Material: types.Material{ND: 1.5168, VD: 64.17}, Diameter: fixed, ComputedDiameter: computed, MaxDiameter: max},
+			{ID: 2, Type: "sphere", Curvature: 0, Thickness: 100, Material: types.Material{}, Diameter: 200},
+			{ID: 3, Type: "image", Diameter: 200},
+		}
+		surface.Precompute(s)
+		return s
+	}
+	for _, tc := range []struct {
+		name             string
+		fixed, comp, max float64
+	}{
+		{"fit-managed computed diameter", 0, 0.1, 0},
+		{"fit-managed max diameter", 0, 0, 0.1},
+		{"fit-managed open", 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			surfs := mk(tc.fixed, tc.comp, tc.max)
+			cfg := config{id: "t", surfaces: surfs, stopSurface: 2, pupilResolved: true, pupilZ: 0,
+				pupilZs: map[float64]float64{0: 0}, fields: []types.FieldItem{{AngleDeg: 0}}}
+			o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 32, gridMargin: 1.0, workers: 1}
+			pupilZ := o.gridCentring(&cfg, appliedPupil{}, 0)
+			cpu, _ := dls.TraceFieldGrid(gc, surfs, 2, pupilZ, 0, []float64{0, 1}, testWavelength, 1.0, 32, 0, 1, 0, nil)
+			gpu, _, ok := o.gpuTraceFieldGrid(gc, surfs, &cfg, 0, testWavelength, 1.0, 32, 0, 0, nil, types.GridPolar, appliedPupil{})
+			if !ok {
+				t.Fatalf("gpu trace not used")
+			}
+			if len(cpu) != len(gpu) {
+				t.Fatalf("%d points, want %d", len(gpu), len(cpu))
+			}
+			for i := range cpu {
+				if cpu[i].OK != gpu[i].OK {
+					t.Fatalf("ray %d OK cpu=%v gpu=%v", i, cpu[i].OK, gpu[i].OK)
+				}
+				if cpu[i].OK && (math.Abs(cpu[i].X-gpu[i].X) > 5e-4 || math.Abs(cpu[i].Y-gpu[i].Y) > 5e-4) {
+					t.Fatalf("ray %d xy cpu=(%v,%v) gpu=(%v,%v)", i, cpu[i].X, cpu[i].Y, gpu[i].X, gpu[i].Y)
+				}
 			}
 		})
 	}

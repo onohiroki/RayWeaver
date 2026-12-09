@@ -1,4 +1,4 @@
 exit: 1
 stderr:
-rayweave[stop]: Error: chief.pupil is already an aperture_stop (surface 5); the document already has a physical stop
+rayweave[stop]: Error: chief.pupil is already an aperture_stop (surface 5); run 'rayweave stop remove' to convert back
 stdout:

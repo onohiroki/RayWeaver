@@ -65,7 +65,8 @@ Gaussian elimination with partial pivoting.
 ## 3. Two ways the geometry fights back
 
 **Thickness floor.** Airspaces are positive, so a step may not push one below
-`min_airspace` (0 in practice). The naive fix — shorten the whole step until
+`min_airspace`. The floor is one global value (`cam.min_airspace`, 0 by default)
+rather than a per-surface declaration. The naive fix — shorten the whole step until
 nothing crosses the floor — is a trap: a tiny back-focus airspace then caps
 *every* variable and the solve crawls. Instead the solver runs an **active set**:
 any airspace already on the floor whose step would push it further down is
@@ -109,3 +110,139 @@ One paraxial first-order trace per residual evaluation, `2n + 1` evaluations per
 Jacobian, and a handful of Newton iterations (the tests converge in 4–5). A
 four-variable, three-position zoom solves in well under a millisecond, which is
 why `cam` can sit in front of every heavy pipeline.
+
+## 7. Pruning the surface set
+
+`cam prune` turns "which airspaces must stay variables" into an optimisation:
+fix the dropped airspaces at one thickness and re-solve. The obvious heuristic —
+drop the airspace that moved least in the full solve — is wrong, and the
+minimum-norm step is the reason. For `J·d = −r` it is
+`Jᵀ(JJᵀ)⁻¹(−r)`, so an airspace with a large column in `J` (high leverage)
+takes a *small* step. Little motion therefore marks an effective airspace, or
+one of a redundant pair sharing the work. The prune scores candidates by
+re-solving them, never by their motion.
+
+### Candidate enumeration
+
+The declared set `S` is split by the `keep` and `freeze` lists into
+forced variables, forced drops and an optional remainder. A mode fixes how many
+airspaces are kept:
+
+- **drop-one** (default): every subset of size `n − 1`; exact for that step.
+- **count N**: every subset of size `N`.
+- **min-count**: for `k = 1 … n − 1` (respecting the forced lists), every
+  subset of size `k`; stop at the first `k` with a feasible candidate. This is
+  the global answer, bounded by `n ≤ 12` because the enumeration is exponential.
+
+Subsets are generated in lexicographic index order over the declared surface
+list, so the enumeration itself is deterministic. A search that would evaluate
+more than 20000 subsets is refused with a message asking for a narrower mode.
+
+### Feasibility and score
+
+A candidate is the document with the dropped airspaces set to their fixed
+thickness and the kept set handed to `Solve`. It is **feasible** when
+
+1. every position converged (`|r| ≤ tolerance`),
+2. no airspace ended at the configured floor (`cam.min_airspace`; `HitFloor`), and
+3. the largest stroke of a kept airspace is within `--max-travel` (when given).
+
+Converged candidates are then ordered by the largest stroke, the sum of the
+strokes, and the total change from the input layout (the last one is what
+distinguishes candidates when a single position is scored and every stroke is
+zero). A candidate that did not converge is ordered by its maximum residual
+first (a converged residual is below the tolerance and not a design
+difference). Scores
+are quantised before comparison: the residual at `10⁻⁹` mm (the solver
+tolerance), the strokes and the motion at 1 µm. A redundant pair produces
+mathematically equal travel that differs in the last bits, and letting a
+picometre decide would make the choice depend on round-off. Equal scores keep
+the earlier candidate, i.e. the earlier surface list, so for a redundant pair
+the first-declared member stays the variable.
+
+### Fixed values
+
+A dropped airspace is not free: its thickness is a candidate parameter.
+
+- **reference** (default): the value the first solved position solved it to. The
+  first solved position is the same reference the held image plane uses.
+- **search**: sample the span the full solve asked of the airspace
+  (`[min, max]` over the positions, 5 points by default), evaluate each
+  sample, and repeat the coordinate pass over the dropped airspaces (up to two
+  passes) while a sample improves the score.
+- **keep**: no fixed value; each position keeps its own thickness, so the
+  airspace still moves. It is a diagnostic, not a fixed spacer.
+
+Because the fixed value is part of the candidate, `reference` scores one solve
+per subset while `search` multiplies that by the sample count.
+
+### Rank analysis
+
+At the full solution the solver's finite-difference Jacobian is decomposed with
+modified Gram-Schmidt and column pivoting (one re-orthogonalisation pass). The
+pivot order lists the airspaces from most to least useful, and the columns after
+the numerical rank are redundant. This is **diagnostic**: it explains a
+redundant pair and tells the user where a subset is rank-deficient, but the
+selection itself always re-solves.
+
+### Determinism and cost
+
+The prune is a pure function of (configs, surface list, targets, options):
+candidates are enumerated in a fixed order, each `Solve` deterministic, and
+the comparisons are quantised, so two runs choose the same set and the same
+fixed values. Input surfaces are never mutated; a candidate copies the surface
+slice it changes. The cost is one full solve plus one solve per candidate (times
+the fixed-value samples for `search`), each a handful of Newton iterations on
+the paraxial trace.
+
+When no candidate is feasible the command reports `applied: false` with the
+closest candidate and leaves `cam.surfaces` and every thickness untouched, so a
+"this cam cannot be reduced" answer is visible without silently shipping an
+unbuildable spacer.
+
+## 8. Inferring the declaration
+
+`--infer` (or `cam.infer: true`) treats the optimization section as the source
+of truth for a cam declaration the document does not carry. It is explicit
+because inference is a guess about intent: the same surfaces with a different
+`optimization` section would solve differently, and a wrong set converges just
+as convincingly as a right one.
+
+The sources are read in order:
+
+1. **Surfaces** — active thickness variables: `optimization.variables`,
+   `shared_variables` bindings, `local_variables` targets. A candidate is kept
+   only when the airspace after it is **air in every solved position**; a glass
+   centre thickness is a variable too, but it is not a gap a cam barrel carries.
+   Without thickness variables the fallback is the airspaces whose thickness
+   differs across the active configs (also air-only).
+2. **Targets** — each solved position's active `efl` equality constraint. A
+   position without one uses its current paraxial `|EFL|` and the fallback is
+   reported.
+3. **Minimum** — adopted only when every matched thickness variable declares the
+   same positive minimum. A mixed declaration (0.2 and 0) is a design decision
+   the document does not settle, so it is reported and `min_airspace` stays
+   unset.
+
+An inferred field wins over a declared one and the replacement is reported; the
+output carries the concrete values and clears `infer`, so the result is a normal
+declaration. The evaluation is deterministic: surfaces are sorted by ID, targets
+follow the config order, and no map iteration reaches the output.
+
+## 9. Repairing the optimization variables
+
+A pruned gap is fixed, so a thickness variable that still drives it is stale.
+Left in place it would feed the next `--infer` (putting the gap back into
+`cam.surfaces`) and let `optimize` move the "fixed" spacer. `cam prune`
+therefore repairs the three declaration forms together:
+
+- `deactivate` sets `active: false` (the entry stays for inspection);
+- `remove` drops the entry;
+- `keep` leaves it and warns.
+
+A shared variable is a single value across configs, so one fixed binding fixes
+the whole variable. Links are repaired transitively: `variable_links` whose
+source was deactivated/removed are deactivated/removed too, because the
+optimizer resolves a missing source to index −1 and silently applies the link
+with a zero value. The repair runs only when the reduction was applied and the
+dropped gaps were fixed uniformly (`--fix keep` leaves them moving).

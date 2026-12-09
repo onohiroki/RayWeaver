@@ -20,12 +20,12 @@ system → ray bundle → quantities
 | [chief.md](chief.md) | `rayweave chief` | chief rays, pupil grids, spot statistics, ray fans, clear aperture |
 | [paraxial.md](paraxial.md) | `rayweave paraxial` | first-order (paraxial) analysis: EFL, pupils, cardinal points |
 | [zoom.md](zoom.md) | `rayweave zoom` | per-config summary of a multi-config (zoom) system: first order, spot RMS, vignetting |
-| [cam.md](cam.md) | `rayweave cam` | first-order cam solve: the group airspaces per zoom position so every position hits its EFL with the focus on one fixed image plane |
+| [cam.md](cam.md) | `rayweave cam`, `rayweave cam prune` | first-order cam solve: the group airspaces per zoom position so every position hits its EFL with the focus on one fixed image plane; `--infer` reads the declaration from the optimization section, and the prune reduces the set by re-solving candidate subsets and repairs the matching variables |
 | [tmm.md](tmm.md) | `rayweave tmm` | thin-film coating analysis (transfer-matrix method) |
 | [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and fit the clear diameter of surfaces without a fixed one, with the prescribed (or prepared virtual) pupil |
 | [plot.md](plot.md) | `rayweave plot` | SVG / PNG cross-section diagrams |
 | [scale.md](scale.md) | `rayweave scale` | scale a system so its EFL matches a target |
-| [stop.md](stop.md) | `rayweave stop` | materialize an entrance-pupil plane as a real plane stop |
+| [stop.md](stop.md) | `rayweave stop insert\|remove` | convert between the stated entrance-pupil plane and a real plane stop |
 | [optimize.md](optimize.md) | `rayweave optimize` | DLS (damped least squares) local optimization |
 | [webgpu.md](webgpu.md) | _compute reference_ | WebGPU merit tracing: `optimization.device`, `--device`, exploration-only float32 policy, supported surfaces |
 | [merit-and-constraints.md](merit-and-constraints.md) | _optimization reference_ | consolidated catalog of configurable merit terms and constraints (setting, effect, computation) |
@@ -54,7 +54,7 @@ documents explain *how* each quantity is computed, not *how to invoke* it.
 - [methods/pupil-grids.md](methods/pupil-grids.md) — entrance-pupil grid generation and grid-ray tracing: Launch/Trace, wavefront-plane launch, OPL normalisation, determinism
 - [methods/chief-rays-and-spot.md](methods/chief-rays-and-spot.md) — pupil grids, centroid chief ray, spot statistics, ray fans, clear aperture
 - [methods/paraxial.md](methods/paraxial.md) — first-order ray trace, cardinal points, entrance/exit pupils, f/#
-- [methods/cam.md](methods/cam.md) — first-order cam solve: per-position residuals, regularised Gauss-Newton with a trust region and a thickness-floor active set
+- [methods/cam.md](methods/cam.md) — first-order cam solve: per-position residuals, regularised Gauss-Newton with a trust region and a thickness-floor active set, and the prune's candidate enumeration and scoring
 - [methods/merit-functions.md](methods/merit-functions.md) — merit terms (spot RMS, distortion, colour, Seidel, OPD RMS) and weighting
 - [methods/dls-optimization.md](methods/dls-optimization.md) — damped least squares, Jacobian, augmented-Lagrangian constraints, damping control
 - [methods/region-active.md](methods/region-active.md) — Okudaira Region Active Method: dynamic active-set with hysteresis for inequality constraints
@@ -90,6 +90,11 @@ and the code are.
 - Folded (mirror) systems use **positive thicknesses only**. A mirror is folded
   via `decenter: [{tilt: [0, 180, 0], scope: both}]` plus a top-level
   `reflect: true` (tilt in degrees). Negative thicknesses are parse-time errors.
+- Each pupil position source has exactly one phrase: **the stop's paraxial
+  image** (`aperture_stop`), **the stated plane** (`entrance_pupil_position`)
+  or **the derived entrance pupil** (no `chief.pupil`). "Declared pupil" only
+  says that `chief.pupil` is present; see
+  [chief.md](chief.md#entrance-pupil-position-and-brightness).
 - All output documents preserve the input document and add a section; pipelines
   such as `chief → trace → plot` and `chief → paraxial` therefore work.
 - Every document carries a top-level `metadata:` block identifying it as

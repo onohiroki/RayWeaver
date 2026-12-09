@@ -373,7 +373,8 @@ not a setting.
 
 ### `all`
 
-Adds `zoom`, `cam`, `vignette`, `asphere`, `tmm`, `scale`, `stop`, `psf`, `focus`,
+Adds `zoom`, `cam`, `vignette`, `asphere`, `tmm`, `scale`, `stop` (its
+`action` is required: `insert` or `remove`), `psf`, `focus`,
 `wavefront`, `clean`, `import` and `export`. The full tool set is 28 tools;
 `core` exists to keep a small model's tool list (and context cost) manageable,
 not because the extended tools are less stable.
@@ -389,6 +390,14 @@ not because the extended tools are less stable.
     {"command": "paraxial"}
   ]
 }
+```
+
+A `stop` stage names its action as the first argument, because the CLI
+requires one (`rayweave stop` is an error):
+
+```json
+{"command": "stop", "args": ["insert"]}
+{"command": "stop", "args": ["remove", "--dry-run"]}
 ```
 
 Stages read the previous stage's document; the final document is stored and

@@ -65,11 +65,11 @@ else `computed_diameter`, else `max_diameter` (a fit-managed surface with no
 report exports no aperture limit). The ZEMAX `SDIA` override row carries the
 full diameter to match the importer's reading.
 
-A document whose entrance pupil is a stated plane
-(`chief.pupil.mode: entrance_pupil_position`) or derived has no physical stop
-to encode. The exporters **materialize one in memory** (the same solver
-`rayweave stop` uses, so the inserted surface delivers the document's EPD) and
-report it through the warning channel; the pipeline YAML on stdout is
+A document whose entrance pupil is the stated plane
+(`chief.pupil.mode: entrance_pupil_position`) or a derived pupil has no
+physical stop to encode. The exporters **materialize one in memory** (the same
+solver `rayweave stop insert` uses, so the inserted surface delivers the document's
+EPD) and report it through the warning channel; the pipeline YAML on stdout is
 unchanged. A geometry that cannot host the solved stop is exported without one,
 with a warning.
 

@@ -68,7 +68,7 @@ ghost paths in a single framework, without a separate non-sequential mode.
 The interaction at each surface is determined by the direction of the *surface
 sequence* around it — the position of each path entry in the document's surface
 list, not its numeric ID. Surface IDs are labels: a command may insert a
-surface with any unused ID (for example `rayweave stop` inserts the stop with
+surface with any unused ID (for example `rayweave stop insert` inserts the stop with
 one above the largest ID, in the middle of the list), and the list order is what
 the fold walk and the trace follow.
 

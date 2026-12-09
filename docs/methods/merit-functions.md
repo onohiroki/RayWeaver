@@ -198,8 +198,8 @@ paraboloid kinds which drive the low-order coefficients separately.
 
 The entrance-pupil grid follows `optimization.num_rays` and
 `optimization.grid_margin`, and — like every grid term — is centred on the
-config's per-iteration **frozen** pupil Z — the stop's paraxial entrance pupil
-for an `aperture_stop`, the declared plane, or the derived entrance pupil for a
+config's per-iteration **frozen** pupil Z — the stop's paraxial image for an
+`aperture_stop`, the stated plane, or the derived entrance pupil for a
 stop-free system — so the DLS base point and its Jacobian perturbations share
 one pupil. A degenerate fit (no grid, fewer than
 six valid rays) returns the bounded wavefront degenerate penalty

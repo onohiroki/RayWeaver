@@ -217,7 +217,7 @@ func (b *meritBuffers) release() {
 
 // runMeritKernel uploads the packed batch, dispatches once, and reads the flat
 // results back. The caller holds meritMu.
-func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int, skipAperture, skipAutoAperture, skipGlassPath bool) ([]MeritResult, error) {
+func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int, skipAperture, skipGlassPath bool) ([]MeritResult, error) {
 	r, err := d.meritResources()
 	if err != nil {
 		return nil, err
@@ -237,13 +237,10 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 	if skipAperture {
 		putU32(params[12:], 1)
 	}
-	if skipAutoAperture {
+	if skipGlassPath {
 		putU32(params[16:], 1)
 	}
-	if skipGlassPath {
-		putU32(params[20:], 1)
-	}
-	putU32(params[24:], meritMaxCoeffs)
+	putU32(params[20:], meritMaxCoeffs)
 
 	dev := d.device
 	if err := dev.Queue().WriteBuffer(b.params, 0, params); err != nil {

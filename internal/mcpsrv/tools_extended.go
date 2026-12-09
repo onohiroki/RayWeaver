@@ -138,18 +138,24 @@ func (s *server) addScale() {
 type stopIn struct {
 	DocInput
 	settings
-	Anchor     string  `json:"anchor,omitempty" jsonschema:"multi-config stop placement: rear (default) or front"`
-	ID         int     `json:"id,omitempty" jsonschema:"surface ID for the inserted stop (0 = one above the largest ID)"`
+	Action     string  `json:"action" jsonschema:"required: insert (stated entrance-pupil plane -> real stop) or remove (real stop -> stated plane)"`
+	Anchor     string  `json:"anchor,omitempty" jsonschema:"insert only: multi-config stop placement, rear (default) or front"`
+	ID         int     `json:"id,omitempty" jsonschema:"insert only: surface ID for the inserted stop (0 = one above the largest ID)"`
 	Wavelength float64 `json:"wavelength,omitempty" jsonschema:"reference wavelength in mm for the paraxial pupil solve"`
 	NoVerify   bool    `json:"no_verify,omitempty" jsonschema:"skip the chief-ray spot-RMS comparison"`
-	DryRun     bool    `json:"dry_run,omitempty" jsonschema:"report the planned stop without modifying the document"`
+	DryRun     bool    `json:"dry_run,omitempty" jsonschema:"report the planned conversion without modifying the document"`
 }
 
 func (s *server) addStop() {
-	addStage(s, "stop", "Materialize the entrance pupil",
-		"Insert a real plane stop that reproduces the document's entrance pupil (position and diameter), remove the declared pupil, and report the per-config stop plane, clear diameter and resulting pupil. The entrance pupil is the stop's image, so the stop plane and diameter are solved, not copied.",
+	addStage(s, "stop", "Convert the entrance pupil to or from a real stop",
+		"action insert: insert a real plane stop that reproduces the document's entrance pupil (position and diameter), rewrite chief.pupil to aperture_stop, and report the per-config stop plane, clear diameter and resulting pupil. action remove: delete the physical stop surface, merge its air gap, restore the stated plane and repair every setting that named the surface. The entrance pupil is the stop's image, so insert solves the plane instead of copying it, and remove declares that image.",
 		"stop", func(in stopIn) []string {
-			return clispec.Args(clispec.Stop, in, map[string]string{"wavelength": "wl"})
+			args := clispec.Args(clispec.Stop, in, map[string]string{"wavelength": "wl"})
+			if in.Action == "" {
+				// No default: let the CLI report the required action.
+				return args
+			}
+			return append([]string{in.Action}, args...)
 		})
 }
 

@@ -9,7 +9,8 @@ lays the zoom out, then the optimizer gives it the aberrations.
 
 ```
 rayweave cam [--config ID] [--wl MM] [--max-iter N] [--tolerance MM]
-             [--verbose] [--glass-dir DIR] < system.yaml
+             [--min-airspace MM] [--infer] [--verbose] [--glass-dir DIR]
+             < system.yaml
 ```
 
 ## Options
@@ -20,6 +21,8 @@ rayweave cam [--config ID] [--wl MM] [--max-iter N] [--tolerance MM]
 | `--wl MM` | reference wavelength in mm for the paraxial solve (default: `chief.reference_wavelength`, else `0.00058756`, the same default `paraxial` uses); written back into `chief.reference_wavelength` |
 | `--max-iter N` | solver iteration cap (default: `cam.max_iterations`, else 50); written back into `cam.max_iterations` |
 | `--tolerance MM` | convergence tolerance on every residual, in mm (default: `cam.tolerance`, else `1e-9`); written back into `cam.tolerance` |
+| `--min-airspace MM` | lower bound every cam airspace must stay at, in mm (default: `cam.min_airspace`, else 0 = no bound); written back into `cam.min_airspace` |
+| `--infer` | infer `cam.surfaces` / `cam.targets` from the document's optimization declarations when they are absent or stale; the concrete values are written back and `infer` is cleared |
 | `--verbose` | print one line per accepted iteration to stderr |
 | `--glass-dir DIR` | AGF glass catalog directory |
 
@@ -49,8 +52,9 @@ cam:
   max_iterations: 50           # optional
   tolerance: 0.000000001       # optional
   motion_weight: 0             # optional, default 0
-  min_airspace: 0              # optional floor for every cam airspace (mm)
+  min_airspace: 0.2            # optional floor for every cam airspace (mm)
   max_airspace: 0              # optional ceiling for the internal airspaces (mm)
+  infer: false                 # optional; read surfaces/targets from the document
 ```
 
 | Field | Meaning |
@@ -62,12 +66,52 @@ cam:
 | `hold_image_plane` | `true` (default) also drives the image-plane position to that Z. `false` leaves the plane free, so each position settles wherever its EFL and focus put it — useful to learn where the planes *want* to be. |
 | `max_iterations`, `tolerance` | solver controls, mirrored by `--max-iter` and `--tolerance`. |
 | `motion_weight` | YAML-only solver control (no flag), see below. |
-| `min_airspace` | YAML-only floor every cam airspace stays above (mm, default 0); a seed search sets it to its own `min_gap` so the cam cannot collapse an airspace to buy a first-order solution. |
+| `min_airspace` | floor every cam airspace stays above (mm, default 0). A seed search sets it to its own `min_gap` so the cam cannot collapse an airspace to buy a first-order solution; a position whose geometry needs a gap below it is reported as not converged, so a mechanically impossible cam is visible instead of silently accepted. |
 | `max_airspace` | YAML-only ceiling for the internal cam airspaces (mm, default 0 = none); the back focal distance is exempt, because a position focuses by extending it. Without the ceiling the solve can drift to a degenerate layout (one huge group gap and a collapsed back focus) that meets the paraxial EFL but cannot form the field. |
+| `infer` | when true, read `surfaces` / `targets` out of `optimization` before solving, write the concrete values back and clear the flag. See *Inferring the declaration*. |
 
 Only **active** configs are solved, and `--config` narrows that further. Every
 solved position must have a target; a `cam.targets` entry naming a config that is
 not solved is ignored.
+
+### Inferring the declaration
+
+A campaign artefact often states the cam intent in `optimization` instead of a
+`cam:` section: thickness variables name the gaps and `efl` constraints name the
+targets. `--infer` (or `cam.infer: true`) reads them:
+
+- **`cam.surfaces`**: the surfaces of active thickness variables
+  (`optimization.variables`, `shared_variables` bindings and
+  `local_variables`), keeping only those whose following airspace is **air** in
+  every solved position — a glass centre thickness is not a cam gap. If there
+  are no such variables, the airspaces whose thickness differs across the
+  active configs are used.
+- **`cam.targets`**: each solved position's active `efl` equality constraint.
+  A position without one falls back to its current `|EFL|`, with a warning.
+- **`cam.min_airspace`**: adopted from the variables only when *every* thickness
+  variable declares the same positive minimum. A mixed declaration (0.2 and 0,
+  for example) is reported and left unset; pass `--min-airspace` to choose one.
+
+An inferred field wins over a declared one and the replacement is reported:
+`--infer` repairs a stale declaration rather than silently merging. The output
+keeps the concrete `surfaces` / `targets` and omits `infer`, so the next stage
+reads a normal declaration. The input file is never modified.
+
+Without `--infer`, a document with no `cam.surfaces` fails with a hint naming the
+candidate surfaces, which can be copied into the section.
+
+### Minimum airspace
+
+`cam.min_airspace` (or `--min-airspace`) is a single global floor: an airspace is
+a thickness, so the solver's step is clipped to keep every cam variable at or
+above it, and a position that cannot converge from there is reported with a
+"lower bound" warning. It is global on purpose — per-surface minimums are a
+declaration the solver does not carry. `--max-travel` is different: it caps the
+**stroke** between positions, not the absolute thickness.
+
+When a cam airspace is also an active thickness variable, `cam` warns once: with
+`optimization.cam_solve` the cam overrides it every evaluation; without it a
+later `optimize` moves the cam solution away.
 
 ## Output
 
@@ -223,6 +267,156 @@ optimization:
 - `back_focus_solve` and `cam_solve` both write the back-focus thickness. The
   cam runs last and wins (it holds one detector across the positions), so use
   one or the other.
+
+## Pruning the cam surface set
+
+`cam prune` reduces `cam.surfaces`: it chooses which airspaces must stay
+variables, fixes the rest at one thickness, and re-solves the reduced cam. It is
+a subcommand of `cam` (`rayweave cam prune`), so it reads the same
+document and writes the same `cam_result`.
+
+~~~sh
+rayweave cam prune [--count N | --min-count] [--keep IDS] [--freeze IDS]
+                   [--max-travel MM] [--fix reference|search|keep]
+                   [--variables deactivate|keep|remove]
+                   [--min-airspace MM] [--infer]
+                   [--config ID] [--wl MM] [--max-iter N] [--tolerance MM]
+                   [--verbose] [--glass-dir DIR] < zoom.yaml
+~~~
+
+| Flag | Description |
+|---|---|
+| `--drop-one` | drop exactly one airspace (the **default** mode) |
+| `--count N` | keep `N` airspaces |
+| `--min-count` | find the fewest airspaces that still converge |
+| `--keep IDS` | surface IDs that must stay variables |
+| `--freeze IDS` | surface IDs that must be fixed (they count towards the target) |
+| `--max-travel MM` | reject a candidate whose kept airspaces need a longer stroke |
+| `--fix POLICY` | fixed value for a dropped airspace: `reference` (default), `search` or `keep` (see below) |
+| `--variables MODE` | repair the thickness variables of a dropped airspace: `deactivate` (default), `keep` or `remove` (see below) |
+| `--min-airspace MM` | the cam floor used to score candidates (default: `cam.min_airspace`, else 0) |
+| `--infer` | infer `cam.surfaces` / `cam.targets` before pruning (same rules as `cam --infer`) |
+| `--config ID` | score only this position (a selector; the `cam.surfaces` change is document-wide) |
+| `--wl`, `--max-iter`, `--tolerance` | the cam solver settings, as for `cam` |
+| `--verbose` | rank analysis and every candidate on stderr |
+| `--glass-dir DIR` | AGF glass catalog directory |
+
+The choice is **not** "the airspace that moved least". The default cam is the
+minimum-norm solution, which moves an effective airspace *least*, so little
+motion is a reason to keep it, not to drop it. Every candidate subset is
+re-solved from the document and scored:
+
+1. every position converges,
+2. no airspace sits at the configured floor (`cam.min_airspace`, 0 by default)
+   and no internal airspace needs to exceed `cam.max_airspace` (0 = no ceiling);
+   a candidate that the floor or the ceiling blocks is rejected like a
+   non-converged one,
+3. the stroke the kept airspaces need across the positions (largest, then sum),
+4. the total change from the input layout — the tie-break that decides a
+   single-position run, where every stroke is zero.
+
+A dropped airspace keeps **one** thickness in every solved position, so it
+becomes a fixed spacer, and the reduced set is solved and reported in
+`cam_result`.
+
+On success the document carries the reduced `cam.surfaces`, the fixed
+thicknesses in `configs[].surfaces[].thickness`, a `cam_prune:` section and the
+reduced `cam_result:`:
+
+~~~yaml
+cam_prune:
+  applied: true
+  mode: drop-one
+  surfaces: [2, 4, 6]            # the kept variables
+  dropped:
+    - {surface: 99, fixed_thickness: 7.474269}
+~~~
+
+When no candidate is feasible the reduction is **not** applied: the document's
+`cam.surfaces`, targets and thicknesses stay exactly as they were (an inferred
+declaration from `--infer` is not written either; it appears only in the
+report), a minimal section reports the set the search considered and why, and
+the command still exits 0 so a pipeline continues:
+
+~~~yaml
+cam_prune:
+  applied: false
+  mode: drop-one
+  reason: 'no candidate converges (best: keep [4 6], max residual 0.694 mm)'
+  surfaces: [2, 4, 6]
+~~~
+
+The reason is also on stderr, and no `cam_result` is written in that case. The
+input file is never modified: like every pipeline stage, the document goes to
+stdout.
+
+### Variables and links
+
+A dropped airspace is no longer a cam variable, so a thickness variable that
+still drives it is stale — and harmful. On the next `--infer` it would put the
+gap back into `cam.surfaces`, and a later `optimize` would move the "fixed"
+spacer. `cam prune` repairs them (`--variables`):
+
+- `deactivate` (default): set `active: false` on `optimization.variables`,
+  `shared_variables` and `local_variables` entries whose thickness target is a
+  dropped surface. The entry is kept for inspection.
+- `keep`: leave them active and warn; use this to inspect a reduction before
+  committing to the optimization change.
+- `remove`: delete the entry.
+
+A shared variable is one value across configs, so one fixed binding fixes the
+whole variable. `variable_links` that source a repaired variable are repaired
+too, transitively: the optimizer silently applies a dangling link as zero, so
+leaving one behind would inject a bogus value. The repair is skipped when
+`--fix keep` left the dropped gaps moving, and when the reduction was not
+applied.
+
+When an airspace that remains a cam variable is also an active thickness
+variable, both `cam` and `cam prune` warn: with `optimization.cam_solve` the
+cam overrides it every evaluation, without it `optimize` moves the cam
+solution away.
+
+### Modes and how far the set can shrink
+
+A position with `hold_image_plane: true` has three conditions (EFL, focus,
+image-plane Z), so it needs three **independent** airspaces; with the plane free
+it needs two. Dropping below that cannot converge, and the search reports it.
+
+- `--drop-one` evaluates every single removal: exact for that step, and
+  repeated runs are a greedy path.
+- `--min-count` enumerates subset sizes from small to large and stops at the
+  first feasible one: global, but limited to 12 cam surfaces (the enumeration
+  is exponential).
+- `--count N` evaluates the `N`-subsets directly.
+
+A **redundant pair** — two airspaces the paraxial trace sees only through their
+sum, such as a zero-power plane splitting one gap — shows up in the rank
+analysis as a Jacobian rank below the column count; one of the pair can be fixed
+without losing a condition, and the travel tie falls back to the surface order.
+
+### `--fix`
+
+- `reference` (default) fixes a dropped airspace at the value the **first
+  solved position** solved it to — the same position that defines the held
+  image-plane Z.
+- `search` samples the span the full solve asked of the airspace and keeps
+  the value with the best score.
+- `keep` leaves each position's own thickness in place, so the dropped
+  airspaces still move between positions. It answers "what if I stop solving
+  these?" without pretending they are fixed spacers.
+
+When only some positions are solved (`--config`, or inactive configs), the
+other configs keep their own thickness; the command warns, because
+`cam.surfaces` is one list for the whole document and a fixed spacer has to
+be one value everywhere.
+
+### What it does not do
+
+- It does not change `cam.targets`, the aperture or the powers. A set that
+  cannot be reduced needs a different power/track distribution, not a smaller
+  cam.
+- It does not size or check anything mechanical beyond the stroke span; the
+  barrels, slots and clearances remain the designer's.
 
 ## Method
 

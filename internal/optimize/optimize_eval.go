@@ -212,7 +212,6 @@ type gridKey struct {
 // the evaluation's surfaces and frozen pupil.
 type evalGridCache struct {
 	spots     map[gridKey][]dls.IPoint
-	extents   map[gridKey]map[int]float64
 	wavefront map[wfKey]*wavefront.Entry
 	// diffraction caches the diffraction-MTF sagittal/tangential pair per
 	// (field, wavelength, frequency): one trace + Huygens integration feeds a
@@ -279,7 +278,6 @@ type wfKey struct {
 func newEvalGridCache() *evalGridCache {
 	return &evalGridCache{
 		spots:       make(map[gridKey][]dls.IPoint),
-		extents:     make(map[gridKey]map[int]float64),
 		wavefront:   make(map[wfKey]*wavefront.Entry),
 		diffraction: make(map[diffractionMTFKey]diffractionMTFValue),
 		spotScales:  make(map[flatKey]float64),
@@ -451,7 +449,7 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 	if len(systems) == 0 {
 		return pending
 	}
-	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false, false)
+	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false)
 	if err != nil || len(res) != len(systems) {
 		return jobs
 	}

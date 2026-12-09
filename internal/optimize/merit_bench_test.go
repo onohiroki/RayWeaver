@@ -109,14 +109,14 @@ func BenchmarkMeritTraceGPUBatch(b *testing.B) {
 
 	// A broken platform compiler (Metal's is a separate XPC service) is an
 	// environment problem, not a benchmark failure: skip instead of failing.
-	if _, err := dev.TraceMeritBatch(systems, false, false, false); err != nil {
+	if _, err := dev.TraceMeritBatch(systems, false, false); err != nil {
 		b.Skipf("GPU merit trace unavailable: %v", err)
 	}
 
 	b.Run("batch9", func(b *testing.B) {
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			if _, err := dev.TraceMeritBatch(systems, false, false, false); err != nil {
+			if _, err := dev.TraceMeritBatch(systems, false, false); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -124,7 +124,7 @@ func BenchmarkMeritTraceGPUBatch(b *testing.B) {
 	b.Run("single", func(b *testing.B) {
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			if _, err := dev.TraceMerit(systems[0].Surfaces, systems[0].Rays, false, false, true); err != nil {
+			if _, err := dev.TraceMerit(systems[0].Surfaces, systems[0].Rays, false, true); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -168,7 +168,7 @@ func BenchmarkMeritTraceGPUCoalesced(b *testing.B) {
 			reqs[c] = append(reqs[c], build(angles[f], wls[f]))
 		}
 	}
-	if _, err := dev.TraceMeritBatch(reqs[0], false, false, false); err != nil {
+	if _, err := dev.TraceMeritBatch(reqs[0], false, false); err != nil {
 		b.Skipf("GPU merit trace unavailable: %v", err)
 	}
 
@@ -176,7 +176,7 @@ func BenchmarkMeritTraceGPUCoalesced(b *testing.B) {
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			for c := 0; c < cols; c++ {
-				if _, err := dev.TraceMeritBatch(reqs[c], false, false, false); err != nil {
+				if _, err := dev.TraceMeritBatch(reqs[c], false, false); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -190,7 +190,7 @@ func BenchmarkMeritTraceGPUCoalesced(b *testing.B) {
 				wg.Add(1)
 				go func(c int) {
 					defer wg.Done()
-					if _, err := dev.TraceMeritBatch(reqs[c], false, false, false); err != nil {
+					if _, err := dev.TraceMeritBatch(reqs[c], false, false); err != nil {
 						b.Error(err)
 					}
 				}(c)

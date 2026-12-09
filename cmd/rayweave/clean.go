@@ -95,6 +95,10 @@ func removeComputedResults(output *types.Output) []removedField {
 		removed = append(removed, removedField{Field: "stop_insert_result", Count: 1})
 		output.StopInsertResult = nil
 	}
+	if output.StopRemoveResult != nil {
+		removed = append(removed, removedField{Field: "stop_remove_result", Count: 1})
+		output.StopRemoveResult = nil
+	}
 	if output.SeedResult != nil {
 		removed = append(removed, removedField{Field: "seed_result", Count: 1})
 		output.SeedResult = nil

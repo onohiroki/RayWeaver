@@ -112,6 +112,8 @@ var helpSubcommands = map[string]map[string]bool{
 	"optimize": {"snap": true},
 	"escape":   {"extract": true},
 	"pso":      {"extract": true},
+	"stop":     {"insert": true, "remove": true},
+	"cam":      {"prune": true},
 }
 
 // helpTopic resolves the words after `help` (or before --help) to a help key.
@@ -138,7 +140,9 @@ func helpTopic(words []string) string {
 func main() {
 	args := os.Args[1:]
 
-	// Help handling — no stdin required
+	// Help handling — no stdin required. The words before --help name the
+	// topic, so "seed sweep --help" and "stop insert --help" reach the
+	// sub-command's own manual through helpTopic.
 	if len(args) == 0 {
 		printHelp("")
 		return
@@ -187,6 +191,34 @@ func main() {
 			}
 		}
 	}
+
+	// stop has required sub-subcommands. Validate before stdin is read so a
+	// bare "rayweave stop" fails immediately instead of blocking on a terminal.
+	stopCmd := stopAction("")
+	var stopArgv []string
+	if subcommand == "stop" {
+		if len(args) < 2 {
+			errExitf("Error: stop needs an action: insert | remove. Run 'rayweave help stop'.")
+		}
+		switch args[1] {
+		case string(stopInsert):
+			stopCmd = stopInsert
+		case string(stopRemove):
+			stopCmd = stopRemove
+		default:
+			errExitf("Error: unknown stop action %q (want insert | remove). Run 'rayweave help stop'.", args[1])
+		}
+		stopArgv = args[2:]
+	}
+	// cam has a sub-subcommand: prune reduces the cam surface set.
+	camPruneMode := false
+	if subcommand == "cam" {
+		if len(args) >= 2 && args[1] == "prune" {
+			camPruneMode = true
+			currentCmd = "cam prune"
+		}
+	}
+
 	optSnapMode := false
 	if subcommand == "optimize" {
 		if len(args) >= 2 && args[1] == "snap" {
@@ -434,9 +466,13 @@ func main() {
 	case "scale":
 		runScale(data)
 	case "stop":
-		runStop(data)
+		runStop(data, stopCmd, stopArgv)
 	case "cam":
-		runCam(data)
+		if camPruneMode {
+			runCamPrune(data)
+		} else {
+			runCam(data)
+		}
 	case "asphere":
 		runAsphere(data)
 	case "psf":

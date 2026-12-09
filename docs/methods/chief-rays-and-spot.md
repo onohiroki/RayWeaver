@@ -9,13 +9,13 @@ apertures and — via the optimizer — the merit function.
 There is no implicit aperture stop. The pupil is resolved once from
 `chief.pupil` and `chief.aperture`:
 
-- **`aperture_stop`** — the entrance-pupil radius for sampling is the paraxial
-  entrance-pupil radius (the stop's image), so the F-number is preserved and
-  image-side fixed surfaces that comfortably exceed the local beam do not
-  shrink the pupil. The reported `entrance_pupil` centre sits on the paraxial
-  entrance-pupil plane (`paraxial.EntrancePupil`) — the stop's image, not the
-  stop itself. `chief.aperture` re-solves the stop's clear diameter so the
-  delivered EPD is the stated one.
+- **`aperture_stop`** — the entrance-pupil radius for sampling is the radius
+  of the stop's paraxial image, so the F-number is preserved and image-side
+  fixed surfaces that comfortably exceed the local beam do not shrink the
+  pupil. The reported `entrance_pupil` centre sits on the paraxial
+  entrance-pupil plane (`paraxial.EntrancePupil`) — the stop's paraxial image,
+  not the stop itself. `chief.aperture` re-solves the stop's clear diameter so
+  the delivered EPD is the stated one.
 - **`entrance_pupil_position`** — the pupil is the stated plane
   (`axial_position`) and the stated diameter.
 - **no `chief.pupil`** — the document is prepared once (below).

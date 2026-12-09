@@ -24,7 +24,8 @@ surface.Precompute
 resolve candidate surfaces (default: every non-mirror surface)
         │
         ▼
-compute entrance-pupil Z (stop image, declared plane, or derived pupil)
+compute entrance-pupil Z (stop's paraxial image, stated plane, or derived
+                          pupil)
         │
         ▼
 GenerateFootprints ── polar pupil grid per (field, wavelength) → per-surface ray hits
