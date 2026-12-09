@@ -1,0 +1,273 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+)
+
+// camInferConfigYAML is one position with an efl equality constraint.
+func camInferConfigYAML(id string, efl float64) string {
+	return strings.Replace(camConfigYAML(id),
+		"    surfaces:\n",
+		fmt.Sprintf("    constraints:\n      - {id: \"\", kind: equality, measure: efl, target: %g, weight: 1000, active: true}\n    surfaces:\n", efl),
+		1)
+}
+
+// camInferOptimization is the thickness-variable block the inference reads.
+func camInferOptimization(min6 string) string {
+	return fmt.Sprintf(`optimization:
+  local_variables:
+    - {name: t2, config: wide, target: {type: surface, id: 2, param: thickness}, min: 0.2, max: 60, active: true}
+    - {name: t4, config: wide, target: {type: surface, id: 4, param: thickness}, min: 0.2, max: 60, active: true}
+    - {name: t6, config: wide, target: {type: surface, id: 6, param: thickness}, min: %s, max: 60, active: true}
+`, min6)
+}
+
+// camInferDocYAML is three positions, an efl constraint each, four cam
+// candidates declared in optimization, and no cam: section.
+func camInferDocYAML(min6 string) string {
+	return "configs:\n" +
+		camInferConfigYAML("wide", 22.8) +
+		camInferConfigYAML("mid", 24.2) +
+		camInferConfigYAML("tele", 25.7) +
+		camInferOptimization(min6)
+}
+
+// camPruneDocWithOptimizationYAML is the four-airspace prune fixture plus
+// thickness variables and a link chain for the repair tests.
+func camPruneDocWithOptimizationYAML() string {
+	doc := camPruneDocYAML()
+	if !strings.Contains(doc, "\ncam:\n") {
+		panic("cam prune fixture lost its cam section")
+	}
+	return doc + `optimization:
+  local_variables:
+    - {name: t4, config: tele, target: {type: surface, id: 4, param: thickness}, min: 0.2, max: 60, active: true}
+    - {name: t99, config: tele, target: {type: surface, id: 99, param: thickness}, min: 0.2, max: 60, active: true}
+  variable_links:
+    - {name: linked, target: {type: surface, id: 4, param: curvature}, source: t99, active: true}
+    - {name: linked2, target: {type: surface, id: 4, param: curvature}, source: linked, active: true}
+`
+}
+
+// camInferPruneDocYAML is the four-airspace fixture with no cam section, an efl
+// constraint per position, and four thickness variables.
+func camInferPruneDocYAML() string {
+	doc := camPruneDocYAML()
+	if i := strings.Index(doc, "\ncam:\n"); i >= 0 {
+		doc = doc[:i+1]
+	}
+	offset := 0
+	for _, efl := range []float64{22.8, 24.2, 25.7} {
+		i := strings.Index(doc[offset:], "    surfaces:\n")
+		if i < 0 {
+			panic("cam prune fixture has fewer than three surface blocks")
+		}
+		i += offset
+		insert := fmt.Sprintf("    constraints:\n      - {id: \"\", kind: equality, measure: efl, target: %g, weight: 1000, active: true}\n    surfaces:\n", efl)
+		doc = doc[:i] + insert + doc[i+len("    surfaces:\n"):]
+		offset = i + len(insert)
+	}
+	return doc + `optimization:
+  local_variables:
+    - {name: t2, config: tele, target: {type: surface, id: 2, param: thickness}, min: 0.2, max: 60, active: true}
+    - {name: t99, config: tele, target: {type: surface, id: 99, param: thickness}, min: 0.2, max: 60, active: true}
+    - {name: t4, config: tele, target: {type: surface, id: 4, param: thickness}, min: 0.2, max: 60, active: true}
+    - {name: t6, config: tele, target: {type: surface, id: 6, param: thickness}, min: 0.2, max: 60, active: true}
+  variable_links:
+    - {name: linked, target: {type: surface, id: 4, param: curvature}, source: t99, active: true}
+`
+}
+
+// TestCamInfersFromOptimization is the c42 shape: no cam section, the gaps and
+// targets are only in optimization.
+func TestCamInfersFromOptimization(t *testing.T) {
+	out, stderr, code := runCamCLI(t, camInferDocYAML("0.2"), "--infer")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseCamOutput(t, out)
+	if got, want := fmt.Sprint(parsed.Cam.Surfaces), "[2 4 6]"; got != want {
+		t.Errorf("cam.surfaces = %v, want %v", got, want)
+	}
+	if len(parsed.Cam.Targets) != 3 {
+		t.Fatalf("cam.targets = %+v, want three", parsed.Cam.Targets)
+	}
+	want := map[string]float64{"wide": 22.8, "mid": 24.2, "tele": 25.7}
+	for _, tg := range parsed.Cam.Targets {
+		if math.Abs(tg.EFL-want[tg.Config]) > 1e-9 {
+			t.Errorf("target %s = %v, want %v", tg.Config, tg.EFL, want[tg.Config])
+		}
+	}
+	if parsed.Cam.Infer {
+		t.Errorf("cam.infer was written back; the effect should be concrete values")
+	}
+	if math.Abs(parsed.Cam.MinAirspace-0.2) > 1e-12 {
+		t.Errorf("cam.min_airspace = %v, want the uniform 0.2", parsed.Cam.MinAirspace)
+	}
+	if parsed.CamResult == nil || !parsed.CamResult.Converged {
+		t.Fatalf("the inferred solve did not converge:\n%s", out)
+	}
+	if !strings.Contains(stderr, "cam airspaces and active variables") {
+		t.Errorf("stderr does not warn about the variable overlap:\n%s", stderr)
+	}
+}
+
+// TestCamInferReplacesDeclared: an inferred field wins over the declaration,
+// with both replacements reported.
+func TestCamInferReplacesDeclared(t *testing.T) {
+	doc := camInferDocYAML("0.2")
+	doc = strings.Replace(doc, "optimization:\n",
+		"cam:\n  surfaces: [2, 4]\n  targets:\n    - {config: wide, efl: 30}\noptimization:\n", 1)
+	out, stderr, code := runCamCLI(t, doc, "--infer")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseCamOutput(t, out)
+	if got, want := fmt.Sprint(parsed.Cam.Surfaces), "[2 4 6]"; got != want {
+		t.Errorf("cam.surfaces = %v, want the inferred %v", got, want)
+	}
+	for _, tg := range parsed.Cam.Targets {
+		if tg.Config == "wide" && math.Abs(tg.EFL-22.8) > 1e-9 {
+			t.Errorf("wide target = %v, want the inferred 22.8", tg.EFL)
+		}
+	}
+	for _, want := range []string{"replaces cam.surfaces", "replaces the \"wide\" EFL target"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+}
+
+// TestCamInferMixedMinimum: 0.2 and 0 do not settle a global floor, so the
+// minimum is not inferred.
+func TestCamInferMixedMinimum(t *testing.T) {
+	out, stderr, code := runCamCLI(t, camInferDocYAML("0"), "--infer")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseCamOutput(t, out)
+	if parsed.Cam.MinAirspace != 0 {
+		t.Errorf("cam.min_airspace = %v, want it left unset", parsed.Cam.MinAirspace)
+	}
+	if strings.Contains(out, "min_airspace") {
+		t.Errorf("min_airspace was written back from a mixed declaration:\n%s", out)
+	}
+	if !strings.Contains(stderr, "different minimum airspaces") {
+		t.Errorf("stderr does not report the mixed minimums:\n%s", stderr)
+	}
+}
+
+// TestCamInferFallbackFromDifferences: with no optimization declaration, the
+// gaps that differ across configs are used and the current |EFL| becomes the
+// target.
+func TestCamInferFallbackFromDifferences(t *testing.T) {
+	doc := camPruneDocYAML()
+	if i := strings.Index(doc, "\ncam:\n"); i >= 0 {
+		doc = doc[:i+1]
+	}
+	needle := "{id: 2, type: sphere, radius: -100.0, thickness: 6.0, material: AIR, diameter: 40.0}"
+	i := strings.LastIndex(doc, needle)
+	if i < 0 {
+		t.Fatal("fixture changed: surface 2 line not found")
+	}
+	doc = doc[:i] + strings.Replace(needle, "thickness: 6.0", "thickness: 8.0", 1) + doc[i+len(needle):]
+
+	out, stderr, code := runCamCLI(t, doc, "--infer")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseCamOutput(t, out)
+	if got, want := fmt.Sprint(parsed.Cam.Surfaces), "[2]"; got != want {
+		t.Errorf("cam.surfaces = %v, want the differing %v", got, want)
+	}
+	if len(parsed.Cam.Targets) != 3 {
+		t.Fatalf("targets = %+v, want three current-EFL fallbacks", parsed.Cam.Targets)
+	}
+	for _, tg := range parsed.Cam.Targets {
+		if tg.EFL <= 0 {
+			t.Errorf("target %s = %v, want a positive current EFL", tg.Config, tg.EFL)
+		}
+	}
+	if !strings.Contains(stderr, "current |EFL|") {
+		t.Errorf("stderr does not report the current-EFL fallback:\n%s", stderr)
+	}
+}
+
+// TestCamMissingSurfacesHint: without --infer the error names the candidate
+// surfaces.
+func TestCamMissingSurfacesHint(t *testing.T) {
+	_, stderr, code := runCamCLI(t, camInferDocYAML("0.2"))
+	if code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr:\n%s", code, stderr)
+	}
+	for _, want := range []string{"cam.surfaces", "[2 4 6]", "--infer"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+}
+
+// TestCamMinAirspace: a floor the geometry cannot meet is reported, and the
+// effective value is written back.
+func TestCamMinAirspace(t *testing.T) {
+	out, stderr, code := runCamCLI(t, camDocYAML(), "--min-airspace", "20")
+	if code != 0 {
+		t.Fatalf("exit %d, want 0\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseCamOutput(t, out)
+	if math.Abs(parsed.Cam.MinAirspace-20) > 1e-12 {
+		t.Errorf("cam.min_airspace = %v, want 20", parsed.Cam.MinAirspace)
+	}
+	if parsed.CamResult.Converged {
+		t.Errorf("converged = true with a 20 mm floor the fixture cannot meet")
+	}
+	if !strings.Contains(stderr, "lower bound") {
+		t.Errorf("stderr does not report the floor:\n%s", stderr)
+	}
+}
+
+// TestCamPruneInfers: --infer also feeds cam prune; the inferred set is reduced
+// and the dropped variable is repaired.
+func TestCamPruneInfers(t *testing.T) {
+	out, stderr, code := runCamPruneCLI(t, camInferPruneDocYAML(), "--infer", "--freeze", "99")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseAnyCamPruneOutput(t, out)
+	res := parsed.CamPruneResult
+	if !res.Applied || len(res.Surfaces) != 3 {
+		t.Fatalf("cam_prune = %+v", res)
+	}
+	if len(res.Dropped) != 1 || res.Dropped[0].Surface != 99 {
+		t.Errorf("dropped = %+v, want 99", res.Dropped)
+	}
+	if parsed.Cam.Infer {
+		t.Errorf("cam.infer was left in the output")
+	}
+}
+
+// TestCamPruneInferFailureLeavesNoCam: a failed prune does not write the
+// inferred declaration; the candidates stay in the report.
+func TestCamPruneInferFailureLeavesNoCam(t *testing.T) {
+	out, stderr, code := runCamPruneCLI(t, camInferDocYAML("0.2"), "--infer")
+	if code != 0 {
+		t.Fatalf("exit %d, want 0\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseAnyCamPruneOutput(t, out)
+	res := parsed.CamPruneResult
+	if res.Applied {
+		t.Fatalf("the three-airspace fixture was reduced")
+	}
+	if parsed.Cam != nil {
+		t.Errorf("a failed prune wrote cam: %+v", parsed.Cam)
+	}
+	if len(res.Surfaces) != 3 {
+		t.Errorf("cam_prune.surfaces = %v, want the considered set", res.Surfaces)
+	}
+	if parsed.CamResult != nil {
+		t.Errorf("a failed prune wrote cam_result")
+	}
+}

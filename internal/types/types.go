@@ -2345,6 +2345,13 @@ type CamConfig struct {
 	MaxIterations  int         `yaml:"max_iterations,omitempty"`
 	Tolerance      float64     `yaml:"tolerance,omitempty"`
 	MotionWeight   float64     `yaml:"motion_weight,omitempty"`
+	// MinAirspace is the lower bound every cam airspace must stay at (mm).
+	// 0 disables it; it is global, not per surface.
+	MinAirspace float64 `yaml:"min_airspace,omitempty"`
+	// Infer asks cam and cam prune to read cam.surfaces / cam.targets out of
+	// the document's optimization declarations when they are absent or stale.
+	// The inferred values are written back and the flag itself is cleared.
+	Infer bool `yaml:"infer,omitempty"`
 }
 
 // CamAirspace is one solved cam variable: the airspace following Surface, from

@@ -12,6 +12,10 @@ var Cam = Spec{Command: "cam", Flags: []Flag{
 		Help: "maximum solver iterations (default: cam.max_iterations, else 50)"},
 	{Name: "tolerance", Kind: Float, Role: RoleSetting, YAML: "cam.tolerance",
 		Help: "convergence tolerance on the residuals in mm (default: cam.tolerance, else 1e-9)"},
+	{Name: "min-airspace", Kind: Float, Role: RoleSetting, YAML: "cam.min_airspace",
+		Help: "lower bound every cam airspace must stay at, in mm (0 = no bound)"},
+	{Name: "infer", Kind: Bool, Role: RoleAction,
+		Help: "infer cam.surfaces / cam.targets from the optimization declarations"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print one line per accepted solver iteration to stderr"},
 }}
@@ -43,6 +47,10 @@ var CamPrune = Spec{Command: "cam prune", Flags: []Flag{
 		Help: "largest stroke a kept airspace may need, in mm (0 = no limit)"},
 	{Name: "fix", Kind: String, Role: RoleAction,
 		Help: "fixed value for a dropped airspace: reference (default) | search | keep"},
+	{Name: "min-airspace", Kind: Float, Role: RoleSetting, YAML: "cam.min_airspace",
+		Help: "lower bound every cam airspace must stay at, in mm (0 = no bound)"},
+	{Name: "infer", Kind: Bool, Role: RoleAction,
+		Help: "infer cam.surfaces / cam.targets from the optimization declarations"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print the rank analysis and every candidate to stderr"},
 }}

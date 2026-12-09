@@ -3,11 +3,13 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/cam"
 	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
@@ -35,14 +37,14 @@ func runCam(data []byte) {
 	// flags: the reference wavelength, solver iterations and tolerance).
 	flags.WriteBack(&input)
 
-	setup := resolveCamSetup(&input, flags)
+	gc, _ := openGlass(&input, flags.String("glass-dir"))
+	setup := resolveCamSetup(&input, flags, gc)
 
 	input.Cam.ImagePlane = setup.imagePlane
 	input.Cam.ImagePlaneZ = setup.imagePlaneZ
 	hold := setup.hold
 	input.Cam.HoldImagePlane = &hold
-
-	gc, _ := openGlass(&input, flags.String("glass-dir"))
+	warnCamVariableOverlap(&input)
 
 	opts := cam.Options{
 		Surfaces:       input.Cam.Surfaces,
@@ -54,6 +56,7 @@ func runCam(data []byte) {
 		MaxIterations:  setup.maxIterations,
 		Tolerance:      setup.tolerance,
 		MotionWeight:   input.Cam.MotionWeight,
+		MinAirspace:    setup.minAirspace,
 	}
 	if flags.Bool("verbose") {
 		opts.Logf = func(format string, args ...any) { errOut(format, args...) }
@@ -101,13 +104,14 @@ type camSetup struct {
 	hold          bool
 	maxIterations int
 	tolerance     float64
+	minAirspace   float64
 	stopSurface   int
 }
 
 // resolveCamSetup applies the CLI/YAML rule to the cam settings and validates
 // the document. It is called after WriteBack, so a flag that mirrors a YAML
 // field is already the effective value.
-func resolveCamSetup(input *types.Input, flags *clispec.Options) camSetup {
+func resolveCamSetup(input *types.Input, flags *clispec.Options, gc *glass.Catalog) camSetup {
 	if flags.Set("max-iter") && flags.Int("max-iter") <= 0 {
 		errExitf("Error: --max-iter must be positive (got %d)", flags.Int("max-iter"))
 	}
@@ -146,8 +150,90 @@ func resolveCamSetup(input *types.Input, flags *clispec.Options) camSetup {
 		errExitf("Error: no active config to solve")
 	}
 
+	// Minimum airspace: the flag wins over the YAML field; 0 disables it.
+	st.minAirspace = input.Cam.MinAirspace
+	explicitMin := flags.Set("min-airspace") || input.Cam.MinAirspace > 0
+	if st.minAirspace < 0 {
+		errExitf("Error: cam.min_airspace must not be negative (got %g)", st.minAirspace)
+	}
+
+	// Inference: --infer wins over cam.infer, and an inferred field wins over
+	// the declaration (with a warning). The effect is the concrete section, so
+	// the flag itself is cleared in the output.
+	infer := input.Cam.Infer
+	if flags.Set("infer") {
+		infer = flags.Bool("infer")
+	}
+	if infer {
+		inf := inferCamInference(input, st.selection, st.wavelength, gc)
+
+		if len(inf.Surfaces) > 0 {
+			if len(input.Cam.Surfaces) > 0 && !sameSurfaceList(input.Cam.Surfaces, inf.Surfaces) {
+				errOut("Warning: --infer replaces cam.surfaces %v with the inferred %v", input.Cam.Surfaces, inf.Surfaces)
+			}
+			input.Cam.Surfaces = inf.Surfaces
+		} else if len(input.Cam.Surfaces) > 0 {
+			errOut("Warning: --infer found no thickness variables; keeping the declared cam.surfaces %v", input.Cam.Surfaces)
+		}
+
+		if len(inf.Targets) > 0 {
+			declared := make(map[string]float64, len(input.Cam.Targets))
+			for _, t := range input.Cam.Targets {
+				declared[t.Config] = t.EFL
+			}
+			for _, ci := range st.selection {
+				id := input.Configs[ci].ID
+				v, ok := inf.Targets[id]
+				if !ok {
+					continue
+				}
+				if old, ok := declared[id]; ok && math.Abs(old-v) > 1e-9 {
+					errOut("Warning: --infer replaces the %q EFL target %g with the inferred %g", id, old, v)
+				}
+			}
+			for _, id := range inf.TargetFallback {
+				errOut("Warning: --infer used the current |EFL| of config %q (no efl constraint)", id)
+			}
+			merged := make([]types.CamTarget, 0, len(input.Cam.Targets)+len(st.selection))
+			seen := make(map[string]bool, len(input.Cam.Targets))
+			for _, t := range input.Cam.Targets {
+				if v, ok := inf.Targets[t.Config]; ok {
+					t.EFL = v
+				}
+				merged = append(merged, t)
+				seen[t.Config] = true
+			}
+			for _, ci := range st.selection {
+				id := input.Configs[ci].ID
+				if seen[id] {
+					continue
+				}
+				if v, ok := inf.Targets[id]; ok {
+					merged = append(merged, types.CamTarget{Config: id, EFL: v})
+					seen[id] = true
+				}
+			}
+			input.Cam.Targets = merged
+		}
+
+		if !explicitMin {
+			switch {
+			case inf.MinUniform:
+				st.minAirspace = inf.Min
+				input.Cam.MinAirspace = inf.Min
+				if flags.Bool("verbose") {
+					errOut("inferred cam.min_airspace %.6g mm from the thickness variables", inf.Min)
+				}
+			case inf.MinWarning != "":
+				errOut("Warning: %s", inf.MinWarning)
+			}
+		}
+		input.Cam.Infer = false
+	}
+
 	if len(input.Cam.Surfaces) == 0 {
-		errExitf("Error: 'cam.surfaces' is required (the surface IDs whose following airspace is a cam variable)")
+		errExitf("Error: 'cam.surfaces' is required (the surface IDs whose following airspace is a cam variable)%s",
+			camSurfacesHint(input, st.selection))
 	}
 
 	// Targets: every solved position needs one.

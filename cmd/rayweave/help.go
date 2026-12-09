@@ -204,6 +204,11 @@ Options:
   --freeze IDS         comma-separated surface IDs that must be fixed
   --max-travel MM      reject a candidate whose kept airspaces need a longer
                        stroke than this (default: no limit)
+  --min-airspace MM    lower bound every cam airspace must stay at, in mm
+                       (default: cam.min_airspace, else 0 = no bound)
+  --infer              infer cam.surfaces / cam.targets from the document's
+                       optimization declarations before pruning; the concrete
+                       values are written back and the flag is cleared
   --fix POLICY         fixed value for a dropped airspace:
                          reference  the first solved position's solved value
                                     (the default; one spacer everywhere)
@@ -229,6 +234,9 @@ Output:
   When no candidate is feasible, cam.surfaces and every thickness are left
   untouched, cam_prune reports applied: false with the reason, no cam_result is
   written, the reason is on stderr, and the exit status is still 0.
+
+  An airspace that stays a cam variable and is also an active thickness
+  variable is reported: cam_solve overrides it, optimize would move it.
 
   The input file is never modified; the document goes to stdout like every
   other pipeline stage.
@@ -1088,8 +1096,26 @@ Options:
                        else 50); written back into cam.max_iterations
   --tolerance T        convergence tolerance on the residuals in mm (default:
                        cam.tolerance, else 1e-9); written back into cam.tolerance
+  --min-airspace MM    lower bound every cam airspace must stay at, in mm
+                       (default: cam.min_airspace, else 0 = no bound); a
+                       position blocked by it is reported not converged
+  --infer              infer cam.surfaces / cam.targets from the document's
+                       optimization declarations (thickness variables and efl
+                       constraints), write the concrete values back and clear
+                       the flag. An inferred field wins over a declared one with
+                       a warning.
   --verbose            print one line per accepted iteration to stderr
   --glass-dir DIR      AGF glass catalog directory
+
+Inference (--infer / cam.infer):
+  cam.surfaces  <- active thickness variables on airspaces (variables,
+                   shared_variables, local_variables); the airspace after the
+                   surface must be air in every solved position;
+  cam.targets   <- each position's active efl constraint, else its current |EFL|;
+  cam.min_airspace <- the variables' shared positive minimum (a mixed
+                   declaration is reported, not guessed).
+  An inferred field replaces a declared one with a warning; the concrete values
+  are written back and infer is cleared.
 
 Input YAML — cam section:
   cam:
@@ -1104,6 +1130,8 @@ Input YAML — cam section:
     max_iterations: 50           # optional
     tolerance: 1.0e-9            # optional
     motion_weight: 0             # optional; >0 trades residual for less motion
+    min_airspace: 0.2            # optional; global floor on every cam airspace
+    infer: false                 # optional; fill surfaces/targets from the document
 
 The image plane must be the last surface of every solved config. A position
 that cannot be solved (too few cam airspaces for the conditions, or a geometry

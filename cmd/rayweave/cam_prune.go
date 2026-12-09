@@ -30,14 +30,24 @@ func runCamPrune(data []byte) {
 	}
 
 	input := parseYAML[types.Input](data)
+	hadCam := input.Cam != nil
 	prepareCamInput(&input)
 	flags.WriteBack(&input)
-	setup := resolveCamSetup(&input, flags)
+	// A failed prune leaves the declaration as it was, including an
+	// --infer result: the inferred candidates then appear only in the report.
+	var camSnapshot *types.CamConfig
+	if hadCam {
+		cp := *input.Cam
+		cp.Surfaces = append([]int{}, input.Cam.Surfaces...)
+		cp.Targets = append([]types.CamTarget{}, input.Cam.Targets...)
+		camSnapshot = &cp
+	}
+
+	gc, _ := openGlass(&input, flags.String("glass-dir"))
+	setup := resolveCamSetup(&input, flags, gc)
 
 	mode, count := resolvePruneMode(flags)
 	fix := resolvePruneFix(flags)
-
-	gc, _ := openGlass(&input, flags.String("glass-dir"))
 	maxTravel := 0.0
 	if flags.Set("max-travel") {
 		maxTravel = flags.Float("max-travel")
@@ -57,6 +67,7 @@ func runCamPrune(data []byte) {
 			MaxIterations:  setup.maxIterations,
 			Tolerance:      setup.tolerance,
 			MotionWeight:   input.Cam.MotionWeight,
+			MinAirspace:    setup.minAirspace,
 		},
 		Mode:      mode,
 		Count:     count,
@@ -74,6 +85,15 @@ func runCamPrune(data []byte) {
 	verbose := flags.Bool("verbose")
 	reportCamPrune(res, setup, fix, verbose)
 
+	if !res.Applied {
+		switch {
+		case hadCam:
+			input.Cam = camSnapshot
+		default:
+			input.Cam = nil
+		}
+	}
+
 	prune := &types.CamPruneResult{
 		Applied:  res.Applied,
 		Mode:     res.Mode.String(),
@@ -89,6 +109,7 @@ func runCamPrune(data []byte) {
 		input.Cam.HoldImagePlane = &hold
 		applyCamSurfaces(&input, res.Chosen.Result)
 		warnUnfrozen(input, res, fix)
+		warnCamVariableOverlap(&input)
 	}
 
 	output := types.Output{Input: input, CamPruneResult: prune}

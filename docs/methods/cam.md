@@ -65,7 +65,8 @@ Gaussian elimination with partial pivoting.
 ## 3. Two ways the geometry fights back
 
 **Thickness floor.** Airspaces are positive, so a step may not push one below
-`min_airspace` (0 in practice). The naive fix — shorten the whole step until
+`min_airspace`. The floor is one global value (`cam.min_airspace`, 0 by default)
+rather than a per-surface declaration. The naive fix — shorten the whole step until
 nothing crosses the floor — is a trap: a tiny back-focus airspace then caps
 *every* variable and the solve crawls. Instead the solver runs an **active set**:
 any airspace already on the floor whose step would push it further down is
@@ -143,7 +144,7 @@ A candidate is the document with the dropped airspaces set to their fixed
 thickness and the kept set handed to `Solve`. It is **feasible** when
 
 1. every position converged (`|r| ≤ tolerance`),
-2. no airspace ended at the thickness floor (`HitFloor`), and
+2. no airspace ended at the configured floor (`cam.min_airspace`; `HitFloor`), and
 3. the largest stroke of a kept airspace is within `--max-travel` (when given).
 
 Converged candidates are then ordered by the largest stroke, the sum of the
@@ -199,3 +200,31 @@ closest candidate and leaves `cam.surfaces` and every thickness untouched, so a
 "this cam cannot be reduced" answer is visible without silently shipping an
 unbuildable spacer.
 
+## 8. Inferring the declaration
+
+`--infer` (or `cam.infer: true`) treats the optimization section as the source
+of truth for a cam declaration the document does not carry. It is explicit
+because inference is a guess about intent: the same surfaces with a different
+`optimization` section would solve differently, and a wrong set converges just
+as convincingly as a right one.
+
+The sources are read in order:
+
+1. **Surfaces** — active thickness variables: `optimization.variables`,
+   `shared_variables` bindings, `local_variables` targets. A candidate is kept
+   only when the airspace after it is **air in every solved position**; a glass
+   centre thickness is a variable too, but it is not a gap a cam barrel carries.
+   Without thickness variables the fallback is the airspaces whose thickness
+   differs across the active configs (also air-only).
+2. **Targets** — each solved position's active `efl` equality constraint. A
+   position without one uses its current paraxial `|EFL|` and the fallback is
+   reported.
+3. **Minimum** — adopted only when every matched thickness variable declares the
+   same positive minimum. A mixed declaration (0.2 and 0) is a design decision
+   the document does not settle, so it is reported and `min_airspace` stays
+   unset.
+
+An inferred field wins over a declared one and the replacement is reported; the
+output carries the concrete values and clears `infer`, so the result is a normal
+declaration. The evaluation is deterministic: surfaces are sorted by ID, targets
+follow the config order, and no map iteration reaches the output.
