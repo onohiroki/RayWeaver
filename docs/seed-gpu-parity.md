@@ -314,18 +314,28 @@ If B2 leaves a gap, confirm the screen's ray-rejected near-misses on the CPU
 during the polish stage (they are already in the keep list). Only if the measured
 gap justifies the cost.
 
-### Phase 1. One cascade for both paths — implemented
+### Phase 1. One cascade for both paths — the ranking, not the list
 
 The cascade redraws around the near-miss list, so the two paths only explore the
-same box if that list is ordered by the same function. The screen's violation is a
-different measurement (no apertures, 25 rays, the kernel's aim), so the device path
-now re-ranks its near-misses with the shared `ctx.violation`
+same box if that list is the same. The screen's violation is a different
+measurement (no apertures, 25 rays, the kernel's aim), so the device path now
+re-ranks its near-misses with the shared `ctx.violation`
 (`rankKeepByViolation`: the screen's best `3 x keep` per batch, replaced, ties by
 sample index) before the next stage draws around them.
 
-Verified on one 50 k-draw run of each path: the stage-2 sample sets are the same
-— 24 900 of 24 900, no sample unique to either side. The cascade now compares
-like with like.
+That makes the *ranking function* shared, not the list. The device can only
+re-rank the candidates the screen already kept (re-measuring every rejected draw
+would cost what the CPU path costs, which is the screen's whole purpose), while
+the CPU ranks every near-miss it evaluated. The lists therefore differ, the
+centres differ, and stage 2 draws **different values at the same indices** — the
+index sets coincide because the count is fixed, which is not evidence that the
+two runs drew the same samples. Measured on one 200 k-draw run, sample 155 756 at
+stage 2: the CPU's layout has the wide position at BFD 29.707 mm and the long one
+at EFL 51.693, the device's at 12.890 and 38.434.
+
+So the two paths cannot share a cascade without paying for the CPU's whole
+evaluation. What they can share is the *predicate* (Phase A) and the *rules*
+(Phase 2), and what they can be compared on is a **rate**, not a sample set.
 
 ### Phase 2. The evaluation can be measured the way the device measures it — implemented
 
@@ -377,15 +387,21 @@ on. A band of 0.2 catches about 1 % of draws and changes the cascade instead
 (4 feasible / 1 saved) - more CPU work, no seed. The band stays in as the default
 0.1 because it can only prevent a screen-only rejection, but it is not the cure.
 
-**The rest is the kernel's field verdict.** On 200 k draws with the aligned
-profile the stage-2 sample sets are identical (99 900 of 99 900), the CPU finds 7
-feasible samples and the device 0. The device rejected those 7 at `gpu:chief`
-(3), `gpu:height` (2), `gpu:bfd` (1) and `focus` (1). The field verdicts are the
-kernel tracing the same layout (both open, both aimed by rescale) and losing the
-outermost chief, or landing the aim further from the target than the CPU does -
-a launch/aim difference in the kernel, not a rule the CPU can be tuned to. The
-`focus` miss is the device cam's solution differing from `cam.Solve` by more than
-f32 rounding.
+**The rest is the field verdict — and then the cascade.** On 200 k draws with
+the aligned profile the CPU finds 7 feasible samples and the device 0. The device
+rejected those 7 at `gpu:chief` (3), `gpu:height` (2), `gpu:bfd` (1) and `focus`
+(1); the field verdicts were the kernel losing an outermost chief the CPU's grid
+finds (`surviving=0/25`) or landing the aim 2–25 % short where the CPU solves it.
+Deferring those to the CPU (no rejection, the CPU judges) is what took the device
+from 5 to 15 feasible and 2 to 4 saved per 2.5 M draws.
+
+What is left after that is **not arithmetic**: the kernel's paraxial answer
+matches the CPU's on the identical flattened surfaces to 1e-5 (EFL 35.00002
+against 35.00001, BFD 12.88999 against 12.88999), so its first-order gates are
+sound. The difference is *which layout* each path is judging at stage 2, because
+their cascades draw different samples (Phase 1). The remaining device/CPU rate
+gap is therefore a different exploration of the same box, not a miscomputed
+number.
 
 So the CPU can now be *configured* to measure the way the device does, and the
 cascade is shared; what remains is the device's own arithmetic.

@@ -499,6 +499,19 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 			}
 			return verdicts
 		}
+		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			// The kernel's paraxial answer against the CPU's on the identical
+			// flattened surfaces: the device's first-order gates are only as good
+			// as this agreement, and a sample one path loses can be traced here.
+			for k, i := range in {
+				cpu := seedSurfacesFromParaxial(para[k])
+				surface.Precompute(cpu)
+				pr := paraxial.Compute(types.System{Surfaces: cpu, StopSurface: c.stop}, s.gate.wavelength, s.gate.gc, 0, nil)
+				errOut("seed-debug: kpar %s idx=%d valid=%v kernel efl=%.5f bfd=%.5f epd=%.5f | cpu efl=%.5f bfd=%.5f epd=%.5f",
+					c.id, base+at[i], parOut[k].Valid, parOut[k].EFL, parOut[k].BFD, parOut[k].EPD,
+					pr.FocalLength, pr.SecondPrincipalFocus, pr.EntrancePupilDiameter)
+			}
+		}
 		alive := make([]bool, len(in))
 		for k, i := range in {
 			if !parOut[k].Valid {

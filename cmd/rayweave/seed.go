@@ -1063,6 +1063,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				for j := range next {
 					if stage2 {
 						preps[j], whys[j] = prepareSamplePass2(opt, xs[idxs[j]], ctx, screen)
+						dumpPreparedLayout(ctx, preps[j], whys[j], sampleIndex+idxs[j])
 					} else {
 						preps[j], whys[j] = prepareSample(opt, xs[idxs[j]], ctx, screen)
 						dumpPreparedLayout(ctx, preps[j], whys[j], sampleIndex+idxs[j])
@@ -1781,6 +1782,25 @@ func dumpSeedLayout(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam 
 	emitLogEvent(map[string]any{"event": "layout", "index": index, "configs": rows})
 }
 
+// seedSurfacesFromParaxial rebuilds the surface list the kernels were given, so
+// a measurement can be repeated on the CPU with the identical geometry (the
+// material is the index the kernel refracted with, which is the reference
+// wavelength's).
+func seedSurfacesFromParaxial(para []seedgpu.ParaxialSurface) []types.Surface {
+	surfaces := make([]types.Surface, len(para))
+	for i := range para {
+		var curv float64
+		if para[i].Radius != 0 {
+			curv = 1 / para[i].Radius
+		}
+		surfaces[i] = types.Surface{
+			ID: i + 1, Type: types.Sphere, Curvature: curv,
+			Thickness: para[i].Thickness, Material: types.Material{ND: para[i].Index},
+		}
+	}
+	return surfaces
+}
+
 // dumpPreparedLayout is dumpSeedLayout for the device path: it reports the layout
 // the sample was prepared into (before the cam), reconstructed from the kernels'
 // paraxial surfaces. It covers every drawn sample, not only the ones that reach
@@ -1803,15 +1823,10 @@ func dumpPreparedLayout(ctx *seedContext, prep *preparedSample, why string, inde
 		if !ok || len(pc.para) == 0 {
 			continue
 		}
-		surfaces := make([]types.Surface, len(pc.para))
+		surfaces := seedSurfacesFromParaxial(pc.para)
 		sum := fnv.New64a()
-		for i := range pc.para {
-			var curv float64
-			if pc.para[i].Radius != 0 {
-				curv = 1 / pc.para[i].Radius
-			}
-			surfaces[i] = types.Surface{ID: i + 1, Type: types.Sphere, Curvature: curv, Thickness: pc.para[i].Thickness, Material: types.Material{ND: pc.para[i].Index}}
-			fmt.Fprintf(sum, "%.4f|%.4f|", curv, pc.para[i].Thickness)
+		for i := range surfaces {
+			fmt.Fprintf(sum, "%.4f|%.4f|", surfaces[i].Curvature, surfaces[i].Thickness)
 		}
 		surface.Precompute(surfaces)
 		pr := paraxial.Compute(types.System{Surfaces: surfaces}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
