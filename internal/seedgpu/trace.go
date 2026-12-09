@@ -176,6 +176,68 @@ fn traceOne(o0: vec3<f32>, d0: vec3<f32>, base: u32, s: u32) -> Hit {
     return res;
 }
 
+// traceChief is the lenient chief trace the CPU measures a field with: a missed
+// surface is skipped (the ray continues to the next one without refracting),
+// exactly as internal/ray does for a Lenient ray. The grid stays strict — the
+// CPU's pupil grid ends a ray at a miss — but the field's *height* and its aim
+// are read from this ray, so a kernel that failed the chief where the CPU skips
+// the surface reported a height the CPU never sees.
+fn traceChief(o0: vec3<f32>, d0: vec3<f32>, base: u32, s: u32) -> Hit {
+    var o = o0;
+    var d = d0;
+    var z: f32 = 0.0;
+    var n1: f32 = 1.0;
+    var res: Hit;
+    res.ok = true;
+    res.p = vec2<f32>(0.0, 0.0);
+    for (var k: u32 = 0u; k < s; k = k + 1u) {
+        let sp = surf[base + k];
+        let R = sp.x;
+        let t = sp.y;
+        let n2 = sp.z;
+        let tHit = intersectSphere(o, d, z, R);
+        if (tHit < 0.0) {
+            // The lenient skip: no hit, no refraction, no transfer — the ray
+            // carries on to the next surface from where it is.
+            z = z + t;
+            continue;
+        }
+        o = o + d * tHit;
+        if (k + 1u == s) {
+            break;
+        }
+        var nrm = vec3<f32>(0.0, 0.0, 1.0);
+        if (R != 0.0) {
+            nrm = normalize(o - vec3<f32>(0.0, 0.0, z + R));
+        }
+        var nn = nrm;
+        var cosi = -dot(d, nn);
+        if (cosi < 0.0) {
+            nn = -nn;
+            cosi = -cosi;
+        }
+        let eta = n1 / n2;
+        let kk = 1.0 - eta * eta * (1.0 - cosi * cosi);
+        if (kk < 0.0) {
+            // Total internal reflection: the lenient engine reflects 100 %; a
+            // chief that must reflect here is not a camera chief, so report the
+            // failure rather than invent one.
+            res.ok = false;
+            return res;
+        }
+        let next = normalize(eta * d + (eta * cosi - sqrt(kk)) * nn);
+        if (length(next) == 0.0) {
+            res.ok = false;
+            return res;
+        }
+        d = next;
+        z = z + t;
+        n1 = n2;
+    }
+    res.p = vec2<f32>(o.x, o.y);
+    return res;
+}
+
 // gridAt traces the whole pupil grid at one field direction, resetting the beam
 // envelope. It returns (sumX, sumY, count) of the rays that reached the image
 // plane, and leaves the surviving hits in hits[] for the caller's RMS.
@@ -243,7 +305,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // two measures made the two paths disagree on the field; they are kept
         // apart here: aim the chief, report the centroid.
         for (var it: u32 = 0u; it < 8u; it = it + 1u) {
-            let c = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, d), d, base, P.s);
+            let c = traceChief(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, d), d, base, P.s);
             if (!c.ok || abs(c.p.y) < 1e-4) {
                 break;
             }
@@ -256,21 +318,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 break;
             }
             let aimed = normalize(vec3<f32>(d.x, d.y * scale, d.z));
-            // Only move if the bundle still reaches the image plane there. The
-            // chief alone is not enough: a direction that passes the chief can
-            // send every rim ray past the element radii, and a grid that dies
-            // for that reason is not a lens that cannot form the field (the CPU
-            // would still find it). The rim probes are the same ellipse the grid
-            // samples, and stopping early here hands the field to the CPU, which
-            // is where a sample the kernel's own aim cannot settle belongs.
-            var reach = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
-            if (reach) {
-                reach = traceOne(startPoint(vec3<f32>(0.0, P.ay, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
-            }
-            if (reach) {
-                reach = traceOne(startPoint(vec3<f32>(P.ax, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
-            }
-            if (!reach) {
+            // Take the step when the chief still reaches the image plane there,
+            // exactly as chief.aimFieldAngle does: the CPU's aim probes the
+            // chief alone, and a rim probe here stopped the step on the wide
+            // fields the seed exists to find (the aim stayed at the paraxial
+            // angle, the field missed its height, and the sample was deferred for
+            // no reason the CPU recognised). Whether the bundle survives is the
+            // grid trace's verdict at the final angle, not the aim's.
+            if (!traceChief(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok) {
                 break;
             }
             d = aimed;
@@ -282,6 +337,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // so the measurement starts here.
     let g = gridAt(d, pupilZ, base);
     let cnt = u32(g.z);
+    // The field's height is the lenient chief's hit, as the CPU's
+    // Result.ImageHeight is; the grid below is the score/envelope measurement.
+    let chief = traceChief(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, d), d, base, P.s);
+    let chiefH = select(-1.0, chief.p.y, chief.ok);
     if (P.targetH > 0.0 && abs(d.y) > 1e-6) {
         aims[i] = dAsked.y / d.y;
     }
@@ -290,7 +349,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (cnt > 0u) {
         let cx = g.x / g.z;
         let cy = g.y / g.z;
-        imageH = cy;
         var sum: f32 = 0.0;
         for (var k: u32 = 0u; k < cnt; k = k + 1u) {
             let dx = hits[k].x - cx;
@@ -298,13 +356,23 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             sum = sum + dx * dx + dy * dy;
         }
         rms = sqrt(sum / g.z);
+        // The CPU's Result.ImageHeight is the chief ray's hit at the reference
+        // surface (buildResult overwrites the grid centroid with it) and falls
+        // back to the centroid when the chief did not reach it; its height gate
+        // reads that number, so the kernel reports the same one.
+        imageH = select(cy, chiefH, chiefH != -1.0);
     }
     for (var k: u32 = 0u; k < P.s; k = k + 1u) {
         heights[i * P.s + k] = hmax[k];
     }
     // w is the grid centroid's height at the image plane (-1 when no ray
     // reached it), which the caller checks against the declared image height.
-    out[i] = vec4<f32>(rms, f32(cnt), converged, imageH);
+    out[2u * i] = vec4<f32>(rms, f32(cnt), converged, imageH);
+    // The sums and the aimed angle are the parity diagnostic: the CPU's own grid
+    // exposes the same numbers, so two grids that disagree can be told apart
+    // from two grids that are merely weighted differently.
+    let angle = atan2(d.y, d.z) * 57.29577951308232;
+    out[2u * i + 1u] = vec4<f32>(g.x, g.y, angle, select(0.0, 1.0, chiefH != -1.0));
 }
 `
 
@@ -381,6 +449,13 @@ type TraceResult struct {
 	// ones), while a correction that failed to converge shows up as ImageHeight
 	// missing TargetHeight.
 	Aim float64
+	// ChiefReached reports the centre ray's survival: the CPU's
+	// Result.ChiefRayReached, which the outermost-field gate reads.
+	ChiefReached bool
+	// SumX, SumY and AngleDeg are the parity diagnostic against the CPU's own
+	// grid: the raw image-position sums and the aimed field angle (degrees).
+	SumX, SumY float64
+	AngleDeg   float64
 }
 
 // Trace runs the grid trace on a batch of prescriptions of equal shape.
@@ -426,7 +501,7 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	dev := d.device
 	surfBytes := uint64(len(surfData) * 4)
 	heightBytes := uint64(n * s * 4)
-	outBytes := uint64(n * 16)
+	outBytes := uint64(n * 32)
 	surfBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "trace-surf", Size: surfBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
 	if err != nil {
 		return nil, err
@@ -581,18 +656,22 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 	}
 	flat := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), int(readBytes/4))
 	heights := flat[:n*s]
-	raw := flat[n*s : n*s+n*4]
-	aims := flat[n*s+n*4:]
+	raw := flat[n*s : n*s+n*8]
+	aims := flat[n*s+n*8:]
 	res := make([]TraceResult, n)
 	for i := range res {
 		res[i] = TraceResult{
-			RMS:         float64(raw[i*4]),
-			Surviving:   int(raw[i*4+1]),
-			Total:       1 + opts.Rings*opts.Spokes,
-			Heights:     make([]float64, s),
-			Aimed:       raw[i*4+2] > 0.5,
-			ImageHeight: float64(raw[i*4+3]),
-			Aim:         float64(aims[i]),
+			RMS:          float64(raw[i*8]),
+			Surviving:    int(raw[i*8+1]),
+			Total:        1 + opts.Rings*opts.Spokes,
+			Heights:      make([]float64, s),
+			Aimed:        raw[i*8+2] > 0.5,
+			ImageHeight:  float64(raw[i*8+3]),
+			SumX:         float64(raw[i*8+4]),
+			SumY:         float64(raw[i*8+5]),
+			AngleDeg:     float64(raw[i*8+6]),
+			ChiefReached: raw[i*8+7] > 0.5,
+			Aim:          float64(aims[i]),
 		}
 		for k := 0; k < s; k++ {
 			res[i].Heights[k] = float64(heights[i*s+k])

@@ -17,7 +17,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	heights = make([]float64, len(sys.Surfaces))
 	// twinRay traces one ray and returns its image point plus the heights it
 	// reached (so the grid can fold them into the beam envelope).
-	twinRay := func(o, d [3]float64) ([2]float64, []float64, bool) {
+	twinRay := func(o, d [3]float64, lenient bool) ([2]float64, []float64, bool) {
 		hs := make([]float64, len(sys.Surfaces))
 		d = normalize3(d)
 		z := 0.0
@@ -34,6 +34,10 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 				cc := oc[0]*oc[0] + oc[1]*oc[1] + oc[2]*oc[2] - s.Radius*s.Radius
 				disc := b*b - cc
 				if disc < 0 {
+					if lenient && k+1 < len(sys.Surfaces) {
+						z += s.Thickness
+						continue
+					}
 					return [2]float64{}, hs, false
 				}
 				sq := math.Sqrt(disc)
@@ -50,11 +54,19 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 					}
 				}
 				if !found {
+					if lenient && k+1 < len(sys.Surfaces) {
+						z += s.Thickness
+						continue
+					}
 					return [2]float64{}, hs, false
 				}
 				t = best
 			}
 			if t < 0 {
+				if lenient && k+1 < len(sys.Surfaces) {
+					z += s.Thickness
+					continue
+				}
 				return [2]float64{}, hs, false
 			}
 			o = [3]float64{o[0] + d[0]*t, o[1] + d[1]*t, o[2] + d[2]*t}
@@ -92,15 +104,8 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	dAsked := d
 	imageH = -1
 	if targetH > 0 {
-		ax, ay := pupil.Radius, pupil.Radius
-		if pupil.ScaleX > 0 {
-			ax *= pupil.ScaleX
-		}
-		if pupil.ScaleY > 0 {
-			ay *= pupil.ScaleY
-		}
 		for it := 0; it < 8; it++ {
-			c, _, ok := twinRay(twinStart([3]float64{0, 0, sys.PupilZ}, sys.PupilZ, d), d)
+			c, _, ok := twinRay(twinStart([3]float64{0, 0, sys.PupilZ}, sys.PupilZ, d), d, true)
 			if !ok || math.Abs(c[1]) < 1e-4 {
 				break
 			}
@@ -112,14 +117,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 				break
 			}
 			aimed := normalize3([3]float64{d[0], d[1] * scale, d[2]})
-			reach := true
-			for _, p := range [][2]float64{{0, 0}, {0, ay}, {ax, 0}} {
-				if _, _, ok := twinRay(twinStart([3]float64{p[0], p[1], sys.PupilZ}, sys.PupilZ, aimed), aimed); !ok {
-					reach = false
-					break
-				}
-			}
-			if !reach {
+			if _, _, ok := twinRay(twinStart([3]float64{0, 0, sys.PupilZ}, sys.PupilZ, aimed), aimed, true); !ok {
 				break
 			}
 			d = aimed
@@ -128,12 +126,13 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 
 	offsets := gridRayOffsets(rings, spokes, pupil)
 	var pts [][2]float64
-	for _, off := range offsets {
+	for gi, off := range offsets {
 		o := twinStart([3]float64{off[0], off[1], sys.PupilZ}, sys.PupilZ, d)
-		p, hs, ok := twinRay(o, d)
+		p, hs, ok := twinRay(o, d, false)
 		if !ok {
 			continue
 		}
+		_ = gi
 		for k := range hs {
 			if hs[k] > heights[k] {
 				heights[k] = hs[k]
@@ -154,7 +153,11 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 		sy += p[1]
 	}
 	cx, cy := sx/float64(len(pts)), sy/float64(len(pts))
-	imageH = cy
+	if ch, _, ok := twinRay(twinStart([3]float64{0, 0, sys.PupilZ}, sys.PupilZ, d), d, true); ok {
+		imageH = ch[1]
+	} else {
+		imageH = cy
+	}
 	var sum float64
 	for _, p := range pts {
 		sum += (p[0]-cx)*(p[0]-cx) + (p[1]-cy)*(p[1]-cy)

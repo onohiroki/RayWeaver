@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/chief"
@@ -36,7 +37,7 @@ import (
 // folds, a damped least squares — so it must not run twice; a second solve
 // could also pick a different EFL branch and make the saved lens differ from
 // the one the screen scored.
-func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool, cfgs []int, stage2 bool, dev *seedPassDevice, prepared bool) seedSampleResult {
+func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool, cfgs []int, stage2 bool, dev *seedPassDevice, prepared bool, dbgIdx int) seedSampleResult {
 	if !prepared {
 		if ctx.paraxialRepair {
 			ctx.repairParaxial(opt, x)
@@ -317,6 +318,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			if len(results) == 0 {
 				return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
 			}
+			dumpCPUGrid(e.cfg.ID, dbgIdx, e.fields, results)
 			// The glass edge at the beam this grid reached. The heights come with
 			// the trace (chief.Result.BeamHeights), so this is arithmetic; the
 			// device screen measures the same number from its kernel's hmax, and
@@ -652,7 +654,7 @@ func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedC
 			cfgs = append(cfgs, i)
 		}
 	}
-	r := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, cfgs, false, nil, false)
+	r := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, cfgs, false, nil, false, -1)
 	if ctx.passFirst < 0 || r.stage < 4 {
 		return r
 	}
@@ -662,7 +664,7 @@ func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedC
 	pass2Cfgs := make([]int, 0, len(ctx.passRest)+1)
 	pass2Cfgs = append(pass2Cfgs, ctx.passFirst)
 	pass2Cfgs = append(pass2Cfgs, ctx.passRest...)
-	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, pass2Cfgs, true, nil, false)
+	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, pass2Cfgs, true, nil, false, -1)
 	return mergeSeedPasses(r, r2)
 }
 
@@ -684,4 +686,64 @@ func mergeSolved(a, b *solvedCam) *solvedCam {
 		out.thick[id] = b.thick[id]
 	}
 	return out
+}
+
+// dumpCPUGrid writes the CPU's own grid numbers for one sample's fields when
+// RAYWEAVE_SEED_GRID_DUMP is set: the same sums, count and angle the device
+// reports, so a field verdict that disagrees can be traced to the rays, the
+// angle or the centroid's weighting rather than guessed at.
+func dumpCPUGrid(cfgID string, index int, fields []types.FieldDef, results []chief.Result) {
+	if index < 0 || os.Getenv("RAYWEAVE_SEED_GRID_DUMP") == "" {
+		return
+	}
+	rays := os.Getenv("RAYWEAVE_SEED_GRID_RAYS")
+	for fi := range results {
+		r := &results[fi]
+		var sx, sy float64
+		n := 0
+		for _, gp := range r.GridPoints {
+			if gp.ImageX == nil || gp.ImageY == nil {
+				continue
+			}
+			sx += *gp.ImageX
+			sy += *gp.ImageY
+			n++
+		}
+		want := 0.0
+		if fi < len(fields) {
+			want = fields[fi].ImageHeight
+		}
+		var hv []string
+		for q := range r.BeamHeights {
+			if q >= 11 {
+				hv = append(hv, fmt.Sprintf("%d:%.4f", q, r.BeamHeights[q]))
+			}
+		}
+		errOut("seed-grid-cpu idx=%d cfg=%s field=%d want=%.5f cent=(%.6f,%.6f) n=%d traced=%d angle=%.6f resolved=%v h=%s",
+			index, cfgID, fi, want, r.ImageHeight.X, r.ImageHeight.Y, n, r.PrescribedTraced, r.FieldAngle, r.FieldSolution.Resolved, strings.Join(hv, ","))
+		if rays == "" || !seedIndexListed(rays, index) {
+			continue
+		}
+		for gi, gp := range r.GridPoints {
+			if gp.ImageX == nil || gp.ImageY == nil {
+				continue
+			}
+			errOut("seed-ray-cpu idx=%d field=%d n=%d px=%.6f py=%.6f ix=%.7f iy=%.7f w=%.6f",
+				index, fi, gi, gp.PupilX, gp.PupilY, *gp.ImageX, *gp.ImageY, gp.Intensity)
+		}
+	}
+}
+
+// seedIndexListed reports whether one comma-separated sample index list names
+// index.
+func seedIndexListed(list string, index int) bool {
+	if strings.TrimSpace(list) == "all" {
+		return true
+	}
+	for _, part := range strings.Split(list, ",") {
+		if v, err := strconv.Atoi(strings.TrimSpace(part)); err == nil && v == index {
+			return true
+		}
+	}
+	return false
 }

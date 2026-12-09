@@ -1058,7 +1058,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 						cfgs = append(cfgs, ctx.passFirst)
 						cfgs = append(cfgs, ctx.passRest...)
 					}
-					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d, screen != nil)
+					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d, screen != nil, base+i)
 					if devH != nil && r.stage >= 4 && devH[i] > 0 && os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 						errOut("seed-debug: deferred seed idx=%d device-aim=%.4f", base+i, devH[i])
 					}

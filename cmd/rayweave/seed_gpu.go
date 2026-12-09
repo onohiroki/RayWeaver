@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -134,10 +135,22 @@ func screenSpokesOf(ctx *seedContext) int {
 // the boundary samples that decide a seed (docs/seed.md).
 const screenDeferRatio = 10.0
 
-// deferHeight reports whether a field miss is close enough to the tolerance
-// that the CPU should judge it.
-func (s *gpuScreen) deferHeight(violation float64) bool {
+// deferrable reports whether a field or beam miss is close enough to its
+// tolerance that the CPU should judge it. A miss this far outside is a
+// prescription that cannot form the field, and the CPU rejects those too.
+func (s *gpuScreen) deferrable(violation float64) bool {
 	return s.gate.confirmField && violation <= screenDeferRatio
+}
+
+// dumpScreenGrid writes one deferred field's device grid numbers when
+// RAYWEAVE_SEED_GRID_DUMP is set, keyed by the sample index so the CPU's dump
+// of the same sample lines up with it.
+func dumpScreenGrid(cfgID string, index, field int, want, violation float64, r seedgpu.TraceResult) {
+	if os.Getenv("RAYWEAVE_SEED_GRID_DUMP") == "" {
+		return
+	}
+	errOut("seed-grid-dev idx=%d cfg=%s field=%d want=%.5f cent=%.6f n=%d sumX=%.6f sumY=%.6f angle=%.6f aimed=%v aim=%.6f viol=%.3f",
+		index, cfgID, field, want, r.ImageHeight, r.Surviving, r.SumX, r.SumY, r.AngleDeg, r.Aimed, r.Aim, violation)
 }
 
 // rejects reports whether a violation is far enough outside its limit to be
@@ -682,6 +695,16 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 			}
 			for m, i := range pass {
 				r := tr[m]
+				if seedIndexListed(os.Getenv("RAYWEAVE_SEED_GRID_RAYS"), base+at[i]) {
+					var hv []string
+					for q := range r.Heights {
+						if q >= 11 {
+							hv = append(hv, fmt.Sprintf("%d:%.4f", q, r.Heights[q]))
+						}
+					}
+					errOut("seed-grid-dev idx=%d cfg=%s field=%d want=%.5f cent=%.6f n=%d angle=%.6f aimed=%v h=%s",
+						base+at[i], c.id, fi, field.field.ImageHeight, r.ImageHeight, r.Surviving, r.AngleDeg, r.Aimed, strings.Join(hv, ","))
+				}
 				ratio := 0.0
 				if r.Total > 0 {
 					ratio = float64(r.Surviving) / float64(r.Total)
@@ -691,6 +714,24 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					badRatio[k] = ratio
 					badField[k] = fi
 				}
+				// A comatic field is one the kernel's 25-ray model cannot settle:
+				// its chief may land on the declared height while the bundle's
+				// centroid sits percent away, which is exactly where the device's
+				// field verdict and the CPU's part company. The centroid is not the
+				// CPU's gate value (that is the lenient chief's hit, below), so it
+				// is used only to decide that the sample belongs to the CPU: a
+				// near miss is deferred, a hopeless one is rejected.
+				if field.field.ImageHeight > 0 && r.Surviving > 0 {
+					cy := r.SumY / float64(r.Surviving)
+					if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, cy, seedHeightTolerance); g.failed() {
+						if s.deferrable(g.Violation) {
+							deferCPU[i] = true
+							continue
+						}
+						reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
+						continue
+					}
+				}
 				// The kernel aims the chief onto the declared height by
 				// construction, so the achieved height is the residual of that
 				// aim, not a property of the prescription: a sample whose aim
@@ -699,7 +740,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				// The size of a *successful* correction says nothing (the CPU
 				// accepts large ones, and so must the screen); it is reported as
 				// TraceResult.Aim for calibration only.
-				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && s.rejects(g.Violation) && s.deferHeight(g.Violation) {
+				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && s.rejects(g.Violation) && s.deferrable(g.Violation) {
 					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 						errOut("seed-debug: height %s/%d idx=%d want %.3f got %.3f (deferred to the CPU)", c.id, fi, base+at[i], field.field.ImageHeight, r.ImageHeight)
 					}
@@ -707,6 +748,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 						deferCPU[i] = true
 						verdicts[i].ImageH = r.ImageHeight
 						verdicts[i].Field = fi
+						dumpScreenGrid(c.id, base+at[i], fi, field.field.ImageHeight, g.Violation, r)
 						continue
 					}
 					reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
@@ -718,7 +760,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					// the CPU will judge, so the device never hands a reversed or
 					// chief-less field to the save path.
 					image := types.Vec3{Y: r.ImageHeight}
-					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ImageHeight != -1, r.Aimed); g.failed() && s.rejects(g.Violation) && s.deferHeight(g.Violation) {
+					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ChiefReached, r.Aimed); g.failed() && s.rejects(g.Violation) && s.deferrable(g.Violation) {
 						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 							errOut("seed-debug: outermost %s/%d idx=%d image=%.3f surviving=%d/%d (deferred to the CPU)", c.id, fi, base+at[i], r.ImageHeight, r.Surviving, r.Total)
 						}
@@ -726,6 +768,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 							deferCPU[i] = true
 							verdicts[i].ImageH = r.ImageHeight
 							verdicts[i].Field = fi
+							dumpScreenGrid(c.id, base+at[i], fi, field.field.ImageHeight, g.Violation, r)
 							continue
 						}
 						reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
@@ -780,6 +823,10 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				}
 			}
 			if g := s.gate.gateEdgeAtBeam(c.id, edge, heights[k]); g.failed() && s.rejects(g.Violation) {
+				if s.deferrable(g.Violation) {
+					deferCPU[i] = true
+					continue
+				}
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 				continue
 			}
@@ -794,6 +841,9 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 	}
 	for i := range verdicts {
 		verdicts[i].Rank = rank[i]
+		if seedIndexListed(os.Getenv("RAYWEAVE_SEED_GRID_RAYS"), base+at[i]) {
+			errOut("seed-verdict-dev idx=%d reason=%q stage=%d viol=%.3f scored=%v", base+at[i], verdicts[i].Reason, verdicts[i].Stage, verdicts[i].Violation, verdicts[i].Scored)
+		}
 	}
 	if allScorable {
 		for i := range preps {
