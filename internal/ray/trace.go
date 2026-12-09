@@ -31,6 +31,8 @@ type Engine struct {
 	// does (the kernel has no diameters, so its survival is geometric); a
 	// measurement that judges buildability (the saved lens) leaves it off.
 	SkipApertures bool
+	// chiefScratch is the result buffer behind TraceRayReuse.
+	chiefScratch []types.SurfaceResult
 }
 
 func NewEngine(gc *glass.Catalog, cc *coating.Catalog) *Engine {
@@ -47,7 +49,24 @@ func NewEngine(gc *glass.Catalog, cc *coating.Catalog) *Engine {
 // allocation that previously dominated the heap profile.
 func (e *Engine) TraceRay(ray types.Ray, surfaces []types.Surface, detail bool) types.RayResult {
 	surfs, errCode := e.TraceRayInto(ray, surfaces, detail, nil)
+	return e.rayResult(ray, surfs, errCode)
+}
 
+// TraceRayReuse is TraceRay writing into the engine's own result buffer: the
+// result is valid until the next TraceRayReuse call on the same engine. The
+// field aim and the image-height measurement trace one chief ray after another
+// on the same engine, and a fresh per-surface slice per trace was the seed
+// confirmation's largest allocation after the stop search. The result's
+// Surfaces slice is shared, so a caller that keeps it must use TraceRay.
+func (e *Engine) TraceRayReuse(ray types.Ray, surfaces []types.Surface) types.RayResult {
+	surfs, errCode := e.TraceRayInto(ray, surfaces, false, e.chiefScratch[:0])
+	e.chiefScratch = surfs
+	return e.rayResult(ray, surfs, errCode)
+}
+
+// rayResult assembles the public result, including the error surface trimming
+// and the error text.
+func (e *Engine) rayResult(ray types.Ray, surfs []types.SurfaceResult, errCode string) types.RayResult {
 	result := types.RayResult{
 		ID:         ray.ID,
 		Wavelength: ray.Wavelength,

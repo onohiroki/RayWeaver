@@ -1150,13 +1150,25 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		return preps, whys
 	}
 
+	// xsArena is the per-sample input vector reused across batches (see the
+	// scatter below); its length grows to the batch size and stays.
+	var xsArena [][]float64
 	evaluate := func(samples [][]float64) []seedSampleResult {
 		n := len(samples)
 		results := make([]seedSampleResult, n)
 
-		xs := make([][]float64, n)
+		// The batch's input vectors are reused across batches: only a feasible
+		// sample's vector outlives the batch (the evaluator copies it into the
+		// candidate), so one full-length vector per batch slot is enough.
+		if cap(xsArena) < n {
+			xsArena = make([][]float64, n)
+		}
+		xs := xsArena[:n]
 		for i := range samples {
-			xs[i] = seedScatter(initial, active, samples[i])
+			if cap(xs[i]) < len(initial) {
+				xs[i] = make([]float64, len(initial))
+			}
+			xs[i] = seedScatterInto(xs[i], initial, active, samples[i])
 		}
 		idx := make([]int, n)
 		for i := range idx {
@@ -2586,7 +2598,14 @@ func seedSubset(x []float64, idx []int) []float64 {
 }
 
 func seedScatter(x0 []float64, idx []int, values []float64) []float64 {
-	out := make([]float64, len(x0))
+	return seedScatterInto(make([]float64, len(x0)), x0, idx, values)
+}
+
+// seedScatterInto is seedScatter writing into a caller-owned vector, so a batch
+// can reuse one full-length vector per sample instead of allocating tens of
+// thousands per batch.
+func seedScatterInto(out, x0 []float64, idx []int, values []float64) []float64 {
+	out = out[:len(x0)]
 	copy(out, x0)
 	for i, j := range idx {
 		out[j] = values[i]

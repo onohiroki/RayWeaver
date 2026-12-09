@@ -286,14 +286,15 @@ func Materialize(req Request) ([][]types.Surface, Report, error) {
 				"config %s: the %s-anchored stop plane Z=%.6f mm falls outside the air gap between surfaces %d and %d (%.6f .. %.6f mm)",
 				req.configLabel(ci), anchor, z, prevID, nextID, cz[pi], cz[ni])
 		}
-		_, m, ok := magnificationAt(s, cz, pi, z, req.Wavelength, req.Glass, tempID)
+		var scratch []types.Surface
+		_, m, ok := magnificationAt(&scratch, s, cz, pi, z, req.Wavelength, req.Glass, tempID)
 		if !ok || m <= 0 {
 			return nil, Report{}, fmt.Errorf(
 				"config %s: cannot resolve the front-group magnification at the stop plane Z=%.6f mm",
 				req.configLabel(ci), z)
 		}
 		diameter := req.epdFor(ci) / m
-		out[ci] = insertAt(s, cz, pi, z, id, diameter)
+		out[ci] = insertAt(nil, s, cz, pi, z, id, diameter)
 		cr, err := measure(out[ci], req.configLabel(ci), ci == req.Reference, id, req.EPZ, req.epdFor(ci), req.Wavelength, req.Glass)
 		if err != nil {
 			return nil, Report{}, err
@@ -437,8 +438,12 @@ func usableGaps(surfaces []types.Surface, zs []float64, bend int) []int {
 // and returns the solution closest to it, preferring the gap that contains it.
 func bestRoot(surfaces []types.Surface, zs []float64, gaps []int, target, wavelength float64, gc *glass.Catalog, tempID int) (gap int, z float64, ok bool) {
 	bestScore := math.Inf(1)
+	// One probe layout for every trial: insertAt writes into it, so the search
+	// does not allocate a 17-surface slice per bisection step (hundreds per
+	// sample; the confirmation's largest allocation).
+	var scratch []types.Surface
 	for _, gi := range gaps {
-		zr, found := solveGap(surfaces, zs, gi, target, wavelength, gc, tempID)
+		zr, found := solveGap(&scratch, surfaces, zs, gi, target, wavelength, gc, tempID)
 		if !found {
 			continue
 		}
@@ -456,14 +461,14 @@ func bestRoot(surfaces []types.Surface, zs []float64, gaps []int, target, wavele
 }
 
 // solveGap bisects the entrance-pupil position across one air gap.
-func solveGap(surfaces []types.Surface, zs []float64, gap int, target, wavelength float64, gc *glass.Catalog, tempID int) (float64, bool) {
+func solveGap(scratch *[]types.Surface, surfaces []types.Surface, zs []float64, gap int, target, wavelength float64, gc *glass.Catalog, tempID int) (float64, bool) {
 	lo := zs[gap] + edgeTolMM
 	hi := zs[gap+1] - edgeTolMM
 	if hi <= lo {
 		return 0, false
 	}
 	f := func(z float64) (float64, bool) {
-		loc, _, ok := epAt(surfaces, zs, gap, z, wavelength, gc, tempID)
+		loc, _, ok := epAt(scratch, surfaces, zs, gap, z, wavelength, gc, tempID)
 		if !ok || math.IsNaN(loc) || math.IsInf(loc, 0) || math.Abs(loc) > hugeEPMM {
 			return 0, false
 		}
@@ -522,29 +527,46 @@ func bisect(f func(float64) (float64, bool), lo, hi float64) (float64, bool) {
 
 // epAt inserts a probe plane at stop Z in the gap and returns the paraxial
 // entrance pupil of the resulting system.
-func epAt(surfaces []types.Surface, zs []float64, gap int, z, wavelength float64, gc *glass.Catalog, tempID int) (loc, radius float64, ok bool) {
-	cand := insertAt(surfaces, zs, gap, z, tempID, probeDiameterMM)
+func epAt(scratch *[]types.Surface, surfaces []types.Surface, zs []float64, gap int, z, wavelength float64, gc *glass.Catalog, tempID int) (loc, radius float64, ok bool) {
+	cand := insertAt(scratch, surfaces, zs, gap, z, tempID, probeDiameterMM)
 	surface.Precompute(cand)
 	return paraxial.EntrancePupil(cand, tempID, wavelength, gc)
 }
 
 // magnificationAt returns the front-group magnification at the stop plane: the
 // probe entrance-pupil radius divided by the probe stop radius.
-func magnificationAt(surfaces []types.Surface, zs []float64, gap int, z, wavelength float64, gc *glass.Catalog, tempID int) (loc, m float64, ok bool) {
-	loc, radius, ok := epAt(surfaces, zs, gap, z, wavelength, gc, tempID)
+func magnificationAt(scratch *[]types.Surface, surfaces []types.Surface, zs []float64, gap int, z, wavelength float64, gc *glass.Catalog, tempID int) (loc, m float64, ok bool) {
+	loc, radius, ok := epAt(scratch, surfaces, zs, gap, z, wavelength, gc, tempID)
 	if !ok {
 		return 0, 0, false
 	}
 	return loc, radius / (probeDiameterMM / 2), true
 }
 
-// insertAt splits the gap after surfaces[gap] and inserts the stop plane.
-func insertAt(surfaces []types.Surface, zs []float64, gap int, z float64, id int, diameter float64) []types.Surface {
-	out := make([]types.Surface, 0, len(surfaces)+1)
-	out = append(out, surfaces[:gap+1]...)
+// insertAt splits the gap after surfaces[gap] and inserts the stop plane. A
+// non-nil scratch is reused as the probe layout (see bestRoot); the result is
+// valid until the next call with the same scratch.
+func insertAt(scratch *[]types.Surface, surfaces []types.Surface, zs []float64, gap int, z float64, id int, diameter float64) []types.Surface {
+	n := len(surfaces) + 1
+	if scratch == nil {
+		out := make([]types.Surface, n)
+		copy(out, surfaces[:gap+1])
+		out[gap].Thickness = z - zs[gap]
+		out[gap+1] = newStop(id, zs[gap+1]-z, diameter)
+		copy(out[gap+2:], surfaces[gap+1:])
+		return out
+	}
+	out := *scratch
+	if cap(out) < n {
+		out = make([]types.Surface, n)
+	} else {
+		out = out[:n]
+	}
+	copy(out, surfaces[:gap+1])
 	out[gap].Thickness = z - zs[gap]
-	out = append(out, newStop(id, zs[gap+1]-z, diameter))
-	out = append(out, surfaces[gap+1:]...)
+	out[gap+1] = newStop(id, zs[gap+1]-z, diameter)
+	copy(out[gap+2:], surfaces[gap+1:])
+	*scratch = out
 	return out
 }
 
@@ -591,13 +613,14 @@ func gapDiagnostics(surfaces []types.Surface, zs []float64, gaps []int, waveleng
 		return "no air gap is available"
 	}
 	var msg string
+	var scratch []types.Surface
 	for _, gi := range gaps {
 		lo, hi := math.Inf(1), math.Inf(-1)
 		loZ := zs[gi] + edgeTolMM
 		hiZ := zs[gi+1] - edgeTolMM
 		for k := 0; k <= 8; k++ {
 			z := loZ + (hiZ-loZ)*float64(k)/8
-			loc, _, ok := epAt(surfaces, zs, gi, z, wavelength, gc, tempID)
+			loc, _, ok := epAt(&scratch, surfaces, zs, gi, z, wavelength, gc, tempID)
 			if !ok || math.IsNaN(loc) || math.IsInf(loc, 0) || math.Abs(loc) > hugeEPMM {
 				continue
 			}

@@ -455,7 +455,9 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	}
 	return seedSampleResult{
 		cand: seed.Candidate{
-			X:          x,
+			// The batch reuses its input vector, so the candidate keeps its own
+			// copy: the pool outlives the batch.
+			X:          append([]float64(nil), x...),
 			Score:      score,
 			Descriptor: ctx.fingerprintVector(desc.Powers, geo),
 			Pattern:    desc.Pattern,

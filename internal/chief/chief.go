@@ -2623,9 +2623,10 @@ func buildResult(
 		Lenient:    true,
 	}
 
-	// Trace chief ray for actual image height
+	// Trace chief ray for actual image height. The engine reuses its result
+	// buffer here: the hit is read below and the layout is not retained.
 	chiefReached := false
-	if tr := engine.TraceRay(chiefRay, system.Surfaces, false); tr.Error == "" {
+	if tr := engine.TraceRayReuse(chiefRay, system.Surfaces); tr.Error == "" {
 		for _, sr := range tr.Surfaces {
 			if sr.SurfaceID == refSurfaceID {
 				cx = sr.Position.X
@@ -2884,13 +2885,13 @@ func imageHeightForAngle(
 	switch rayDefinition {
 	case RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
 		origin := raymath.WavefrontGridCenter(chiefRayAim(rayDefinition, pupilZ, apertureRadius, vig), rayDir, zStart)
-		tr := engine.TraceRay(types.Ray{
+		tr := engine.TraceRayReuse(types.Ray{
 			Wavelength: wavelength,
 			Initial:    types.RayState{Origin: origin, Direction: rayDir},
 			Path:       dls.BuildPath(system.Surfaces),
 			Jones:      pol,
 			Lenient:    true,
-		}, system.Surfaces, false)
+		}, system.Surfaces)
 		if tr.Error != "" {
 			return 0, false
 		}
