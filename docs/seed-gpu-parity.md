@@ -326,12 +326,15 @@ sample index) before the next stage draws around them.
 That makes the *ranking function* shared, not the list. The device can only
 re-rank the candidates the screen already kept (re-measuring every rejected draw
 would cost what the CPU path costs, which is the screen's whole purpose), while
-the CPU ranks every near-miss it evaluated. The lists therefore differ, the
-centres differ, and stage 2 draws **different values at the same indices** — the
-index sets coincide because the count is fixed, which is not evidence that the
-two runs drew the same samples. Measured on one 200 k-draw run, sample 155 756 at
-stage 2: the CPU's layout has the wide position at BFD 29.707 mm and the long one
-at EFL 51.693, the device's at 12.890 and 38.434.
+the CPU ranks every near-miss it evaluated. The two lists are therefore almost
+disjoint: on one 50 k-draw run with `keep: 300`, **41 of the 300 centres are
+shared and no position holds the same index on both sides** — the lists differ
+from the first entry, not at the tail. So stage 2 does not amplify a small
+difference; it starts from a different set of centres and draws **different
+values at the same indices** (the index set coincides only because the count is
+fixed). Measured on one 200 k-draw run, sample 155 756 at stage 2: the CPU's
+layout has the wide position at BFD 29.707 mm and the long one at EFL 51.693, the
+device's at 12.890 and 38.434.
 
 So the two paths cannot share a cascade without paying for the CPU's whole
 evaluation. What they can share is the *predicate* (Phase A) and the *rules*

@@ -79,7 +79,7 @@ func rankKeepByViolation(keep *seedKeepList, ctx *seedContext, near []seedNearMi
 		return ranked[i].index < ranked[j].index
 	})
 	for _, r := range ranked {
-		keep.add(r.x, r.violation)
+		keep.add(r)
 	}
 }
 
@@ -94,15 +94,25 @@ type seedKeepList struct {
 	list []seedNearMiss
 }
 
-func (k *seedKeepList) add(x []float64, violation float64) {
+func (k *seedKeepList) add(n seedNearMiss) {
 	if k.keep <= 0 {
 		return
 	}
-	if len(k.list) == k.keep && violation >= k.list[len(k.list)-1].violation {
+	if len(k.list) == k.keep && n.violation >= k.list[len(k.list)-1].violation {
 		return
 	}
-	k.list = append(k.list, seedNearMiss{x: append([]float64(nil), x...), violation: violation})
-	sort.SliceStable(k.list, func(i, j int) bool { return k.list[i].violation < k.list[j].violation })
+	n.x = append([]float64(nil), n.x...)
+	k.list = append(k.list, n)
+	// The order within one violation is the sample index, so the list does not
+	// depend on the order the workers reported the samples in (the determinism
+	// contract); a device ranking that arrives in another order is normalised
+	// here too.
+	sort.SliceStable(k.list, func(i, j int) bool {
+		if k.list[i].violation != k.list[j].violation {
+			return k.list[i].violation < k.list[j].violation
+		}
+		return k.list[i].index < k.list[j].index
+	})
 	if len(k.list) > k.keep {
 		k.list = k.list[:k.keep]
 	}

@@ -1279,7 +1279,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				near = append(near, seedNearMiss{x: samples[i], violation: v, index: sampleIndex + i})
 				continue
 			}
-			keep.add(samples[i], v)
+			keep.add(seedNearMiss{x: samples[i], violation: v, index: sampleIndex + i})
 		}
 		if screen != nil && len(near) > 0 {
 			rankKeepByViolation(&keep, ctx, near, factoryNoCam())
@@ -1341,6 +1341,15 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		centres := append([]seedNearMiss(nil), keep.list...)
 		if len(centres) == 0 {
 			break
+		}
+		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			// The centres are what stage 2 is: two runs whose keep lists differ draw
+			// a different box, so the list itself is the thing to compare.
+			idx := make([]int, 0, len(centres))
+			for _, c := range centres {
+				idx = append(idx, c.index)
+			}
+			errOut("seed-debug: centres stage=%d count=%d list=%v", stage, len(idx), idx)
 		}
 		per := stageSamples / len(centres)
 		if per < 1 {
