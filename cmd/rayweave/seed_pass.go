@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"sync/atomic"
 
 	"github.com/hiroki/rayweaver/internal/cam"
 	"github.com/hiroki/rayweaver/internal/constraint"
@@ -428,12 +429,16 @@ func (c *seedContext) repairFirstPass(opt *optimize.Optimizer, x []float64) (boo
 	case probe != nil && c.solveCurvatureScale(probe):
 		// The shape-preserving control met the EFL; keep the sampled shape.
 		eflSolved = true
+		atomic.AddInt64(&c.prepStats.scale, 1)
 	default:
 		// A thick or widely spaced layout folds the EFL against the scale; the
 		// least-squares solve closes it where the scale cannot.
+		atomic.AddInt64(&c.prepStats.dlsTried, 1)
 		if probe == nil || !c.solveFirstOrder(probe) {
+			atomic.AddInt64(&c.prepStats.eflFail, 1)
 			return false, "efl:" + id
 		}
+		atomic.AddInt64(&c.prepStats.dls, 1)
 		eflSolved = true
 	}
 	if eflSolved {
@@ -463,6 +468,7 @@ func (c *seedContext) repairFirstPass(opt *optimize.Optimizer, x []float64) (boo
 		efl, bfl = pr.FocalLength, pr.SecondPrincipalFocus
 	}
 	if math.IsNaN(bfl) || math.IsInf(bfl, 0) || bfl <= 0.2 {
+		atomic.AddInt64(&c.prepStats.focusFail, 1)
 		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 			errOut("seed-debug: focus fail %s bfl=%.3f efl=%.3f explicit=%v", id, bfl, efl, c.closeExplicit)
 		}
@@ -485,6 +491,7 @@ func (c *seedContext) repairFirstPass(opt *optimize.Optimizer, x []float64) (boo
 		x[c.focusVar] = v
 	}
 	if math.Abs(v-bfl) > math.Max(0.05, 1e-3*bfl) {
+		atomic.AddInt64(&c.prepStats.focusShort, 1)
 		return false, "focus:" + id
 	}
 	return true, ""

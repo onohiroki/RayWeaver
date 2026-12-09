@@ -120,6 +120,8 @@ type seedContext struct {
 	// confirmField hands the screen's field verdict to the CPU instead of
 	// rejecting on it (device.confirm_field, default on).
 	confirmField bool
+	// screenMargin is how far outside a limit the screen rejects (default 1.10).
+	screenMargin float64
 	// profile is the measurement profile the evaluation traces with. Its zero
 	// value is the document's own behaviour; score.grid_outer / vignetting /
 	// field_aim switch it to the device kernel's conventions.
@@ -221,6 +223,18 @@ type seedContext struct {
 	repairLo      []float64
 	repairHi      []float64
 	bfdTarget     float64
+	// prepStats counts which first-order branch each repaired sample took,
+	// for the timing diagnostic (scale solve, DLS, focus failures).
+	prepStats seedPrepStats
+}
+
+// seedPrepStats counts the first-order repair's branches. It is written from
+// the prep workers, so the fields are atomic.
+type seedPrepStats struct {
+	scale, dls, dlsTried, eflFail, focusFail, focusShort int64
+	// cmp counts the per-sample comparison of the device repair against the
+	// CPU repair on the same draw (a diagnostic).
+	cmpMatch, cmpMismatch, cmpEflSum, cmpBfdSum int64
 }
 
 type seedSampleResult struct {
@@ -276,7 +290,7 @@ var seedKeyTree = map[string]any{
 		"enabled": nil, "min_size": nil, "min_samples": nil, "epsilon": nil,
 		"allow_single": nil, "whitening": nil, "fingerprint": nil, "max_points": nil,
 	},
-	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil, "confirm_band": nil, "screen_rings": nil, "screen_spokes": nil, "confirm_field": nil},
+	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil, "confirm_band": nil, "screen_rings": nil, "screen_spokes": nil, "confirm_field": nil, "screen_margin": nil},
 	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
 	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
@@ -866,6 +880,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		screenRings:      sc.Device.ScreenRings,
 		screenSpokes:     sc.Device.ScreenSpokes,
 		confirmField:     seedConfirmField(sc.Device),
+		screenMargin:     seedScreenMargin(sc.Device),
 		profile:          seedTraceProfile(sc),
 		eflTol:           sc.Gates.EFL.Tolerance,
 		eflTolByConfig:   sc.Gates.EFL.ByConfig,
@@ -1009,7 +1024,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	// cpuPass evaluates one pass over a subset of the batch. dev[i], when set,
 	// is the device's ray measurement for that sample in this pass, so the CPU
 	// skips the grid but still judges the gates on the same geometry.
-	cpuPass := func(idxs []int, xs [][]float64, solved []*solvedCam, dev []*seedPassDevice, stage2 bool, base int) []seedSampleResult {
+	cpuPass := func(idxs []int, xs [][]float64, solved []*solvedCam, dev []*seedPassDevice, devH []float64, stage2 bool, base int) []seedSampleResult {
 		out := make([]seedSampleResult, len(idxs))
 		w := workers
 		if w > len(idxs) {
@@ -1044,6 +1059,9 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 						cfgs = append(cfgs, ctx.passRest...)
 					}
 					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d, screen != nil)
+					if devH != nil && r.stage >= 4 && devH[i] > 0 && os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+						errOut("seed-debug: deferred seed idx=%d device-aim=%.4f", base+i, devH[i])
+					}
 					r.cand.Index = base + i
 					// The cascade's ranking number is the shared one (geometry and first
 					// order). The evaluator repairs x in place, so the geometry here is
@@ -1070,6 +1088,18 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	}
 
 	prepBatch := func(xs [][]float64, idxs []int, stage2 bool) ([]*preparedSample, []string) {
+		// The first pass's repair runs on the device when the document is in the
+		// kernel's shape: it is the batch's largest CPU cost and the kernel is a
+		// port of the same search. A document outside it, or a kernel failure,
+		// falls through to the per-sample CPU repair below.
+		if screen != nil && !stage2 && seedPrepDevice(ctx) {
+			if p, w, ok := screen.prepBatchDevice(factoryNoCam, xs, idxs, ctx, workers); ok {
+				for j := range idxs {
+					dumpPreparedLayout(ctx, p[j], w[j], sampleIndex+idxs[j])
+				}
+				return p, w
+			}
+		}
 		preps := make([]*preparedSample, len(idxs))
 		whys := make([]string, len(idxs))
 		w := workers
@@ -1121,21 +1151,39 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		}
 
 		// ---- first pass
-		debugTiming := os.Getenv("RAYWEAVE_SEED_DEBUG") != ""
+		// timing is its own switch: the debug dumps log per sample, which is
+		// far more expensive than the phases it would measure.
+		debugTiming := os.Getenv("RAYWEAVE_SEED_DEBUG") != "" || os.Getenv("RAYWEAVE_SEED_TIMING") != ""
 		tPrep, tScreen, tCPU := time.Duration(0), time.Duration(0), time.Duration(0)
+		tPrep2, tScreen2, tCPU2 := time.Duration(0), time.Duration(0), time.Duration(0)
+		cpu1N, cpu2N, surv2N := 0, 0, 0
 		defer func() {
 			if debugTiming {
-				errOut("seed-debug: timing n=%d prep=%v screen=%v cpu=%v", n, tPrep.Round(time.Millisecond), tScreen.Round(time.Millisecond), tCPU.Round(time.Millisecond))
+				errOut("seed-debug: timing n=%d prep=%v screen=%v cpu=%v/%d | prep2=%v screen2=%v cpu2=%v/%d surv2=%d",
+					n, tPrep.Round(time.Millisecond), tScreen.Round(time.Millisecond), tCPU.Round(time.Millisecond), cpu1N,
+					tPrep2.Round(time.Millisecond), tScreen2.Round(time.Millisecond), tCPU2.Round(time.Millisecond), cpu2N, surv2N)
+				ps := &ctx.prepStats
+				errOut("seed-debug: prep-branch scale=%d dls=%d/%d eflFail=%d focusFail=%d focusShort=%d",
+					atomic.LoadInt64(&ps.scale), atomic.LoadInt64(&ps.dls), atomic.LoadInt64(&ps.dlsTried),
+					atomic.LoadInt64(&ps.eflFail), atomic.LoadInt64(&ps.focusFail), atomic.LoadInt64(&ps.focusShort))
+				if m := atomic.LoadInt64(&ps.cmpMatch) + atomic.LoadInt64(&ps.cmpMismatch); m > 0 {
+					errOut("seed-debug: prep-compare match=%d mismatch=%d meanEfl=%.3gmm meanBfd=%.3gmm",
+						atomic.LoadInt64(&ps.cmpMatch), atomic.LoadInt64(&ps.cmpMismatch),
+						float64(atomic.LoadInt64(&ps.cmpEflSum))/1e6/float64(atomic.LoadInt64(&ps.cmpMatch)),
+						float64(atomic.LoadInt64(&ps.cmpBfdSum))/1e6/float64(atomic.LoadInt64(&ps.cmpMatch)))
+				}
 			}
 		}()
 		rejected1 := make([]bool, n)
 		var dev1 []*seedPassDevice
+		var devH1 []float64
 		var solved1 []*solvedCam
 		if screen != nil {
 			t0 := time.Now()
 			preps, whys := prepBatch(xs, idx, false)
 			tPrep += time.Since(t0)
 			solved1 = make([]*solvedCam, n)
+			devH1 = make([]float64, n)
 			t0 = time.Now()
 			verdicts := screen.screenBatch(preps, idx, screen.first, solved1, sampleIndex)
 			tScreen += time.Since(t0)
@@ -1159,6 +1207,9 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				if verdicts[k].Scored {
 					dev1[i] = &seedPassDevice{score: verdicts[k].Score, maxSpot: verdicts[k].MaxSpot}
 				}
+				if verdicts[k].ImageH != 0 {
+					devH1[i] = verdicts[k].ImageH
+				}
 			}
 		}
 		cpu1 := make([]int, 0, n)
@@ -1167,9 +1218,10 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				cpu1 = append(cpu1, i)
 			}
 		}
+		cpu1N = len(cpu1)
 		if len(cpu1) > 0 {
 			t0 := time.Now()
-			pass1 := cpuPass(cpu1, xs, solved1, dev1, false, sampleIndex)
+			pass1 := cpuPass(cpu1, xs, solved1, dev1, devH1, false, sampleIndex)
 			tCPU += time.Since(t0)
 			for j, i := range cpu1 {
 				results[i] = pass1[j]
@@ -1203,11 +1255,16 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 					funnel.FirstPass++
 				}
 			}
+			surv2N = len(surv)
 			if len(surv) > 0 {
 				rejected2 := make([]bool, len(surv))
 				if screen != nil {
+					t0 := time.Now()
 					preps, whys := prepBatch(xs, surv, true)
+					tPrep2 += time.Since(t0)
+					t0 = time.Now()
 					verdicts := screen.screenBatch(preps, surv, screen.rest, sol2BySample, sampleIndex)
+					tScreen2 += time.Since(t0)
 					for k := range verdicts {
 						if whys[k] != "" {
 							rejected2[k] = true
@@ -1234,12 +1291,15 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 						cpu2 = append(cpu2, k)
 					}
 				}
+				cpu2N = len(cpu2)
 				if len(cpu2) > 0 {
 					sub := make([]int, len(cpu2))
 					for j, k := range cpu2 {
 						sub[j] = surv[k]
 					}
-					pass2 := cpuPass(sub, xs, sol2BySample, dev2BySample, true, sampleIndex)
+					t0 := time.Now()
+					pass2 := cpuPass(sub, xs, sol2BySample, dev2BySample, nil, true, sampleIndex)
+					tCPU2 += time.Since(t0)
 					for j, k := range cpu2 {
 						results[surv[k]] = mergeSeedPasses(results[surv[k]], pass2[j])
 					}
@@ -3283,6 +3343,10 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 		}
 		sc.Device.ConfirmField = &v
 	}
+	if o.Set("screen-margin") {
+		v := o.Float("screen-margin")
+		sc.Device.ScreenMargin = &v
+	}
 	track := types.SeedMaxGate{}
 	if gates.Track != nil {
 		track = *gates.Track
@@ -3546,6 +3610,9 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if b := sc.Device.ConfirmBand; b != nil && (*b < 0 || *b > 1) {
 		return fmt.Errorf("optimization.seed.device.confirm_band must be in [0,1] (got %v)", *b)
 	}
+	if m := sc.Device.ScreenMargin; m != nil && *m < 1 {
+		return fmt.Errorf("optimization.seed.device.screen_margin must be at least 1 (got %v)", *m)
+	}
 	if sc.Device.ScreenRings < 0 || sc.Device.ScreenSpokes < 0 {
 		return fmt.Errorf("optimization.seed.device.screen_rings/screen_spokes must not be negative")
 	}
@@ -3656,6 +3723,16 @@ func seedConfirmField(dev *types.SeedDeviceConfig) bool {
 		return *dev.ConfirmField
 	}
 	return true
+}
+
+// seedScreenMargin is the screen's rejection margin (1.0 = the exact boundary).
+// The default 1.10 is the f32 boundary allowance; a tighter margin rejects more
+// of what the CPU would reject, at the cost of CPU confirmation for the rest.
+func seedScreenMargin(dev *types.SeedDeviceConfig) float64 {
+	if dev != nil && dev.ScreenMargin != nil {
+		return *dev.ScreenMargin
+	}
+	return screenMargin
 }
 
 func seedConfirmBand(dev *types.SeedDeviceConfig) float64 {

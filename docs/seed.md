@@ -99,7 +99,8 @@ optimization:
       fingerprint: ""       # "" = powers; wide_powers+gaps adds the air gaps
       max_points: 20000
     confirm: keep           # keep | drop
-    device: {mode: auto, allow_software: false, adapter: "", confirm_band: 0.1}
+    device: {mode: auto, allow_software: false, adapter: "", confirm_band: 0.1,
+             screen_margin: 1.10, screen_rings: 3, screen_spokes: 8, confirm_field: true}
     workers: 10
     sweep: {chunks: 0, hours: 0, out: "", save: "", resume: true, chunk_start: 1}
     select: {n: 300, max_score: 0, confirm: keep}
@@ -140,6 +141,18 @@ The zero/default value of every one keeps the document's own behaviour
 (`interior`, `drop`, `solve`, margin 0). The apertures are always open in the
 seed's evaluation — that is not a setting: the kernel cannot clip them, so a CPU
 run that gated on the survival would be judging a different bundle.
+
+Two numbers the alignment depends on are not free settings. The field height the
+grid is judged on is the **centroid** of the pupil grid (the CPU's
+`Result.ImageHeight`), while the aim that puts the field there drives the chief
+ray (`aimFieldAngle`, the kernel's `field_aim: rescale`); a comatic field's chief
+sits several percent away from its centroid, and judging the chief's height made
+the two paths disagree on the field. The first-order repair of the first pass
+runs on the device as well (`internal/seedgpu.FirstOrder`: the closing-curvature
+search and the reduced least squares, ported number-for-number); a document
+outside that kernel's shape — an explicit closing curvature, an asphere, more than
+16 curvature variables — falls back to the CPU repair per sample, and
+`RAYWEAVE_SEED_CPU_PREP=1` forces it.
 
 ## What a sample goes through
 
@@ -343,6 +356,10 @@ seed_result:
     gate_margin: 0
     min_vignetting: 0.5       # the save warns below it; not a gate
     device_confirm_band: 0.1  # a screen miss within this band goes to the CPU
+    device_screen_margin: 1.10 # how far outside a limit the screen rejects
+    device_screen_rings: 3    # the screen's pupil grid (rings x spokes + 1)
+    device_screen_spokes: 8
+    device_confirm_field: true # hand a missed field height/chief to the CPU
     efl_tolerance: 0.01
     epd_tolerance: 0.05
     stop_margin: 1.0
@@ -648,18 +665,24 @@ device's remaining yield was going: on the r6 campaign deferring those samples
 from 2 to 4 saved per 2.5 M draws, at 1.8x the wall time.
 
 It is a real trade, and the setting makes it explicit. On 50 chunks of the aligned
-profile (2.5 M draws):
+profile (2.5 M draws), with the kernel reporting the grid centroid as the aligned
+field height:
 
 | `device.confirm_field` | feasible | saved | wall |
 |---|---:|---:|---:|
-| `true` (the default) | 28 | 5 | 86.4 s |
-| `false` (reject on the screen's verdict) | 4 | 1 | 31.5 s |
+| `true` (the default) | 45 | 12 | 89.0 s |
+| `false` (reject on the screen's verdict) | 2 | 1 | 22.4 s |
 | the CPU path, same document | 46 | 18 | 90.3 s |
 
-So the screen's field model is where the agreement lives: with its verdict final
-the device is 2.9x faster than the CPU and saves a sixteenth of the seeds; with it
-deferred it matches the CPU's speed and a quarter of its seeds. Reaching both needs
-the kernel's field verdict to be right. The screen's verdict is a filter, never the
+So the screen's field model is still where the *seeds* live — with its verdict
+final the device is four times faster and saves a twelfth of the seeds — while the
+centroid change closed almost the whole *feasible* gap (45 against 46). Every
+usable start comes from a field the kernel's own aim could not settle, and a
+height miss more than ten times outside the tolerance is rejected on the device
+(`screenDeferRatio`): the CPU rejects those too, and only the near misses (1–10x)
+are worth a CPU grid. Tightening that band to 2 drops feasible from 45 to 7, which
+is the measure of how much the kernel's 25-ray centroid still differs from the
+CPU's on exactly the fields the seed needs. The screen's verdict is a filter, never the
 seed's value or its feasibility. Its field height is judged with the same
 `seedHeightTolerance` the CPU applies, on the residual the kernel's aim left (a
 large *successful* aim correction is normal — the CPU's chief solver aims the same
@@ -704,13 +727,17 @@ not a smaller hole, so they are reported instead of shrunk further.
 ## Performance
 
 Measured on the 35–70 mm varifocal campaign (8 elements, two configs, one
-wavelength) at 50 k draws per chunk: about 7 k samples/s on the CPU path and
-70 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
-5 k draws both paths lose about half their wall time to the per-chunk cascade
-polish, so chunk size matters more than the device. A single-config 35 mm search
-ran about 64 k/s. The device's speed comes from the samples its screen rejects;
-every sample it accepts is re-measured on the CPU grid, and that share is what
-sets the rate ([seed-gpu-parity.md](seed-gpu-parity.md) has the measurements).
+wavelength) at 50 k draws per chunk: about 28 k samples/s on the CPU path and
+28 k on the GPU path once the evaluation is aligned to the device's own
+conventions; the campaign example above uses 500 k draws per chunk. Before the
+alignment the device ran about four times faster, on a much simpler measurement.
+The device's speed comes from the samples its screen rejects. Every sample it
+accepts is re-measured on the CPU grid — that share was 59 % of the draws before
+the field gate was aligned and 8 % after, and it still dominates the wall: the
+first-order repair is only about a fifth of the CPU work now that it runs on the
+device. At 5 k draws both paths lose about half their wall time to the per-chunk
+cascade polish, so chunk size matters more than the device.
+[seed-gpu-parity.md](seed-gpu-parity.md) has the per-phase measurements.
 
 On the CPU the gates are what the rate costs: judging the glass edge at the beam
 needs the grid trace, so the samples an earlier pre-grid estimate used to discard

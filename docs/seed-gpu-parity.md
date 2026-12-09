@@ -427,6 +427,54 @@ a materially different layout for a handful of samples (about 0.01 % of its
 back-focus rejections). Deferring those too would send a third of the draws to the
 CPU, which is the whole point of the screen; the fix belongs in the kernel's cam.
 
+### Phase 4. The first-order repair on the device — implemented
+
+The screen's prep batch was the CPU's largest remaining fixed cost: every draw,
+accepted or not, runs the first pass's closing-curvature search (a 25-point log
+bracket plus a bisection) and, when the scale folds, the reduced damped least
+squares — up to a few hundred paraxial traces per sample. `internal/seedgpu.FirstOrder`
+ports that sequence number-for-number, including the analytic curvature Jacobian
+and the focus check, as one kernel over the batch. A document outside its shape
+(an explicit closing curvature, an asphere or decenter, more than 16 curvature
+variables or 24 surfaces) keeps the CPU repair, and `RAYWEAVE_SEED_CPU_PREP=1`
+forces it.
+
+Agreement was checked per sample (`RAYWEAVE_SEED_PREP_CHECK=1`, which re-repairs
+the same draw on the CPU and compares): of the **9 043 samples the device solved**,
+every verdict and rejection reason matched the CPU's (no mismatch), with a mean
+layout difference of 6e-6 mm in EFL and 8e-6 mm in the back focus. The samples the
+device rejected are not compared one by one by that switch; their counts match the
+CPU's to a couple of samples per 100 k (the f32 boundary). On 500 k draws the prep phase fell from 3.44 s to
+2.39 s; of the 2.39 s the kernel is 40 ms per 20 k batch and the rest is the CPU
+glue that remains by design (the variables must still be applied and the
+prescription rebuilt, twice: once to hand the kernel its base layout, once to
+carry the solved curvatures into every config the shared variables bind).
+
+**The field gate must read the grid centroid.** The CPU's `Result.ImageHeight` is
+the centroid of its pupil grid; the kernel reported the chief ray's height. A
+comatic field puts its chief 1–5 % away from that centroid, so the two paths
+judged different numbers and the screen deferred — or rejected — fields the CPU
+accepts. The kernel now reports the centroid (the aim still drives the chief,
+which is what `field_aim: rescale` does on the CPU), and a height miss more than
+10× the tolerance is rejected on the device instead of being deferred
+(`screenDeferRatio`): the CPU rejects those too, and only the near misses are
+worth a CPU grid. On 50 chunks of the aligned profile (2.5 M draws):
+
+| run | feasible | saved | wall |
+|---|---:|---:|---:|
+| device, chief height as the field (before) | 28 | 5 | 85.9 s |
+| device, centroid height, near misses deferred | 45 | 12 | 89.0 s |
+| CPU, same document | 46 | 18 | 90.3 s |
+
+So the *agreement* gap on feasibility is essentially closed (45 against 46), and
+the seed count follows it. What remains is speed: every usable start is a field
+the kernel's own aim could not settle, so the CPU still confirms the 8 % of draws
+whose field misses, and that share dominates the wall time (the repair is now a
+fifth of the CPU work). The next step is to find the 1–5 % centroid difference on
+exactly those samples, by dumping both 25-ray grids for one of them; the suspects
+are the CPU's intensity-weighted centroid (the kernel has no Fresnel weighting),
+the vignetting ellipse and the f32 aim convergence.
+
 ## Acceptance
 
 1. Identical 100-chunk stream (`--draws 50000 --chunks 100 --scramble 1

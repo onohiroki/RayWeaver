@@ -321,6 +321,12 @@ type SeedDeviceConfig struct {
 	// approximations - but every deferred sample costs a CPU grid, and the
 	// deferred class is a few percent of the draws. nil keeps it on.
 	ConfirmField *bool `yaml:"confirm_field,omitempty"`
+	// ScreenMargin is how far outside a limit the screen lets a miss through
+	// before it rejects, as a fraction (default 1.10, 1.0 = the exact boundary).
+	// The margin is the device's speed knob: every miss it lets through costs a
+	// CPU grid confirmation, and a boundary sample it rejects costs a seed. The
+	// confirmation band catches what a tighter margin would wrongly reject.
+	ScreenMargin *float64 `yaml:"screen_margin,omitempty"`
 }
 
 // SeedSweepConfig configures `rayweave seed sweep`.

@@ -176,82 +176,16 @@ fn traceOne(o0: vec3<f32>, d0: vec3<f32>, base: u32, s: u32) -> Hit {
     return res;
 }
 
-@compute @workgroup_size(32)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let i = gid.x;
-    if (i >= P.n) {
-        return;
-    }
-    let base = i * P.s;
-    var count: u32 = 0u;
-    var sumX: f32 = 0.0;
-    var sumY: f32 = 0.0;
-    var failAt: f32 = 0.0;
-    var chiefH: f32 = -1.0;
-    // Aim the field at its declared image height. y' = f·tanθ only holds for a
-    // well-behaved prescription, and a broad sample is often not one, so the
-    // chief ray is traced once at the caller's angle and the angle is rescaled
-    // by h/ĥ. On a misbehaving sample this lands the bundle where the document
-    // says it should be, instead of scoring a field the sensor never sees.
-    var dv = dirs[i];
-    var d = normalize(vec3<f32>(dv.x, dv.y, dv.z));
-    // The caller's field direction, kept so the aim correction can be reported:
-    // how much the direction had to move to land the chief on the declared
-    // height is the honest measure of whether this prescription forms the field.
-    let dAsked = d;
-    // The pupil plane is per sample: the virtual entrance pupil's axial position
-    // is a sampled variable, so two samples do not share a pupil plane.
-    let pupilZ = dv.w;
-    if (P.targetH > 0.0) {
-        // Two or three linear steps: one step is exact only for a paraxial
-        // field, and a wide field lands several percent short of its height,
-        // which a height gate would then misread as "cannot form the field".
-        for (var it: u32 = 0u; it < 8u; it = it + 1u) {
-            let c = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, d), d, base, P.s);
-            if (!c.ok || abs(c.p.y) < 1e-4) {
-                break;
-            }
-            if (abs(c.p.y - P.targetH) <= 0.001 * P.targetH) {
-                break;
-            }
-            let scale = P.targetH / c.p.y;
-            if (scale < 0.02 || scale > 50.0) {
-                break;
-            }
-            let aimed = normalize(vec3<f32>(d.x, d.y * scale, d.z));
-            // Only move if the bundle still reaches the image plane there. The
-            // chief alone is not enough: a direction that passes the chief can
-            // send every rim ray past the element radii, and a grid that dies
-            // for that reason is not a lens that cannot form the field (the CPU
-            // would still find it). The rim probes are the same ellipse the grid
-            // samples.
-            var reach = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
-            if (reach) {
-                reach = traceOne(startPoint(vec3<f32>(0.0, P.ay, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
-            }
-            if (reach) {
-                reach = traceOne(startPoint(vec3<f32>(P.ax, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
-            }
-            if (!reach) {
-                break;
-            }
-            d = aimed;
-        }
-        // A blocked chief or an absurd angle change leaves the caller's
-        // direction; the achieved height is reported for the caller to judge.
-    }
-    // The aim probe ran at a different angle; its footprint is not the field's,
-    // so the envelope starts here.
+// gridAt traces the whole pupil grid at one field direction, resetting the beam
+// envelope. It returns (sumX, sumY, count) of the rays that reached the image
+// plane, and leaves the surviving hits in hits[] for the caller's RMS.
+fn gridAt(d: vec3<f32>, pupilZ: f32, base: u32) -> vec3<f32> {
     for (var k: u32 = 0u; k < P.s; k = k + 1u) {
         hmax[k] = 0.0;
     }
-    // aims[i] is the linear aim scale the kernel applied (1 = the caller's
-    // direction). It is the ratio of the y components of the asked and the aimed
-    // direction, which is the same factor for an on-axis sphere system.
-    aims[i] = 1.0;
-    if (P.targetH > 0.0 && abs(d.y) > 1e-6) {
-        aims[i] = dAsked.y / d.y;
-    }
+    var count: u32 = 0u;
+    var sumX: f32 = 0.0;
+    var sumY: f32 = 0.0;
     let total: u32 = 1u + P.rings * P.spokes;
     for (var g: u32 = 0u; g < total; g = g + 1u) {
         var px: f32 = 0.0;
@@ -269,39 +203,108 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             px = P.cx + ex * P.ct - ey * P.st;
             py = P.cy + ex * P.st + ey * P.ct;
         }
-        let o = startPoint(vec3<f32>(px, py, pupilZ), pupilZ, d);
-        let hit = traceOne(o, d, base, P.s);
-        if (!hit.ok && count == 0u && failAt == 0.0) {
-            failAt = hit.p.x;
-        }
+        let hit = traceOne(startPoint(vec3<f32>(px, py, pupilZ), pupilZ, d), d, base, P.s);
         if (hit.ok) {
-            if (g == 0u) {
-                chiefH = hit.p.y;
-            }
             hits[count] = hit.p;
             sumX = sumX + hit.p.x;
             sumY = sumY + hit.p.y;
             count = count + 1u;
         }
     }
+    return vec3<f32>(sumX, sumY, f32(count));
+}
+
+@compute @workgroup_size(32)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= P.n) {
+        return;
+    }
+    let base = i * P.s;
+    var dv = dirs[i];
+    var d = normalize(vec3<f32>(dv.x, dv.y, dv.z));
+    // The caller's field direction, kept so the aim correction can be reported:
+    // how much the direction had to move to land the field on the declared
+    // height is the honest measure of whether this prescription forms it.
+    let dAsked = d;
+    // The pupil plane is per sample: the virtual entrance pupil's axial position
+    // is a sampled variable, so two samples do not share a pupil plane.
+    let pupilZ = dv.w;
+    // aims[i] is the linear aim scale the kernel applied (1 = the caller's
+    // direction). It is the ratio of the y components of the asked and the aimed
+    // direction, which is the same factor for an on-axis sphere system.
+    aims[i] = 1.0;
+    var converged: f32 = 0.0;
+    if (P.targetH > 0.0) {
+        // The aim drives the *chief* ray onto the declared height — the CPU's
+        // aimFieldAngle does the same — while the height the caller gates on is
+        // the grid *centroid* (the CPU's Result.ImageHeight). A comatic field
+        // puts its chief several percent away from its centroid, so mixing the
+        // two measures made the two paths disagree on the field; they are kept
+        // apart here: aim the chief, report the centroid.
+        for (var it: u32 = 0u; it < 8u; it = it + 1u) {
+            let c = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, d), d, base, P.s);
+            if (!c.ok || abs(c.p.y) < 1e-4) {
+                break;
+            }
+            if (abs(c.p.y - P.targetH) <= 0.001 * P.targetH) {
+                converged = 1.0;
+                break;
+            }
+            let scale = P.targetH / c.p.y;
+            if (abs(scale) < 0.02 || abs(scale) > 50.0) {
+                break;
+            }
+            let aimed = normalize(vec3<f32>(d.x, d.y * scale, d.z));
+            // Only move if the bundle still reaches the image plane there. The
+            // chief alone is not enough: a direction that passes the chief can
+            // send every rim ray past the element radii, and a grid that dies
+            // for that reason is not a lens that cannot form the field (the CPU
+            // would still find it). The rim probes are the same ellipse the grid
+            // samples, and stopping early here hands the field to the CPU, which
+            // is where a sample the kernel's own aim cannot settle belongs.
+            var reach = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
+            if (reach) {
+                reach = traceOne(startPoint(vec3<f32>(0.0, P.ay, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
+            }
+            if (reach) {
+                reach = traceOne(startPoint(vec3<f32>(P.ax, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
+            }
+            if (!reach) {
+                break;
+            }
+            d = aimed;
+        }
+        // A blocked chief or an absurd angle change leaves the caller's
+        // direction; the achieved centroid is reported for the caller to judge.
+    }
+    // The aim probes ran at other angles; their footprint is not the field's,
+    // so the measurement starts here.
+    let g = gridAt(d, pupilZ, base);
+    let cnt = u32(g.z);
+    if (P.targetH > 0.0 && abs(d.y) > 1e-6) {
+        aims[i] = dAsked.y / d.y;
+    }
     var rms: f32 = 0.0;
-    if (count > 0u) {
-        let cx = sumX / f32(count);
-        let cy = sumY / f32(count);
+    var imageH: f32 = -1.0;
+    if (cnt > 0u) {
+        let cx = g.x / g.z;
+        let cy = g.y / g.z;
+        imageH = cy;
         var sum: f32 = 0.0;
-        for (var k: u32 = 0u; k < count; k = k + 1u) {
+        for (var k: u32 = 0u; k < cnt; k = k + 1u) {
             let dx = hits[k].x - cx;
             let dy = hits[k].y - cy;
             sum = sum + dx * dx + dy * dy;
         }
-        rms = sqrt(sum / f32(count));
+        rms = sqrt(sum / g.z);
     }
     for (var k: u32 = 0u; k < P.s; k = k + 1u) {
         heights[i * P.s + k] = hmax[k];
     }
-    // w is the chief ray's height at the image plane (-1 when it did not
-    // reach it), which the caller checks against the declared image height.
-    out[i] = vec4<f32>(rms, f32(count), failAt, chiefH);
+    // w is the grid centroid's height at the image plane (-1 when no ray
+    // reached it), which the caller checks against the declared image height.
+    out[i] = vec4<f32>(rms, f32(cnt), converged, imageH);
 }
 `
 
@@ -361,20 +364,22 @@ type TraceResult struct {
 	// beam envelope an auto aperture is sized to. It is taken from every ray that
 	// reached the surface, including rays that fail further on.
 	Heights []float64
-	// FailAt is a diagnostic: the surface where the first ray failed when no ray
-	// survived. Zero when the grid is alive.
-	FailAt float64
-	// ImageHeight is the chief ray's height at the image plane, after aiming the
-	// field at TargetHeight when that was possible. -1 when no grid ray reached
-	// the image plane. It is a diagnostic: the score is measured on the field
-	// the prescription can reach, which is what the CPU's grid mode does too.
+	// ImageHeight is the grid centroid's height at the image plane, after aiming
+	// the field at TargetHeight when that was possible: the CPU's image-height
+	// gate reads the centroid of its pupil grid, which a comatic field puts
+	// several percent away from its chief ray. -1 when no grid ray reached the
+	// image plane.
 	ImageHeight float64
+	// Aimed reports whether the field aim converged on TargetHeight. The CPU's
+	// own solution carries the same flag (chief.FieldSolution.Resolved), and the
+	// outermost-field gate reads it.
+	Aimed bool
 	// Aim is the scale the kernel applied to the field direction to land the
-	// chief on TargetHeight (1 = the caller's direction was kept). It is a
+	// centroid on TargetHeight (1 = the caller's direction was kept). It is a
 	// diagnostic: the *size* of a successful correction says nothing about
-	// whether the prescription forms the field (the CPU's chief solver aims the
-	// same way and accepts large ones), while a correction that failed to
-	// converge shows up as ImageHeight missing TargetHeight.
+	// whether the prescription forms the field (the CPU's aim accepts large
+	// ones), while a correction that failed to converge shows up as ImageHeight
+	// missing TargetHeight.
 	Aim float64
 }
 
@@ -585,7 +590,7 @@ func (d *Device) Trace(systems []TraceSystem, opts TraceOptions) ([]TraceResult,
 			Surviving:   int(raw[i*4+1]),
 			Total:       1 + opts.Rings*opts.Spokes,
 			Heights:     make([]float64, s),
-			FailAt:      float64(raw[i*4+2]),
+			Aimed:       raw[i*4+2] > 0.5,
 			ImageHeight: float64(raw[i*4+3]),
 			Aim:         float64(aims[i]),
 		}

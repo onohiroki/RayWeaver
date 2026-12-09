@@ -1682,6 +1682,8 @@ Options:
   --allow-software       let --device auto use the interpreter when no
                          hardware adapter exists (off by default)
   --gpu-adapter NAME     pin the adapter by index or by a name/vendor substring
+  --screen-margin R      how far outside a limit the device screen rejects, as
+                         a fraction (default 1.10; 1.0 = the exact boundary)
   --confirm-band R       hand a screen miss within this band (beyond the 10%
                          margin) to the CPU instead of rejecting it (default
                          0.1; 0 = reject at the margin)

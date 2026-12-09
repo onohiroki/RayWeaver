@@ -116,7 +116,7 @@ func TestTraceKernelMatchesTheRayEngine(t *testing.T) {
 				ys = append(ys, last.Position.Y)
 			}
 			if len(xs) != got[0].Surviving {
-				t.Fatalf("surviving: engine %d, gpu %d (total %d failAt %.1f)", len(xs), got[0].Surviving, got[0].Total, got[0].FailAt)
+				t.Fatalf("surviving: engine %d, gpu %d (total %d)", len(xs), got[0].Surviving, got[0].Total)
 			}
 			var sx, sy float64
 			for i := range xs {

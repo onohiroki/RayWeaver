@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -103,6 +106,13 @@ const (
 	defaultScreenSpokes = 8
 )
 
+func screenMarginOf(ctx *seedContext) float64 {
+	if ctx.screenMargin >= 1 {
+		return ctx.screenMargin
+	}
+	return screenMargin
+}
+
 func screenRingsOf(ctx *seedContext) int {
 	if ctx.screenRings > 0 {
 		return ctx.screenRings
@@ -115,6 +125,19 @@ func screenSpokesOf(ctx *seedContext) int {
 		return ctx.screenSpokes
 	}
 	return defaultScreenSpokes
+}
+
+// screenDeferRatio bounds the field verdicts the device hands to the CPU: a
+// height or chief miss this many times outside its tolerance is a field the
+// prescription cannot form, not a kernel approximation, and the CPU would
+// reject it too. Deferring only the near misses keeps the CPU confirmation for
+// the boundary samples that decide a seed (docs/seed.md).
+const screenDeferRatio = 10.0
+
+// deferHeight reports whether a field miss is close enough to the tolerance
+// that the CPU should judge it.
+func (s *gpuScreen) deferHeight(violation float64) bool {
+	return s.gate.confirmField && violation <= screenDeferRatio
 }
 
 // rejects reports whether a violation is far enough outside its limit to be
@@ -146,7 +169,7 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 			MaxGap:  ctx.maxGap,
 			MinEdge: ctx.minEdge,
 		},
-		margin: screenMargin,
+		margin: screenMarginOf(ctx),
 		band:   ctx.confirmBand,
 		rings:  screenRingsOf(ctx),
 		spokes: screenSpokesOf(ctx),
@@ -294,6 +317,11 @@ type screenVerdict struct {
 	// every draw. The CPU computes the same number for the samples it evaluates,
 	// so both paths rank the cascade's centres the same way.
 	Rank float64
+	// ImageH is the height the kernel's aim achieved when its field verdict was
+	// deferred, and which field it was (a diagnostic: an accepted seed's device
+	// aim says how far the two field models differ).
+	ImageH float64
+	Field  int
 }
 
 // seedPassDevice is the device's ray measurement for one pass, handed to the
@@ -671,12 +699,14 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				// The size of a *successful* correction says nothing (the CPU
 				// accepts large ones, and so must the screen); it is reported as
 				// TraceResult.Aim for calibration only.
-				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && s.rejects(g.Violation) {
+				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && s.rejects(g.Violation) && s.deferHeight(g.Violation) {
 					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 						errOut("seed-debug: height %s/%d idx=%d want %.3f got %.3f (deferred to the CPU)", c.id, fi, base+at[i], field.field.ImageHeight, r.ImageHeight)
 					}
 					if s.gate.confirmField {
 						deferCPU[i] = true
+						verdicts[i].ImageH = r.ImageHeight
+						verdicts[i].Field = fi
 						continue
 					}
 					reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
@@ -688,12 +718,14 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					// the CPU will judge, so the device never hands a reversed or
 					// chief-less field to the save path.
 					image := types.Vec3{Y: r.ImageHeight}
-					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ImageHeight != -1, true); g.failed() && s.rejects(g.Violation) {
+					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ImageHeight != -1, r.Aimed); g.failed() && s.rejects(g.Violation) && s.deferHeight(g.Violation) {
 						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 							errOut("seed-debug: outermost %s/%d idx=%d image=%.3f surviving=%d/%d (deferred to the CPU)", c.id, fi, base+at[i], r.ImageHeight, r.Surviving, r.Total)
 						}
 						if s.gate.confirmField {
 							deferCPU[i] = true
+							verdicts[i].ImageH = r.ImageHeight
+							verdicts[i].Field = fi
 							continue
 						}
 						reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
@@ -953,4 +985,240 @@ func geometrySurfaces(surfaces []types.Surface) []seedgpu.GeometrySurface {
 		}
 	}
 	return out
+}
+
+// seedPool runs fn(opt, i) for i in 0..n-1 on workers goroutines, each with
+// its own optimizer: building one is per-worker work, and sharing one across
+// the pool would serialise the materialisation. A nil mk passes a nil opt.
+func seedPool(n, workers int, mk func() *optimize.Optimizer, fn func(opt *optimize.Optimizer, i int)) {
+	if n <= 0 {
+		return
+	}
+	w := workers
+	if w > n {
+		w = n
+	}
+	if w < 1 {
+		w = 1
+	}
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for k := 0; k < w; k++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var opt *optimize.Optimizer
+			if mk != nil {
+				opt = mk()
+			}
+			for i := range next {
+				fn(opt, i)
+			}
+		}()
+	}
+	for i := 0; i < n; i++ {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+}
+
+// seedFirstOrderMaxSurfaces mirrors the kernel's surface cap.
+const seedFirstOrderMaxSurfaces = 24
+
+// seedPrepDevice reports whether the first pass's repair can run on the device.
+// The kernel is a port of the CPU's closing-curvature search and reduced least
+// squares, so it takes the same documents those take: a staged multi-config
+// seed with shared curvature variables and a solved focus airspace, on plain
+// spheres (the analytic curvature Jacobian is only exact there). Everything
+// else keeps the CPU repair.
+func seedPrepDevice(ctx *seedContext) bool {
+	if os.Getenv("RAYWEAVE_SEED_CPU_PREP") != "" {
+		return false
+	}
+	if ctx.passFirst < 0 || ctx.closeExplicit || ctx.paraxialRepair || ctx.thicknessRepair {
+		return false
+	}
+	if len(ctx.repairVars) == 0 || len(ctx.repairVars) != len(ctx.repairSurface) {
+		return false
+	}
+	if len(ctx.repairVars) > seedgpu.FirstOrderMaxCurvatures {
+		return false
+	}
+	cfg := ctx.configs[ctx.passFirst]
+	if len(cfg.Surfaces) == 0 || len(cfg.Surfaces) > seedFirstOrderMaxSurfaces {
+		return false
+	}
+	return seedTraceable(cfg.Surfaces)
+}
+
+// prepBatchDevice repairs the first pass of every sample on the device and
+// flattens the result for the screen. ok is false when a sample cannot be laid
+// out or the kernel failed, in which case the caller repairs on the CPU: the
+// device is a speed path, never a correctness path.
+func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]float64, idx []int, ctx *seedContext, workers int) (preps []*preparedSample, whys []string, ok bool) {
+	id := ctx.configs[ctx.passFirst].ID
+	n := len(idx)
+	systems := make([]seedgpu.FirstOrderSystem, n)
+	built := make([]bool, n)
+	check := os.Getenv("RAYWEAVE_SEED_PREP_CHECK") != ""
+	orig := make([][]float64, n)
+	bounds := make([][2]float64, len(ctx.repairVars))
+	for j := range bounds {
+		bounds[j] = [2]float64{ctx.repairLo[j], ctx.repairHi[j]}
+	}
+	target := ctx.eflTargets[id] * ctx.eflSign[id]
+	// Phase 1: apply the variables and lay the base prescription out in the
+	// kernel's form. Nothing varies per sample except the surfaces.
+	tBuild := time.Now()
+	seedPool(n, workers, factory, func(opt *optimize.Optimizer, i int) {
+		if check {
+			orig[i] = append([]float64(nil), xs[idx[i]]...)
+		}
+		geo, _ := opt.FinalConfigs(xs[idx[i]])
+		surfaces := geo[id]
+		if len(surfaces) == 0 {
+			return
+		}
+		ind := paraxial.Indices(surfaces, ctx.wavelength, ctx.gc)
+		para := make([]seedgpu.ParaxialSurface, len(surfaces))
+		for k := range surfaces {
+			para[k] = seedgpu.ParaxialSurface{
+				Radius:    surfaces[k].ParaxialRadius,
+				Thickness: surfaces[k].Thickness,
+				Index:     ind[k],
+				Reflect:   surfaces[k].Reflects(),
+			}
+		}
+		at := make([]int, len(ctx.repairSurface))
+		for j, sid := range ctx.repairSurface {
+			at[j] = -1
+			for k := range surfaces {
+				if surfaces[k].ID == sid {
+					at[j] = k
+					break
+				}
+			}
+			if at[j] < 0 {
+				return
+			}
+		}
+		focusAt := -1
+		if ctx.focusSurface > 0 {
+			for k := range surfaces {
+				if surfaces[k].ID == ctx.focusSurface {
+					focusAt = k
+					break
+				}
+			}
+			if focusAt < 0 {
+				return
+			}
+		}
+		systems[i] = seedgpu.FirstOrderSystem{
+			Surfaces:        para,
+			Curvature:       at,
+			Bounds:          bounds,
+			Focus:           focusAt,
+			FocusLo:         ctx.focusMin,
+			FocusHi:         ctx.focusMax,
+			Target:          target,
+			BackFocusTarget: ctx.bfdTarget,
+		}
+		built[i] = true
+	})
+	sel := make([]int, 0, n)
+	for i := range built {
+		if built[i] {
+			sel = append(sel, i)
+		}
+	}
+	if len(sel) == 0 {
+		return nil, nil, false
+	}
+	in := make([]seedgpu.FirstOrderSystem, len(sel))
+	for k, i := range sel {
+		in[k] = systems[i]
+	}
+	tBuildD := time.Since(tBuild)
+	tKernel := time.Now()
+	out, err := s.dev.FirstOrder(in)
+	tKernelD := time.Since(tKernel)
+	if err != nil || len(out) != len(in) {
+		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			errOut("seed-debug: first-order kernel failed: %v", err)
+		}
+		return nil, nil, false
+	}
+	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+		fail := 0
+		for k := range out {
+			if out[k].Status != 0 {
+				fail++
+			}
+		}
+		errOut("seed-debug: first-order kernel repaired %d/%d", len(out)-fail, len(out))
+	}
+	solved := make([]seedgpu.FirstOrderOutput, n)
+	preps = make([]*preparedSample, n)
+	whys = make([]string, n)
+	for k, i := range sel {
+		solved[i] = out[k]
+		switch out[k].Status {
+		case 1:
+			whys[i] = "efl:" + id
+		case 2:
+			whys[i] = "focus:" + id
+		}
+	}
+	// Phase 2: write the solved curvatures and focus back and rebuild the
+	// prescription. The document's curvature variables are shared between the
+	// zoom positions, so the rebuild is what carries the wide solve into the
+	// other configs — the same commit the CPU repair performs.
+	tCommit := time.Now()
+	seedPool(n, workers, factory, func(opt *optimize.Optimizer, i int) {
+		// The screen dereferences every entry: a sample the prep rejected is
+		// an empty layout, not a nil one.
+		if !built[i] {
+			whys[i] = "no_geometry:" + id
+			preps[i] = &preparedSample{cfg: map[string]preparedCfg{}}
+			return
+		}
+		if whys[i] != "" {
+			preps[i] = &preparedSample{cfg: map[string]preparedCfg{}}
+			return
+		}
+		o := solved[i]
+		for j, vi := range ctx.repairVars {
+			xs[idx[i]][vi] = o.Curvatures[j]
+		}
+		if ctx.focusVar >= 0 {
+			xs[idx[i]][ctx.focusVar] = o.Focus
+		}
+		geo, _ := opt.FinalConfigs(xs[idx[i]])
+		preps[i] = flattenPrepared(geo, s, ctx.pupilsAt(xs[idx[i]]), ctx, 0)
+		if !check {
+			return
+		}
+		cpy := append([]float64(nil), orig[i]...)
+		optCPU := factory()
+		okCPU, whyCPU := ctx.repairFirstPass(optCPU, cpy)
+		okDev := whys[i] == ""
+		if okCPU != okDev || (!okCPU && whyCPU != whys[i]) {
+			atomic.AddInt64(&ctx.prepStats.cmpMismatch, 1)
+			return
+		}
+		atomic.AddInt64(&ctx.prepStats.cmpMatch, 1)
+		if !okDev {
+			return
+		}
+		gCPU, _ := optCPU.FinalConfigs(cpy)
+		pr := paraxial.Compute(types.System{Surfaces: gCPU[id]}, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
+		atomic.AddInt64(&ctx.prepStats.cmpEflSum, int64(math.Abs(pr.FocalLength-o.EFL)*1e6))
+		atomic.AddInt64(&ctx.prepStats.cmpBfdSum, int64(math.Abs(pr.SecondPrincipalFocus-o.BFD)*1e6))
+	})
+	if os.Getenv("RAYWEAVE_SEED_TIMING") != "" {
+		errOut("seed-debug: prep-device n=%d build=%v kernel=%v commit=%v", n, tBuildD.Round(time.Millisecond), tKernelD.Round(time.Millisecond), time.Since(tCommit).Round(time.Millisecond))
+	}
+	return preps, whys, true
 }

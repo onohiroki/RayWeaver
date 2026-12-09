@@ -108,12 +108,10 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 				break
 			}
 			scale := targetH / c[1]
-			if scale < 0.02 || scale > 50 {
+			if math.Abs(scale) < 0.02 || math.Abs(scale) > 50 {
 				break
 			}
 			aimed := normalize3([3]float64{d[0], d[1] * scale, d[2]})
-			// The bundle, not just the chief: a direction where the rim rays
-			// miss every surface must not replace the caller's angle.
 			reach := true
 			for _, p := range [][2]float64{{0, 0}, {0, ay}, {ax, 0}} {
 				if _, _, ok := twinRay(twinStart([3]float64{p[0], p[1], sys.PupilZ}, sys.PupilZ, aimed), aimed); !ok {
@@ -130,14 +128,11 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 
 	offsets := gridRayOffsets(rings, spokes, pupil)
 	var pts [][2]float64
-	for gi, off := range offsets {
+	for _, off := range offsets {
 		o := twinStart([3]float64{off[0], off[1], sys.PupilZ}, sys.PupilZ, d)
 		p, hs, ok := twinRay(o, d)
 		if !ok {
 			continue
-		}
-		if gi == 0 {
-			imageH = p[1]
 		}
 		for k := range hs {
 			if hs[k] > heights[k] {
@@ -159,6 +154,7 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 		sy += p[1]
 	}
 	cx, cy := sx/float64(len(pts)), sy/float64(len(pts))
+	imageH = cy
 	var sum float64
 	for _, p := range pts {
 		sum += (p[0]-cx)*(p[0]-cx) + (p[1]-cy)*(p[1]-cy)
