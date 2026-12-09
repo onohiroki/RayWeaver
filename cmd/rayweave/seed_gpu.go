@@ -157,8 +157,15 @@ const screenDeferRatio = 10.0
 // are kept - the comatic class is where the seeds live (501 of 4 186 accepted),
 // and the height and edge classes are small.
 //
+// The air-gap-at-beam class (gateAirAtBeam, the same beam envelope the edge gate
+// reads) was added later, from the B3 measurement: of 270 such rejections the
+// CPU accepted 86 (32 %), the largest error of any class. Deferring it recovers
+// 11 feasible and 3 saved per 2.5 M draws for about a second. The height-flip
+// class is the next largest error (0.35 %) but costs ~2 s for two feasible, so
+// it stays device-final.
+//
 // RAYWEAVE_SEED_DEFER_CLASSES overrides it (a comma list) for a measurement.
-var screenDeferClassList = []string{"comatic", "height", "edge"}
+var screenDeferClassList = []string{"comatic", "height", "edge", "air"}
 
 // keepDeferral reports whether a miss of one class is handed to the CPU: the
 // class must be one the screen keeps deferring, the miss must be close enough
@@ -815,7 +822,11 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 							errOut("seed-debug: outermost %s/%d idx=%d image=%.3f surviving=%d/%d (deferred to the CPU)", c.id, fi, base+at[i], r.ImageHeight, r.Surviving, r.Total)
 						}
-						if s.keepDeferral("chief", g.Violation) {
+						class := "chief"
+						if strings.HasPrefix(g.Reason, "height_flip:") {
+							class = "flip"
+						}
+						if s.keepDeferral(class, g.Violation) {
 							deferCPU[i] = true
 							verdicts[i].ImageH = r.ImageHeight
 							verdicts[i].Field = fi
@@ -888,6 +899,11 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				air[q] = para[k][q].Index <= 1.0
 			}
 			if g := s.gate.gateAirAtBeam(c.id, edge, heights[k], air); g.failed() && s.rejects(g.Violation) {
+				if s.keepDeferral("air", g.Violation) {
+					deferCPU[i] = true
+					verdicts[i].Defer, verdicts[i].DeferViol = "air:"+g.Reason, g.Violation
+					continue
+				}
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 			}
 		}

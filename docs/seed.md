@@ -679,12 +679,13 @@ the aligned profile (2.5 M):
 | run | feasible | saved | usable | wall |
 |---|---:|---:|---:|---:|
 | device, every class deferred | 32 | 13 | 11 / 13 | 42.8 s |
-| **device, chief class rejected (the default)** | 27 | **13** | **11 / 13** | **20.8 s** |
+| device, chief class rejected | 27 | 13 | 11 / 13 | 20.8 s |
+| **device, + air-gap class deferred (the default)** | **38** | **16** | **14 / 16** | **21.8 s** |
 | CPU, same document | 41 | 21 | 20 / 21 | 58.2 s |
 
-So the deferral of the *right* classes keeps every saved seed and halves the
-wall: the device is **2.8x** the CPU's speed and delivers **1.4x its usable
-starts per hour**. The screen's verdict is still only a filter, never the seed's
+So the deferral of the *right* classes keeps every saved seed, halves the wall and
+recovers most of the yield: the device is **2.7x** the CPU's speed with 93 % of
+its feasible set and **1.9x its usable starts per hour**. The screen's verdict is still only a filter, never the seed's
 value or its feasibility: a sample it accepts is re-measured on the CPU grid. Its
 field height is judged with the same `seedHeightTolerance` the CPU applies, on
 the residual the kernel's aim left (a large *successful* aim correction is normal
@@ -729,9 +730,9 @@ not a smaller hole, so they are reported instead of shrunk further.
 
 Measured on the 35-70 mm varifocal campaign (8 elements, two configs, one
 wavelength) at 50 k draws per chunk: about 36 k samples/s on the CPU path and
-99 k on the GPU path once the evaluation is aligned to the device's own
-conventions (2.8x); the campaign example above uses 500 k draws per chunk, where
-the rates are 43 k and 120 k. Before the alignment the device ran about four
+94 k on the GPU path once the evaluation is aligned to the device's own
+conventions (2.7x); the campaign example above uses 500 k draws per chunk, where
+the rates are 43 k and 115 k. Before the alignment the device ran about four
 times faster, on a much simpler measurement. The device's speed comes from the
 samples its screen rejects. Every sample it accepts is re-measured on the CPU
 grid - that share was 59 % of the draws before the field gate was aligned, 6 %

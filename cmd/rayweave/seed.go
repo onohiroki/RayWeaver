@@ -1204,6 +1204,16 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		var devH1 []float64
 		var defer1 []screenVerdict
 		var solved1 []*solvedCam
+		// devRejected is every sample the screen rejected itself, with the shared
+		// pre-ray rank and the screen's reason. RAYWEAVE_SEED_RESCUE_MEASURE
+		// re-evaluates them on the CPU to measure what a bounded rescue of the
+		// best-ranked rejections would recover (docs/seed-gpu-parity.md, B3).
+		type rescueRec struct {
+			i    int
+			rank float64
+			why  string
+		}
+		var devRejected []rescueRec
 		if screen != nil {
 			t0 := time.Now()
 			preps, whys := prepBatch(xs, idx, false)
@@ -1229,6 +1239,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 						v = 2
 					}
 					results[i] = seedSampleResult{stage: verdicts[k].Stage, reason: verdicts[k].Reason, violation: v, rankViolation: verdicts[k].Rank}
+					devRejected = append(devRejected, rescueRec{i: i, rank: verdicts[k].Rank, why: verdicts[k].Reason})
 					continue
 				}
 				if verdicts[k].Scored {
@@ -1255,6 +1266,30 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			tCPU += time.Since(t0)
 			for j, i := range cpu1 {
 				results[i] = pass1[j]
+			}
+		}
+		if os.Getenv("RAYWEAVE_SEED_RESCUE_MEASURE") != "" && len(devRejected) > 0 {
+			// What would the CPU have said about the samples the screen rejected?
+			// This is a measurement, not a decision: the results are not pooled.
+			// Each sample is judged on a copy of its vector, because the evaluator
+			// may commit a stop repair into it.
+			xsCopy := make([][]float64, n)
+			idxs := make([]int, len(devRejected))
+			for j, rec := range devRejected {
+				idxs[j] = rec.i
+				xsCopy[rec.i] = append([]float64(nil), xs[rec.i]...)
+			}
+			t0 := time.Now()
+			res := cpuPass(idxs, xsCopy, solved1, nil, nil, false, sampleIndex)
+			tCPU += time.Since(t0)
+			for j, rec := range devRejected {
+				r := res[j]
+				kind := "reject"
+				if r.stage >= 4 {
+					kind = "accept"
+				}
+				errOut("seed-rescue idx=%d rank=%.4f dev=%s cpu=%s stage=%d reason=%s",
+					sampleIndex+rec.i, rec.rank, rec.why, kind, r.stage, r.reason)
 			}
 		}
 		if os.Getenv("RAYWEAVE_SEED_GRID_DUMP") != "" {

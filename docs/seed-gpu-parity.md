@@ -490,20 +490,47 @@ screen now rejects that class itself and keeps the other three (the comatic clas
 is where the seeds are). The list is `screenDeferClassList`, overridable with
 `RAYWEAVE_SEED_DEFER_CLASSES` for a measurement.
 
+**B3 measured: a rank-based rescue cannot work, but the measurement found a
+class.** Re-checking what a bounded rescue of the best-ranked *device-rejected*
+samples would recover (`RAYWEAVE_SEED_RESCUE_MEASURE=1` re-evaluates every
+rejection on the CPU and dumps the pair) killed the idea: the shared rank is the
+*pre-ray* violation, and every sample the device rejects at the field level has
+passed those gates, so 181 642 rejections tie at rank 0. There is no ordering to
+take the top K from, and recovering the freely-rescuable samples would mean
+re-evaluating the whole field-rejection set (10 % of the draws) — the CPU path's
+cost. The dump did show *where* the device is wrong, per class:
+
+| device rejection | samples | CPU accepted |
+|---|---:|---:|
+| `gpu:bfd` | 817 045 | 0 |
+| `gpu:height` | 133 939 | 196 (0.15 %) |
+| `gpu:chief` | 112 821 | 38 (0.03 %) |
+| `gpu:height_flip` | 8 507 | 37 (0.4 %) |
+| **`gpu:air`** (air gap at the beam) | 270 | 86 (32 %) |
+| `gpu:edge` | 94 | 9 (9.6 %) |
+
+The `air` class is the air-gap-at-beam check, which reads the same beam envelope
+the edge gate does and is therefore wrong for the same reason — but it was
+device-final. Deferring it (one line, `screenDeferClassList`) costs 270 CPU
+evaluations per 2.5 M draws and recovers **11 feasible and 3 saved** for about a
+second. The height-flip class is next (0.4 %) but costs ~2 s for two feasible and
+no saved, so it stays device-final.
+
 On the aligned profile, 5 chunks of 500 k draws (2.5 M):
 
 | run | feasible | saved | wall | usable |
 |---|---:|---:|---:|---:|
 | device, every class deferred | 32 | 13 | 42.8 s | 11 / 13 |
 | device, chief class rejected | 27 | **13** | 24.0 s | **11 / 13** |
-| device, chief class rejected + patch commit | 27 | **13** | 22.5 s | **11 / 13** |
-| device, + surface buffer reuse | 27 | **13** | 21.5 s | **11 / 13** |
-| **device, + stop search, chief and input buffers reused** | 27 | **13** | **20.8 s** | **11 / 13** |
+| device, chief class rejected + patch commit | 27 | 13 | 22.5 s | 11 / 13 |
+| device, + surface buffer reuse | 27 | 13 | 21.5 s | 11 / 13 |
+| device, + stop search, chief and input buffers reused | 27 | 13 | 20.8 s | 11 / 13 |
+| **device, + air-gap class deferred** | **38** | **16** | **21.8 s** | **14 / 16** |
 | CPU, same document | 41 | 21 | 58.2 s | 20 / 21 |
 
-So the device is **2.8x** the CPU's speed and delivers **1.4x its usable starts
-per hour** (11 of 13 saved are usable, against 20 of 21). At 50 k chunks the same
-comparison is 25.2 s against 70.4 s (2.8x).
+So the device is **2.7x** the CPU's speed and delivers **1.9x its usable starts
+per hour** (14 of 16 saved are usable, against 20 of 21), with 93 % of the CPU's
+feasible set. At 50 k chunks the same comparison is 26.5 s against 70.4 s (2.7x).
 
 **The evaluation reuses the surface buffer instead of copying it per sample.**
 `FinalConfigs` deep-copies every surface of every config, and the evaluation calls
