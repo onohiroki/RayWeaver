@@ -677,6 +677,14 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				EntrancePupilDiameter: parOut[k].EPD,
 			}
 			if g := s.gate.gateParaxial(c.id, pr, c.virtual || s.gate.stopEnabled); g.failed() && s.rejects(g.Violation) {
+				if os.Getenv("RAYWEAVE_SEED_PARAXIAL_DUMP") != "" {
+					cpu := seedSurfacesFromParaxial(para[k])
+					surface.Precompute(cpu)
+					cpr := paraxial.Compute(types.System{Surfaces: cpu, StopSurface: c.stop}, s.gate.wavelength, s.gate.gc, 0, nil)
+					errOut("seed-paraxial idx=%d cfg=%s reason=%s viol=%.3f | kernel efl=%.6f bfd=%.6f epd=%.6f | cpu efl=%.6f bfd=%.6f epd=%.6f",
+						base+at[i], c.id, g.Reason, g.Violation, pr.FocalLength, pr.SecondPrincipalFocus, pr.EntrancePupilDiameter,
+						cpr.FocalLength, cpr.SecondPrincipalFocus, cpr.EntrancePupilDiameter)
+				}
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 				continue
 			}

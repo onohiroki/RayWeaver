@@ -570,19 +570,23 @@ per-sample input vector (`seedScatterInto`), copying only a feasible sample's
 vector into its candidate. The campaign fell from 21.5 s to 20.8 s with the same
 27 feasible / 13 saved / 11 usable.
 
-**Stage 2's verdicts agree; its 10 divergences are the device cam.** The second
-pass (the materialized stop and the cam's other positions) has its own screen, so
-its rejections were measured the same way (`RAYWEAVE_SEED_STAGE2_MEASURE`, which
-re-evaluates every stage-2 rejection with the CPU's own two-pass evaluation). On
-2.5 M draws the screen rejected 3 140 stage-1 survivors: 1 100 at its own
-first-order gates (`gpu:efl`/`gpu:bfd` of the rear position), of which the CPU
-accepts 10; the rest are prep failures (1 091 "no stop plane produces an entrance
-pupil", 949 "the stop plane falls outside the air gap") that the CPU reproduces
-with the same numbers to the sixth decimal. So the stage-2 *grammar* is aligned,
-and the 10 are the device cam's f32 solution: the CPU path accepts them because it
-re-solves the cam itself, while the confirmation judges the device's layout (by
-design). That is the remaining stage-2 lever, and it is a kernel question, not a
-rule one.
+**Stage 2's verdicts agree.** The second pass (the materialized stop and the
+cam's other positions) has its own screen, so its rejections were measured the
+same way (`RAYWEAVE_SEED_STAGE2_MEASURE`, which re-evaluates every stage-2
+rejection with the CPU's own two-pass evaluation). On 2.5 M draws the screen
+rejected 3 140 stage-1 survivors: 1 100 at its own first-order gates (`gpu:efl` /
+`gpu:bfd` of the rear position), of which the CPU accepts **7** (0.22 % of the
+rejections); the rest are prep failures ("no stop plane produces an entrance
+pupil", "the stop plane falls outside the air gap") that the CPU reproduces with
+the same numbers to the sixth decimal.
+
+The **device cam kernel is not in this document's path**: it caps a solve at six
+airspaces and the campaign moves eight, so the prep solves the cam on the CPU and
+the screen judges that layout. Where the kernel's paraxial is compared with the
+CPU's on the identical layout they agree to 1e-5 (`RAYWEAVE_SEED_PARAXIAL_DUMP`),
+so the 7 are the margin, not the solver. The remaining feasible gap (38 against
+41) is therefore the *cascade*: the device accepts a slightly broader stage-1 set
+(268 against 225 per 200 k), and the survivors' stage-2 pass rate differs with it.
 
 **The commit patches the layout instead of rebuilding it.** The prep's second
 `FinalConfigs` (after the kernel returns the solved curvatures) is gone: the first
