@@ -346,3 +346,43 @@ func TestSavedEdgeReportsTheSizedRim(t *testing.T) {
 		t.Fatalf("the rim repair touched a lens it should not: %q", why)
 	}
 }
+
+// TestSeedTraceProfile pins the mapping from the evaluation settings to the trace
+// profile: the zero value keeps the document's own behaviour, and each knob
+// switches exactly one measurement to the device ray kernel's convention. The
+// apertures are always open — the kernel has no diameters, so the CPU has to
+// judge the same bundle.
+func TestSeedTraceProfile(t *testing.T) {
+	def := seedTraceProfile(types.SeedConfig{Score: &types.SeedScoreConfig{}})
+	if !def.OpenApertures {
+		t.Fatal("the seed's evaluation must trace with open apertures")
+	}
+	if def.OuterRim || def.VignettingMap || def.AimRescale {
+		t.Fatalf("defaults are not the document's own behaviour: %+v", def)
+	}
+	dev := seedTraceProfile(types.SeedConfig{Score: &types.SeedScoreConfig{
+		GridOuter:  "rim",
+		Vignetting: "remap",
+		FieldAim:   "rescale",
+	}})
+	if !dev.OuterRim || !dev.VignettingMap || !dev.AimRescale {
+		t.Fatalf("the device profile did not switch every convention: %+v", dev)
+	}
+}
+
+// TestSeedFieldLoss pins the score penalty: a field that loses rays must never
+// score better for it (the lost rays are the most aberrated ones).
+func TestSeedFieldLoss(t *testing.T) {
+	if got := seedFieldLoss(1); got != 1 {
+		t.Fatalf("a full field scored %v, want 1", got)
+	}
+	if got := seedFieldLoss(0.5); got != 2 {
+		t.Fatalf("a half-lost field scored %v, want 2", got)
+	}
+	if got := seedFieldLoss(0.1); got < 9 {
+		t.Fatalf("a mostly-lost field scored %v, want a large penalty", got)
+	}
+	if got := seedFieldLoss(0); got < seedFieldLoss(0.01) {
+		t.Fatalf("a dead field must not score better than a nearly dead one: %v vs %v", got, seedFieldLoss(0.01))
+	}
+}
