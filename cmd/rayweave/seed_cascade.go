@@ -42,51 +42,14 @@ type seedNearMiss struct {
 	index     int
 }
 
-// rankKeepByViolation re-ranks the device path's near-misses with the shared
-// violation and adds the best to the cascade's keep list. The screen's ordering
-// is a different measurement of a different layout (it has no apertures, traces
-// 25 rays and aims the chief with a direction rescale), so a list ordered by it
-// sends the next stage into a different pocket of the box than the CPU path
-// does; the two paths then save different populations (docs/seed-gpu-parity.md).
-//
-// Only the screen's best seedRankFactor x keep candidates are re-measured: the
-// violation runs the repairs and the paraxial gates, so re-ranking every
-// rejected sample would cost as much as the CPU path itself. The batch's best
-// candidates are the ones the cascade could redraw around anyway.
-func rankKeepByViolation(keep *seedKeepList, ctx *seedContext, near []seedNearMiss, opt *optimize.Optimizer) {
-	sort.SliceStable(near, func(i, j int) bool {
-		if near[i].violation != near[j].violation {
-			return near[i].violation < near[j].violation
-		}
-		return near[i].index < near[j].index
-	})
-	limit := seedRankFactor * keep.keep
-	if limit > len(near) {
-		limit = len(near)
+// cfgsInRange is the config indices of one pass, in order.
+func cfgsInRange(first, last int) []int {
+	out := make([]int, 0, last-first)
+	for ci := first; ci < last; ci++ {
+		out = append(out, ci)
 	}
-	ranked := make([]seedNearMiss, limit)
-	for k := 0; k < limit; k++ {
-		ranked[k] = seedNearMiss{
-			x:         near[k].x,
-			violation: ctx.violation(opt, seedScatterVars(ctx, near[k].x)),
-			index:     near[k].index,
-		}
-	}
-	sort.SliceStable(ranked, func(i, j int) bool {
-		if ranked[i].violation != ranked[j].violation {
-			return ranked[i].violation < ranked[j].violation
-		}
-		return ranked[i].index < ranked[j].index
-	})
-	for _, r := range ranked {
-		keep.add(r)
-	}
+	return out
 }
-
-// seedRankFactor bounds the CPU re-ranking the device path does per batch: the
-// cascade's keep list is small, and a candidate the screen ranked a few hundred
-// places worse is not one its list would have redrawn around anyway.
-const seedRankFactor = 3
 
 // seedKeepList holds the best keep near-misses in violation order.
 type seedKeepList struct {
@@ -149,8 +112,23 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 	if c.passFirst >= 0 {
 		first, last = c.passFirst, c.passFirst+1
 	}
+	// The ranking uses only the two gates every path can measure for every
+	// sample before the rays: the geometry and the first order. The glass edge
+	// and the intermediate-image check stay gates (the evaluation rejects on
+	// them), but they are not part of the number the cascade ranks on, because a
+	// device run never computes them for the samples its screen drops — and a
+	// ranking the two paths compute differently sends the next stage into a
+	// different pocket (docs/seed-gpu-parity.md).
+	return c.rankViolation(geo, cfgsInRange(first, last), virtualPupil)
+}
+
+// rankViolation is the shared near-miss ranking number: the worst distance
+// outside the geometry and first-order gates over the given configs. The device
+// screen computes the same two gates for every sample it screens, so both paths
+// rank the same draws by the same function.
+func (c *seedContext) rankViolation(geo map[string][]types.Surface, cfgs []int, virtualPupil bool) float64 {
 	worst := 0.0
-	for ci := first; ci < last; ci++ {
+	for _, ci := range cfgs {
 		cfg := &c.configs[ci]
 		surfaces := geo[cfg.ID]
 		if len(surfaces) == 0 {
@@ -159,15 +137,9 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 		if g := c.gateGeometry(cfg.ID, surfaces); g.Violation > worst {
 			worst = g.Violation
 		}
-		if g := c.gateEdge(cfg.ID, surfaces, cfg.StopSurface); g.Violation > worst {
-			worst = g.Violation
-		}
 		sys := types.System{Surfaces: surfaces, StopSurface: cfg.StopSurface}
 		pr := paraxial.Compute(sys, c.wavelength, c.gc, c.objectHeight, nil)
 		if g := c.gateParaxial(cfg.ID, pr, virtualPupil); g.Violation > worst {
-			worst = g.Violation
-		}
-		if g := c.gateIntermediateImage(cfg.ID, surfaces, pr.MarginalHeights); g.Violation > worst {
 			worst = g.Violation
 		}
 	}

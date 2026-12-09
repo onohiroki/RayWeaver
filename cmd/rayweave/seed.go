@@ -225,6 +225,11 @@ type seedSampleResult struct {
 	// 1 is on the boundary. It ranks near-misses for the cascade, so the
 	// search can move to the pocket around the closest failures.
 	violation float64
+	// rankViolation is the same distance measured only by the gates both paths
+	// can compute for every sample before the rays (geometry and first order).
+	// The cascade ranks on it, so its centre list does not depend on which ray
+	// verdict a path happened to reach; 0 means "use violation".
+	rankViolation float64
 }
 
 // seedKeyTree is the optimization.seed schema this command owns. A key that is
@@ -1031,6 +1036,15 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 					}
 					r := evaluateSeedPass(opt, xs[i], ctx, cam, d != nil, cfgs, stage2, d, screen != nil)
 					r.cand.Index = base + i
+					// The cascade's ranking number is the shared one (geometry and first
+					// order). The evaluator repairs x in place, so the geometry here is
+					// the one the gates just judged, and the screen's own number covers
+					// the samples it drops.
+					if screen == nil {
+						if geo, _ := opt.FinalConfigs(xs[i]); geo != nil {
+							r.rankViolation = ctx.rankViolation(geo, cfgs, ctx.pupilsAt(xs[i]).declared(ctx.configs[0].ID))
+						}
+					}
 					if !stage2 {
 						dumpSeedLayout(ctx, opt, xs[i], cam, base+i)
 					}
@@ -1087,10 +1101,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	evaluate := func(samples [][]float64) []seedSampleResult {
 		n := len(samples)
 		results := make([]seedSampleResult, n)
-		// The device path collects its near-misses here and ranks them with the
-		// CPU's violation after the batch: the screen's own ordering cannot pick
-		// the cascade's centres.
-		var near []seedNearMiss
+
 		xs := make([][]float64, n)
 		for i := range samples {
 			xs[i] = seedScatter(initial, active, samples[i])
@@ -1124,7 +1135,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				i := idx[k]
 				if whys[k] != "" {
 					rejected1[i] = true
-					results[i] = seedSampleResult{stage: 1, reason: whys[k], violation: 5}
+					results[i] = seedSampleResult{stage: 1, reason: whys[k], violation: 5, rankViolation: 10}
 					continue
 				}
 				if verdicts[k].Reason != "" {
@@ -1133,7 +1144,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 					if v <= 0 {
 						v = 2
 					}
-					results[i] = seedSampleResult{stage: verdicts[k].Stage, reason: verdicts[k].Reason, violation: v}
+					results[i] = seedSampleResult{stage: verdicts[k].Stage, reason: verdicts[k].Reason, violation: v, rankViolation: verdicts[k].Rank}
 					continue
 				}
 				if verdicts[k].Scored {
@@ -1191,7 +1202,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 					for k := range verdicts {
 						if whys[k] != "" {
 							rejected2[k] = true
-							results[surv[k]] = mergeSeedPasses(results[surv[k]], seedSampleResult{stage: 2, reason: whys[k], violation: 5})
+							results[surv[k]] = mergeSeedPasses(results[surv[k]], seedSampleResult{stage: 2, reason: whys[k], violation: 5, rankViolation: 10})
 							continue
 						}
 						if verdicts[k].Reason != "" {
@@ -1200,7 +1211,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 							if v <= 0 {
 								v = 2
 							}
-							results[surv[k]] = mergeSeedPasses(results[surv[k]], seedSampleResult{stage: verdicts[k].Stage, reason: verdicts[k].Reason, violation: v})
+							results[surv[k]] = mergeSeedPasses(results[surv[k]], seedSampleResult{stage: verdicts[k].Stage, reason: verdicts[k].Reason, violation: v, rankViolation: verdicts[k].Rank})
 							continue
 						}
 						if verdicts[k].Scored {
@@ -1266,23 +1277,16 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			// that reached the rays is better than one the paraxial gates
 			// stopped: the cascade ranks on the numeric violation, so the
 			// ray-level penalty keeps the order meaningful.
-			v := r.violation
-			if r.stage < 2 {
-				v += 5
-			}
-			if screen != nil {
-				// The screen's violation is a different measurement of a different
-				// layout (no apertures, 25 rays, the kernel's aim), so a list ordered
-				// by it sends the cascade into a different pocket of the box than the
-				// CPU path does. Keep the candidates and rank them below with the
-				// shared violation instead.
-				near = append(near, seedNearMiss{x: samples[i], violation: v, index: sampleIndex + i})
-				continue
+			// Both paths rank the near-misses with the number they computed before
+			// the rays (rankViolation), so a sample's place in the cascade does not
+			// depend on which ray verdict the path happened to reach. The screen
+			// reports that number for every sample it screened; the CPU confirms it
+			// for the samples it evaluates.
+			v := r.rankViolation
+			if v == 0 {
+				v = r.violation
 			}
 			keep.add(seedNearMiss{x: samples[i], violation: v, index: sampleIndex + i})
-		}
-		if screen != nil && len(near) > 0 {
-			rankKeepByViolation(&keep, ctx, near, factoryNoCam())
 		}
 		return results
 	}
@@ -1367,7 +1371,14 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		// result) and evaluate the whole stage in full batches.
 		drawn := make([][]float64, 0, per*len(centres))
 		for _, c := range centres {
-			drawn = append(drawn, seed.Sample(rng, bounds, c.x, per, "sobol", "jitter", half)...)
+			// Each centre draws from its own stream, derived from the centre's
+			// sampler index and the stage. A centre that one path keeps and the other
+			// does not must not shift every later draw: with one shared stream a
+			// single differing centre rewrites the whole stage, which is why two
+			// nearly identical cascades diverged completely. The result stays
+			// deterministic — the same centre always draws the same block.
+			crng := rand.New(rand.NewSource(seedCentreSource(c.index, stage)))
+			drawn = append(drawn, seed.Sample(crng, bounds, c.x, per, "sobol", "jitter", half)...)
 		}
 		evaluateSamples(drawn)
 	}
@@ -3582,6 +3593,15 @@ func validateSeedConfig(sc types.SeedConfig) error {
 		return fmt.Errorf("optimization.seed.workers must not be negative (got %d)", sc.Workers)
 	}
 	return nil
+}
+
+// seedCentreSource is the per-centre sampling seed of stage 2+: a stable mix of
+// the centre's sampler index and the cascade stage, so a centre's neighbourhood
+// depends only on which centre it is (not on its position in the keep list, nor
+// on the draws the other centres consume).
+func seedCentreSource(index, stage int) int64 {
+	h := uint64(index+1)*0x9E3779B97F4A7C15 ^ uint64(stage)*0xBF58476D1CE4E5B9
+	return int64(h & 0x7FFFFFFFFFFFFFFF)
 }
 
 // seedTraceProfile turns the evaluation settings into the trace profile. The

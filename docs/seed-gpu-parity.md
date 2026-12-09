@@ -314,31 +314,30 @@ If B2 leaves a gap, confirm the screen's ray-rejected near-misses on the CPU
 during the polish stage (they are already in the keep list). Only if the measured
 gap justifies the cost.
 
-### Phase 1. One cascade for both paths — the ranking, not the list
+### Phase 1. One cascade for both paths - implemented
 
-The cascade redraws around the near-miss list, so the two paths only explore the
-same box if that list is the same. The screen's violation is a different
-measurement (no apertures, 25 rays, the kernel's aim), so the device path now
-re-ranks its near-misses with the shared `ctx.violation`
-(`rankKeepByViolation`: the screen's best `3 x keep` per batch, replaced, ties by
-sample index) before the next stage draws around them.
+Two things make the cascade comparable now.
 
-That makes the *ranking function* shared, not the list. The device can only
-re-rank the candidates the screen already kept (re-measuring every rejected draw
-would cost what the CPU path costs, which is the screen's whole purpose), while
-the CPU ranks every near-miss it evaluated. The two lists are therefore almost
-disjoint: on one 50 k-draw run with `keep: 300`, **41 of the 300 centres are
-shared and no position holds the same index on both sides** — the lists differ
-from the first entry, not at the tail. So stage 2 does not amplify a small
-difference; it starts from a different set of centres and draws **different
-values at the same indices** (the index set coincides only because the count is
-fixed). Measured on one 200 k-draw run, sample 155 756 at stage 2: the CPU's
-layout has the wide position at BFD 29.707 mm and the long one at EFL 51.693, the
-device's at 12.890 and 38.434.
+**The ranking number is shared.** Both paths rank a near-miss by the worst
+distance outside the *geometry* and *first-order* gates only - the two both can
+measure for every draw before the rays. The glass edge and the intermediate-image
+check stay gates (the evaluation still rejects on them) but are not part of the
+ranking: a device run never computes them for the samples its screen drops, and a
+ranking the paths compute differently sends the next stage into a different
+pocket. The device screen now reports that number for every sample it screens
+(it already measured both gates), so there is no re-ranking pass any more.
 
-So the two paths cannot share a cascade without paying for the CPU's whole
-evaluation. What they can share is the *predicate* (Phase A) and the *rules*
-(Phase 2), and what they can be compared on is a **rate**, not a sample set.
+**A centre's block is drawn from its own stream.** Stage 2 seeds the sampler from
+the centre's sample index and the stage, so a centre that one path keeps and the
+other does not changes only its own neighbourhood instead of shifting every later
+draw (with one shared stream a single differing centre rewrote the whole stage).
+
+Measured on one 50k-draw run with `keep: 300`: **277 of the 300 centres are shared**
+(up from 41) and **93 % of the device's stage-2 layouts also occur on the CPU**
+(12 842 of 13 852). The stage-2 *index* sets still differ, because the two lists
+are ordered by slightly different numbers (f32 kernel against f64 CPU) and the
+block boundaries move with the order; what matters is that the draws themselves
+agree.
 
 ### Phase 2. The evaluation can be measured the way the device measures it — implemented
 
@@ -370,8 +369,8 @@ Measured on 10 chunks of the r6 input (500 k draws, `--save 'c%d-s.svg'`):
 | run | feasible | saved | wall | usable (rim+edge+vignetting) |
 |---|---:|---:|---:|---:|
 | CPU, default profile | 52 | 13 | 74.4 s | 11 / 13 |
-| CPU, device profile (settings above) | 16 | 7 | 19.7 s | 7 / 7 |
-| GPU | 0 | 0 | 9.8 s | – |
+| CPU, device profile (settings above) | 46 | 18 | 90.3 s | 17 / 18 |
+| GPU, device profile | 20 | 4 | 85.9 s | 4 / 4 |
 
 The device profile costs two thirds of the draws, which is the point: it measures
 the way the screen does. The GPU still finds fewer seeds than the CPU on that

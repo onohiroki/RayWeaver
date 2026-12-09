@@ -255,13 +255,17 @@ type solvedCam struct {
 // traced this pass's rays, so Score/MaxSpot are this pass's
 // contribution and the CPU must not trace them again.
 type screenVerdict struct {
-	Reason     string
-	Stage      int
-	Violation  float64
-	Score      float64
-	Throughput float64
-	MaxSpot    float64
-	Scored     bool
+	Reason    string
+	Stage     int
+	Violation float64
+	Score     float64
+	MaxSpot   float64
+	Scored    bool
+	// Rank is the cascade's shared near-miss number: the worst distance outside
+	// the geometry and first-order gates, the two every path can measure for
+	// every draw. The CPU computes the same number for the samples it evaluates,
+	// so both paths rank the cascade's centres the same way.
+	Rank float64
 }
 
 // seedPassDevice is the device's ray measurement for one pass, handed to the
@@ -376,6 +380,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 	// own grid — the same rule as every other screen verdict, applied where the
 	// screen's model is weakest.
 	deferCPU := make([]bool, n)
+	rank := make([]float64, n)
 	reject := func(i, stage int, violation float64, reason string) {
 		verdicts[i] = screenVerdict{Reason: reason, Stage: stage, Violation: violation}
 	}
@@ -510,6 +515,29 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				errOut("seed-debug: kpar %s idx=%d valid=%v kernel efl=%.5f bfd=%.5f epd=%.5f | cpu efl=%.5f bfd=%.5f epd=%.5f",
 					c.id, base+at[i], parOut[k].Valid, parOut[k].EFL, parOut[k].BFD, parOut[k].EPD,
 					pr.FocalLength, pr.SecondPrincipalFocus, pr.EntrancePupilDiameter)
+			}
+		}
+		// The shared near-miss number for every sample of this config, before any
+		// gate rejects it: the cascade ranks on this, and the CPU computes the
+		// same two gates for the samples it evaluates.
+		for k, i := range in {
+			if !parOut[k].Valid {
+				if rank[i] < 10 {
+					rank[i] = 10
+				}
+				continue
+			}
+			pr := types.ParaxialResult{
+				FocalLength:           parOut[k].EFL,
+				SecondPrincipalFocus:  parOut[k].BFD,
+				TotalTrack:            parOut[k].Track,
+				EntrancePupilDiameter: parOut[k].EPD,
+			}
+			if g := s.gate.gateParaxial(c.id, pr, c.virtual || s.gate.stopEnabled); g.Violation > rank[i] {
+				rank[i] = g.Violation
+			}
+			if geoOut[k].Violation > rank[i] {
+				rank[i] = geoOut[k].Violation
 			}
 		}
 		alive := make([]bool, len(in))
@@ -694,6 +722,9 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 			}
 		}
+	}
+	for i := range verdicts {
+		verdicts[i].Rank = rank[i]
 	}
 	if allScorable {
 		for i := range preps {
