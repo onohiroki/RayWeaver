@@ -1336,7 +1336,12 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			surv2N = len(surv)
 			if len(surv) > 0 {
 				rejected2 := make([]bool, len(surv))
+				// dev2 is the screen's own stage-2 verdict per survivor (""
+				// when it passed). RAYWEAVE_SEED_STAGE2_MEASURE compares it with
+				// the CPU's full evaluation of the same sample.
+				var dev2 []string
 				if screen != nil {
+					dev2 = make([]string, len(surv))
 					t0 := time.Now()
 					preps, whys := prepBatch(xs, surv, true)
 					tPrep2 += time.Since(t0)
@@ -1346,11 +1351,13 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 					for k := range verdicts {
 						if whys[k] != "" {
 							rejected2[k] = true
+							dev2[k] = whys[k]
 							results[surv[k]] = mergeSeedPasses(results[surv[k]], seedSampleResult{stage: 2, reason: whys[k], violation: 5, rankViolation: 10})
 							continue
 						}
 						if verdicts[k].Reason != "" {
 							rejected2[k] = true
+							dev2[k] = verdicts[k].Reason
 							v := verdicts[k].Violation
 							if v <= 0 {
 								v = 2
@@ -1380,6 +1387,24 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 					tCPU2 += time.Since(t0)
 					for j, k := range cpu2 {
 						results[surv[k]] = mergeSeedPasses(results[surv[k]], pass2[j])
+					}
+				}
+				if os.Getenv("RAYWEAVE_SEED_STAGE2_MEASURE") != "" && screen != nil {
+					// The CPU's own two-pass evaluation of every sample the screen
+					// rejected in stage 2: what it would have said about them.
+					for k := range dev2 {
+						if dev2[k] == "" {
+							continue
+						}
+						i := surv[k]
+						cpy := append([]float64(nil), xs[i]...)
+						r := evaluateFullSeed(factory, cpy, ctx, nil, false)
+						kind := "reject"
+						if r.stage >= 4 {
+							kind = "accept"
+						}
+						errOut("seed-stage2 idx=%d dev=%s cpu=%s stage=%d reason=%s",
+							sampleIndex+i, dev2[k], kind, r.stage, r.reason)
 					}
 				}
 			}
