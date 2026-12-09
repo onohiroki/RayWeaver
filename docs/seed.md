@@ -666,30 +666,32 @@ device's remaining yield was going: on the r6 campaign deferring those samples
 (none of the *other* gates changed) took the device from 5 to 15 feasible and
 from 2 to 4 saved per 2.5 M draws, at 1.8x the wall time.
 
-It is a real trade, and the setting makes it explicit. On 50 chunks of the aligned
-profile (2.5 M draws), with the kernel reporting the grid centroid as the aligned
-field height:
+The deferral is decided **per class**, and the classes were measured (500 k draws
+with the CPU's verdict for every deferred sample; the table is in
+[seed-gpu-parity.md](seed-gpu-parity.md)). The outermost-chief class is 78 % of
+the confirmation and the CPU rejects 99.92 % of it, so the screen rejects that
+class itself; the comatic-field class (12 % of it accepted — where the seeds are),
+the chief-height class and the edge-at-beam class are still deferred. The list is
+`screenDeferClassList` in the code, overridable with
+`RAYWEAVE_SEED_DEFER_CLASSES` for a measurement. On 5 chunks of 500 k draws of
+the aligned profile (2.5 M):
 
-| `device.confirm_field` | feasible | saved | wall |
-|---|---:|---:|---:|
-| `true` (the default) | 27 | 10 | 47.8 s |
-| `false` (reject on the screen's verdict) | 2 | 1 | 22.4 s |
-| the CPU path, same document | 45 | 17 | 70.4 s |
+| run | feasible | saved | usable | wall |
+|---|---:|---:|---:|---:|
+| device, every class deferred | 32 | 13 | 11 / 13 | 42.8 s |
+| **device, chief class rejected (the default)** | 27 | **13** | **11 / 13** | **24.0 s** |
+| CPU, same document | 41 | 21 | 20 / 21 | 58.2 s |
 
-So the screen's field model is still where the *seeds* live — with its verdict
-final the device is twice the speed and saves a twelfth of the seeds — while the
-faithful aim (a lenient chief, aimed the way the CPU aims it) plus the comatic
-deferral leaves the device at 1.47x the CPU's speed and 92 % of its usable starts
-per hour. Tightening the deferral band narrows the set further (a band of 2 keeps
-only the very near misses), so the band stays at ten times the tolerance. The screen's verdict is a filter, never the
-seed's value or its feasibility. Its field height is judged with the same
-`seedHeightTolerance` the CPU applies, on the residual the kernel's aim left (a
-large *successful* aim correction is normal — the CPU's chief solver aims the same
-way — so only a failed one is a miss), and the glass edge is judged at the beam
-footprint. The kept seeds are confirmed once more before the save, which is where
-the materialized stop and the sized apertures exist. The measurement, and why the
-two paths' feasible sets do not overlap at all, are in
-[seed-gpu-parity.md](seed-gpu-parity.md).
+So the deferral of the *right* classes keeps every saved seed and halves the
+wall: the device is **2.4x** the CPU's speed and delivers **1.34x its usable
+starts per hour**. The screen's verdict is still only a filter, never the seed's
+value or its feasibility: a sample it accepts is re-measured on the CPU grid. Its
+field height is judged with the same `seedHeightTolerance` the CPU applies, on
+the residual the kernel's aim left (a large *successful* aim correction is normal
+— the CPU's chief solver aims the same way — so only a failed one is a miss), and
+the glass edge is judged at the beam footprint. The kept seeds are confirmed once
+more before the save, which is where the materialized stop and the sized
+apertures exist.
 
 ## Apertures are not a gate
 
@@ -725,17 +727,18 @@ not a smaller hole, so they are reported instead of shrunk further.
 
 ## Performance
 
-Measured on the 35–70 mm varifocal campaign (8 elements, two configs, one
+Measured on the 35-70 mm varifocal campaign (8 elements, two configs, one
 wavelength) at 50 k draws per chunk: about 36 k samples/s on the CPU path and
-52 k on the GPU path once the evaluation is aligned to the device's own
-conventions; the campaign example above uses 500 k draws per chunk. Before the
-alignment the device ran about four times faster, on a much simpler measurement.
-The device's speed comes from the samples its screen rejects. Every sample it
-accepts is re-measured on the CPU grid — that share was 59 % of the draws before
-the field gate was aligned and 6 % after, and it still dominates the wall: the
-first-order repair is only about a fifth of the CPU work now that it runs on the
-device. At 5 k draws both paths lose about half their wall time to the per-chunk
-cascade polish, so chunk size matters more than the device.
+87 k on the GPU path once the evaluation is aligned to the device's own
+conventions (2.4x); the campaign example above uses 500 k draws per chunk, where
+the rates are 43 k and 104 k. Before the alignment the device ran about four
+times faster, on a much simpler measurement. The device's speed comes from the
+samples its screen rejects. Every sample it accepts is re-measured on the CPU
+grid - that share was 59 % of the draws before the field gate was aligned, 6 %
+after the field model and 1 % after the class decision, and the first-order
+repair is now the largest single piece of the device's evaluation. At 5 k draws
+both paths lose about half their wall time to the per-chunk cascade polish, so
+chunk size matters more than the device.
 [seed-gpu-parity.md](seed-gpu-parity.md) has the per-phase measurements.
 
 On the CPU the gates are what the rate costs: judging the glass edge at the beam

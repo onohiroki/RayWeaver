@@ -50,6 +50,10 @@ type gpuScreen struct {
 	// score reports whether every ray-gated config is traceable on the device,
 	// so a kept seed still needs its CPU re-measurement.
 	score bool
+	// deferClasses is the set of miss classes the screen hands to the CPU
+	// (screenDeferClassList, or RAYWEAVE_SEED_DEFER_CLASSES). A class it does
+	// not keep is rejected on the device with the screen's own measurement.
+	deferClasses map[string]bool
 	// first/rest split the staged evaluation: the first pass screens `first`
 	// alone, and only its survivors are handed to `rest`.
 	first []gpuScreenCfg
@@ -135,11 +139,48 @@ func screenSpokesOf(ctx *seedContext) int {
 // the boundary samples that decide a seed (docs/seed.md).
 const screenDeferRatio = 10.0
 
-// deferrable reports whether a field or beam miss is close enough to its
-// tolerance that the CPU should judge it. A miss this far outside is a
-// prescription that cannot form the field, and the CPU rejects those too.
-func (s *gpuScreen) deferrable(violation float64) bool {
-	return s.gate.confirmField && violation <= screenDeferRatio
+// screenDeferClassList is the measured set of field/beam misses the screen
+// hands to the CPU. It is a measurement, not an assumption: the confirmation is
+// the device path's dominant cost, and a class the CPU rejects almost every
+// time is a class the screen can judge itself. The deferred set on the aligned
+// profile (500 k draws) and the CPU's acceptance per class:
+//
+//	chief:wide      23 972 deferred,   18 accepted (0.08 %)
+//	comatic:height   4 186 deferred,  501 accepted (12 %)
+//	height_flip      2 276 deferred,    8 accepted (0.35 %)
+//	edge               200 deferred,    7 accepted (3.5 %)
+//	height              44 deferred,    0 accepted
+//
+// The chief class is therefore *not* deferred: it is 78 % of the confirmation
+// and its CPU-accepted samples did not change the saved set on either campaign
+// shape (13 saved / 11 usable with and without it, 2.5 M draws). The other three
+// are kept - the comatic class is where the seeds live (501 of 4 186 accepted),
+// and the height and edge classes are small.
+//
+// RAYWEAVE_SEED_DEFER_CLASSES overrides it (a comma list) for a measurement.
+var screenDeferClassList = []string{"comatic", "height", "edge"}
+
+// keepDeferral reports whether a miss of one class is handed to the CPU: the
+// class must be one the screen keeps deferring, the miss must be close enough
+// to its tolerance to be a boundary case, and field confirmation must be on.
+// A miss this far outside is a prescription that cannot form the field, and the
+// CPU rejects those too.
+func (s *gpuScreen) keepDeferral(class string, violation float64) bool {
+	return s.gate.confirmField && violation <= screenDeferRatio && s.deferClasses[class]
+}
+
+// seedDeferClassSet is the deferral class set for one screen:
+// screenDeferClassList, or the comma list in RAYWEAVE_SEED_DEFER_CLASSES.
+func seedDeferClassSet() map[string]bool {
+	classes := screenDeferClassList
+	if v := os.Getenv("RAYWEAVE_SEED_DEFER_CLASSES"); v != "" {
+		classes = strings.Split(v, ",")
+	}
+	out := make(map[string]bool, len(classes))
+	for _, c := range classes {
+		out[strings.TrimSpace(c)] = true
+	}
+	return out
 }
 
 // dumpScreenGrid writes one deferred field's device grid numbers when
@@ -187,6 +228,7 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 		rings:  screenRingsOf(ctx),
 		spokes: screenSpokesOf(ctx),
 	}
+	s.deferClasses = seedDeferClassSet()
 	// The screen judges the same first-order gates the CPU does, including the
 	// drawn position's back-focus floor. Leaving it to the CPU made the screen
 	// accept a third of the stage-1 draws the CPU rejects with `bfd` (a 10 mm
@@ -335,6 +377,11 @@ type screenVerdict struct {
 	// aim says how far the two field models differ).
 	ImageH float64
 	Field  int
+	// Defer names the gate whose miss was handed to the CPU, and DeferViol how
+	// far outside it the screen measured. They are the class label a deferral
+	// reduction is measured by (RA YWEAVE_SEED_GRID_DUMP).
+	Defer     string
+	DeferViol float64
 }
 
 // seedPassDevice is the device's ray measurement for one pass, handed to the
@@ -724,8 +771,9 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				if field.field.ImageHeight > 0 && r.Surviving > 0 {
 					cy := r.SumY / float64(r.Surviving)
 					if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, cy, seedHeightTolerance); g.failed() {
-						if s.deferrable(g.Violation) {
+						if s.keepDeferral("comatic", g.Violation) {
 							deferCPU[i] = true
+							verdicts[i].Defer, verdicts[i].DeferViol = "comatic:"+g.Reason, g.Violation
 							continue
 						}
 						reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
@@ -740,14 +788,15 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				// The size of a *successful* correction says nothing (the CPU
 				// accepts large ones, and so must the screen); it is reported as
 				// TraceResult.Aim for calibration only.
-				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && s.rejects(g.Violation) && s.deferrable(g.Violation) {
+				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && s.rejects(g.Violation) {
 					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 						errOut("seed-debug: height %s/%d idx=%d want %.3f got %.3f (deferred to the CPU)", c.id, fi, base+at[i], field.field.ImageHeight, r.ImageHeight)
 					}
-					if s.gate.confirmField {
+					if s.keepDeferral("height", g.Violation) {
 						deferCPU[i] = true
 						verdicts[i].ImageH = r.ImageHeight
 						verdicts[i].Field = fi
+						verdicts[i].Defer, verdicts[i].DeferViol = g.Reason, g.Violation
 						dumpScreenGrid(c.id, base+at[i], fi, field.field.ImageHeight, g.Violation, r)
 						continue
 					}
@@ -760,14 +809,15 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					// the CPU will judge, so the device never hands a reversed or
 					// chief-less field to the save path.
 					image := types.Vec3{Y: r.ImageHeight}
-					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ChiefReached, r.Aimed); g.failed() && s.rejects(g.Violation) && s.deferrable(g.Violation) {
+					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ChiefReached, r.Aimed); g.failed() && s.rejects(g.Violation) {
 						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 							errOut("seed-debug: outermost %s/%d idx=%d image=%.3f surviving=%d/%d (deferred to the CPU)", c.id, fi, base+at[i], r.ImageHeight, r.Surviving, r.Total)
 						}
-						if s.gate.confirmField {
+						if s.keepDeferral("chief", g.Violation) {
 							deferCPU[i] = true
 							verdicts[i].ImageH = r.ImageHeight
 							verdicts[i].Field = fi
+							verdicts[i].Defer, verdicts[i].DeferViol = g.Reason, g.Violation
 							dumpScreenGrid(c.id, base+at[i], fi, field.field.ImageHeight, g.Violation, r)
 							continue
 						}
@@ -823,8 +873,9 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				}
 			}
 			if g := s.gate.gateEdgeAtBeam(c.id, edge, heights[k]); g.failed() && s.rejects(g.Violation) {
-				if s.deferrable(g.Violation) {
+				if s.keepDeferral("edge", g.Violation) {
 					deferCPU[i] = true
+					verdicts[i].Defer, verdicts[i].DeferViol = "edge:"+g.Reason, g.Violation
 					continue
 				}
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)

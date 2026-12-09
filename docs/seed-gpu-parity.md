@@ -470,16 +470,37 @@ the bundle's centroid sits percent away. Those are exactly the samples whose
 verdicts part company, so a field whose centroid misses its height is deferred to
 the CPU (and one more than ten times outside is rejected, because the CPU rejects
 those too). The same applies to the glass edge at the beam, whose envelope depends
-on where the aim settled. On 50 chunks of the aligned profile (2.5 M draws):
+on where the aim settled.
+
+**The deferral is decided per class, and measured.** A dump of every deferred
+sample with the CPU's final verdict (500 k draws, `RAYWEAVE_SEED_GRID_DUMP`) gives
+each class's cost and its agreement:
+
+| class | deferred | CPU accepted |
+|---|---:|---:|
+| outermost chief (`chief:wide`) | 23 972 | 18 (0.08 %) |
+| comatic field (`comatic:height`) | 4 186 | 501 (12 %) |
+| chief height (`height`) | 44 | 0 |
+| edge at beam (`edge`) | 200 | 7 (3.5 %) |
+| height flip (part of `chief`) | 2 276 | 8 (0.35 %) |
+
+The outermost-chief class is 78 % of the confirmation and the CPU rejects it in
+99.92 % of the cases; its 18 accepted samples did not change the saved set. The
+screen now rejects that class itself and keeps the other three (the comatic class
+is where the seeds are). The list is `screenDeferClassList`, overridable with
+`RAYWEAVE_SEED_DEFER_CLASSES` for a measurement.
+
+On the aligned profile, 5 chunks of 500 k draws (2.5 M):
 
 | run | feasible | saved | wall | usable |
 |---|---:|---:|---:|---:|
-| device, strict chief, rim-probe aim (before) | 28 | 5 | 85.9 s | 5 / 5 |
-| device, faithful aim + comatic/edge deferral | 27 | 10 | 47.8 s | 10 / 10 |
-| CPU, same document | 45 | 17 | 70.4 s | 16 / 17 |
+| device, every class deferred | 32 | 13 | 42.8 s | 11 / 13 |
+| **device, chief class rejected** | 27 | **13** | **24.0 s** | **11 / 13** |
+| CPU, same document | 41 | 21 | 58.2 s | 20 / 21 |
 
-So the device is **1.47x** the CPU's speed with **92 % of its usable starts per
-hour** (10 of 10 saved are usable, against 16 of 17).
+So the device is **2.4x** the CPU's speed and delivers **1.34x its usable starts
+per hour** (11 of 13 saved are usable, against 20 of 21). At 50 k chunks the same
+comparison is 28.8 s against 70.4 s (2.4x).
 
 **The aim no longer pays for a grid it does not read.** For a prescribed pupil
 (`entrance_pupil_centre` or `vignetting_centre`) the height is the chief's hit and
@@ -487,9 +508,8 @@ the aim's reach question is answered by that same ray; the pupil grid it traced
 first could only turn a chief-reached field into a rejection, which the field's
 own ray verdict does after the aim anyway. Dropping it for the prescribed branch
 made every aim step one chief trace instead of a 25-ray grid: the CPU confirmation
-fell from 188 us to 126 us per sample, the device campaign from 58.0 s to 47.8 s,
-and the CPU path itself from 91.2 s to 70.4 s. The remaining confirmation (6 % of
-the draws) is the field grid the score needs, plus the gates around it.
+fell from 188 us to 126 us per sample, the CPU path itself from 91.2 s to 70.4 s
+(50 k chunks), and the confirmation was then halved again by the class decision.
 
 ## Acceptance
 

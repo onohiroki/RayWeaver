@@ -1177,6 +1177,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		rejected1 := make([]bool, n)
 		var dev1 []*seedPassDevice
 		var devH1 []float64
+		var defer1 []screenVerdict
 		var solved1 []*solvedCam
 		if screen != nil {
 			t0 := time.Now()
@@ -1184,6 +1185,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			tPrep += time.Since(t0)
 			solved1 = make([]*solvedCam, n)
 			devH1 = make([]float64, n)
+			defer1 = make([]screenVerdict, n)
 			t0 = time.Now()
 			verdicts := screen.screenBatch(preps, idx, screen.first, solved1, sampleIndex)
 			tScreen += time.Since(t0)
@@ -1210,6 +1212,9 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				if verdicts[k].ImageH != 0 {
 					devH1[i] = verdicts[k].ImageH
 				}
+				if verdicts[k].Defer != "" {
+					defer1[i] = verdicts[k]
+				}
 			}
 		}
 		cpu1 := make([]int, 0, n)
@@ -1225,6 +1230,19 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			tCPU += time.Since(t0)
 			for j, i := range cpu1 {
 				results[i] = pass1[j]
+			}
+		}
+		if os.Getenv("RAYWEAVE_SEED_GRID_DUMP") != "" {
+			for i, d := range defer1 {
+				if d.Defer == "" {
+					continue
+				}
+				r := results[i]
+				kind := "reject"
+				if r.stage >= 4 {
+					kind = "accept"
+				}
+				errOut("seed-defer idx=%d what=%s viol=%.3f cpu=%s stage=%d reason=%s", sampleIndex+i, d.Defer, d.DeferViol, kind, r.stage, r.reason)
 			}
 		}
 
