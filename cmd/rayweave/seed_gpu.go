@@ -425,7 +425,7 @@ func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gp
 		return nil, why
 	}
 	geo, _ := opt.FinalConfigs(x)
-	return flattenPrepared(geo, s, ctx.pupilsAt(x), ctx, 0), ""
+	return flattenPrepared(geo, s, ctx.pupilsAt(x), ctx, 0, s.first), ""
 }
 
 // prepareSamplePass2 flattens the second pass's geometry: the materialized stop
@@ -436,15 +436,17 @@ func prepareSamplePass2(opt *optimize.Optimizer, x []float64, ctx *seedContext, 
 	if why != "" {
 		return nil, why
 	}
-	return flattenPrepared(geo, s, nil, ctx, stopID), ""
+	return flattenPrepared(geo, s, nil, ctx, stopID, s.rest), ""
 }
 
-// flattenPrepared turns the config surfaces into the kernels' layout. A
-// materialized stop replaces the virtual pupil: the beam is then the stop's
-// paraxial entrance pupil in each config.
-func flattenPrepared(geo map[string][]types.Surface, s *gpuScreen, pm seedPupils, ctx *seedContext, stopID int) *preparedSample {
-	out := &preparedSample{cfg: make(map[string]preparedCfg, len(s.cfgs)), stopID: stopID}
-	for _, c := range s.cfgs {
+// flattenPrepared turns the config surfaces into the kernels' layout, for the
+// configs this pass's screen reads: the first pass reads s.first and the second
+// s.rest. Flattening a config the screen never looks at was half of the prep's
+// build phase. A materialized stop replaces the virtual pupil: the beam is then
+// the stop's paraxial entrance pupil in each config.
+func flattenPrepared(geo map[string][]types.Surface, s *gpuScreen, pm seedPupils, ctx *seedContext, stopID int, cfgs []gpuScreenCfg) *preparedSample {
+	out := &preparedSample{cfg: make(map[string]preparedCfg, len(cfgs)), stopID: stopID}
+	for _, c := range cfgs {
 		surfaces := geo[c.id]
 		if len(surfaces) == 0 {
 			continue
@@ -1247,7 +1249,7 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 			Target:          target,
 			BackFocusTarget: ctx.bfdTarget,
 		}
-		preps[i] = flattenPrepared(geo, s, ctx.pupilsAt(xs[idx[i]]), ctx, 0)
+		preps[i] = flattenPrepared(geo, s, ctx.pupilsAt(xs[idx[i]]), ctx, 0, s.first)
 		built[i] = true
 	})
 	sel := make([]int, 0, n)

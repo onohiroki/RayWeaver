@@ -508,9 +508,12 @@ comparison is 27.5 s against 70.4 s (2.6x).
 pass reads one config, so the solved curvatures and the focus thickness are
 patched into the flattened layout the screen already holds — and into x, for the
 CPU confirmation to rebuild from. The paraxial index vector is computed once per
-batch, because only a material variable would move it. Prep fell from 2.34 s to
-2.04 s per 500 k draws, and the per-sample comparison still agrees (87 378 of
-87 378 solved samples, mean EFL difference 9e-6 mm).
+batch, because only a material variable would move it, and the flatten covers only
+the configs the pass's screen reads (the first pass one, the second the rest).
+Prep fell from 2.34 s to 2.04 s per 500 k draws, and the per-sample comparison
+still agrees (87 378 of 87 378 solved samples, mean EFL difference 9e-6 mm). The
+flatten half is inside the noise of the build phase, which FinalConfigs dominates;
+it is kept because it removes work and memory nothing reads.
 
 **The aim no longer pays for a grid it does not read.** For a prescribed pupil
 (`entrance_pupil_centre` or `vignetting_centre`) the height is the chief's hit and
