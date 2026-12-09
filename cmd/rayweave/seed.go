@@ -1116,7 +1116,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			tPrep += time.Since(t0)
 			solved1 = make([]*solvedCam, n)
 			t0 = time.Now()
-			verdicts := screen.screenBatch(preps, idx, screen.first, solved1)
+			verdicts := screen.screenBatch(preps, idx, screen.first, solved1, sampleIndex)
 			tScreen += time.Since(t0)
 			dev1 = make([]*seedPassDevice, n)
 			for k := range verdicts {
@@ -1186,7 +1186,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				rejected2 := make([]bool, len(surv))
 				if screen != nil {
 					preps, whys := prepBatch(xs, surv, true)
-					verdicts := screen.screenBatch(preps, surv, screen.rest, sol2BySample)
+					verdicts := screen.screenBatch(preps, surv, screen.rest, sol2BySample, sampleIndex)
 					for k := range verdicts {
 						if whys[k] != "" {
 							rejected2[k] = true

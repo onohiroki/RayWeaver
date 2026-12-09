@@ -359,11 +359,23 @@ func flattenPrepared(geo map[string][]types.Surface, s *gpuScreen, pm seedPupils
 // preps[k] is the sample at at[k] in the batch; solved is indexed by the batch
 // index and accumulates the cam solutions across passes. The verdicts are
 // indexed like preps.
-func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScreenCfg, solved []*solvedCam) []screenVerdict {
+// screenBatch runs the screen over a subset of prepared samples. base is the
+// global sample index of at[0]'s batch, so a rejection can be quoted with the
+// same index the verdict dump uses (a diagnostic: it makes one lost sample
+// traceable across the two paths).
+func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScreenCfg, solved []*solvedCam, base int) []screenVerdict {
 	n := len(preps)
 	verdicts := make([]screenVerdict, n)
 	score := make([]float64, n)
 	maxSpot := make([]float64, n)
+	// deferCPU marks a sample whose field verdict the kernel could not settle: its
+	// aim is a four-step direction rescale and its grid is 25 rays, so a lost
+	// outermost chief or an aim that missed the declared height is an
+	// approximation, not a verdict. Such a sample is not rejected; it goes to the
+	// CPU with no screen measurement (Scored false) and the CPU judges it with its
+	// own grid — the same rule as every other screen verdict, applied where the
+	// screen's model is weakest.
+	deferCPU := make([]bool, n)
 	reject := func(i, stage int, violation float64, reason string) {
 		verdicts[i] = screenVerdict{Reason: reason, Stage: stage, Violation: violation}
 	}
@@ -591,9 +603,9 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				// TraceResult.Aim for calibration only.
 				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && s.rejects(g.Violation) {
 					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
-						errOut("seed-debug: height %s/%d want %.3f got %.3f", c.id, fi, field.field.ImageHeight, r.ImageHeight)
+						errOut("seed-debug: height %s/%d idx=%d want %.3f got %.3f (deferred to the CPU)", c.id, fi, base+at[i], field.field.ImageHeight, r.ImageHeight)
 					}
-					reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
+					deferCPU[i] = true
 					continue
 				}
 				if fi == c.outermost {
@@ -604,9 +616,9 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					image := types.Vec3{Y: r.ImageHeight}
 					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ImageHeight != -1, true); g.failed() && s.rejects(g.Violation) {
 						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
-							errOut("seed-debug: outermost %s/%d image=%.3f surviving=%d/%d", c.id, fi, r.ImageHeight, r.Surviving, r.Total)
+							errOut("seed-debug: outermost %s/%d idx=%d image=%.3f surviving=%d/%d (deferred to the CPU)", c.id, fi, base+at[i], r.ImageHeight, r.Surviving, r.Total)
 						}
-						reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
+						deferCPU[i] = true
 						continue
 					}
 				}
@@ -635,7 +647,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 		// fixed by the document there and a lost ray is a path failure). The
 		// 10 % margin keeps an f32 boundary sample on the CPU.
 		for k, i := range in {
-			if !alive[k] || verdicts[i].Reason != "" {
+			if !alive[k] || verdicts[i].Reason != "" || deferCPU[i] {
 				continue
 			}
 			if badRatio[k] == 0 {
@@ -645,7 +657,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 		}
 
 		for k, i := range in {
-			if !alive[k] || verdicts[i].Reason != "" || heights[k] == nil {
+			if !alive[k] || verdicts[i].Reason != "" || deferCPU[i] || heights[k] == nil {
 				continue
 			}
 			pc := preps[i].cfg[c.id]
@@ -672,7 +684,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 	}
 	if allScorable {
 		for i := range preps {
-			if verdicts[i].Reason != "" || preps[i].cfg == nil {
+			if verdicts[i].Reason != "" || preps[i].cfg == nil || deferCPU[i] {
 				continue
 			}
 			verdicts[i].Score = score[i]

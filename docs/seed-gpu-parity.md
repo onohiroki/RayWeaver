@@ -388,8 +388,26 @@ a launch/aim difference in the kernel, not a rule the CPU can be tuned to. The
 f32 rounding.
 
 So the CPU can now be *configured* to measure the way the device does, and the
-cascade is shared; what remains is the device's own arithmetic (its aim and its
-cam), which is where the next change belongs.
+cascade is shared; what remains is the device's own arithmetic.
+
+**The field verdict is now handed to the CPU.** A lost outermost chief or an aim
+that missed the declared height is the kernel's model failing (25 rays, a
+four-step rescale), not a fact about the lens, so the screen no longer rejects on
+it: the sample goes to the CPU (no screen measurement) and the CPU judges it with
+its own grid. Cost and effect on the aligned profile, 50 chunks / 2.5 M draws:
+
+| | feasible | saved | wall |
+|---|---:|---:|---:|
+| before (field verdict final) | 5 | 2 | 36.0 s |
+| after (field verdict deferred) | 15 | 4 | 66.2 s |
+| CPU, same document | 56 | 26 | 96.3 s |
+
+The device is now at a quarter of the CPU's feasible count instead of a tenth.
+What is left is the screen's *paraxial* (cam) verdict: the CPU-accepted samples
+that still die on the device fail at `bfd`, where the device's f32 cam settles on
+a materially different layout for a handful of samples (about 0.01 % of its
+back-focus rejections). Deferring those too would send a third of the draws to the
+CPU, which is the whole point of the screen; the fix belongs in the kernel's cam.
 
 ## Acceptance
 

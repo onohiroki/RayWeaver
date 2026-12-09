@@ -634,7 +634,15 @@ plus that band is handed to the CPU instead of being rejected, so a device
 measurement that is merely pessimistic cannot throw a sample away. `0` rejects at
 the margin (the fastest, least forgiving screen). On the r6 campaign the band
 changes nothing measurable — the screen's misses there are far outside it — but it
-is what keeps a boundary sample from being final. The screen's verdict is a filter, never the
+is what keeps a boundary sample from being final.
+
+The screen's **field verdicts are never final**: a lost outermost chief or an aim
+that missed the declared height is the kernel's approximation (a 25-ray grid and
+a four-step direction rescale), so it hands the sample to the CPU instead of
+rejecting it. That is what the screen cannot measure reliably, and it is where the
+device's remaining yield was going: on the r6 campaign deferring those samples
+(none of the *other* gates changed) took the device from 5 to 15 feasible and
+from 2 to 4 saved per 2.5 M draws, at 1.8x the wall time. The screen's verdict is a filter, never the
 seed's value or its feasibility. Its field height is judged with the same
 `seedHeightTolerance` the CPU applies, on the residual the kernel's aim left (a
 large *successful* aim correction is normal — the CPU's chief solver aims the same
