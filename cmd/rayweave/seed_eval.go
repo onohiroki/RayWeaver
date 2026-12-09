@@ -554,11 +554,14 @@ func (c *seedContext) fieldWeightOf(ci, fi int) float64 {
 // ones, so scoring only the survivors would flatter the sample). A field with no
 // surviving ray never reaches here — the caller rejects it as `rays:`.
 func seedFieldLoss(ratio float64) float64 {
-	if ratio <= 0 {
-		return 10
-	}
 	if ratio >= 1 {
 		return 1
+	}
+	if ratio < 1e-3 {
+		// A field with almost nothing left is the worst case, and the penalty
+		// must stay monotone in the ratio (a dead field never reaches here: the
+		// caller rejects it as `rays:`).
+		ratio = 1e-3
 	}
 	return 1 / ratio
 }
