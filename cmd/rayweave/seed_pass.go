@@ -459,7 +459,7 @@ func (c *seedContext) repairFirstPass(opt *optimize.Optimizer, x []float64) (boo
 	if probe != nil && eflSolved {
 		efl, bfl, _ = probe.eval()
 	} else {
-		geo, _ := opt.FinalConfigs(x)
+		geo, _ := opt.FinalConfigsScratch(x)
 		surfaces := geo[id]
 		if len(surfaces) == 0 {
 			return false, "no_geometry:" + id
@@ -917,7 +917,7 @@ func (c *seedContext) solveClosingCurvature(opt *optimize.Optimizer, x []float64
 	}
 	eflAt := func(v float64) (float64, bool) {
 		x[c.closeCurv] = v
-		geo, _ := opt.FinalConfigs(x)
+		geo, _ := opt.FinalConfigsScratch(x)
 		s := geo[id]
 		if len(s) == 0 {
 			return 0, false

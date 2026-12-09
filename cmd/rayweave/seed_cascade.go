@@ -98,7 +98,7 @@ func (c *seedContext) violation(opt *optimize.Optimizer, x []float64) float64 {
 	if ok, _ := c.repairFirstPass(opt, x); !ok {
 		return 10
 	}
-	geo, _ := opt.FinalConfigs(x)
+	geo, _ := opt.FinalConfigsScratch(x)
 	virtualPupil := c.pupilsAt(x).declared(c.configs[0].ID)
 
 	// The gates themselves live in seed_gates.go so this ranking and the

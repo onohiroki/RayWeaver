@@ -40,7 +40,7 @@ func (c *seedContext) firstOrderProbe(opt *optimize.Optimizer, x []float64) *fir
 		return nil
 	}
 	id := c.configs[c.passFirst].ID
-	geo, _ := opt.FinalConfigs(x)
+	geo, _ := opt.FinalConfigsScratch(x)
 	base := geo[id]
 	if len(base) == 0 {
 		return nil

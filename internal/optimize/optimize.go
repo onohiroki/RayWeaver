@@ -335,6 +335,10 @@ func (o *Optimizer) wavefrontShearScale(cfg *config, surfaces []types.Surface, g
 }
 
 type Optimizer struct {
+	// surfaceScratch is the reuse buffer behind FinalConfigsScratch: the seed
+	// applies the variables tens of thousands of times per batch, and the copy
+	// of every surface of every config is its largest allocation.
+	surfaceScratch  map[string][]types.Surface
 	configs         []config
 	variables       []Variable
 	gc              *glass.Catalog
@@ -1382,7 +1386,26 @@ func (o *Optimizer) Optimize() Result {
 // nd/vd-optimised model glasses materialised (surface materials rewritten to
 // the optimised inline model glass).
 func (o *Optimizer) FinalConfigs(x []float64) (map[string][]types.Surface, []types.Glass) {
-	configSurfaces, _, _ := o.applyVariables(x)
+	return o.finalConfigsInto(x, nil)
+}
+
+// FinalConfigsScratch is FinalConfigs into a buffer this optimizer owns: the
+// surfaces are valid until the next call on the same optimizer, so a caller that
+// uses the layout transiently (the seed flattens it for the screen, or judges it
+// and drops it) does not deep-copy every surface per sample. Never retain the
+// result; use FinalConfigs for a layout that outlives the call.
+//
+// One optimizer per worker makes the buffer safe: the seed's evaluation builds
+// one per worker and never shares it.
+func (o *Optimizer) FinalConfigsScratch(x []float64) (map[string][]types.Surface, []types.Glass) {
+	if o.surfaceScratch == nil {
+		o.surfaceScratch = make(map[string][]types.Surface, len(o.configs))
+	}
+	return o.finalConfigsInto(x, o.surfaceScratch)
+}
+
+func (o *Optimizer) finalConfigsInto(x []float64, dst map[string][]types.Surface) (map[string][]types.Surface, []types.Glass) {
+	configSurfaces, _, _ := o.applyVariablesInto(x, dst)
 	newGlasses := o.materializeGlasses(configSurfaces, x)
 	// applyVariables clears a fit surface's computed aperture for the solver.
 	// The output document is not an evaluation: restore the declared report so

@@ -424,7 +424,7 @@ func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gp
 	if ok, why := ctx.repairFirstPass(opt, x); !ok {
 		return nil, why
 	}
-	geo, _ := opt.FinalConfigs(x)
+	geo, _ := opt.FinalConfigsScratch(x)
 	return flattenPrepared(geo, s, ctx.pupilsAt(x), ctx, 0, s.first), ""
 }
 
@@ -1184,7 +1184,8 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 	// document, not of the draw: the wide config's surface IDs and its materials
 	// do not move between samples (a material variable would move the indices,
 	// and then they are computed per sample). One FinalConfigs pays for both.
-	baseGeo, _ := factory().FinalConfigs(xs[idx[0]])
+	baseOpt := factory()
+	baseGeo, _ := baseOpt.FinalConfigsScratch(xs[idx[0]])
 	base := baseGeo[id]
 	if len(base) == 0 {
 		return nil, nil, false
@@ -1221,7 +1222,7 @@ func (s *gpuScreen) prepBatchDevice(factory func() *optimize.Optimizer, xs [][]f
 		if check {
 			orig[i] = append([]float64(nil), xs[idx[i]]...)
 		}
-		geo, _ := opt.FinalConfigs(xs[idx[i]])
+		geo, _ := opt.FinalConfigsScratch(xs[idx[i]])
 		surfaces := geo[id]
 		if len(surfaces) == 0 {
 			return

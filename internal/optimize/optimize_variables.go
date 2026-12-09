@@ -135,10 +135,27 @@ func (o *Optimizer) Variables() []dls.VariableInfo {
 // pupil-model variables applied. It is pure: no Optimizer state is mutated, so
 // the DLS Jacobian loop can be parallelised.
 func (o *Optimizer) applyVariables(x []float64) (map[string][]types.Surface, *glass.Catalog, map[string]appliedPupil) {
-	configSurfaces := make(map[string][]types.Surface, len(o.configs))
+	return o.applyVariablesInto(x, nil)
+}
+
+// applyVariablesInto is applyVariables writing into a caller-owned buffer: dst
+// is reused when it already holds a slice for a config, so a caller that applies
+// the variables tens of thousands of times per batch (the seed's evaluation)
+// does not deep-copy every surface from scratch each time. The returned slices
+// are valid until the next call with the same dst.
+func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surface) (map[string][]types.Surface, *glass.Catalog, map[string]appliedPupil) {
+	configSurfaces := dst
+	if configSurfaces == nil {
+		configSurfaces = make(map[string][]types.Surface, len(o.configs))
+	}
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
-		s := make([]types.Surface, len(cfg.surfaces))
+		s := configSurfaces[cfg.id]
+		if cap(s) < len(cfg.surfaces) {
+			s = make([]types.Surface, len(cfg.surfaces))
+		} else {
+			s = s[:len(cfg.surfaces)]
+		}
 		for j, src := range cfg.surfaces {
 			cp := src
 			if src.Coefficients != nil {

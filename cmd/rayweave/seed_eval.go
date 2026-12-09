@@ -61,7 +61,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 				return seedSampleResult{stage: 1, reason: why, violation: 5}
 			}
 		}
-		geo, _ = opt.FinalConfigs(x)
+		geo, _ = opt.FinalConfigsScratch(x)
 		if ctx.stopGap {
 			id, err := ctx.firstPassStop(geo, ctx.pupilsAt(x))
 			if err != nil {
@@ -125,7 +125,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		}
 	}
 	if changed {
-		geo, _ = opt.FinalConfigs(x)
+		geo, _ = opt.FinalConfigsScratch(x)
 		if stage2 {
 			// The stop moves with the stop diameter, so the materialized layout
 			// is stale after the repair. Rebuild it.

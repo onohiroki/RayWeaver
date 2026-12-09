@@ -496,12 +496,23 @@ On the aligned profile, 5 chunks of 500 k draws (2.5 M):
 |---|---:|---:|---:|---:|
 | device, every class deferred | 32 | 13 | 42.8 s | 11 / 13 |
 | device, chief class rejected | 27 | **13** | 24.0 s | **11 / 13** |
-| **device, chief class rejected + patch commit** | 27 | **13** | **22.5 s** | **11 / 13** |
+| device, chief class rejected + patch commit | 27 | **13** | 22.5 s | **11 / 13** |
+| **device, + surface buffer reuse** | 27 | **13** | **21.5 s** | **11 / 13** |
 | CPU, same document | 41 | 21 | 58.2 s | 20 / 21 |
 
-So the device is **2.6x** the CPU's speed and delivers **1.4x its usable starts
+So the device is **2.7x** the CPU's speed and delivers **1.4x its usable starts
 per hour** (11 of 13 saved are usable, against 20 of 21). At 50 k chunks the same
-comparison is 27.5 s against 70.4 s (2.6x).
+comparison is 26.6 s against 70.4 s (2.6x).
+
+**The evaluation reuses the surface buffer instead of copying it per sample.**
+`FinalConfigs` deep-copies every surface of every config, and the evaluation calls
+it per sample: 9.4 GB of copies for 500 k draws, 40 % of everything the run
+allocated. `FinalConfigsScratch` writes into a buffer the optimizer owns (one
+optimizer per worker, and nothing retains the transient layout), which takes that
+to 0.3 GB and the run's total allocations from 24.3 GB to 14.8 GB. The single
+500 k run fell from 4.0 s to 3.8 s. The largest remaining allocation is the gap
+stop's placement search in the confirmation (5.5 GB), which runs for the 1 % the
+screen defers.
 
 **The commit patches the layout instead of rebuilding it.** The prep's second
 `FinalConfigs` (after the kernel returns the solved curvatures) is gone: the first
