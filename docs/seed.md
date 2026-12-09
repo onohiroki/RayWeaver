@@ -680,12 +680,12 @@ the aligned profile (2.5 M):
 |---|---:|---:|---:|---:|
 | device, every class deferred | 32 | 13 | 11 / 13 | 42.8 s |
 | device, chief class rejected | 27 | 13 | 11 / 13 | 20.8 s |
-| **device, + air-gap class deferred (the default)** | **38** | **16** | **14 / 16** | **21.8 s** |
-| CPU, same document | 41 | 21 | 20 / 21 | 58.2 s |
+| **device (the default)**: air-gap class deferred, save path fixed | **38** | **17** | **15 / 17** | **22.9 s** |
+| CPU, same document | 41 | 21 | 20 / 21 | 55.8 s |
 
 So the deferral of the *right* classes keeps every saved seed, halves the wall and
-recovers most of the yield: the device is **2.7x** the CPU's speed with 93 % of
-its feasible set and **1.9x its usable starts per hour**. The screen's verdict is still only a filter, never the seed's
+recovers most of the yield: the device is **2.5x** the CPU's speed with 93 % of
+its feasible set and **1.8x its usable starts per hour**. The screen's verdict is still only a filter, never the seed's
 value or its feasibility: a sample it accepts is re-measured on the CPU grid. Its
 field height is judged with the same `seedHeightTolerance` the CPU applies, on
 the residual the kernel's aim left (a large *successful* aim correction is normal

@@ -1398,7 +1398,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 						}
 						i := surv[k]
 						cpy := append([]float64(nil), xs[i]...)
-						r := evaluateFullSeed(factory, cpy, ctx, nil, false)
+						r := evaluateFullSeed(factory, cpy, ctx, nil, false, true)
 						kind := "reject"
 						if r.stage >= 4 {
 							kind = "accept"
@@ -1600,7 +1600,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			if polished[i].violation > 0 {
 				continue
 			}
-			r := evaluateFullSeed(factory, seedScatter(initial, active, polished[i].x), ctx, nil, false)
+			r := evaluateFullSeed(factory, seedScatter(initial, active, polished[i].x), ctx, nil, false, false)
 			r.cand.Index = sampleIndex
 			sampleIndex++
 			evaluated++
@@ -1656,6 +1656,17 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	}
 	var clusterResult cluster.Result
 	clusterEnabled := sc.Cluster.Enabled == nil || *sc.Cluster.Enabled
+	if clusterEnabled && len(items) > 0 && clusterCfg.MinClusterSize >= len(items) {
+		// A pool this small cannot form a family: the smallest cluster the
+		// configuration allows is already the whole pool, so HDBSCAN labels most
+		// of it noise - and SelectByCluster never takes a noise point. A run that
+		// found a handful of feasible samples would hand over one of them
+		// (measured: 4 feasible, 3 noise, 1 saved). Keep them by score instead.
+		if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+			errOut("seed-debug: pool %d <= min cluster size %d, keeping by score", len(items), clusterCfg.MinClusterSize)
+		}
+		clusterEnabled = false
+	}
 	if clusterEnabled && len(items) > 0 {
 		// Pre-divide by the whitening scale once: the MST evaluates O(n^2)
 		// distances, so a per-call division and Descriptor allocation would
@@ -1721,6 +1732,31 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			if _, exists := cpuReject[index]; !exists {
 				cpuReject[index] = reason
 			}
+		}
+	}
+
+	if os.Getenv("RAYWEAVE_SEED_SAVE_DUMP") != "" {
+		// The handover chain per feasible sample: selected into the kept list,
+		// and whether the confirmation or the saved-geometry filter dropped it.
+		// A comparison of this dump against the CPU path's is the save-path
+		// measurement (docs/seed-gpu-parity.md).
+		selected := make(map[int]bool, len(kept))
+		for _, cand := range kept {
+			selected[cand.Index] = true
+		}
+		for _, cand := range items {
+			why := ""
+			if s, ok := savedReject[cand.Index]; ok {
+				why = s
+			}
+			if s, ok := cpuReject[cand.Index]; ok {
+				why = s
+			}
+			saved := "no"
+			if selected[cand.Index] && why == "" {
+				saved = "yes"
+			}
+			errOut("seed-save idx=%d score=%.4f selected=%v saved=%s why=%s", cand.Index, cand.Score, selected[cand.Index], saved, why)
 		}
 	}
 
@@ -1878,7 +1914,7 @@ func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 			cam = &solvedCam{cam: src.cam, thick: src.thick}
 			factory = newOpt
 		}
-		r := evaluateFullSeed(factory, x, ctx, cam, true)
+		r := evaluateFullSeed(factory, x, ctx, cam, true, true)
 		if r.stage < 4 {
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 				fmt.Fprintf(os.Stderr, "confirm: dropped stage %d %s\n", r.stage, r.reason)

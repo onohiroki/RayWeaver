@@ -525,12 +525,34 @@ On the aligned profile, 5 chunks of 500 k draws (2.5 M):
 | device, chief class rejected + patch commit | 27 | 13 | 22.5 s | 11 / 13 |
 | device, + surface buffer reuse | 27 | 13 | 21.5 s | 11 / 13 |
 | device, + stop search, chief and input buffers reused | 27 | 13 | 20.8 s | 11 / 13 |
-| **device, + air-gap class deferred** | **38** | **16** | **21.8 s** | **14 / 16** |
-| CPU, same document | 41 | 21 | 58.2 s | 20 / 21 |
+| device, + air-gap class deferred | 38 | 16 | 21.8 s | 14 / 16 |
+| **device, + save path fixed** | **38** | **17** | **22.9 s** | **15 / 17** |
+| CPU, same document | 41 | 21 | 55.8 s | 20 / 21 |
 
-So the device is **2.7x** the CPU's speed and delivers **1.9x its usable starts
-per hour** (14 of 16 saved are usable, against 20 of 21), with 93 % of the CPU's
-feasible set. At 50 k chunks the same comparison is 26.5 s against 70.4 s (2.7x).
+So the device is **2.5x** the CPU's speed and delivers **1.8x its usable starts
+per hour** (15 of 17 saved are usable, against 20 of 21), with 93 % of the CPU's
+feasible set. At 50 k chunks the same comparison is 27.7 s against 70.4 s (2.5x).
+
+**The save path lost seeds twice, for reasons that were not the lens.** The dump
+(`RAYWEAVE_SEED_SAVE_DUMP=1`, per feasible sample: score, selected, saved, why)
+showed two things:
+
+- The final confirmation ran the *first-order repair again* on a candidate whose
+  vector already carried it, and the second solve could move the curvatures off
+  the ones the cam had been solved with: the seed then failed the rear position's
+  EFL gate (`efl:tele`) it had just passed in the batch, and was dropped. The
+  confirmation now measures the candidate as it is (`evaluateFullSeed`'s
+  `prepared` flag); the drops moved to the legitimate rim gate and one seed per
+  2.5 M was recovered.
+- A pool smaller than the clustering's minimum size cannot form a family: HDBSCAN
+  labels most of it noise, and `SelectByCluster` never takes a noise point. A run
+  that found four feasible samples handed over one of them (3 noise, 1 saved).
+  A pool that small is now kept by score instead of clustered.
+
+The rim gate itself is path-consistent: the same sample drops on both paths with
+the same reason (`rim:wide/4`, `rim:tele/6`). What remains of the saved gap is the
+pool's composition — the device's feasible set is a slightly different subset of
+the CPU's, and whether a lens survives the rim gate is a property of the lens.
 
 **The evaluation reuses the surface buffer instead of copying it per sample.**
 `FinalConfigs` deep-copies every surface of every config, and the evaluation calls

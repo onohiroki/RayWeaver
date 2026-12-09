@@ -654,7 +654,13 @@ func (c *seedContext) stopPatternGap(geo map[string][]types.Surface, stopID int)
 // evaluateFullSeed runs every pass of one sample on the CPU and folds the
 // result. It is the reference path the cascade polish and the kept-seed
 // confirmation use, so a staged run judges a seed exactly as the batch did.
-func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged bool) seedSampleResult {
+//
+// prepared says x already carries the seed's repairs (a candidate's vector does;
+// the polish's scattered vector does not). Re-running the first-order repair on
+// an already-repaired candidate is not idempotent enough: it can move the
+// curvatures off the ones the cam was solved with, and the kept seed then fails
+// the rear position's EFL gate it had just passed.
+func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedContext, solved *solvedCam, beamEdgeJudged, prepared bool) seedSampleResult {
 	cfgs := make([]int, 0, len(ctx.configs))
 	if ctx.passFirst >= 0 {
 		cfgs = append(cfgs, ctx.passFirst)
@@ -663,7 +669,7 @@ func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedC
 			cfgs = append(cfgs, i)
 		}
 	}
-	r := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, cfgs, false, nil, false, -1)
+	r := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, cfgs, false, nil, prepared, -1)
 	if ctx.passFirst < 0 || r.stage < 4 {
 		return r
 	}
@@ -673,7 +679,7 @@ func evaluateFullSeed(newOpt func() *optimize.Optimizer, x []float64, ctx *seedC
 	pass2Cfgs := make([]int, 0, len(ctx.passRest)+1)
 	pass2Cfgs = append(pass2Cfgs, ctx.passFirst)
 	pass2Cfgs = append(pass2Cfgs, ctx.passRest...)
-	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, pass2Cfgs, true, nil, false, -1)
+	r2 := evaluateSeedPass(newOpt(), x, ctx, solved, beamEdgeJudged, pass2Cfgs, true, nil, prepared, -1)
 	return mergeSeedPasses(r, r2)
 }
 
