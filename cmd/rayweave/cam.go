@@ -29,6 +29,85 @@ func runCam(data []byte) {
 		errExitf("Error: %v", err)
 	}
 
+	input := parseYAML[types.Input](data)
+	prepareCamInput(&input)
+	// Write back the effective settings the table declares (only the given
+	// flags: the reference wavelength, solver iterations and tolerance).
+	flags.WriteBack(&input)
+
+	setup := resolveCamSetup(&input, flags)
+
+	input.Cam.ImagePlane = setup.imagePlane
+	input.Cam.ImagePlaneZ = setup.imagePlaneZ
+	hold := setup.hold
+	input.Cam.HoldImagePlane = &hold
+
+	gc, _ := openGlass(&input, flags.String("glass-dir"))
+
+	opts := cam.Options{
+		Surfaces:       input.Cam.Surfaces,
+		ImagePlane:     setup.imagePlane,
+		ImagePlaneZ:    setup.imagePlaneZ,
+		HoldImagePlane: setup.hold,
+		StopSurface:    setup.stopSurface,
+		Wavelength:     setup.wavelength,
+		MaxIterations:  setup.maxIterations,
+		Tolerance:      setup.tolerance,
+		MotionWeight:   input.Cam.MotionWeight,
+	}
+	if flags.Bool("verbose") {
+		opts.Logf = func(format string, args ...any) { errOut(format, args...) }
+	}
+
+	solveConfigs := camSolveConfigs(input, setup)
+
+	res, err := cam.Solve(solveConfigs, gc, opts)
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+
+	applyCamSurfaces(&input, res)
+	result := buildCamResult(res, input.Cam.Surfaces, setup.imagePlaneZ, setup.wavelength)
+
+	fmt.Fprintf(os.Stderr, "=== Cam solve: %d position(s) ===\n", len(res.Configs))
+	reportCamPositions(res, setup)
+
+	output := types.Output{Input: input, CamResult: result}
+	withOutputMetadata(&output.Input, "cam", subcmdArgs())
+	writeYAML(&output)
+}
+
+// prepareCamInput rejects a document that cannot be a cam solve at all and
+// gives a missing cam section somewhere to write the inferred declaration.
+func prepareCamInput(input *types.Input) {
+	if len(input.Configs) == 0 {
+		errExitf("Error: 'configs' is required (one config per zoom position)")
+	}
+	if input.Cam == nil {
+		input.Cam = &types.CamConfig{}
+	}
+}
+
+// camSetup is the document resolution shared by `cam` and `cam prune`: the
+// targets, the positions to solve, the held image plane and the solver
+// settings. It mutates the document only for --infer (which writes the concrete
+// declaration back); a failed prune leaves the geometry and thicknesses alone.
+type camSetup struct {
+	targets       map[string]float64
+	selection     []int
+	wavelength    float64
+	imagePlane    int
+	imagePlaneZ   float64
+	hold          bool
+	maxIterations int
+	tolerance     float64
+	stopSurface   int
+}
+
+// resolveCamSetup applies the CLI/YAML rule to the cam settings and validates
+// the document. It is called after WriteBack, so a flag that mirrors a YAML
+// field is already the effective value.
+func resolveCamSetup(input *types.Input, flags *clispec.Options) camSetup {
 	if flags.Set("max-iter") && flags.Int("max-iter") <= 0 {
 		errExitf("Error: --max-iter must be positive (got %d)", flags.Int("max-iter"))
 	}
@@ -39,32 +118,43 @@ func runCam(data []byte) {
 		errExitf("Error: --wl must be positive (got %g)", flags.Float("wl"))
 	}
 
-	input := parseYAML[types.Input](data)
-	if len(input.Configs) == 0 {
-		errExitf("Error: 'configs' is required (one config per zoom position)")
-	}
-	if input.Cam == nil || len(input.Cam.Surfaces) == 0 {
-		errExitf("Error: 'cam.surfaces' is required (the surface IDs whose following airspace is a cam variable)")
-	}
-	// Write back the effective settings the table declares (only the given
-	// flags: the reference wavelength, solver iterations and tolerance).
-	flags.WriteBack(&input)
-	configFlag := flags.String("config")
+	var st camSetup
 
 	// Reference wavelength: --wl wins over chief.reference_wavelength, with the
-	// built-in default last; a flag-set value is written back (CLI/YAML rule).
-	wavelength := effectiveReferenceWavelength(input.Chief)
+	// built-in default last; a flag-set value was already written back.
+	st.wavelength = effectiveReferenceWavelength(input.Chief)
 	if flags.Set("wl") {
-		wavelength = flags.Float("wl")
+		st.wavelength = flags.Float("wl")
 	}
 
-	gc, _ := openGlass(&input, flags.String("glass-dir"))
+	// Which positions: the --config selector, else every active one.
+	configFlag := flags.String("config")
+	if configFlag != "" {
+		idx, err := resolveConfig(input.Configs, configFlag)
+		if idx < 0 {
+			errExitf("Error: %s", err)
+		}
+		st.selection = []int{idx}
+	} else {
+		for i := range input.Configs {
+			if input.Configs[i].Active {
+				st.selection = append(st.selection, i)
+			}
+		}
+	}
+	if len(st.selection) == 0 {
+		errExitf("Error: no active config to solve")
+	}
+
+	if len(input.Cam.Surfaces) == 0 {
+		errExitf("Error: 'cam.surfaces' is required (the surface IDs whose following airspace is a cam variable)")
+	}
 
 	// Targets: every solved position needs one.
 	if len(input.Cam.Targets) == 0 {
 		errExitf("Error: 'cam.targets' is required (one {config, efl} per solved position)")
 	}
-	targets := make(map[string]float64, len(input.Cam.Targets))
+	st.targets = make(map[string]float64, len(input.Cam.Targets))
 	for _, t := range input.Cam.Targets {
 		if t.Config == "" {
 			errExitf("Error: cam.targets[] needs a config id")
@@ -72,33 +162,15 @@ func runCam(data []byte) {
 		if t.EFL <= 0 {
 			errExitf("Error: cam.targets[%s].efl must be positive (got %g)", t.Config, t.EFL)
 		}
-		if _, dup := targets[t.Config]; dup {
+		if _, dup := st.targets[t.Config]; dup {
 			errExitf("Error: cam.targets names %q twice", t.Config)
 		}
-		targets[t.Config] = t.EFL
+		st.targets[t.Config] = t.EFL
 	}
 
-	// Which positions: the --config selector, else every active one.
-	var sel []int
-	if configFlag != "" {
-		idx, err := resolveConfig(input.Configs, configFlag)
-		if idx < 0 {
-			errExitf("Error: %s", err)
-		}
-		sel = []int{idx}
-	} else {
-		for i := range input.Configs {
-			if input.Configs[i].Active {
-				sel = append(sel, i)
-			}
-		}
-	}
-	if len(sel) == 0 {
-		errExitf("Error: no active config to solve")
-	}
 	var missing []string
-	for _, i := range sel {
-		if _, ok := targets[input.Configs[i].ID]; !ok {
+	for _, i := range st.selection {
+		if _, ok := st.targets[input.Configs[i].ID]; !ok {
 			missing = append(missing, input.Configs[i].ID)
 		}
 	}
@@ -110,101 +182,93 @@ func runCam(data []byte) {
 	// last surface of the first solved config. The Z it is held at defaults to
 	// that config's current image-plane vertex: with several positions solved,
 	// the first one is the reference the others are moved to (one detector).
-	refIdx := sel[0]
-	imagePlane := input.Cam.ImagePlane
-	if imagePlane <= 0 && input.Chief != nil && input.Chief.ReferenceSurface > 0 {
-		imagePlane = input.Chief.ReferenceSurface
+	refIdx := st.selection[0]
+	st.imagePlane = input.Cam.ImagePlane
+	if st.imagePlane <= 0 && input.Chief != nil && input.Chief.ReferenceSurface > 0 {
+		st.imagePlane = input.Chief.ReferenceSurface
 	}
-	if imagePlane <= 0 {
+	if st.imagePlane <= 0 {
 		if n := len(input.Configs[refIdx].Surfaces); n > 0 {
-			imagePlane = input.Configs[refIdx].Surfaces[n-1].ID
+			st.imagePlane = input.Configs[refIdx].Surfaces[n-1].ID
 		}
 	}
-	if imagePlane <= 0 {
+	if st.imagePlane <= 0 {
 		errExitf("Error: cannot determine the image plane (set cam.image_plane or chief.reference_surface)")
 	}
 
-	imagePlaneZ := input.Cam.ImagePlaneZ
-	if imagePlaneZ <= 0 {
+	st.imagePlaneZ = input.Cam.ImagePlaneZ
+	if st.imagePlaneZ <= 0 {
 		refSurfaces := append([]types.Surface{}, input.Configs[refIdx].Surfaces...)
 		surface.Precompute(refSurfaces)
-		z, ok := camSurfaceZ(refSurfaces, imagePlane)
+		z, ok := camSurfaceZ(refSurfaces, st.imagePlane)
 		if !ok {
-			errExitf("Error: image plane %d is not in config %q", imagePlane, input.Configs[refIdx].ID)
+			errExitf("Error: image plane %d is not in config %q", st.imagePlane, input.Configs[refIdx].ID)
 		}
-		imagePlaneZ = z
+		st.imagePlaneZ = z
 	}
 
-	hold := true
+	st.hold = true
 	if input.Cam.HoldImagePlane != nil {
-		hold = *input.Cam.HoldImagePlane
+		st.hold = *input.Cam.HoldImagePlane
 	}
 
-	// Resolve the solver settings and echo the effective values back into cam.
-	maxIterations := input.Cam.MaxIterations
-	if maxIterations <= 0 {
-		maxIterations = 50
+	st.maxIterations = input.Cam.MaxIterations
+	if st.maxIterations <= 0 {
+		st.maxIterations = 50
 	}
 	if flags.Set("max-iter") {
-		maxIterations = flags.Int("max-iter")
+		st.maxIterations = flags.Int("max-iter")
 	}
-	tol := input.Cam.Tolerance
-	if tol <= 0 {
-		tol = 1e-9
+	st.tolerance = input.Cam.Tolerance
+	if st.tolerance <= 0 {
+		st.tolerance = 1e-9
 	}
 	if flags.Set("tolerance") {
-		tol = flags.Float("tolerance")
+		st.tolerance = flags.Float("tolerance")
 	}
-	input.Cam.ImagePlane = imagePlane
-	input.Cam.ImagePlaneZ = imagePlaneZ
-	input.Cam.HoldImagePlane = &hold
 
-	stopSurface := 0
 	if input.Chief != nil {
-		stopSurface = preparedStopSurface(&input)
+		st.stopSurface = preparedStopSurface(input)
 	}
+	return st
+}
 
-	opts := cam.Options{
-		Surfaces:       input.Cam.Surfaces,
-		ImagePlane:     imagePlane,
-		ImagePlaneZ:    imagePlaneZ,
-		HoldImagePlane: hold,
-		StopSurface:    stopSurface,
-		Wavelength:     wavelength,
-		MaxIterations:  maxIterations,
-		Tolerance:      tol,
-		MotionWeight:   input.Cam.MotionWeight,
-	}
-	if flags.Bool("verbose") {
-		opts.Logf = func(format string, args ...any) { errOut(format, args...) }
-	}
-
-	solveConfigs := make([]cam.Config, 0, len(sel))
-	for _, i := range sel {
-		solveConfigs = append(solveConfigs, cam.Config{
+// camSolveConfigs builds the solver's per-position inputs.
+func camSolveConfigs(input types.Input, setup camSetup) []cam.Config {
+	out := make([]cam.Config, 0, len(setup.selection))
+	for _, i := range setup.selection {
+		out = append(out, cam.Config{
 			ID:        input.Configs[i].ID,
 			Surfaces:  input.Configs[i].Surfaces,
-			TargetEFL: targets[input.Configs[i].ID],
+			TargetEFL: setup.targets[input.Configs[i].ID],
 		})
 	}
+	return out
+}
 
-	res, err := cam.Solve(solveConfigs, gc, opts)
-	if err != nil {
-		errExitf("Error: %v", err)
-	}
-
-	// Write the solved airspaces back and report them.
+// applyCamSurfaces writes the solved surfaces back into the configs.
+func applyCamSurfaces(input *types.Input, res cam.Result) {
 	byID := make(map[string]int, len(input.Configs))
 	for i := range input.Configs {
 		byID[input.Configs[i].ID] = i
 	}
+	for _, cr := range res.Configs {
+		if i, ok := byID[cr.ID]; ok {
+			input.Configs[i].Surfaces = cr.Surfaces
+		}
+	}
+}
+
+// buildCamResult turns a solve into the cam_result section. surfaces is the cam
+// surface list in the order the solve reported, so the stroke table lines up
+// with the airspaces.
+func buildCamResult(res cam.Result, surfaces []int, imagePlaneZ, wavelength float64) *types.CamResult {
 	result := &types.CamResult{
 		ImagePlaneZ: imagePlaneZ,
 		Wavelength:  wavelength,
 		Converged:   res.Converged,
 	}
 	for _, cr := range res.Configs {
-		input.Configs[byID[cr.ID]].Surfaces = cr.Surfaces
 		entry := types.CamConfigResult{
 			Config:             cr.ID,
 			EFLTarget:          cr.EFLTarget,
@@ -230,7 +294,7 @@ func runCam(data []byte) {
 	// The cam curve as a table: each variable's solved value across the
 	// positions, in config order (no fit — the values are the curve).
 	if len(res.Configs) >= 2 {
-		for k, id := range input.Cam.Surfaces {
+		for k, id := range surfaces {
 			stroke := types.CamStroke{Surface: id}
 			for _, cr := range res.Configs {
 				stroke.Values = append(stroke.Values, types.CamStrokeValue{
@@ -241,12 +305,17 @@ func runCam(data []byte) {
 			result.Strokes = append(result.Strokes, stroke)
 		}
 	}
+	return result
+}
 
-	fmt.Fprintf(os.Stderr, "=== Cam solve: %d position(s) ===\n", len(res.Configs))
-	if hold {
-		fmt.Fprintf(os.Stderr, "  image plane Z %.6f mm (surface %d), wavelength %.8f mm\n", imagePlaneZ, imagePlane, wavelength)
+// reportCamPositions prints the resolved plane and one result line per position
+// (plus the non-convergence warnings). The caller prints the header.
+func reportCamPositions(res cam.Result, setup camSetup) {
+	if setup.hold {
+		fmt.Fprintf(os.Stderr, "  image plane Z %.6f mm (surface %d), wavelength %.8f mm\n",
+			setup.imagePlaneZ, setup.imagePlane, setup.wavelength)
 	} else {
-		fmt.Fprintf(os.Stderr, "  image plane free, wavelength %.8f mm\n", wavelength)
+		fmt.Fprintf(os.Stderr, "  image plane free, wavelength %.8f mm\n", setup.wavelength)
 	}
 	for _, cr := range res.Configs {
 		note := ""
@@ -262,16 +331,12 @@ func runCam(data []byte) {
 			cr.ID, cr.ResidualEFL, cr.ResidualFocus, cr.ResidualImagePlane)
 		if cr.HitFloor {
 			where := "with a fixed image plane here"
-			if !hold {
+			if !setup.hold {
 				where = "from this layout here"
 			}
 			errOut("Warning: %s: a cam airspace is at its lower bound — the barrels cannot reach this EFL %s", cr.ID, where)
 		}
 	}
-
-	output := types.Output{Input: input, CamResult: result}
-	withOutputMetadata(&output.Input, "cam", subcmdArgs())
-	writeYAML(&output)
 }
 
 // camSurfaceZ returns the physical vertex Z of the surface with the given ID.

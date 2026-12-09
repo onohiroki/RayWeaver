@@ -109,3 +109,93 @@ One paraxial first-order trace per residual evaluation, `2n + 1` evaluations per
 Jacobian, and a handful of Newton iterations (the tests converge in 4–5). A
 four-variable, three-position zoom solves in well under a millisecond, which is
 why `cam` can sit in front of every heavy pipeline.
+
+## 7. Pruning the surface set
+
+`cam prune` turns "which airspaces must stay variables" into an optimisation:
+fix the dropped airspaces at one thickness and re-solve. The obvious heuristic —
+drop the airspace that moved least in the full solve — is wrong, and the
+minimum-norm step is the reason. For `J·d = −r` it is
+`Jᵀ(JJᵀ)⁻¹(−r)`, so an airspace with a large column in `J` (high leverage)
+takes a *small* step. Little motion therefore marks an effective airspace, or
+one of a redundant pair sharing the work. The prune scores candidates by
+re-solving them, never by their motion.
+
+### Candidate enumeration
+
+The declared set `S` is split by the `keep` and `freeze` lists into
+forced variables, forced drops and an optional remainder. A mode fixes how many
+airspaces are kept:
+
+- **drop-one** (default): every subset of size `n − 1`; exact for that step.
+- **count N**: every subset of size `N`.
+- **min-count**: for `k = 1 … n − 1` (respecting the forced lists), every
+  subset of size `k`; stop at the first `k` with a feasible candidate. This is
+  the global answer, bounded by `n ≤ 12` because the enumeration is exponential.
+
+Subsets are generated in lexicographic index order over the declared surface
+list, so the enumeration itself is deterministic. A search that would evaluate
+more than 20000 subsets is refused with a message asking for a narrower mode.
+
+### Feasibility and score
+
+A candidate is the document with the dropped airspaces set to their fixed
+thickness and the kept set handed to `Solve`. It is **feasible** when
+
+1. every position converged (`|r| ≤ tolerance`),
+2. no airspace ended at the thickness floor (`HitFloor`), and
+3. the largest stroke of a kept airspace is within `--max-travel` (when given).
+
+Converged candidates are then ordered by the largest stroke, the sum of the
+strokes, and the total change from the input layout (the last one is what
+distinguishes candidates when a single position is scored and every stroke is
+zero). A candidate that did not converge is ordered by its maximum residual
+first (a converged residual is below the tolerance and not a design
+difference). Scores
+are quantised before comparison: the residual at `10⁻⁹` mm (the solver
+tolerance), the strokes and the motion at 1 µm. A redundant pair produces
+mathematically equal travel that differs in the last bits, and letting a
+picometre decide would make the choice depend on round-off. Equal scores keep
+the earlier candidate, i.e. the earlier surface list, so for a redundant pair
+the first-declared member stays the variable.
+
+### Fixed values
+
+A dropped airspace is not free: its thickness is a candidate parameter.
+
+- **reference** (default): the value the first solved position solved it to. The
+  first solved position is the same reference the held image plane uses.
+- **search**: sample the span the full solve asked of the airspace
+  (`[min, max]` over the positions, 5 points by default), evaluate each
+  sample, and repeat the coordinate pass over the dropped airspaces (up to two
+  passes) while a sample improves the score.
+- **keep**: no fixed value; each position keeps its own thickness, so the
+  airspace still moves. It is a diagnostic, not a fixed spacer.
+
+Because the fixed value is part of the candidate, `reference` scores one solve
+per subset while `search` multiplies that by the sample count.
+
+### Rank analysis
+
+At the full solution the solver's finite-difference Jacobian is decomposed with
+modified Gram-Schmidt and column pivoting (one re-orthogonalisation pass). The
+pivot order lists the airspaces from most to least useful, and the columns after
+the numerical rank are redundant. This is **diagnostic**: it explains a
+redundant pair and tells the user where a subset is rank-deficient, but the
+selection itself always re-solves.
+
+### Determinism and cost
+
+The prune is a pure function of (configs, surface list, targets, options):
+candidates are enumerated in a fixed order, each `Solve` deterministic, and
+the comparisons are quantised, so two runs choose the same set and the same
+fixed values. Input surfaces are never mutated; a candidate copies the surface
+slice it changes. The cost is one full solve plus one solve per candidate (times
+the fixed-value samples for `search`), each a handful of Newton iterations on
+the paraxial trace.
+
+When no candidate is feasible the command reports `applied: false` with the
+closest candidate and leaves `cam.surfaces` and every thickness untouched, so a
+"this cam cannot be reduced" answer is visible without silently shipping an
+unbuildable spacer.
+

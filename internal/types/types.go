@@ -2387,6 +2387,25 @@ type CamStroke struct {
 	Values  []CamStrokeValue `yaml:"values"`
 }
 
+// CamPruneDrop is one cam airspace the prune stopped solving. FixedThickness
+// is the value written into every solved position; it is absent when the
+// policy left the per-position values alone, so the airspace still moves.
+type CamPruneDrop struct {
+	Surface        int     `yaml:"surface"`
+	FixedThickness float64 `yaml:"fixed_thickness,omitempty"`
+}
+
+// CamPruneResult is the report emitted by `cam prune`. Applied false means no
+// feasible reduction was found: the document's cam.surfaces and thicknesses are
+// then unchanged and the reason is on stderr as well.
+type CamPruneResult struct {
+	Applied  bool           `yaml:"applied"`
+	Mode     string         `yaml:"mode"`
+	Reason   string         `yaml:"reason,omitempty"`
+	Surfaces []int          `yaml:"surfaces"`
+	Dropped  []CamPruneDrop `yaml:"dropped,omitempty"`
+}
+
 // CamResult is the report emitted by the `cam` subcommand. The solved
 // thicknesses are also written back into configs[].surfaces[].thickness.
 type CamResult struct {
@@ -3289,6 +3308,7 @@ type Output struct {
 	GlobalResult     *GlobalResult           `yaml:"global_result,omitempty"`
 	Vignetting       *VignettingResult       `yaml:"vignetting_result,omitempty"`
 	ZoomSummary      *ZoomSummary            `yaml:"zoom_summary,omitempty"`
+	CamPruneResult   *CamPruneResult         `yaml:"cam_prune,omitempty"`
 	CamResult        *CamResult              `yaml:"cam_result,omitempty"`
 	AsphereResult    *AsphereCandidateResult `yaml:"asphere_candidate_result,omitempty"`
 	PsfResults       []PSFResult             `yaml:"psf_results,omitempty"`

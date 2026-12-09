@@ -105,6 +105,15 @@ func main() {
 		}
 		stopArgv = args[2:]
 	}
+	// cam has a sub-subcommand: prune reduces the cam surface set.
+	camPruneMode := false
+	if subcommand == "cam" {
+		if len(args) >= 2 && args[1] == "prune" {
+			camPruneMode = true
+			currentCmd = "cam prune"
+		}
+	}
+
 	optSnapMode := false
 	if subcommand == "optimize" {
 		if len(args) >= 2 && args[1] == "snap" {
@@ -337,7 +346,11 @@ func main() {
 	case "stop":
 		runStop(data, stopCmd, stopArgv)
 	case "cam":
-		runCam(data)
+		if camPruneMode {
+			runCamPrune(data)
+		} else {
+			runCam(data)
+		}
 	case "asphere":
 		runAsphere(data)
 	case "psf":

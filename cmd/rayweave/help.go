@@ -181,6 +181,65 @@ Examples:
   rayweave stop remove --config wide --dry-run < zoom.yaml
 `
 
+const camPruneHelp = `Usage: rayweave cam prune [OPTIONS] < zoom.yaml
+
+Reduces the cam surface set: chooses which airspaces declared in cam.surfaces
+must stay variables, fixes the rest, and solves the reduced cam so the zoom
+keeps its EFL targets on one fixed image plane with fewer moving barrels.
+
+The choice is not "the airspace that moved least": the minimum-norm cam moves
+an effective airspace least, so little motion is a reason to keep it. Every
+candidate subset is re-solved and scored:
+  1. all positions converge, and
+  2. no airspace sits at the thickness floor, then
+  3. the smallest stroke the kept airspaces need across the positions.
+The enumeration and the comparisons are fixed, so two runs choose the same cam.
+
+Options:
+  --drop-one           drop exactly one airspace (the default mode)
+  --count N            keep N airspaces (must be smaller than the current set)
+  --min-count          find the fewest airspaces that still converge
+                       (exhaustive; at most 12 cam surfaces)
+  --keep IDS           comma-separated surface IDs that must stay variables
+  --freeze IDS         comma-separated surface IDs that must be fixed
+  --max-travel MM      reject a candidate whose kept airspaces need a longer
+                       stroke than this (default: no limit)
+  --fix POLICY         fixed value for a dropped airspace:
+                         reference  the first solved position's solved value
+                                    (the default; one spacer everywhere)
+                         search     sample the span the full solve asked of it
+                         keep       leave each position's value (diagnostic:
+                                    the reduced airspaces still move)
+  --config ID          score only this position (a selector, not a setting)
+  --wl MM              reference wavelength in mm for the paraxial solve
+                       (default: chief.reference_wavelength, else 0.00058756)
+  --max-iter N         maximum solver iterations (default: cam.max_iterations,
+                       else 50)
+  --tolerance T        convergence tolerance on the residuals in mm (default:
+                       cam.tolerance, else 1e-9)
+  --verbose            print the rank analysis and every candidate to stderr
+  --glass-dir DIR      AGF glass catalog directory
+
+Output:
+  The document with cam.surfaces reduced and each dropped airspace fixed at one
+  thickness in every solved position, plus
+    cam_prune:   applied, mode, the kept surfaces and the dropped ones with
+                 their fixed thickness (absent when the values were kept);
+    cam_result:  the reduced solve, the same schema 'cam' writes.
+  When no candidate is feasible, cam.surfaces and every thickness are left
+  untouched, cam_prune reports applied: false with the reason, no cam_result is
+  written, the reason is on stderr, and the exit status is still 0.
+
+  The input file is never modified; the document goes to stdout like every
+  other pipeline stage.
+
+Examples:
+  rayweave cam prune < zoom.yaml > cam3.yaml
+  rayweave cam prune --drop-one --freeze 4 < zoom.yaml | rayweave zoom
+  rayweave cam prune --min-count --keep 2,6 < zoom.yaml
+  rayweave cam prune --count 3 --fix search < zoom.yaml > cam3.yaml
+`
+
 func printHelp(cmd string, sub ...string) {
 	// A trailing flag (rayweave stop --help) is not a sub-subcommand.
 	action := ""
@@ -999,6 +1058,10 @@ Example:
 	case "stop":
 		printStopHelp(action)
 	case "cam":
+		if action == "prune" {
+			printHelpText(camPruneHelp)
+			return
+		}
 		printHelpText(`Usage: rayweave cam [--config ID] [--wl MM] [--max-iter N] [--tolerance T] < system.yaml
 
 First-order cam solve of a multi-config (zoom) system. For every position the
@@ -1046,6 +1109,11 @@ The image plane must be the last surface of every solved config. A position
 that cannot be solved (too few cam airspaces for the conditions, or a geometry
 that would need a negative airspace) is reported as not converged with its
 residuals instead of being silently accepted.
+
+Subcommand:
+  cam prune            reduce the cam surface set: choose which airspaces must
+                       stay variables and fix the rest; see
+                       'rayweave help cam prune'
 
 Example:
   rayweave cam < zoom.yaml | rayweave zoom | rayweave query --each
@@ -1724,6 +1792,7 @@ Subcommands:
   scale      Scale a system so its EFL equals --efl TARGET
   stop       Convert an entrance-pupil plane to a real plane stop, or remove one
   cam        First-order cam solve of a zoom (airspaces, fixed image plane)
+  cam prune  Reduce the cam surface set (choose which airspaces must move)
   asphere    Rank surfaces for asphere introduction, estimate initial coefficients
   psf        Point-spread function via direct vector Huygens integration
   focus      Image-plane comparison of MTF/PSF across focus conventions

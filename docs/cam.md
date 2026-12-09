@@ -220,6 +220,120 @@ optimization:
   cam runs last and wins (it holds one detector across the positions), so use
   one or the other.
 
+## Pruning the cam surface set
+
+`cam prune` reduces `cam.surfaces`: it chooses which airspaces must stay
+variables, fixes the rest at one thickness, and re-solves the reduced cam. It is
+a subcommand of `cam` (`rayweave cam prune`), so it reads the same
+document and writes the same `cam_result`.
+
+~~~sh
+rayweave cam prune [--count N | --min-count] [--keep IDS] [--freeze IDS]
+                   [--max-travel MM] [--fix reference|search|keep]
+                   [--config ID] [--wl MM] [--max-iter N] [--tolerance MM]
+                   [--verbose] [--glass-dir DIR] < zoom.yaml
+~~~
+
+| Flag | Description |
+|---|---|
+| `--drop-one` | drop exactly one airspace (the **default** mode) |
+| `--count N` | keep `N` airspaces |
+| `--min-count` | find the fewest airspaces that still converge |
+| `--keep IDS` | surface IDs that must stay variables |
+| `--freeze IDS` | surface IDs that must be fixed (they count towards the target) |
+| `--max-travel MM` | reject a candidate whose kept airspaces need a longer stroke |
+| `--fix POLICY` | fixed value for a dropped airspace: `reference` (default), `search` or `keep` (see below) |
+| `--config ID` | score only this position (a selector; the `cam.surfaces` change is document-wide) |
+| `--wl`, `--max-iter`, `--tolerance` | the cam solver settings, as for `cam` |
+| `--verbose` | rank analysis and every candidate on stderr |
+| `--glass-dir DIR` | AGF glass catalog directory |
+
+The choice is **not** "the airspace that moved least". The default cam is the
+minimum-norm solution, which moves an effective airspace *least*, so little
+motion is a reason to keep it, not to drop it. Every candidate subset is
+re-solved from the document and scored:
+
+1. every position converges,
+2. no airspace sits at the thickness floor,
+3. the stroke the kept airspaces need across the positions (largest, then sum),
+4. the total change from the input layout — the tie-break that decides a
+   single-position run, where every stroke is zero.
+
+A dropped airspace keeps **one** thickness in every solved position, so it
+becomes a fixed spacer, and the reduced set is solved and reported in
+`cam_result`.
+
+On success the document carries the reduced `cam.surfaces`, the fixed
+thicknesses in `configs[].surfaces[].thickness`, a `cam_prune:` section and the
+reduced `cam_result:`:
+
+~~~yaml
+cam_prune:
+  applied: true
+  mode: drop-one
+  surfaces: [2, 4, 6]            # the kept variables
+  dropped:
+    - {surface: 99, fixed_thickness: 7.474269}
+~~~
+
+When no candidate is feasible the document is **not** changed: `cam.surfaces`
+and every thickness stay as they were, a minimal section reports why, and the
+command still exits 0 so a pipeline continues:
+
+~~~yaml
+cam_prune:
+  applied: false
+  mode: drop-one
+  reason: 'no candidate converges (best: keep [4 6], max residual 0.694 mm)'
+  surfaces: [2, 4, 6]
+~~~
+
+The reason is also on stderr, and no `cam_result` is written in that case. The
+input file is never modified: like every pipeline stage, the document goes to
+stdout.
+
+### Modes and how far the set can shrink
+
+A position with `hold_image_plane: true` has three conditions (EFL, focus,
+image-plane Z), so it needs three **independent** airspaces; with the plane free
+it needs two. Dropping below that cannot converge, and the search reports it.
+
+- `--drop-one` evaluates every single removal: exact for that step, and
+  repeated runs are a greedy path.
+- `--min-count` enumerates subset sizes from small to large and stops at the
+  first feasible one: global, but limited to 12 cam surfaces (the enumeration
+  is exponential).
+- `--count N` evaluates the `N`-subsets directly.
+
+A **redundant pair** — two airspaces the paraxial trace sees only through their
+sum, such as a zero-power plane splitting one gap — shows up in the rank
+analysis as a Jacobian rank below the column count; one of the pair can be fixed
+without losing a condition, and the travel tie falls back to the surface order.
+
+### `--fix`
+
+- `reference` (default) fixes a dropped airspace at the value the **first
+  solved position** solved it to — the same position that defines the held
+  image-plane Z.
+- `search` samples the span the full solve asked of the airspace and keeps
+  the value with the best score.
+- `keep` leaves each position's own thickness in place, so the dropped
+  airspaces still move between positions. It answers "what if I stop solving
+  these?" without pretending they are fixed spacers.
+
+When only some positions are solved (`--config`, or inactive configs), the
+other configs keep their own thickness; the command warns, because
+`cam.surfaces` is one list for the whole document and a fixed spacer has to
+be one value everywhere.
+
+### What it does not do
+
+- It does not change `cam.targets`, the aperture or the powers. A set that
+  cannot be reduced needs a different power/track distribution, not a smaller
+  cam.
+- It does not size or check anything mechanical beyond the stroke span; the
+  barrels, slots and clearances remain the designer's.
+
 ## Method
 
 [methods/cam.md](methods/cam.md) derives the residuals, the regularised
