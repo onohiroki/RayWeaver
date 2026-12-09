@@ -1682,6 +1682,9 @@ Options:
   --allow-software       let --device auto use the interpreter when no
                          hardware adapter exists (off by default)
   --gpu-adapter NAME     pin the adapter by index or by a name/vendor substring
+  --confirm-band R       hand a screen miss within this band (beyond the 10%
+                         margin) to the CPU instead of rejecting it (default
+                         0.1; 0 = reject at the margin)
   --gpu-list             list the WebGPU adapters and exit
   --workers N            evaluation workers (default GOMAXPROCS)
   --save PREFIX          save every kept seed to PREFIX0.yaml, PREFIX1.yaml, ...

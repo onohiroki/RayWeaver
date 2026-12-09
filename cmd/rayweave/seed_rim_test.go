@@ -386,3 +386,49 @@ func TestSeedFieldLoss(t *testing.T) {
 		t.Fatalf("a dead field must not score better than a nearly dead one: %v vs %v", got, seedFieldLoss(0.01))
 	}
 }
+
+// TestSeedConfirmBand pins the device screen's confirmation band: a miss inside
+// the screen's margin is never rejected, a miss inside the band goes to the CPU,
+// and a miss beyond it is rejected (0 = reject at the margin).
+func TestSeedConfirmBand(t *testing.T) {
+	on := &gpuScreen{margin: screenMargin, band: 0.1}
+	off := &gpuScreen{margin: screenMargin, band: 0}
+	for _, tc := range []struct {
+		v    float64
+		on   bool
+		off  bool
+		note string
+	}{
+		{1.0, false, false, "inside the limit"},
+		{1.05, false, false, "inside the screen's margin"},
+		{1.15, false, true, "inside the confirmation band"},
+		{1.30, true, true, "beyond the band"},
+	} {
+		if got := on.rejects(tc.v); got != tc.on {
+			t.Fatalf("band 0.1 violation %v (%s): rejected=%v, want %v", tc.v, tc.note, got, tc.on)
+		}
+		if got := off.rejects(tc.v); got != tc.off {
+			t.Fatalf("band 0 violation %v (%s): rejected=%v, want %v", tc.v, tc.note, got, tc.off)
+		}
+	}
+}
+
+// TestSeedConfirmBandIsADocumentKey pins the resolution: absent means the
+// measured default, an explicit 0 disables the handover, and a value in the
+// document wins.
+func TestSeedConfirmBandIsADocumentKey(t *testing.T) {
+	if got := seedConfirmBand(nil); got != seedDefaultConfirmBand {
+		t.Fatalf("absent band = %v, want the default %v", got, seedDefaultConfirmBand)
+	}
+	if got := seedConfirmBand(&types.SeedDeviceConfig{}); got != seedDefaultConfirmBand {
+		t.Fatalf("unset band = %v, want the default %v", got, seedDefaultConfirmBand)
+	}
+	zero := 0.0
+	if got := seedConfirmBand(&types.SeedDeviceConfig{ConfirmBand: &zero}); got != 0 {
+		t.Fatalf("an explicit 0 resolved to %v, want the handover disabled", got)
+	}
+	five := 0.25
+	if got := seedConfirmBand(&types.SeedDeviceConfig{ConfirmBand: &five}); got != 0.25 {
+		t.Fatalf("document band = %v, want 0.25", got)
+	}
+}

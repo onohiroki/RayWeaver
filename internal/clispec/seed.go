@@ -97,6 +97,8 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 		Help: "evaluation device: auto (hardware GPU, else CPU) | gpu | cpu | software (debug)"},
 	{Name: "allow-software", Kind: Bool, Role: RoleSetting, YAML: "optimization.seed.device.allow_software",
 		Help: "let device auto use the software backend when no hardware adapter exists"},
+	{Name: "confirm-band", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.device.confirm_band",
+		Help: "hand a screen miss within this band (beyond the 10% margin) to the CPU instead of rejecting it (default 0.1; 0 = reject at the margin)"},
 	{Name: "gpu-adapter", Kind: String, Role: RoleSetting, YAML: "optimization.seed.device.adapter",
 		Help: "pin the adapter by index or by a name/vendor substring (e.g. nvidia)"},
 	{Name: "gpu-list", Kind: Bool, Role: RoleAction,

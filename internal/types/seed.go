@@ -303,6 +303,12 @@ type SeedDeviceConfig struct {
 	// vendor, so a hybrid machine can be told to use the discrete GPU instead
 	// of whichever adapter the driver prefers.
 	Adapter string `yaml:"adapter,omitempty"`
+	// ConfirmBand widens the screen's rejection threshold: a gate miss within
+	// the screen's margin plus this band is handed to the CPU instead of being
+	// rejected, so a device measurement that is slightly pessimistic cannot throw
+	// away a sample the CPU would accept. Zero disables it (reject at the margin,
+	// the fastest and least forgiving setting); the default is 0.1.
+	ConfirmBand *float64 `yaml:"confirm_band,omitempty"`
 }
 
 // SeedSweepConfig configures `rayweave seed sweep`.
@@ -436,6 +442,7 @@ type SeedParams struct {
 	RepairGapSurface   int     `yaml:"repair_gap_surface,omitempty"`
 	RepairIterations   int     `yaml:"repair_iterations,omitempty"`
 	GateMargin         float64 `yaml:"gate_margin,omitempty"`
+	DeviceConfirmBand  float64 `yaml:"device_confirm_band,omitempty"`
 	MinVignetting      float64 `yaml:"min_vignetting,omitempty"`
 	// GridOuter/VignettingMode/FieldAim record the evaluation profile actually
 	// used; "interior"/"drop"/"solve" are the document's own behaviour and the

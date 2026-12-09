@@ -28,6 +28,11 @@ type gpuScreen struct {
 	cam    seedgpu.CamOptions
 	geo    seedgpu.GeometryOptions
 	margin float64
+	// band widens the rejection threshold: a miss inside margin..margin+band is
+	// handed to the CPU instead of being rejected, so a screen measurement that
+	// is slightly pessimistic (its cam runs in f32) cannot throw away a sample
+	// the CPU would accept. 0 rejects at the margin (docs/seed.md).
+	band float64
 	// gate is the context the screen judges with. The back-focus gate is
 	// switched off, because the cam's minimum-motion solution puts the focus
 	// somewhere the CPU's Newton would not (the BFD then differs); that gate
@@ -86,6 +91,15 @@ type gpuScreenField struct {
 // rejection would silently shrink the feasible set.
 const screenMargin = 1.10
 
+// rejects reports whether a violation is far enough outside its limit to be
+// rejected on the device. A miss inside the confirmation band is not a verdict:
+// the sample goes to the CPU, which judges it with its own gates (and its own
+// gates.margin). The band is how the device path avoids throwing away samples its
+// f32 cam and paraxial kernels merely measure pessimistically.
+func (s *gpuScreen) rejects(violation float64) bool {
+	return violation > s.margin+s.band
+}
+
 // newGPUScreen prepares the screen from a resolved document. It returns nil when
 // the device is the CPU path or the document has no cam to solve, in which case
 // the seed behaves exactly as before.
@@ -107,14 +121,16 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 			MinEdge: ctx.minEdge,
 		},
 		margin: screenMargin,
+		band:   ctx.confirmBand,
 	}
 	// The screen judges the same first-order gates the CPU does, including the
 	// drawn position's back-focus floor. Leaving it to the CPU made the screen
 	// accept a third of the stage-1 draws the CPU rejects with `bfd` (a 10 mm
 	// short back focus is not a boundary case), which put the two paths'
 	// near-miss lists — and with them the cascade's centres — on different
-	// samples. The screen's 10 % margin (s.margin) keeps a boundary sample on
-	// the CPU.
+	// samples. The screen's 10 % margin keeps a boundary sample on the CPU, and
+	// the confirmation band widens that by a further margin for the samples the
+	// screen's own f32 measurement only just fails.
 	gateCopy := *ctx
 	s.gate = &gateCopy
 	for ci := range configs {
@@ -482,11 +498,11 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				TotalTrack:            parOut[k].Track,
 				EntrancePupilDiameter: parOut[k].EPD,
 			}
-			if g := s.gate.gateParaxial(c.id, pr, c.virtual || s.gate.stopEnabled); g.failed() && g.Violation > s.margin {
+			if g := s.gate.gateParaxial(c.id, pr, c.virtual || s.gate.stopEnabled); g.failed() && s.rejects(g.Violation) {
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 				continue
 			}
-			if geoOut[k].Violation > s.margin {
+			if s.rejects(geoOut[k].Violation) {
 				sid := 0
 				if geoOut[k].Surface >= 0 && geoOut[k].Surface < len(preps[i].cfg[c.id].ids) {
 					sid = preps[i].cfg[c.id].ids[geoOut[k].Surface]
@@ -573,7 +589,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				// The size of a *successful* correction says nothing (the CPU
 				// accepts large ones, and so must the screen); it is reported as
 				// TraceResult.Aim for calibration only.
-				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && g.Violation > s.margin {
+				if g := s.gate.gateFieldImageHeight(c.id, fi, field.field.ImageHeight, r.ImageHeight, seedHeightTolerance); g.failed() && s.rejects(g.Violation) {
 					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 						errOut("seed-debug: height %s/%d want %.3f got %.3f", c.id, fi, field.field.ImageHeight, r.ImageHeight)
 					}
@@ -586,7 +602,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					// the CPU will judge, so the device never hands a reversed or
 					// chief-less field to the save path.
 					image := types.Vec3{Y: r.ImageHeight}
-					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ImageHeight != -1, true); g.failed() && g.Violation > s.margin {
+					if g := s.gate.gateOutermostChief(c.id, fi, field.field, image, r.ImageHeight != -1, true); g.failed() && s.rejects(g.Violation) {
 						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 							errOut("seed-debug: outermost %s/%d image=%.3f surviving=%d/%d", c.id, fi, r.ImageHeight, r.Surviving, r.Total)
 						}
@@ -641,7 +657,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					Thickness: geoms[k].Surfaces[q].Thickness,
 				}
 			}
-			if g := s.gate.gateEdgeAtBeam(c.id, edge, heights[k]); g.failed() && g.Violation > s.margin {
+			if g := s.gate.gateEdgeAtBeam(c.id, edge, heights[k]); g.failed() && s.rejects(g.Violation) {
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 				continue
 			}
@@ -649,7 +665,7 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 			for q := range air {
 				air[q] = para[k][q].Index <= 1.0
 			}
-			if g := s.gate.gateAirAtBeam(c.id, edge, heights[k], air); g.failed() && g.Violation > s.margin {
+			if g := s.gate.gateAirAtBeam(c.id, edge, heights[k], air); g.failed() && s.rejects(g.Violation) {
 				reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 			}
 		}

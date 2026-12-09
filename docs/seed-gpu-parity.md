@@ -362,8 +362,34 @@ Measured on 10 chunks of the r6 input (500 k draws, `--save 'c%d-s.svg'`):
 
 The device profile costs two thirds of the draws, which is the point: it measures
 the way the screen does. The GPU still finds fewer seeds than the CPU on that
-profile, and the remaining difference is the screen's *own* verdicts (its cam and
-paraxial kernels in f32), not the CPU's rules.
+profile.
+
+### Phase 3. The residual, named
+
+Two experiments pin what is left.
+
+**The confirmation band does not recover it.** `device.confirm_band` hands a
+screen miss inside its margin plus the band to the CPU instead of rejecting it.
+On the aligned profile the screen's misses start at a violation of 1.20 (its
+back-focus misses are millimetres outside, not boundary cases), so a band of 0.1
+catches nothing: 50 chunks give 5 feasible / 2 saved with the band off and with it
+on. A band of 0.2 catches about 1 % of draws and changes the cascade instead
+(4 feasible / 1 saved) - more CPU work, no seed. The band stays in as the default
+0.1 because it can only prevent a screen-only rejection, but it is not the cure.
+
+**The rest is the kernel's field verdict.** On 200 k draws with the aligned
+profile the stage-2 sample sets are identical (99 900 of 99 900), the CPU finds 7
+feasible samples and the device 0. The device rejected those 7 at `gpu:chief`
+(3), `gpu:height` (2), `gpu:bfd` (1) and `focus` (1). The field verdicts are the
+kernel tracing the same layout (both open, both aimed by rescale) and losing the
+outermost chief, or landing the aim further from the target than the CPU does -
+a launch/aim difference in the kernel, not a rule the CPU can be tuned to. The
+`focus` miss is the device cam's solution differing from `cam.Solve` by more than
+f32 rounding.
+
+So the CPU can now be *configured* to measure the way the device does, and the
+cascade is shared; what remains is the device's own arithmetic (its aim and its
+cam), which is where the next change belongs.
 
 ## Acceptance
 

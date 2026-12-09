@@ -110,6 +110,10 @@ type seedContext struct {
 	// the exact boundary). It exists so a CPU run can judge the way the device
 	// screen does (screenMargin).
 	margin float64
+	// confirmBand widens the device screen's rejection threshold by this much, so
+	// a miss it measures only just outside a limit goes to the CPU instead of
+	// being rejected (device.confirm_band; 0 = reject at the margin).
+	confirmBand float64
 	// profile is the measurement profile the evaluation traces with. Its zero
 	// value is the document's own behaviour; score.grid_outer / vignetting /
 	// field_aim switch it to the device kernel's conventions.
@@ -261,7 +265,7 @@ var seedKeyTree = map[string]any{
 		"enabled": nil, "min_size": nil, "min_samples": nil, "epsilon": nil,
 		"allow_single": nil, "whitening": nil, "fingerprint": nil, "max_points": nil,
 	},
-	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil},
+	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil, "confirm_band": nil},
 	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
 	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
@@ -847,6 +851,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		edgeVars:         seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.Repair.Thickness),
 		minVignetting:    sc.Gates.Vignetting.Min,
 		margin:           sc.Gates.Margin,
+		confirmBand:      seedConfirmBand(sc.Device),
 		profile:          seedTraceProfile(sc),
 		eflTol:           sc.Gates.EFL.Tolerance,
 		eflTolByConfig:   sc.Gates.EFL.ByConfig,
@@ -3223,6 +3228,10 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	if o.Set("gate-margin") {
 		gates.Margin = o.Float("gate-margin")
 	}
+	if o.Set("confirm-band") {
+		v := o.Float("confirm-band")
+		sc.Device.ConfirmBand = &v
+	}
 	track := types.SeedMaxGate{}
 	if gates.Track != nil {
 		track = *gates.Track
@@ -3483,6 +3492,9 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if g.Margin < 0 || g.Margin > 1 {
 		return fmt.Errorf("optimization.seed.gates.margin must be in [0,1] (got %v)", g.Margin)
 	}
+	if b := sc.Device.ConfirmBand; b != nil && (*b < 0 || *b > 1) {
+		return fmt.Errorf("optimization.seed.device.confirm_band must be in [0,1] (got %v)", *b)
+	}
 	if g.Track.Max < 0 {
 		return fmt.Errorf("optimization.seed.gates.track.max must not be negative (got %v)", g.Track.Max)
 	}
@@ -3566,6 +3578,23 @@ func seedTraceProfile(sc types.SeedConfig) types.TraceProfile {
 	return p
 }
 
+// seedConfirmBand is the device screen's confirmation band: a miss inside the
+// screen's margin plus this band is handed to the CPU instead of being rejected.
+// 0 disables the handover (the screen rejects at its margin); the built-in
+// default keeps the band the measurements justified.
+func seedConfirmBand(dev *types.SeedDeviceConfig) float64 {
+	if dev != nil && dev.ConfirmBand != nil {
+		return *dev.ConfirmBand
+	}
+	return seedDefaultConfirmBand
+}
+
+// seedDefaultConfirmBand is the band the r6 measurements found: 0.1 of a
+// tolerance catches the misses the screen's f32 cam produces (0.9 % of stage-1
+// draws) at about a tenth of the GPU wall time, while 0 gives the fastest, least
+// forgiving screen.
+const seedDefaultConfirmBand = 0.1
+
 func seedParams(sc types.SeedConfig, drawConfig string, workers int, cam bool) types.SeedParams {
 	p := types.SeedParams{
 		Sampler:              sc.Sampler,
@@ -3576,6 +3605,7 @@ func seedParams(sc types.SeedConfig, drawConfig string, workers int, cam bool) t
 		GridRays:             sc.Score.GridRays,
 		MinVignetting:        sc.Gates.Vignetting.Min,
 		GateMargin:           sc.Gates.Margin,
+		DeviceConfirmBand:    seedConfirmBand(sc.Device),
 		GridOuter:            sc.Score.GridOuter,
 		VignettingMode:       sc.Score.Vignetting,
 		FieldAim:             sc.Score.FieldAim,

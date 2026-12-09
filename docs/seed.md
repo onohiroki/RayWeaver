@@ -99,7 +99,7 @@ optimization:
       fingerprint: ""       # "" = powers; wide_powers+gaps adds the air gaps
       max_points: 20000
     confirm: keep           # keep | drop
-    device: {mode: auto, allow_software: false, adapter: ""}
+    device: {mode: auto, allow_software: false, adapter: "", confirm_band: 0.1}
     workers: 10
     sweep: {chunks: 0, hours: 0, out: "", save: "", resume: true, chunk_start: 1}
     select: {n: 300, max_score: 0, confirm: keep}
@@ -342,6 +342,7 @@ seed_result:
     field_aim: solve
     gate_margin: 0
     min_vignetting: 0.5       # the save warns below it; not a gate
+    device_confirm_band: 0.1  # a screen miss within this band goes to the CPU
     efl_tolerance: 0.01
     epd_tolerance: 0.05
     stop_margin: 1.0
@@ -627,7 +628,13 @@ GPU-capable machine can show whether it used the GPU.
 
 The screen is an *accelerator*, not a second opinion: a sample it marks feasible
 is re-measured on the CPU's own grid as soon as it is found, and the pool holds
-only what the CPU evaluator accepts. The screen's verdict is a filter, never the
+only what the CPU evaluator accepts. The screen also keeps a **confirmation
+band** (`device.confirm_band`, default 0.1): a gate miss inside its 10 % margin
+plus that band is handed to the CPU instead of being rejected, so a device
+measurement that is merely pessimistic cannot throw a sample away. `0` rejects at
+the margin (the fastest, least forgiving screen). On the r6 campaign the band
+changes nothing measurable — the screen's misses there are far outside it — but it
+is what keeps a boundary sample from being final. The screen's verdict is a filter, never the
 seed's value or its feasibility. Its field height is judged with the same
 `seedHeightTolerance` the CPU applies, on the residual the kernel's aim left (a
 large *successful* aim correction is normal — the CPU's chief solver aims the same
