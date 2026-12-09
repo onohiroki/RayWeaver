@@ -114,6 +114,12 @@ type seedContext struct {
 	// a miss it measures only just outside a limit goes to the CPU instead of
 	// being rejected (device.confirm_band; 0 = reject at the margin).
 	confirmBand float64
+	// screenRings/screenSpokes are the device screen's pupil grid (default 3x8).
+	screenRings  int
+	screenSpokes int
+	// confirmField hands the screen's field verdict to the CPU instead of
+	// rejecting on it (device.confirm_field, default on).
+	confirmField bool
 	// profile is the measurement profile the evaluation traces with. Its zero
 	// value is the document's own behaviour; score.grid_outer / vignetting /
 	// field_aim switch it to the device kernel's conventions.
@@ -270,7 +276,7 @@ var seedKeyTree = map[string]any{
 		"enabled": nil, "min_size": nil, "min_samples": nil, "epsilon": nil,
 		"allow_single": nil, "whitening": nil, "fingerprint": nil, "max_points": nil,
 	},
-	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil, "confirm_band": nil},
+	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil, "confirm_band": nil, "screen_rings": nil, "screen_spokes": nil, "confirm_field": nil},
 	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
 	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
@@ -857,6 +863,9 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		minVignetting:    sc.Gates.Vignetting.Min,
 		margin:           sc.Gates.Margin,
 		confirmBand:      seedConfirmBand(sc.Device),
+		screenRings:      sc.Device.ScreenRings,
+		screenSpokes:     sc.Device.ScreenSpokes,
+		confirmField:     seedConfirmField(sc.Device),
 		profile:          seedTraceProfile(sc),
 		eflTol:           sc.Gates.EFL.Tolerance,
 		eflTolByConfig:   sc.Gates.EFL.ByConfig,
@@ -3267,6 +3276,13 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 		v := o.Float("confirm-band")
 		sc.Device.ConfirmBand = &v
 	}
+	if o.Set("confirm-field") {
+		v, _, err := o.BoolString("confirm-field")
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		sc.Device.ConfirmField = &v
+	}
 	track := types.SeedMaxGate{}
 	if gates.Track != nil {
 		track = *gates.Track
@@ -3530,6 +3546,12 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if b := sc.Device.ConfirmBand; b != nil && (*b < 0 || *b > 1) {
 		return fmt.Errorf("optimization.seed.device.confirm_band must be in [0,1] (got %v)", *b)
 	}
+	if sc.Device.ScreenRings < 0 || sc.Device.ScreenSpokes < 0 {
+		return fmt.Errorf("optimization.seed.device.screen_rings/screen_spokes must not be negative")
+	}
+	if r, sp := sc.Device.ScreenRings, sc.Device.ScreenSpokes; r > 0 && sp > 0 && 1+r*sp > 65 {
+		return fmt.Errorf("optimization.seed.device.screen_rings x screen_spokes (%d x %d = %d rays) exceeds the kernel's 65-ray limit", r, sp, 1+r*sp)
+	}
 	if g.Track.Max < 0 {
 		return fmt.Errorf("optimization.seed.gates.track.max must not be negative (got %v)", g.Track.Max)
 	}
@@ -3626,6 +3648,16 @@ func seedTraceProfile(sc types.SeedConfig) types.TraceProfile {
 // screen's margin plus this band is handed to the CPU instead of being rejected.
 // 0 disables the handover (the screen rejects at its margin); the built-in
 // default keeps the band the measurements justified.
+// seedConfirmField reports whether the screen's field verdict is handed to the
+// CPU (default on): the kernel's field model is an approximation, and a sample
+// it loses is often one the CPU finds.
+func seedConfirmField(dev *types.SeedDeviceConfig) bool {
+	if dev != nil && dev.ConfirmField != nil {
+		return *dev.ConfirmField
+	}
+	return true
+}
+
 func seedConfirmBand(dev *types.SeedDeviceConfig) float64 {
 	if dev != nil && dev.ConfirmBand != nil {
 		return *dev.ConfirmBand
@@ -3650,6 +3682,8 @@ func seedParams(sc types.SeedConfig, drawConfig string, workers int, cam bool) t
 		MinVignetting:        sc.Gates.Vignetting.Min,
 		GateMargin:           sc.Gates.Margin,
 		DeviceConfirmBand:    seedConfirmBand(sc.Device),
+		ScreenRings:          sc.Device.ScreenRings,
+		ScreenSpokes:         sc.Device.ScreenSpokes,
 		GridOuter:            sc.Score.GridOuter,
 		VignettingMode:       sc.Score.Vignetting,
 		FieldAim:             sc.Score.FieldAim,

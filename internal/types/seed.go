@@ -309,6 +309,18 @@ type SeedDeviceConfig struct {
 	// away a sample the CPU would accept. Zero disables it (reject at the margin,
 	// the fastest and least forgiving setting); the default is 0.1.
 	ConfirmBand *float64 `yaml:"confirm_band,omitempty"`
+	// ScreenRings and ScreenSpokes are the device screen's pupil grid. The
+	// default 3x8 (25 rays) is the cheapest filter that still correlates with the
+	// CPU's grid; a denser screen rejects more of what the CPU would reject, at
+	// more device time and less CPU confirmation. 0 keeps the default.
+	ScreenRings  int `yaml:"screen_rings,omitempty"`
+	ScreenSpokes int `yaml:"screen_spokes,omitempty"`
+	// ConfirmField hands the screen's *field* verdict (a lost outermost chief, an
+	// aim that missed the height) to the CPU instead of rejecting on it. It is
+	// the honest setting - the kernel's 25-ray grid and rescale aim are
+	// approximations - but every deferred sample costs a CPU grid, and the
+	// deferred class is a few percent of the draws. nil keeps it on.
+	ConfirmField *bool `yaml:"confirm_field,omitempty"`
 }
 
 // SeedSweepConfig configures `rayweave seed sweep`.
@@ -443,6 +455,8 @@ type SeedParams struct {
 	RepairIterations   int     `yaml:"repair_iterations,omitempty"`
 	GateMargin         float64 `yaml:"gate_margin,omitempty"`
 	DeviceConfirmBand  float64 `yaml:"device_confirm_band,omitempty"`
+	ScreenRings        int     `yaml:"screen_rings,omitempty"`
+	ScreenSpokes       int     `yaml:"screen_spokes,omitempty"`
 	MinVignetting      float64 `yaml:"min_vignetting,omitempty"`
 	// GridOuter/VignettingMode/FieldAim record the evaluation profile actually
 	// used; "interior"/"drop"/"solve" are the document's own behaviour and the

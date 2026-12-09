@@ -206,12 +206,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Two or three linear steps: one step is exact only for a paraxial
         // field, and a wide field lands several percent short of its height,
         // which a height gate would then misread as "cannot form the field".
-        for (var it: u32 = 0u; it < 4u; it = it + 1u) {
+        for (var it: u32 = 0u; it < 8u; it = it + 1u) {
             let c = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, d), d, base, P.s);
             if (!c.ok || abs(c.p.y) < 1e-4) {
                 break;
             }
-            if (abs(c.p.y - P.targetH) <= 0.002 * P.targetH) {
+            if (abs(c.p.y - P.targetH) <= 0.001 * P.targetH) {
                 break;
             }
             let scale = P.targetH / c.p.y;
@@ -219,11 +219,20 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 break;
             }
             let aimed = normalize(vec3<f32>(d.x, d.y * scale, d.z));
-            // Only move if the chief still reaches the image plane there: the
-            // declared field can sit beyond what the element radii carry, and a
-            // seed scores the closest field it can reach.
-            let probe = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s);
-            if (!probe.ok) {
+            // Only move if the bundle still reaches the image plane there. The
+            // chief alone is not enough: a direction that passes the chief can
+            // send every rim ray past the element radii, and a grid that dies
+            // for that reason is not a lens that cannot form the field (the CPU
+            // would still find it). The rim probes are the same ellipse the grid
+            // samples.
+            var reach = traceOne(startPoint(vec3<f32>(0.0, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
+            if (reach) {
+                reach = traceOne(startPoint(vec3<f32>(0.0, P.ay, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
+            }
+            if (reach) {
+                reach = traceOne(startPoint(vec3<f32>(P.ax, 0.0, pupilZ), pupilZ, aimed), aimed, base, P.s).ok;
+            }
+            if (!reach) {
                 break;
             }
             d = aimed;

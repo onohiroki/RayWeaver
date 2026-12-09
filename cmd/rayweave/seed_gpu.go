@@ -28,6 +28,11 @@ type gpuScreen struct {
 	cam    seedgpu.CamOptions
 	geo    seedgpu.GeometryOptions
 	margin float64
+	// rings/spokes are the screen's pupil grid: 3x8 (25 rays) by default, the
+	// cheapest filter that still correlates with the CPU's grid. A denser grid
+	// rejects more of what the CPU would reject, leaving less CPU confirmation.
+	rings  int
+	spokes int
 	// band widens the rejection threshold: a miss inside margin..margin+band is
 	// handed to the CPU instead of being rejected, so a screen measurement that
 	// is slightly pessimistic (its cam runs in f32) cannot throw away a sample
@@ -91,6 +96,27 @@ type gpuScreenField struct {
 // rejection would silently shrink the feasible set.
 const screenMargin = 1.10
 
+// The screen's default pupil grid: 3 rings and 8 spokes, 25 rays including the
+// chief.
+const (
+	defaultScreenRings  = 3
+	defaultScreenSpokes = 8
+)
+
+func screenRingsOf(ctx *seedContext) int {
+	if ctx.screenRings > 0 {
+		return ctx.screenRings
+	}
+	return defaultScreenRings
+}
+
+func screenSpokesOf(ctx *seedContext) int {
+	if ctx.screenSpokes > 0 {
+		return ctx.screenSpokes
+	}
+	return defaultScreenSpokes
+}
+
 // rejects reports whether a violation is far enough outside its limit to be
 // rejected on the device. A miss inside the confirmation band is not a verdict:
 // the sample goes to the CPU, which judges it with its own gates (and its own
@@ -122,6 +148,8 @@ func newGPUScreen(dev *seedgpu.Device, input types.Input, configs []optimize.Con
 		},
 		margin: screenMargin,
 		band:   ctx.confirmBand,
+		rings:  screenRingsOf(ctx),
+		spokes: screenSpokesOf(ctx),
 	}
 	// The screen judges the same first-order gates the CPU does, including the
 	// drawn position's back-focus floor. Leaving it to the CPU made the screen
@@ -612,8 +640,9 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				batch[m] = seedgpu.TraceSystem{Surfaces: ts, Dir: dir, PupilZ: pc.pupilZ}
 			}
 			opts := seedgpu.TraceOptions{
-				Pupil: tracePupil(field.field, preps[pass[0]].cfg[c.id].pupilR),
-				Rings: 3, Spokes: 8,
+				Pupil:        tracePupil(field.field, preps[pass[0]].cfg[c.id].pupilR),
+				Rings:        s.rings,
+				Spokes:       s.spokes,
 				TargetHeight: field.field.ImageHeight,
 			}
 			tr, err := s.dev.Trace(batch, opts)
@@ -646,7 +675,11 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 						errOut("seed-debug: height %s/%d idx=%d want %.3f got %.3f (deferred to the CPU)", c.id, fi, base+at[i], field.field.ImageHeight, r.ImageHeight)
 					}
-					deferCPU[i] = true
+					if s.gate.confirmField {
+						deferCPU[i] = true
+						continue
+					}
+					reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 					continue
 				}
 				if fi == c.outermost {
@@ -659,7 +692,11 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 							errOut("seed-debug: outermost %s/%d idx=%d image=%.3f surviving=%d/%d (deferred to the CPU)", c.id, fi, base+at[i], r.ImageHeight, r.Surviving, r.Total)
 						}
-						deferCPU[i] = true
+						if s.gate.confirmField {
+							deferCPU[i] = true
+							continue
+						}
+						reject(i, g.Stage, g.Violation, "gpu:"+g.Reason)
 						continue
 					}
 				}

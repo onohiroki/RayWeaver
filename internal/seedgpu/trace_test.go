@@ -92,12 +92,19 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 	dAsked := d
 	imageH = -1
 	if targetH > 0 {
-		for it := 0; it < 4; it++ {
+		ax, ay := pupil.Radius, pupil.Radius
+		if pupil.ScaleX > 0 {
+			ax *= pupil.ScaleX
+		}
+		if pupil.ScaleY > 0 {
+			ay *= pupil.ScaleY
+		}
+		for it := 0; it < 8; it++ {
 			c, _, ok := twinRay(twinStart([3]float64{0, 0, sys.PupilZ}, sys.PupilZ, d), d)
 			if !ok || math.Abs(c[1]) < 1e-4 {
 				break
 			}
-			if math.Abs(c[1]-targetH) <= 0.002*targetH {
+			if math.Abs(c[1]-targetH) <= 0.001*targetH {
 				break
 			}
 			scale := targetH / c[1]
@@ -105,10 +112,16 @@ func twinTrace(sys TraceSystem, pupil TracePupil, dx, dy, dz, targetH float64, r
 				break
 			}
 			aimed := normalize3([3]float64{d[0], d[1] * scale, d[2]})
-			// The aim is taken only when the chief survives there: a declared
-			// field beyond what the element radii carry falls back to the
-			// caller's angle (the closest field the sample can reach).
-			if _, _, ok := twinRay(twinStart([3]float64{0, 0, sys.PupilZ}, sys.PupilZ, aimed), aimed); !ok {
+			// The bundle, not just the chief: a direction where the rim rays
+			// miss every surface must not replace the caller's angle.
+			reach := true
+			for _, p := range [][2]float64{{0, 0}, {0, ay}, {ax, 0}} {
+				if _, _, ok := twinRay(twinStart([3]float64{p[0], p[1], sys.PupilZ}, sys.PupilZ, aimed), aimed); !ok {
+					reach = false
+					break
+				}
+			}
+			if !reach {
 				break
 			}
 			d = aimed
