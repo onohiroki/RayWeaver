@@ -33,11 +33,60 @@ type seedCascade struct {
 }
 
 // seedNearMiss is one retained sample: its variable vector (in the active
-// subset the sampler works in) and its gate violation (0 = feasible).
+// subset the sampler works in) and its gate violation (0 = feasible). Index is
+// the sampler position, kept so a re-ranking can break ties by index (the run's
+// determinism contract) instead of by the order a device reported the samples.
 type seedNearMiss struct {
 	x         []float64
 	violation float64
+	index     int
 }
+
+// rankKeepByViolation re-ranks the device path's near-misses with the shared
+// violation and adds the best to the cascade's keep list. The screen's ordering
+// is a different measurement of a different layout (it has no apertures, traces
+// 25 rays and aims the chief with a direction rescale), so a list ordered by it
+// sends the next stage into a different pocket of the box than the CPU path
+// does; the two paths then save different populations (docs/seed-gpu-parity.md).
+//
+// Only the screen's best seedRankFactor x keep candidates are re-measured: the
+// violation runs the repairs and the paraxial gates, so re-ranking every
+// rejected sample would cost as much as the CPU path itself. The batch's best
+// candidates are the ones the cascade could redraw around anyway.
+func rankKeepByViolation(keep *seedKeepList, ctx *seedContext, near []seedNearMiss, opt *optimize.Optimizer) {
+	sort.SliceStable(near, func(i, j int) bool {
+		if near[i].violation != near[j].violation {
+			return near[i].violation < near[j].violation
+		}
+		return near[i].index < near[j].index
+	})
+	limit := seedRankFactor * keep.keep
+	if limit > len(near) {
+		limit = len(near)
+	}
+	ranked := make([]seedNearMiss, limit)
+	for k := 0; k < limit; k++ {
+		ranked[k] = seedNearMiss{
+			x:         near[k].x,
+			violation: ctx.violation(opt, seedScatterVars(ctx, near[k].x)),
+			index:     near[k].index,
+		}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].violation != ranked[j].violation {
+			return ranked[i].violation < ranked[j].violation
+		}
+		return ranked[i].index < ranked[j].index
+	})
+	for _, r := range ranked {
+		keep.add(r.x, r.violation)
+	}
+}
+
+// seedRankFactor bounds the CPU re-ranking the device path does per batch: the
+// cascade's keep list is small, and a candidate the screen ranked a few hundred
+// places worse is not one its list would have redrawn around anyway.
+const seedRankFactor = 3
 
 // seedKeepList holds the best keep near-misses in violation order.
 type seedKeepList struct {

@@ -330,6 +330,10 @@ func determineChiefRays(
 	rayDefinition string,
 ) []Result {
 	engine := ray.NewEngine(gc, nil)
+	// A measurement profile that opens the apertures must apply to every trace of
+	// this call (grid, chief, the angle search), or the field's height would be
+	// solved against a clipped bundle and judged against an open one.
+	engine.SkipApertures = system.Profile.OpenApertures
 
 	// The entrance pupil is resolved once, before the grid is launched. A
 	// caller that prepared it (chief.pupil + chief.aperture) passes it in, so
@@ -351,8 +355,22 @@ func determineChiefRays(
 		pupilZs[i] = pupil.AxialPosition
 	}
 
+	// The aim-rescale profile starts each image-height field at the paraxial angle
+	// the device kernel uses (atan(h/|EFL|)); the normal profile solves the angle
+	// instead and ignores this.
+	var aimAngles []float64
+	if system.Profile.AimRescale {
+		aimAngles = make([]float64, len(fields))
+		pr := paraxial.Compute(system, wavelength, gc, 0, nil)
+		efl := math.Abs(pr.FocalLength)
+		for i := range fields {
+			if h := fields[i].ImageHeight; h > 0 && efl > 1e-9 {
+				aimAngles[i] = raymath.RadToDeg(math.Atan(h / efl))
+			}
+		}
+	}
 	results := traceFields(system, engine, fields, refSurfaceID, numRays, apertureRadius,
-		pol, wavelength, dumpMap, gridType, passThrough, fanCfg, pupilZs, numRings, numSpokes, rayDefinition)
+		pol, wavelength, dumpMap, gridType, passThrough, fanCfg, pupilZs, numRings, numSpokes, rayDefinition, aimAngles)
 
 	setPupils(results, engine, system.Surfaces, pupilZs, apertureRadius)
 
@@ -598,6 +616,7 @@ func traceFields(
 	pupilZs []float64,
 	numRings, numSpokes int,
 	rayDefinition string,
+	aimAngles []float64,
 ) []Result {
 	var results []Result
 
@@ -644,6 +663,25 @@ func traceFields(
 
 		var result Result
 		switch {
+		case math.Abs(fd.ImageHeight) > 1e-12 && system.Profile.AimRescale && (fieldPassThrough == nil || fieldPassThrough.Surface <= 0):
+			// The device's aim: start at the paraxial angle, trace the chief, and
+			// rescale the direction until the chief lands on the declared height
+			// (four steps, 0.2 %). The grid is then traced at the aimed angle, so
+			// the reported field is the one the prescription can reach after the
+			// same correction the kernel makes. A negative height is left to the
+			// normal path: the kernel only aims a positive target.
+			angle := 0.0
+			if fi < len(aimAngles) {
+				angle = aimAngles[fi]
+			}
+			solution := aimFieldAngle(system, engine, fd.ImageHeight, angle, dx, dy, refSurfaceID,
+				numRays, apertureRadius, pol, wavelength, gridType, fieldVig, pupilZ, rayDefinition,
+				numRings, numSpokes)
+			theta := raymath.DegToRad(solution.AngleDeg)
+			result = computeChiefRayAngleGrid(system, engine, path, theta, dx, dy,
+				refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, pupilZ, fieldVig, rayDefinition, numRings, numSpokes)
+			result.FieldAngle = solution.AngleDeg
+			result.FieldSolution = solution
 		case math.Abs(fd.ImageHeight) > 1e-12:
 			solution := searchAngleForImageHeight(system, engine, fd.ImageHeight,
 				dx, dy, refSurfaceID, numRays, apertureRadius, pol, wavelength, gridType, fieldPassThrough,
@@ -960,7 +998,7 @@ func DeriveEntrancePupil(system types.System, fields []types.FieldDef, refSurfac
 		pol := types.NewCircularJones(true)
 		for iter := 0; iter < maxPupilIterations; iter++ {
 			results := traceFields(system, engine, fields, refSurfaceID, numRays, apertureRadius,
-				pol, wavelength, false, types.GridPolar, nil, nil, pupilZs, 0, 0, RayDefinitionCentroid)
+				pol, wavelength, false, types.GridPolar, nil, nil, pupilZs, 0, 0, RayDefinitionCentroid, nil)
 			next := recomputeEntrancePupils(results, pupilZs, engine, system.Surfaces, probeZ, probeOK)
 			changed := false
 			for i := range pupilZs {
@@ -2299,6 +2337,13 @@ func tracePupilGridHeights(
 	// is along rayDir so the ray line (and every surface intersection) is
 	// unchanged, while the launch-geometry OPL tilt is removed. Height-based
 	// (finite-conjugate) fields launch from the object point instead.
+	// The measurement profile can ask for the ellipse to be mapped instead of
+	// clipped: the device kernel re-lays its grid over the vignetted ellipse and
+	// never drops a point, so a CPU run that reproduces it must do the same.
+	if system.Profile.VignettingMap && vig != nil && remap == nil && !vig.IsZero() {
+		remap = vig
+		vig = nil
+	}
 	var samples []pupil.Sample
 	if isHeightBased {
 		samples = pupil.Launch(pupil.LaunchSpec{
@@ -2307,6 +2352,7 @@ func tracePupilGridHeights(
 			NumRays:        numRays,
 			GridType:       gridType,
 			RotationOffset: 0,
+			OuterRim:       system.Profile.OuterRim,
 			ApertureRadius: apertureRadius,
 			RayDir:         rayDir,
 			CentreX:        pupilCenterX,
@@ -2324,6 +2370,7 @@ func tracePupilGridHeights(
 			NumRays:        numRays,
 			GridType:       gridType,
 			RotationOffset: 0,
+			OuterRim:       system.Profile.OuterRim,
 			ApertureRadius: apertureRadius,
 			RayDir:         rayDir,
 			CentreX:        pupilCenterX,
@@ -2882,6 +2929,67 @@ func imageHeightForAngle(
 // delivered height comes nearest the request — never 0, which would silently
 // substitute the on-axis field for the declared one (see CheckFieldResolution
 // for the reporting side and the optimiser's freeze for the search side).
+// aimFieldAngle reproduces the device ray kernel's field aim on the CPU: start
+// at the paraxial angle and rescale the direction until the chief lands on the
+// declared image height (four steps, 0.2 % convergence, giving up when the chief
+// stops reaching the reference surface). The returned FieldSolution reports the
+// angle it settled on and the height that angle delivers; Resolved reports
+// whether the aim converged, which is the CPU's analogue of the kernel's aim
+// failing (the kernel then leaves the field at the asked direction).
+func aimFieldAngle(
+	system types.System,
+	engine *ray.Engine,
+	targetH, startAngleDeg, dx, dy float64,
+	refSurfaceID int,
+	numRays int,
+	apertureRadius float64,
+	pol types.JonesVector,
+	wavelength float64,
+	gridType types.GridType,
+	vig *types.VignettingDef,
+	pupilZ float64,
+	rayDefinition string,
+	numRings, numSpokes int,
+) FieldSolution {
+	angle := startAngleDeg
+	heightAt := func(deg float64) (float64, bool) {
+		return imageHeightForAngle(system, engine, deg, dx, dy, refSurfaceID, numRays, apertureRadius,
+			pol, wavelength, gridType, vig, pupilZ, rayDefinition, numRings, numSpokes)
+	}
+	converged := false
+	for it := 0; it < 4; it++ {
+		y, ok := heightAt(angle)
+		if !ok || math.Abs(y) < 1e-4 {
+			break
+		}
+		if e := math.Abs(math.Abs(y) - targetH); e <= 0.002*targetH {
+			converged = true
+			break
+		}
+		// The kernel scales the direction's transverse component by target/chief
+		// height, which is a scaling of tan(angle).
+		tan := math.Tan(raymath.DegToRad(angle)) * (targetH / y)
+		if math.IsNaN(tan) || math.IsInf(tan, 0) {
+			break
+		}
+		next := raymath.RadToDeg(math.Atan(tan))
+		if !(math.Abs(next) >= 0.02 && math.Abs(next) <= 50) {
+			break
+		}
+		if _, ok := heightAt(next); !ok {
+			break
+		}
+		angle = next
+	}
+	reached, _ := heightAt(angle)
+	return FieldSolution{
+		AngleDeg:  angle,
+		Requested: targetH,
+		Reached:   math.Abs(reached),
+		Resolved:  converged,
+	}
+}
+
 func searchAngleForImageHeight(
 	system types.System,
 	engine *ray.Engine,

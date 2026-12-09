@@ -118,7 +118,6 @@ func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize
 	if sc.Repair.Paraxial != nil && sc.Repair.Paraxial.Enabled {
 		return fmt.Errorf("a multi-config seed and repair.paraxial both own the first order; use one")
 	}
-	ctx.throughputGate = sc.Gates.Throughput.Min > 0
 
 	// The EFL repair. An explicit close_curvature solves that one surface; the
 	// default (0) runs a small damped least squares on the last group's
@@ -1285,33 +1284,13 @@ func (c *seedContext) pass2Surfaces(opt *optimize.Optimizer, x []float64, solved
 	return out, stopID, ""
 }
 
-// gateThroughput is the first pass's survival gate. It is the one place a seed
-// rejects a sample for its pupil: with the first pass's beam fixed by a virtual
-// entrance pupil and the diameters free, a lost ray is a path failure, not a
-// small aperture the later sizing could open.
-func (c *seedContext) gateThroughput(cfgID string, field int, ratio float64) seedGate {
-	g := seedGate{Stage: 2}
-	if !c.throughputGate || c.passFirst < 0 || cfgID != c.configs[c.passFirst].ID {
-		return g
-	}
-	if ratio < c.minThroughput {
-		g.Reason = fmt.Sprintf("throughput:%s/%d", cfgID, field)
-		g.Violation = 1 - ratio/math.Max(c.minThroughput, 1e-6)
-	}
-	return g
-}
-
 // seedPassScore combines the passes into the candidate's ranking value.
-func seedPassScore(parts ...seedSampleResult) (score, throughput, maxSpot float64) {
-	throughput = 1
+func seedPassScore(parts ...seedSampleResult) (score, maxSpot float64) {
 	for _, p := range parts {
 		score += p.cand.Score
-		if p.cand.ThroughputMin < throughput {
-			throughput = p.cand.ThroughputMin
-		}
 		if p.cand.MaxSpot > maxSpot {
 			maxSpot = p.cand.MaxSpot
 		}
 	}
-	return score, throughput, maxSpot
+	return score, maxSpot
 }

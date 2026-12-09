@@ -446,6 +446,32 @@ type System struct {
 	// Pupil is the prepared entrance pupil (position and diameter). Nil means
 	// the consumer should fall back to the stop / stop-free estimate.
 	Pupil *ResolvedPupil `yaml:"-"`
+	// Profile selects how a trace of this system measures it. The zero value is
+	// the document's own behaviour (every aperture clips, the field's angle is
+	// solved from its image height). The seed's evaluation sets the profile that
+	// reproduces the device ray kernel, so a CPU run can be configured to
+	// measure a layout exactly the way the device does.
+	Profile TraceProfile `yaml:"-"`
+}
+
+// TraceProfile is the measurement profile of one trace. Its zero value keeps
+// the document's own behaviour; the fields that differ from it exist because the
+// device's ray kernel measures a layout more simply (no diameters, one aim step,
+// a fixed polar ring layout) and a seed run has to be able to reproduce that on
+// the CPU.
+type TraceProfile struct {
+	// OpenApertures ignores every clear aperture and the stop. The kernel has no
+	// diameters, so its survival is purely geometric.
+	OpenApertures bool
+	// OuterRim puts the polar grid's outermost ring on the pupil rim (the
+	// kernel's ring/rings); false stops it inside at (i+1)/(rings+1).
+	OuterRim bool
+	// VignettingMap maps the pupil grid onto the field's vignetting ellipse
+	// instead of dropping the points outside it (the kernel's behaviour).
+	VignettingMap bool
+	// AimRescale aims an image-height field by rescaling the chief direction
+	// (the kernel's iteration) instead of solving the field angle.
+	AimRescale bool
 }
 
 type FieldDef struct {

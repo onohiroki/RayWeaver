@@ -25,6 +25,12 @@ const (
 type Engine struct {
 	Glass   *glass.Catalog
 	Coating *coating.Catalog
+	// SkipApertures makes every ray this engine traces ignore the clear
+	// apertures and the stop, as if no surface declared a diameter. The seed's
+	// evaluation sets it to measure a layout the way the device's ray kernel
+	// does (the kernel has no diameters, so its survival is geometric); a
+	// measurement that judges buildability (the saved lens) leaves it off.
+	SkipApertures bool
 }
 
 func NewEngine(gc *glass.Catalog, cc *coating.Catalog) *Engine {
@@ -166,10 +172,10 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 	// In Lenient mode, aperture and glass-path checks still run but each failure
 	// is recorded per-surface (rather than aborting the trace). The explicit skip
 	// flags (SkipApertureCheck etc.) still bypass the checks entirely.
-	skipAperture := ray.SkipApertureCheck
+	skipAperture := ray.SkipApertureCheck || e.SkipApertures
 	skipGlassPath := ray.SkipGlassPathCheck
-	skipComputed := ray.SkipComputedApertureCheck
-	ignoreOpenCaps := ray.IgnoreOpenApertureCaps
+	skipComputed := ray.SkipComputedApertureCheck || e.SkipApertures
+	ignoreOpenCaps := ray.IgnoreOpenApertureCaps || e.SkipApertures
 
 	// ranks maps every path entry to its surface's position in the list. The
 	// interaction (refraction vs path-encoded reflection) is decided by the

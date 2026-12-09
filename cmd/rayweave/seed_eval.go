@@ -158,7 +158,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 		if len(surfaces) == 0 {
 			return seedSampleResult{stage: 0, reason: "no_geometry:" + cfg.ID, violation: 10}
 		}
-		if g := ctx.gateGeometry(cfg.ID, surfaces); g.failed() {
+		if g := ctx.gateGeometry(cfg.ID, surfaces); ctx.miss(g) {
 			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}
 		// A materialized stop is the config's aperture: the grid must use it
@@ -169,9 +169,9 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			stop = stopID
 			pupilModel = nil
 		}
-		sys := types.System{Surfaces: seedGridSurfaces(surfaces, stop), StopSurface: stop}
+		sys := types.System{Surfaces: seedGridSurfaces(surfaces, stop), StopSurface: stop, Profile: ctx.profile}
 		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
-		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); g.failed() {
+		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); ctx.miss(g) {
 			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}
 		// Paraxial repair places the image plane on the paraxial focus by setting
@@ -198,7 +198,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 				}
 			}
 		}
-		if g := ctx.gateIntermediateImage(cfg.ID, surfaces, pr.MarginalHeights); g.failed() {
+		if g := ctx.gateIntermediateImage(cfg.ID, surfaces, pr.MarginalHeights); ctx.miss(g) {
 			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 		}
 		e := cfgEval{
@@ -259,7 +259,7 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			if stage2 && stopID > 0 {
 				stop = stopID
 			}
-			if g := ctx.gateEdge(e.cfg.ID, e.surfaces, stop); g.failed() {
+			if g := ctx.gateEdge(e.cfg.ID, e.surfaces, stop); ctx.miss(g) {
 				return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 			}
 		}
@@ -268,7 +268,6 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	powers := powersOf()
 	score := 0.0
 	maxSpot := 0.0
-	throughputMin := 1.0
 	if ctx.rays == "fan" {
 		engine := ray.NewEngine(ctx.gc, nil)
 		for ei := range evals {
@@ -289,6 +288,9 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID, violation: 10}
 				}
 				w := ctx.fieldWeightOf(ei, fi)
+				// The loss factor the device's score carries: a field that loses
+				// rays must not score better for it (the lost rays are the ones
+				// with the largest aberrations).
 				score += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
 				if spot > maxSpot {
 					maxSpot = spot
@@ -327,10 +329,10 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 					if stage2 && stopID > 0 {
 						stop = stopID
 					}
-					if g := ctx.gateEdge(e.cfg.ID, e.surfaces, stop); g.failed() {
+					if g := ctx.gateEdge(e.cfg.ID, e.surfaces, stop); ctx.miss(g) {
 						return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 					}
-				} else if g := ctx.gateEdgeAtBeam(e.cfg.ID, seedEdgeSurfacesOf(e.sys.Surfaces), heights); g.failed() {
+				} else if g := ctx.gateEdgeAtBeam(e.cfg.ID, seedEdgeSurfacesOf(e.sys.Surfaces), heights); ctx.miss(g) {
 					return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 				}
 			}
@@ -345,9 +347,6 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 					return seedSampleResult{stage: 2, reason: "field_unreachable:" + e.cfg.ID, violation: 5}
 				}
 				ratio := float64(r.PrescribedTraced) / float64(r.PrescribedTotal)
-				if ratio < throughputMin {
-					throughputMin = ratio
-				}
 				if ratio < badRatio {
 					badRatio, badField = ratio, fi
 				}
@@ -355,14 +354,14 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 				// solver returns the closest reachable field, and scoring that
 				// would measure a different lens.
 				if h := math.Hypot(r.ImageHeight.X, r.ImageHeight.Y); fi < len(e.fields) {
-					if g := ctx.gateFieldImageHeight(e.cfg.ID, fi, e.fields[fi].ImageHeight, h, seedHeightTolerance); g.failed() {
+					if g := ctx.gateFieldImageHeight(e.cfg.ID, fi, e.fields[fi].ImageHeight, h, seedHeightTolerance); ctx.miss(g) {
 						if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 							errOut("seed-debug: cpu height %s/%d want %.3f got %.3f", e.cfg.ID, fi, e.fields[fi].ImageHeight, h)
 						}
 						return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 					}
 					if fi == outer {
-						if g := ctx.gateOutermostChief(e.cfg.ID, fi, e.fields[fi], r.ImageHeight, r.ChiefRayReached, r.FieldSolution.Resolved); g.failed() {
+						if g := ctx.gateOutermostChief(e.cfg.ID, fi, e.fields[fi], r.ImageHeight, r.ChiefRayReached, r.FieldSolution.Resolved); ctx.miss(g) {
 							if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 								errOut("seed-debug: cpu outermost %s/%d reached=%v resolved=%v image=(%.3f,%.3f)", e.cfg.ID, fi, r.ChiefRayReached, r.FieldSolution.Resolved, r.ImageHeight.X, r.ImageHeight.Y)
 							}
@@ -387,20 +386,13 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 					return seedSampleResult{stage: 3, reason: "numerical:" + e.cfg.ID, violation: 10}
 				}
 				w := ctx.fieldWeightOf(ei, fi)
-				fieldScore += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale)
+				fieldScore += e.cfg.Weight * w * (spot / seedSpotScale) * (spot / seedSpotScale) * seedFieldLoss(ratio)
 				if spot > fieldMax {
 					fieldMax = spot
 				}
 			}
 			if badRatio == 0 {
 				return seedSampleResult{stage: 2, reason: fmt.Sprintf("rays:%s/%d", e.cfg.ID, badField), violation: 1}
-			}
-			// The first pass's floor is the one place a seed rejects a sample
-			// for its pupil: the beam is fixed by the document and a lost ray
-			// is a path failure, not a small aperture the later sizing could
-			// open. The other configs report the fraction.
-			if g := ctx.gateThroughput(e.cfg.ID, badField, badRatio); g.failed() {
-				return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
 			}
 			// Pass 2 re-judges wide on the physical stop; gate only, no
 			// double-counting of the pass-1 score.
@@ -431,9 +423,9 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	}
 	if dev != nil && os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 		// The calibration number for the screen's ray verdict: how far the
-		// device's score and survival sit from the CPU's on the same geometry.
-		errOut("seed-debug: device-vs-cpu score %.1f / %.1f throughput %.3f / %.3f maxspot %.4f / %.4f",
-			dev.score, score, dev.throughput, throughputMin, dev.maxSpot, maxSpot)
+		// device's score sits from the CPU's on the same geometry.
+		errOut("seed-debug: device-vs-cpu score %.1f / %.1f maxspot %.4f / %.4f",
+			dev.score, score, dev.maxSpot, maxSpot)
 	}
 	desc := seed.NewDescriptorWithStop(powers, ctx.stopPatternGap(geo, stopID))
 	if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" && ctx.passFirst >= 0 {
@@ -454,12 +446,11 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 	}
 	return seedSampleResult{
 		cand: seed.Candidate{
-			X:             x,
-			Score:         score,
-			Descriptor:    ctx.fingerprintVector(desc.Powers, geo),
-			Pattern:       desc.Pattern,
-			ThroughputMin: throughputMin,
-			MaxSpot:       maxSpot,
+			X:          x,
+			Score:      score,
+			Descriptor: ctx.fingerprintVector(desc.Powers, geo),
+			Pattern:    desc.Pattern,
+			MaxSpot:    maxSpot,
 		},
 		stage: 4,
 	}
@@ -558,6 +549,20 @@ func (c *seedContext) fieldWeightOf(ci, fi int) float64 {
 	return 1
 }
 
+// seedFieldLoss is the device screen's loss factor for one field: a field that
+// loses rays is penalised in proportion (the lost rays are the most aberrated
+// ones, so scoring only the survivors would flatter the sample). A field with no
+// surviving ray never reaches here — the caller rejects it as `rays:`.
+func seedFieldLoss(ratio float64) float64 {
+	if ratio <= 0 {
+		return 10
+	}
+	if ratio >= 1 {
+		return 1
+	}
+	return 1 / ratio
+}
+
 // seedGridSurfaces drops every clear diameter except the physical stop's: the
 // seed never clips a ray on a diameter, so its grid must see the beam a shape
 // carries, not the rims a previous fit or handover wrote. This includes the
@@ -587,9 +592,8 @@ func mergeSeedPasses(r1, r2 seedSampleResult) seedSampleResult {
 	if r2.stage < 4 {
 		return r2
 	}
-	score, throughput, maxSpot := seedPassScore(r1, r2)
+	score, maxSpot := seedPassScore(r1, r2)
 	r1.cand.Score = score
-	r1.cand.ThroughputMin = throughput
 	r1.cand.MaxSpot = maxSpot
 	if r2.cand.Pattern != "" && strings.ContainsRune(r2.cand.Pattern, 'S') {
 		r1.cand.Pattern = r2.cand.Pattern

@@ -38,11 +38,14 @@ const (
 // chief/DLS/wavefront/asphere paths already build them, so a bundle stays
 // consistent across every consumer of this package.
 type LaunchSpec struct {
-	NumRings          int // 0 = derive from NumRays via ResolvePolarDims
-	NumSpokes         int // 0 = derive from NumRays or NumRings
-	NumRays           int
-	GridType          types.GridType
-	RotationOffset    float64
+	NumRings       int // 0 = derive from NumRays via ResolvePolarDims
+	NumSpokes      int // 0 = derive from NumRays or NumRings
+	NumRays        int
+	GridType       types.GridType
+	RotationOffset float64
+	// OuterRim puts the polar grid's outermost ring on the pupil rim (the device
+	// kernel's ring/rings) instead of inside it ((i+1)/(rings+1)).
+	OuterRim          bool
 	ApertureRadius    float64
 	RayDir            types.Vec3
 	CentreX           float64 // grid centre on the zStart plane (pupil offset)
@@ -128,7 +131,7 @@ func GridCentre(rayDir types.Vec3, pupilZ, zStart float64) (x, y float64) {
 // applying the vignetting clip and the OPL normalization selection. It does
 // not trace anything. The returned samples are in a deterministic order.
 func Launch(spec LaunchSpec) []Sample {
-	pts := raymath.PupilGrid(spec.NumRays, spec.ApertureRadius, spec.GridType, spec.RotationOffset, spec.NumRings, spec.NumSpokes)
+	pts := raymath.PupilGridOuter(spec.NumRays, spec.ApertureRadius, spec.GridType, spec.RotationOffset, spec.NumRings, spec.NumSpokes, spec.OuterRim)
 	wavefrontC := types.Vec3{X: spec.CentreX, Y: spec.CentreY, Z: spec.ZStart}
 
 	// Ellipse remap (LaunchSpec.Remap): a grid point p on the nominal pupil

@@ -1646,8 +1646,10 @@ Options:
   --efl-tolerance R      relative EFL error a sample may have (default 0.01)
   --epd-tolerance R      relative EPD error a sample may have (default 0.05)
   --stop-margin F        multiply the EPD-repaired stop diameter (default 1.0)
-  --min-throughput R     smallest surviving pupil fraction (default 0.9; 0 = no
-                         gate)
+  --min-vignetting R     warn when the saved lens's prescribed-pupil survival
+                         is below this (default 0.5; 0 = report every seed)
+  --gate-margin R        how far outside a limit a gate must sit before it
+                         rejects (default 0; the device screen uses 0.1)
   --max-track MM         reject a candidate above this total track (0 = off)
   --min-gap MM           smallest airspace a cam solve may leave (default 0.05)
   --max-gap MM           largest internal airspace a sample may carry (0 = no

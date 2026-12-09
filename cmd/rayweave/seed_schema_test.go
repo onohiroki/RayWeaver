@@ -23,7 +23,8 @@ func TestSeedLegacyKeysRejected(t *testing.T) {
 		{"optimization:\n  seed:\n    pass:\n      first: wide\n", "optimization.seed.pass is gone: nothing: config 0 is the drawn config"},
 		{"optimization:\n  seed:\n    confirm_keep: true\n", "use optimization.seed.confirm (keep|drop)"},
 		{"optimization:\n  seed:\n    device: cpu\n", "optimization.seed.device is gone: use optimization.seed.device.mode"},
-		{"optimization:\n  seed:\n    min_throughput: 0.9\n", "use optimization.seed.gates.throughput.min"},
+		{"optimization:\n  seed:\n    min_throughput: 0.9\n", "removed: the seed no longer gates the prescribed-pupil survival"},
+		{"optimization:\n  seed:\n    gates:\n      throughput: {min: 0.9}\n", "removed: the seed no longer gates the prescribed-pupil survival"},
 		{"optimization:\n  seed:\n    cluster:\n      min_cluster_size: 5\n", "use optimization.seed.cluster.min_size"},
 		{"optimization:\n  seed:\n    cluster:\n      config: wide\n", "optimization.seed.cluster.config is gone"},
 		{"optimization:\n  seed:\n    cascade:\n      polish_top: 4\n", "use optimization.seed.cascade.polish.top"},
@@ -49,7 +50,7 @@ func TestSeedCurrentKeysAccepted(t *testing.T) {
     draws: 100
     keep: 5
     sampler: sobol
-    score: {mode: grid, grid_rays: 16}
+    score: {mode: grid, grid_rays: 16, grid_outer: rim, vignetting: remap, field_aim: rescale}
     repair:
       close_curvature: 6
       stop: {materialize: true, place: pupil, anchor: rear, surface: 0, fraction: 0.5}
@@ -58,7 +59,8 @@ func TestSeedCurrentKeysAccepted(t *testing.T) {
     gates:
       efl: {tolerance: 0.01, by_config: {tele: 0.05}}
       epd: {tolerance: 0.05, stop_margin: 1.1}
-      throughput: {min: 0.9}
+      vignetting: {min: 0.5}
+      margin: 0.1
       track: {max: 300}
       gap: {min: 0.2, max: 100}
       edge: {min: 0.5}

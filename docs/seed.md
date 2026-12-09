@@ -56,7 +56,12 @@ optimization:
     box: bounds             # bounds | jitter
     jitter: 0.3             # box jitter only
     scramble: 1             # digital shift; chunk i = scramble + i - 1
-    score: {mode: grid, grid_rays: 32}
+    score:
+      mode: grid            # grid | fan
+      grid_rays: 32
+      grid_outer: interior  # interior | rim (rim = the device kernel's layout)
+      vignetting: drop      # drop | remap (remap = the device kernel's layout)
+      field_aim: solve      # solve | rescale (rescale = the device kernel's aim)
     repair:
       close_curvature: 0    # 0 = the last active curvature of config 0
       stop:
@@ -70,7 +75,8 @@ optimization:
     gates:
       efl: {tolerance: 0.01, by_config: {tele: 0.05}}
       epd: {tolerance: 0.05, stop_margin: 1.0}
-      throughput: {min: 0.9}
+      vignetting: {min: 0.5}  # warn when the saved lens clips more (no gate)
+      margin: 0                # gate boundary allowance (the device screen uses 0.1)
       track: {max: 300}
       gap: {min: 0.2, max: 100}
       edge: {min: 0.5}
@@ -107,6 +113,34 @@ naming the replacement. Other commands still parse the document; only `seed` own
 this section, so the check is local to the command rather than a global
 `KnownFields`. An unknown key is also an error.
 
+`gates.throughput` was removed: the evaluation no longer clips on apertures (see
+*What a sample goes through*), so a survival fraction is 1 unless a ray misses a
+surface, and that case is the `rays` rejection. The written lens is measured at
+save time instead (`min_vignetting`, `gates.vignetting.min`). A document that
+still carries the key is rejected and says so.
+
+### Aligning the evaluation with the device ray kernel
+
+The device screen measures a layout more simply than the CPU: it has no
+clear-aperture diameters, samples a 3×8+1 polar grid whose outer ring sits on the
+pupil rim, maps a field's vignetting ellipse instead of clipping it, aims the
+chief by rescaling the direction instead of solving the field angle, and keeps a
+10 % margin on every gate. Each of those is a setting on the CPU side, so a run
+can be measured the way the device measures it:
+
+```yaml
+chief: {num_rings: 3, num_spokes: 8}
+optimization:
+  seed:
+    score: {grid_rays: 25, grid_outer: rim, vignetting: remap, field_aim: rescale}
+    gates: {margin: 0.1}
+```
+
+The zero/default value of every one keeps the document's own behaviour
+(`interior`, `drop`, `solve`, margin 0). The apertures are always open in the
+seed's evaluation — that is not a setting: the kernel cannot clip them, so a CPU
+run that gated on the survival would be judging a different bundle.
+
 ## What a sample goes through
 
 1. **Draw** — one point of the active variable box of config 0. Variables that
@@ -132,9 +166,15 @@ this section, so the check is local to the command rather than a global
    (`repair.stop`). The stop is materialized first because it shifts the document
    frame (a front stop becomes the new first surface), and the cam targets the
    image plane's Z; the stop the pass gates is the stop the save writes.
-4. **Gates** — `gates.*`: EFL (per config), entrance-pupil diameter, throughput,
-   total track, airspace bounds, glass edge, back focal distance (per config),
-   and the real-ray gate (`gates.ray_configs` restricts it). The outermost field
+4. **Gates** — `gates.*`: EFL (per config), entrance-pupil diameter, total
+track, airspace bounds, glass edge, back focal distance (per config), and the
+real-ray gate (`gates.ray_configs` restricts it). `gates.margin` (default 0)
+lets a gate sit that far outside its limit before it rejects, which is how the
+device screen judges (0.1). The evaluation **does not clip on clear apertures**
+(the device ray kernel has none): a ray is lost only when it misses a surface or
+cannot refract, which is the `rays:<config>/<field>` rejection. `gates.throughput`
+is therefore gone; the written lens's survival is measured at save time (step 6)
+and reported as `min_vignetting`. The outermost field
    (largest declared image height, else finite-conjugate height, else field
    angle) is judged again after its chief grid: its chief ray must reach the
    reference surface, an `image_height` field must resolve to the declared
@@ -177,8 +217,14 @@ this section, so the check is local to the command rather than a global
      anyway, and the sweep summary counts them as `below_edge`. The seed does not
      reject on it: the element thickness is design freedom for the next stage,
      while an air gap either exists or the elements collide (which is why the rim
-     *is* a gate). The cascade does **not** rank on the rim: a ranking term was
-     measured and removed (3.2× CPU, 30× GPU per chunk, no seed recovered),
+     *is* a gate);
+   - the **prescribed-pupil survival is measured on the written lens** (real
+     stop, sized diameters, clipping on — the number `zoom` reports per field)
+     and reported the same way: below `gates.vignetting.min` (default 0.5, 0 =
+     report every seed) the save warns, records `min_vignetting` /
+     `min_vignetting_config` / `min_vignetting_field`, and the sweep counts
+     `below_vignetting`. The cascade does **not** rank on the rim: a ranking term
+     was measured and removed (3.2× CPU, 30× GPU per chunk, no seed recovered),
      because the pool has no sample near the floor for a polish step to reach.
 
 ## What the saved seed contains
@@ -291,7 +337,11 @@ seed_result:
     scramble: 1
     score_mode: grid
     grid_rays: 16
-    min_throughput: 0.9        # gate on the drawn config; report-only otherwise
+    grid_outer: interior      # the device-aligned evaluation uses rim/remap/rescale
+    vignetting_mode: drop
+    field_aim: solve
+    gate_margin: 0
+    min_vignetting: 0.5       # the save warns below it; not a gate
     efl_tolerance: 0.01
     epd_tolerance: 0.05
     stop_margin: 1.0
@@ -338,11 +388,13 @@ seed_result:
         - {config: wide, value: 20.01, target: 20, residual: 0.01}
       track:
         - {config: wide, value: 313.249}
-      throughput_min: 0.9375
       max_spot_rms: 0.0298
       min_edge_thickness: 0.51  # glass edge at the written diameters (mm)
       min_edge_config: wide
       min_edge_surface: 3
+      min_vignetting: 0.94      # prescribed-pupil survival of the written lens
+      min_vignetting_config: tele
+      min_vignetting_field: 2
       variables:
         - {name: s1_curvature, param: curvature, surf: 1, value: 0.00412}
       file: seed0.yaml          # only with --save (seed0.svg for --save seed.svg)
@@ -460,6 +512,7 @@ seed_sweep_result:
   feasible: 4211
   families: 1832
   below_edge: 7                 # seeds saved with a glass edge under gates.edge.min
+  below_vignetting: 3           # seeds saved with a field under gates.vignetting.min
   best_score: 12.16
   scramble_base: 1
   out_dir: /abs/path/to/campaign
@@ -619,24 +672,22 @@ not a smaller hole, so they are reported instead of shrunk further.
 ## Performance
 
 Measured on the 35–70 mm varifocal campaign (8 elements, two configs, one
-wavelength) at 50 k draws per chunk: about 7.4 k samples/s on the CPU path and
-60 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
+wavelength) at 50 k draws per chunk: about 7 k samples/s on the CPU path and
+70 k on the GPU path; the campaign example above uses 500 k draws per chunk. At
 5 k draws both paths lose about half their wall time to the per-chunk cascade
 polish, so chunk size matters more than the device. A single-config 35 mm search
 ran about 64 k/s. The device's speed comes from the samples its screen rejects;
 every sample it accepts is re-measured on the CPU grid, and that share is what
 sets the rate ([seed-gpu-parity.md](seed-gpu-parity.md) has the measurements).
 
-The CPU rate is what the gates cost: judging the glass edge at the beam needs the
-grid trace, so the samples an earlier pre-grid estimate used to discard (6 % of
-draws on this document, many of them buildable) are now traced. The price is wall
-time, not yield — 113 seeds per 5 M draws instead of 20, at 6.0 s per seed
-against 6.2 s.
+On the CPU the gates are what the rate costs: judging the glass edge at the beam
+needs the grid trace, so the samples an earlier pre-grid estimate used to discard
+(6 % of draws on this document, many of them buildable) are now traced.
 
 A saved seed is a start, not a design, so the yield that matters is **usable
 starts per hour**: validating the saved documents with `zoom` (the minimum rim
-gap and the minimum throughput of every config) is what says whether a start can
-be built. The current measurement, the rim gate that makes "saved" mean "usable",
+gap, the minimum glass edge and the minimum vignetting of every config) is what
+says whether a start can be built. The current measurement, the rim gate that makes "saved" mean "usable",
 and the device/CPU gap are in [seed-gpu-parity.md](seed-gpu-parity.md). The
 sampling loop sets `GOGC=400` unless the environment sets it: the live set is
 small (one batch plus the feasible pool), and the default heap goal otherwise

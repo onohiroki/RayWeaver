@@ -100,12 +100,20 @@ type seedContext struct {
 	objectHeight  float64
 	pupils        seedPupils
 
-	maxTrack       float64
-	minGap         float64
-	maxGap         float64
-	minEdge        float64
-	minRim         float64
-	minThroughput  float64
+	maxTrack      float64
+	minGap        float64
+	maxGap        float64
+	minEdge       float64
+	minRim        float64
+	minVignetting float64
+	// margin is how far outside a limit a gate may sit before it rejects (0 =
+	// the exact boundary). It exists so a CPU run can judge the way the device
+	// screen does (screenMargin).
+	margin float64
+	// profile is the measurement profile the evaluation traces with. Its zero
+	// value is the document's own behaviour; score.grid_outer / vignetting /
+	// field_aim switch it to the device kernel's conventions.
+	profile        types.TraceProfile
 	eflTol         float64
 	eflTolByConfig map[string]float64
 	// bfdByConfig gates a config's back focal distance to a window (mm): a
@@ -157,12 +165,11 @@ type seedContext struct {
 	// ones in document order. closeCurv is the variable index of the closing
 	// curvature (-1 = none); throughputGate makes minThroughput a gate instead
 	// of a reported measurement.
-	passFirst      int
-	passRest       []int
-	closeCurv      int
-	closeMin       float64
-	closeMax       float64
-	throughputGate bool
+	passFirst int
+	passRest  []int
+	closeCurv int
+	closeMin  float64
+	closeMax  float64
 
 	// camOpts/camTargets are the explicit cam solve the second pass runs on the
 	// materialized stop, and camConfigs names the configs the cam owns (so the
@@ -223,7 +230,7 @@ type seedSampleResult struct {
 var seedKeyTree = map[string]any{
 	"draws": nil, "keep": nil, "sampler": nil, "box": nil, "jitter": nil,
 	"scramble": nil, "confirm": nil, "workers": nil,
-	"score": map[string]any{"mode": nil, "grid_rays": nil},
+	"score": map[string]any{"mode": nil, "grid_rays": nil, "grid_outer": nil, "vignetting": nil, "field_aim": nil},
 	"repair": map[string]any{
 		"close_curvature": nil,
 		"stop": map[string]any{
@@ -236,7 +243,8 @@ var seedKeyTree = map[string]any{
 	"gates": map[string]any{
 		"efl":                  map[string]any{"tolerance": nil, "by_config": nil},
 		"epd":                  map[string]any{"tolerance": nil, "stop_margin": nil},
-		"throughput":           map[string]any{"min": nil},
+		"vignetting":           map[string]any{"min": nil},
+		"margin":               nil,
 		"track":                map[string]any{"max": nil},
 		"gap":                  map[string]any{"min": nil, "max": nil},
 		"edge":                 map[string]any{"min": nil},
@@ -271,7 +279,7 @@ var seedLegacyKeys = map[string]string{
 	"rays":                    "use optimization.seed.score.mode",
 	"back_focus":              "use optimization.seed.gates.back_focus",
 	"paraxial_repair":         "use optimization.seed.repair.paraxial",
-	"min_throughput":          "use optimization.seed.gates.throughput.min",
+	"min_throughput":          "removed: the seed no longer gates the prescribed-pupil survival (the evaluation does not clip apertures; the saved lens is measured and reported in min_vignetting)",
 	"confirm_keep":            "use optimization.seed.confirm (keep|drop)",
 	"pass":                    "nothing: config 0 is the drawn config and every other position is a cam target",
 	"efl_tolerance":           "use optimization.seed.gates.efl.tolerance",
@@ -301,6 +309,9 @@ var seedLegacyNestedKeys = map[string]map[string]string{
 		"polish_top":   "use optimization.seed.cascade.polish.top",
 		"polish_iters": "use optimization.seed.cascade.polish.iters",
 		"polish_step":  "use optimization.seed.cascade.polish.step",
+	},
+	"gates": {
+		"throughput": "removed: the seed no longer gates the prescribed-pupil survival (the save measures it and reports min_vignetting)",
 	},
 }
 
@@ -834,7 +845,9 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		minRim:           sc.Gates.Rim.Min,
 		thicknessRepair:  sc.Repair.Thickness,
 		edgeVars:         seedEdgeVars(input.Optimization, vars, edgeSurfaces, sc.Repair.Thickness),
-		minThroughput:    sc.Gates.Throughput.Min,
+		minVignetting:    sc.Gates.Vignetting.Min,
+		margin:           sc.Gates.Margin,
+		profile:          seedTraceProfile(sc),
 		eflTol:           sc.Gates.EFL.Tolerance,
 		eflTolByConfig:   sc.Gates.EFL.ByConfig,
 		bfdByConfig:      seedBFDRanges(sc.Gates.BackFocusByConfig),
@@ -1068,6 +1081,10 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	evaluate := func(samples [][]float64) []seedSampleResult {
 		n := len(samples)
 		results := make([]seedSampleResult, n)
+		// The device path collects its near-misses here and ranks them with the
+		// CPU's violation after the batch: the screen's own ordering cannot pick
+		// the cascade's centres.
+		var near []seedNearMiss
 		xs := make([][]float64, n)
 		for i := range samples {
 			xs[i] = seedScatter(initial, active, samples[i])
@@ -1114,7 +1131,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 					continue
 				}
 				if verdicts[k].Scored {
-					dev1[i] = &seedPassDevice{score: verdicts[k].Score, throughput: verdicts[k].Throughput, maxSpot: verdicts[k].MaxSpot}
+					dev1[i] = &seedPassDevice{score: verdicts[k].Score, maxSpot: verdicts[k].MaxSpot}
 				}
 			}
 		}
@@ -1181,7 +1198,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 							continue
 						}
 						if verdicts[k].Scored {
-							dev2BySample[surv[k]] = &seedPassDevice{score: verdicts[k].Score, throughput: verdicts[k].Throughput, maxSpot: verdicts[k].MaxSpot}
+							dev2BySample[surv[k]] = &seedPassDevice{score: verdicts[k].Score, maxSpot: verdicts[k].MaxSpot}
 						}
 					}
 				}
@@ -1247,7 +1264,19 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			if r.stage < 2 {
 				v += 5
 			}
+			if screen != nil {
+				// The screen's violation is a different measurement of a different
+				// layout (no apertures, 25 rays, the kernel's aim), so a list ordered
+				// by it sends the cascade into a different pocket of the box than the
+				// CPU path does. Keep the candidates and rank them below with the
+				// shared violation instead.
+				near = append(near, seedNearMiss{x: samples[i], violation: v, index: sampleIndex + i})
+				continue
+			}
 			keep.add(samples[i], v)
+		}
+		if screen != nil && len(near) > 0 {
+			rankKeepByViolation(&keep, ctx, near, factoryNoCam())
 		}
 		return results
 	}
@@ -1821,11 +1850,9 @@ func dumpSeedVerdicts(base int, results []seedSampleResult, dev []*seedPassDevic
 		}
 		if r.stage >= 4 {
 			ev["score"] = r.cand.Score
-			ev["throughput"] = r.cand.ThroughputMin
 		}
 		if dev != nil && i < len(dev) && dev[i] != nil {
 			ev["device_score"] = dev[i].score
-			ev["device_throughput"] = dev[i].throughput
 		}
 		emitLogEvent(ev)
 	}
@@ -2602,15 +2629,14 @@ func seedCamTargetEFLs(input *types.Input) map[string]float64 {
 // element powers and (with --save) its YAML or embedded-document SVG file.
 func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, saveStem, saveExt string, gc *glass.Catalog, cam *solvedCam) types.SeedCandidate {
 	m := types.SeedCandidate{
-		Index:         position,
-		SampleIndex:   cand.Index,
-		Score:         cand.Score,
-		Cluster:       label,
-		Membership:    membership,
-		Outlier:       outlier,
-		PowerPattern:  cand.Pattern,
-		ThroughputMin: cand.ThroughputMin,
-		MaxSpotRMS:    cand.MaxSpot,
+		Index:        position,
+		SampleIndex:  cand.Index,
+		Score:        cand.Score,
+		Cluster:      label,
+		Membership:   membership,
+		Outlier:      outlier,
+		PowerPattern: cand.Pattern,
+		MaxSpotRMS:   cand.MaxSpot,
 	}
 	for j := range vars {
 		if j >= len(cand.X) {
@@ -2629,6 +2655,7 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 		geo, _, stopID = ctx.candidateSurfaces(opt, cand.X, cam)
 	}
 	m.MinEdgeThickness, m.MinEdgeConfig, m.MinEdgeSurface = lens.edge, lens.edgeConfig, lens.edgeSurface
+	m.MinVignetting, m.MinVignettingConfig, m.MinVignettingField = lens.vignetting, lens.vignettingConfig, lens.vignettingField
 	// The saved stop can differ from the one the pass gated (a single-config
 	// seed materializes it only here), so the reported pattern is recomputed
 	// from the geometry that is actually written.
@@ -2694,18 +2721,21 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 		// per-seed record a sweep emits; the aggregate reader
 		// (readSweepAggregateCandidates) consumes exactly these fields.
 		emitLogEvent(map[string]any{
-			"event":            "seed",
-			"file":             m.File,
-			"score":            m.Score,
-			"pattern":          m.PowerPattern,
-			"element_powers":   m.ElementPowers,
-			"wide_gaps":        m.WideGaps,
-			"sample_index":     m.SampleIndex,
-			"cluster":          m.Cluster,
-			"stop_surface":     m.StopSurface,
-			"min_edge":         m.MinEdgeThickness,
-			"min_edge_config":  m.MinEdgeConfig,
-			"min_edge_surface": m.MinEdgeSurface,
+			"event":                 "seed",
+			"file":                  m.File,
+			"score":                 m.Score,
+			"pattern":               m.PowerPattern,
+			"element_powers":        m.ElementPowers,
+			"wide_gaps":             m.WideGaps,
+			"sample_index":          m.SampleIndex,
+			"cluster":               m.Cluster,
+			"stop_surface":          m.StopSurface,
+			"min_edge":              m.MinEdgeThickness,
+			"min_edge_config":       m.MinEdgeConfig,
+			"min_edge_surface":      m.MinEdgeSurface,
+			"min_vignetting":        m.MinVignetting,
+			"min_vignetting_config": m.MinVignettingConfig,
+			"min_vignetting_field":  m.MinVignettingField,
 		})
 	}
 	return m
@@ -2772,6 +2802,13 @@ type savedLens struct {
 	edge        float64
 	edgeConfig  string
 	edgeSurface int
+	// vignetting is the smallest prescribed-pupil survival the written lens
+	// delivers, measured with the real stop and the sized diameters (clipping
+	// on, as `zoom` reports it). The seed warns below gates.vignetting.min and
+	// saves anyway: the aperture is design freedom for the next stage.
+	vignetting       float64
+	vignettingConfig string
+	vignettingField  int
 }
 
 // savedGeometry builds the lens the save writes and measures it. The reason a
@@ -2805,7 +2842,56 @@ func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *s
 		return lens
 	}
 	lens.edge, lens.edgeConfig, lens.edgeSurface = c.savedEdge(geo, stopID)
+	lens.vignetting, lens.vignettingConfig, lens.vignettingField = c.savedVignetting(geo, stopID, x)
 	return lens
+}
+
+// savedVignetting measures the prescribed-pupil survival the written lens
+// delivers: the real stop, the sized diameters, the document's own grid — the
+// number `zoom` reports per field and the one a later stage would see. The
+// mid-pipeline evaluation does not clip apertures (the device kernel has none),
+// so this is the only place the loss is measured.
+func (c *seedContext) savedVignetting(geo map[string][]types.Surface, stopID int, x []float64) (float64, string, int) {
+	rays := c.coarseRays
+	if rays < 64 {
+		rays = 64
+	}
+	pm := saveBeamPupil(c, x, stopID)
+	best, config, field := 1.0, "", 0
+	for ci := range c.configs {
+		cfg := &c.configs[ci]
+		surfaces := geo[cfg.ID]
+		if len(surfaces) == 0 {
+			continue
+		}
+		stop := cfg.StopSurface
+		if stopID > 0 {
+			stop = stopID
+		}
+		surface.Precompute(surfaces)
+		fields := fieldDefsFromItems(cfg.Fields)
+		if len(fields) == 0 {
+			continue
+		}
+		var pupil *types.ResolvedPupil
+		if pm != nil {
+			pupil = pm.For(cfg.ID)
+		}
+		results := chief.DetermineChiefRaysGridMode(
+			types.System{Surfaces: surfaces, StopSurface: stop}, fields, c.refSurface, rays, c.gc, c.pol, c.wavelength,
+			false, c.gridType, nil, nil, nil, pupil, c.numRings, c.numSpokes, c.rayDefinition,
+		)
+		for fi := range results {
+			if results[fi].PrescribedTotal <= 0 {
+				continue
+			}
+			ratio := float64(results[fi].PrescribedTraced) / float64(results[fi].PrescribedTotal)
+			if ratio < best {
+				best, config, field = ratio, cfg.ID, fi
+			}
+		}
+	}
+	return best, config, field
 }
 
 // edgeShrinkMargin is how much more than the measured beam an aperture keeps when
@@ -2900,6 +2986,17 @@ func (c *seedContext) savedEdge(geo map[string][]types.Surface, stopID int) (flo
 	return best, config, surface
 }
 
+// warnVignetting reports a saved lens whose field the written apertures clip
+// more than gates.vignetting.min allows. The seed saves it: the aperture is
+// design freedom for the next stage, and the number travels with the candidate.
+func warnVignetting(ctx *seedContext, lens savedLens, artifact string) {
+	if ctx.minVignetting <= 0 || lens.why != "" || lens.vignettingConfig == "" || lens.vignetting >= ctx.minVignetting {
+		return
+	}
+	errOut("Warning: seed %s: vignetting %.3f at %s/%d is below gates.vignetting.min %.3f (saved anyway)",
+		artifact, lens.vignetting, lens.vignettingConfig, lens.vignettingField, ctx.minVignetting)
+}
+
 // warnThinEdge reports a saved lens whose glass edge is below the floor. The
 // seed saves it (the thickness is design freedom for the next stage) but the
 // number goes into the candidate record and the campaign log, so a handover can
@@ -2925,6 +3022,7 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 		errExitf("Error: seed save: %s", lens.why)
 	}
 	warnThinEdge(ctx, lens, "document")
+	warnVignetting(ctx, lens, "document")
 	geo, glasses, stopID := lens.geo, lens.glasses, lens.stopID
 	for i := range input.Configs {
 		id := input.Configs[i].ID
@@ -2965,6 +3063,7 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		errExitf("Error: seed save %s: %s", path, lens.why)
 	}
 	warnThinEdge(ctx, lens, path)
+	warnVignetting(ctx, lens, path)
 	geo, glasses, stopID := lens.geo, lens.glasses, lens.stopID
 	if ctx.stopEnabled && stopID <= 0 {
 		errOut("Warning: seed save %s: could not materialize a physical stop; saving with entrance pupil (no stop marker in SVG)", path)
@@ -3113,12 +3212,17 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	epd.Tolerance = seedFloat(o, "epd-tolerance", epd.Tolerance, 0.05)
 	epd.StopMargin = seedFloat(o, "stop-margin", epd.StopMargin, 1.0)
 	gates.EPD = &epd
-	throughput := types.SeedMinGate{}
-	if gates.Throughput != nil {
-		throughput = *gates.Throughput
+	vignetting := types.SeedMinGate{Min: 0.5}
+	if gates.Vignetting != nil {
+		vignetting = *gates.Vignetting
 	}
-	throughput.Min = seedFloat(o, "min-throughput", throughput.Min, 0.9)
-	gates.Throughput = &throughput
+	if o.Set("min-vignetting") {
+		vignetting.Min = o.Float("min-vignetting")
+	}
+	gates.Vignetting = &vignetting
+	if o.Set("gate-margin") {
+		gates.Margin = o.Float("gate-margin")
+	}
 	track := types.SeedMaxGate{}
 	if gates.Track != nil {
 		track = *gates.Track
@@ -3359,7 +3463,7 @@ func validateSeedConfig(sc types.SeedConfig) error {
 		}
 	}
 	g := sc.Gates
-	if g == nil || g.EFL == nil || g.EPD == nil || g.Throughput == nil || g.Track == nil || g.Gap == nil || g.Edge == nil || g.Rim == nil {
+	if g == nil || g.EFL == nil || g.EPD == nil || g.Vignetting == nil || g.Track == nil || g.Gap == nil || g.Edge == nil || g.Rim == nil {
 		return fmt.Errorf("optimization.seed.gates is incomplete (this is a bug: resolve the config first)")
 	}
 	if g.EFL.Tolerance < 0 || g.EPD.Tolerance < 0 {
@@ -3373,8 +3477,11 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	if g.EPD.StopMargin <= 0 {
 		return fmt.Errorf("optimization.seed.gates.epd.stop_margin must be positive (got %v)", g.EPD.StopMargin)
 	}
-	if g.Throughput.Min < 0 || g.Throughput.Min > 1 {
-		return fmt.Errorf("optimization.seed.gates.throughput.min must be in [0,1] (got %v)", g.Throughput.Min)
+	if g.Vignetting.Min < 0 || g.Vignetting.Min > 1 {
+		return fmt.Errorf("optimization.seed.gates.vignetting.min must be in [0,1] (got %v)", g.Vignetting.Min)
+	}
+	if g.Margin < 0 || g.Margin > 1 {
+		return fmt.Errorf("optimization.seed.gates.margin must be in [0,1] (got %v)", g.Margin)
 	}
 	if g.Track.Max < 0 {
 		return fmt.Errorf("optimization.seed.gates.track.max must not be negative (got %v)", g.Track.Max)
@@ -3441,6 +3548,24 @@ func validateSeedConfig(sc types.SeedConfig) error {
 	return nil
 }
 
+// seedTraceProfile turns the evaluation settings into the trace profile. The
+// zero value keeps the document's own behaviour; "rim"/"remap"/"rescale"
+// switch one measurement to the device ray kernel's convention (no diameters,
+// the pupil rim sampled, the vignetting ellipse mapped, the chief aimed with a
+// direction rescale). The apertures are always open in the seed's evaluation:
+// the kernel cannot clip them, so a CPU run that gated on the survival would be
+// judging a different bundle.
+func seedTraceProfile(sc types.SeedConfig) types.TraceProfile {
+	p := types.TraceProfile{OpenApertures: true}
+	if sc.Score == nil {
+		return p
+	}
+	p.OuterRim = sc.Score.GridOuter == "rim"
+	p.VignettingMap = sc.Score.Vignetting == "remap"
+	p.AimRescale = sc.Score.FieldAim == "rescale"
+	return p
+}
+
 func seedParams(sc types.SeedConfig, drawConfig string, workers int, cam bool) types.SeedParams {
 	p := types.SeedParams{
 		Sampler:              sc.Sampler,
@@ -3449,7 +3574,11 @@ func seedParams(sc types.SeedConfig, drawConfig string, workers int, cam bool) t
 		Keep:                 sc.Keep,
 		ScoreMode:            sc.Score.Mode,
 		GridRays:             sc.Score.GridRays,
-		MinThroughput:        sc.Gates.Throughput.Min,
+		MinVignetting:        sc.Gates.Vignetting.Min,
+		GateMargin:           sc.Gates.Margin,
+		GridOuter:            sc.Score.GridOuter,
+		VignettingMode:       sc.Score.Vignetting,
+		FieldAim:             sc.Score.FieldAim,
 		Confirm:              sc.Confirm,
 		DrawConfig:           drawConfig,
 		EFLTolerance:         sc.Gates.EFL.Tolerance,
@@ -3483,7 +3612,6 @@ func seedParams(sc types.SeedConfig, drawConfig string, workers int, cam bool) t
 	}
 	if cam {
 		p.CloseCurvature = sc.Repair.CloseCurvature
-		p.MinThroughputGate = sc.Gates.Throughput.Min > 0
 		if sc.Repair.Stop != nil {
 			p.StopPlace = sc.Repair.Stop.Place
 			p.StopAnchor = sc.Repair.Stop.Anchor
@@ -3571,7 +3699,7 @@ func reportSeed(res types.SeedResult) {
 // wrong first order or a defocused layout is not a disagreement, it is a
 // rejection.
 func seedConfirmKeepable(reason string) bool {
-	return strings.HasPrefix(reason, "throughput:") || strings.HasPrefix(reason, "rays:")
+	return strings.HasPrefix(reason, "rays:")
 }
 
 // sweepSavePrefix resolves the per-chunk seed prefix from --save. The template
@@ -3871,13 +3999,14 @@ func runSeedSweep(data []byte, args []string) {
 			// A seed whose glass edge is under the floor is saved with a warning;
 			// the tally says how many of the campaign's starts would need a
 			// thicker element, so a reader does not have to open every file.
-			if floor := r.Params.MinEdge; floor > 0 {
-				for _, c := range r.Candidates {
-					// 0 means "not measured" (a document without an element);
-					// a negative edge is the worst case and must count.
-					if c.MinEdgeThickness != 0 && c.MinEdgeThickness < floor {
-						st.belowEdge++
-					}
+			for _, c := range r.Candidates {
+				// 0 means "not measured" (a document without an element);
+				// a negative edge is the worst case and must count.
+				if floor := r.Params.MinEdge; floor > 0 && c.MinEdgeThickness != 0 && c.MinEdgeThickness < floor {
+					st.belowEdge++
+				}
+				if floor := r.Params.MinVignetting; floor > 0 && c.MinVignetting > 0 && c.MinVignetting < floor {
+					st.belowVignetting++
 				}
 			}
 			// Keep lightweight candidates in the aggregate result. A chunk that
@@ -3898,7 +4027,7 @@ func runSeedSweep(data []byte, args []string) {
 			emitLogEvent(map[string]any{
 				"event": "chunk", "chunk": global, "scramble": scramble + int64(global-1),
 				"draws": st.sampled, "feasible": st.feasible,
-				"clusters": st.families, "below_edge": st.belowEdge, "best_score": st.best,
+				"clusters": st.families, "below_edge": st.belowEdge, "below_vignetting": st.belowVignetting, "best_score": st.best,
 			})
 		}
 		addSweepStats(&sum, st, &best)
@@ -3988,16 +4117,17 @@ func readSweepChunkStatsFromJSONL(path string, chunk int) (sweepChunkStats, bool
 	found := false
 	for sc.Scan() {
 		var ev struct {
-			Event     string  `json:"event"`
-			Chunk     int     `json:"chunk"`
-			Draws     int     `json:"draws"`
-			Feasible  int     `json:"feasible"`
-			Clusters  int     `json:"clusters"`
-			BelowEdge int     `json:"below_edge"`
-			Best      float64 `json:"best_score"`
+			Event           string  `json:"event"`
+			Chunk           int     `json:"chunk"`
+			Draws           int     `json:"draws"`
+			Feasible        int     `json:"feasible"`
+			Clusters        int     `json:"clusters"`
+			BelowEdge       int     `json:"below_edge"`
+			BelowVignetting int     `json:"below_vignetting"`
+			Best            float64 `json:"best_score"`
 		}
 		if json.Unmarshal(sc.Bytes(), &ev) == nil && ev.Event == "chunk" && ev.Chunk == chunk {
-			st = sweepChunkStats{sampled: ev.Draws, feasible: ev.Feasible, families: ev.Clusters, belowEdge: ev.BelowEdge, best: ev.Best}
+			st = sweepChunkStats{sampled: ev.Draws, feasible: ev.Feasible, families: ev.Clusters, belowEdge: ev.BelowEdge, belowVignetting: ev.BelowVignetting, best: ev.Best}
 			found = true
 		}
 	}
@@ -4080,6 +4210,7 @@ func readSweepAggregateCandidates(out, logPath string) []types.SeedCandidate {
 type sweepChunkStats struct {
 	sampled, feasible, families int
 	belowEdge                   int
+	belowVignetting             int
 	best                        float64
 }
 
@@ -4088,6 +4219,7 @@ func addSweepStats(sum *types.SeedSweepResult, st sweepChunkStats, best *float64
 	sum.Feasible += st.feasible
 	sum.Families += st.families
 	sum.BelowEdge += st.belowEdge
+	sum.BelowVignetting += st.belowVignetting
 	if st.best > 0 && st.best < *best {
 		*best = st.best
 	}

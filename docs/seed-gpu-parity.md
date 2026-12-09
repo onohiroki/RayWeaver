@@ -314,6 +314,57 @@ If B2 leaves a gap, confirm the screen's ray-rejected near-misses on the CPU
 during the polish stage (they are already in the keep list). Only if the measured
 gap justifies the cost.
 
+### Phase 1. One cascade for both paths — implemented
+
+The cascade redraws around the near-miss list, so the two paths only explore the
+same box if that list is ordered by the same function. The screen's violation is a
+different measurement (no apertures, 25 rays, the kernel's aim), so the device path
+now re-ranks its near-misses with the shared `ctx.violation`
+(`rankKeepByViolation`: the screen's best `3 x keep` per batch, replaced, ties by
+sample index) before the next stage draws around them.
+
+Verified on one 50 k-draw run of each path: the stage-2 sample sets are the same
+— 24 900 of 24 900, no sample unique to either side. The cascade now compares
+like with like.
+
+### Phase 2. The evaluation can be measured the way the device measures it — implemented
+
+The CPU evaluation was changed to match the device ray kernel, and the remaining
+kernel conventions are settings (see the table in `seed.md`):
+
+- **No aperture clipping, everywhere.** A ray is lost only when it misses a
+  surface or cannot refract. `gates.throughput` is therefore gone (schema break,
+  with a migration message), the score carries the device's `Total/Surviving`
+  loss factor so losing rays can never improve a rank, and the written lens's
+  prescribed-pupil survival is measured and reported at the save
+  (`min_vignetting`, `below_vignetting`, `gates.vignetting.min` — a warning, not a
+  gate).
+- **The kernel's grid, ellipse and aim are settings:** `score.grid_outer: rim`,
+  `score.vignetting: remap`, `score.field_aim: rescale`, `gates.margin: 0.1`
+  (with `chief.num_rings/num_spokes: 3/8`), so one document measures the same way
+  on both paths.
+
+On the 49 900 samples both paths evaluate, the verdicts now mostly agree at the
+*gate* level (the dominant pair is `bfd` against `bfd`: 12 718 samples). The
+residual is of two kinds: gate *ordering* (which of a sample's several misses is
+reported first differs, which costs no seed), and a small number of genuine
+measurement differences — the device solves the cam in f32 and the CPU in f64, so
+a sample can sit either side of a tolerance. At 50 k draws that cost one feasible
+sample (the screen rejected it at `bfd`, the CPU accepted it).
+
+Measured on 10 chunks of the r6 input (500 k draws, `--save 'c%d-s.svg'`):
+
+| run | feasible | saved | wall | usable (rim+edge+vignetting) |
+|---|---:|---:|---:|---:|
+| CPU, default profile | 52 | 13 | 74.4 s | 11 / 13 |
+| CPU, device profile (settings above) | 16 | 7 | 19.7 s | 7 / 7 |
+| GPU | 0 | 0 | 9.8 s | – |
+
+The device profile costs two thirds of the draws, which is the point: it measures
+the way the screen does. The GPU still finds fewer seeds than the CPU on that
+profile, and the remaining difference is the screen's *own* verdicts (its cam and
+paraxial kernels in f32), not the CPU's rules.
+
 ## Acceptance
 
 1. Identical 100-chunk stream (`--draws 50000 --chunks 100 --scramble 1

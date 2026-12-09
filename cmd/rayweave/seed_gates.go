@@ -31,6 +31,14 @@ type seedGate struct {
 // failed reports whether a limit was missed.
 func (g seedGate) failed() bool { return g.Reason != "" }
 
+// miss reports whether a gate rejects under the evaluation's margin: the gate
+// must be outside its limit by more than the margin (0 = the exact boundary).
+// The margin exists so a CPU run can judge the way the device screen does, which
+// keeps a boundary sample on the CPU.
+func (c *seedContext) miss(g seedGate) bool {
+	return g.failed() && g.Violation > c.margin
+}
+
 // worse keeps the largest violation seen in the group.
 func (g *seedGate) worse(v float64) {
 	if v > g.Violation {

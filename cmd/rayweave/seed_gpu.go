@@ -236,7 +236,7 @@ type solvedCam struct {
 // screenVerdict is one sample's screen outcome for one pass: Reason is empty
 // when the sample goes to the CPU, and Stage is the funnel stage the rejection
 // belongs to (0 geometry, 1 first order, 2 rays). Scored means the device
-// traced this pass's rays, so Score/Throughput/MaxSpot are this pass's
+// traced this pass's rays, so Score/MaxSpot are this pass's
 // contribution and the CPU must not trace them again.
 type screenVerdict struct {
 	Reason     string
@@ -251,9 +251,8 @@ type screenVerdict struct {
 // seedPassDevice is the device's ray measurement for one pass, handed to the
 // CPU evaluator so it can skip the grid it already saw.
 type seedPassDevice struct {
-	score      float64
-	throughput float64
-	maxSpot    float64
+	score   float64
+	maxSpot float64
 }
 
 // preparedSample is one sample flattened for the device: the surfaces of each
@@ -349,10 +348,6 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 	verdicts := make([]screenVerdict, n)
 	score := make([]float64, n)
 	maxSpot := make([]float64, n)
-	throughput := make([]float64, n)
-	for i := range throughput {
-		throughput[i] = 1
-	}
 	reject := func(i, stage int, violation float64, reason string) {
 		verdicts[i] = screenVerdict{Reason: reason, Stage: stage, Violation: violation}
 	}
@@ -565,9 +560,6 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				if r.Total > 0 {
 					ratio = float64(r.Surviving) / float64(r.Total)
 				}
-				if ratio < throughput[i] {
-					throughput[i] = ratio
-				}
 				k := pos[m]
 				if ratio < badRatio[k] {
 					badRatio[k] = ratio
@@ -630,18 +622,9 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 			if !alive[k] || verdicts[i].Reason != "" {
 				continue
 			}
-			first := c.id == s.gate.configs[s.gate.passFirst].ID
-			floor := 0.0
-			if first && s.gate.throughputGate {
-				floor = s.gate.minThroughput
-			}
 			if badRatio[k] == 0 {
 				reject(i, 2, 1, fmt.Sprintf("gpu:rays:%s/%d", c.id, badField[k]))
 				continue
-			}
-			if floor > 0 && badRatio[k]*(1+screenMargin) < floor {
-				reject(i, 2, 1-badRatio[k]/math.Max(floor, 1e-6),
-					fmt.Sprintf("gpu:throughput:%s/%d", c.id, badField[k]))
 			}
 		}
 
@@ -677,7 +660,6 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				continue
 			}
 			verdicts[i].Score = score[i]
-			verdicts[i].Throughput = throughput[i]
 			verdicts[i].MaxSpot = maxSpot[i]
 			verdicts[i].Scored = true
 		}

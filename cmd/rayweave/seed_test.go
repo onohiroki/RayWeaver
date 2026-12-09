@@ -100,7 +100,7 @@ func runSeedForTest(t *testing.T, input string, extra ...string) types.Output {
 }
 
 func TestSeedEndToEnd(t *testing.T) {
-	out := runSeedForTest(t, seedSmokeYAML, "--draws", "32", "--keep", "4", "--min-throughput", "0.5", "--grid-rays", "8")
+	out := runSeedForTest(t, seedSmokeYAML, "--draws", "32", "--keep", "4", "--grid-rays", "8")
 	res := out.SeedResult
 	if res == nil {
 		t.Fatal("no seed_result section")
@@ -232,8 +232,8 @@ func TestSeedMaterializesTheSampledStop(t *testing.T) {
 }
 
 func TestSeedDeterministicAcrossWorkers(t *testing.T) {
-	a := runSeedForTest(t, seedSmokeYAML, "--draws", "48", "--keep", "5", "--min-throughput", "0.5", "--workers", "1")
-	b := runSeedForTest(t, seedSmokeYAML, "--draws", "48", "--keep", "5", "--min-throughput", "0.5", "--workers", "5")
+	a := runSeedForTest(t, seedSmokeYAML, "--draws", "48", "--keep", "5", "--workers", "1")
+	b := runSeedForTest(t, seedSmokeYAML, "--draws", "48", "--keep", "5", "--workers", "5")
 	if a.SeedResult == nil || b.SeedResult == nil {
 		t.Fatal("missing seed_result")
 	}
@@ -245,7 +245,7 @@ func TestSeedDeterministicAcrossWorkers(t *testing.T) {
 }
 
 func TestSeedUniformMode(t *testing.T) {
-	out := runSeedForTest(t, seedSmokeYAML, "--draws", "24", "--keep", "3", "--min-throughput", "0.5", "--sampler", "uniform")
+	out := runSeedForTest(t, seedSmokeYAML, "--draws", "24", "--keep", "3", "--sampler", "uniform")
 	if out.SeedResult == nil || out.SeedResult.Params.Sampler != "uniform" {
 		t.Fatalf("uniform mode did not run: %+v", out.SeedResult)
 	}
@@ -256,7 +256,7 @@ func TestSeedUniformMode(t *testing.T) {
 
 func TestSeedFanMode(t *testing.T) {
 	out := runSeedForTest(t, seedSmokeYAML, "--draws", "24", "--keep", "3",
-		"--score", "fan", "--min-throughput", "0.5", "--grid-rays", "8")
+		"--score", "fan", "--grid-rays", "8")
 	res := out.SeedResult
 	if res == nil {
 		t.Fatal("no seed_result section")
@@ -274,9 +274,9 @@ func TestSeedFanMode(t *testing.T) {
 
 func TestSeedFanDeterministicAcrossWorkers(t *testing.T) {
 	a := runSeedForTest(t, seedSmokeYAML, "--draws", "16", "--keep", "3",
-		"--score", "fan", "--min-throughput", "0.5", "--grid-rays", "8", "--workers", "1")
+		"--score", "fan", "--grid-rays", "8", "--workers", "1")
 	b := runSeedForTest(t, seedSmokeYAML, "--draws", "16", "--keep", "3",
-		"--score", "fan", "--min-throughput", "0.5", "--grid-rays", "8", "--workers", "4")
+		"--score", "fan", "--grid-rays", "8", "--workers", "4")
 	if a.SeedResult == nil || b.SeedResult == nil {
 		t.Fatal("missing seed_result")
 	}

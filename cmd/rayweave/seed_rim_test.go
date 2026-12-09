@@ -107,7 +107,7 @@ func TestRimGateIsADocumentKey(t *testing.T) {
 	sc := types.SeedConfig{Gates: &types.SeedGatesConfig{
 		EFL:        &types.SeedEFLGate{Tolerance: 0.01},
 		EPD:        &types.SeedEPDGate{Tolerance: 0.05},
-		Throughput: &types.SeedMinGate{Min: 0.5},
+		Vignetting: &types.SeedMinGate{Min: 0.5},
 		Track:      &types.SeedMaxGate{Max: 300},
 		Gap:        &types.SeedRangeGate{Min: 0.2, Max: 60},
 		Edge:       &types.SeedMinGate{Min: 0.5},

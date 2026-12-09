@@ -43,13 +43,12 @@ func Sample(rng *rand.Rand, bounds []Bounds, x0 []float64, n int, mode, space st
 // the ranking objective (lower is better); Descriptor is the wide-config
 // element-power fingerprint used for clustering and diversity.
 type Candidate struct {
-	Index         int // sampler position, the deterministic tie-breaker
-	X             []float64
-	Score         float64
-	Descriptor    []float64
-	Pattern       string
-	ThroughputMin float64
-	MaxSpot       float64
+	Index      int // sampler position, the deterministic tie-breaker
+	X          []float64
+	Score      float64
+	Descriptor []float64
+	Pattern    string
+	MaxSpot    float64
 }
 
 // worse reports whether a should be discarded before b.

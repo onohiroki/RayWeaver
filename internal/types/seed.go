@@ -61,9 +61,19 @@ type SeedScoreConfig struct {
 	// plus the upper/lower marginal ray per field, scaled by
 	// fields[].pupil_fraction).
 	Mode string `yaml:"mode,omitempty"`
-	// GridRays is the pupil-grid ray count for the score (and the throughput
-	// measurement) in grid mode (default 16).
+	// GridRays is the pupil-grid ray count for the score in grid mode (default 16).
 	GridRays int `yaml:"grid_rays,omitempty"`
+	// GridOuter is "interior" (default: the outermost polar ring sits inside the
+	// pupil, (i+1)/(rings+1)) or "rim" (on the rim, the device kernel's layout).
+	GridOuter string `yaml:"grid_outer,omitempty"`
+	// Vignetting is "drop" (default: grid points outside a field's vignetting
+	// ellipse are skipped) or "remap" (the grid is mapped onto the ellipse, the
+	// device kernel's behaviour).
+	Vignetting string `yaml:"vignetting,omitempty"`
+	// FieldAim is "solve" (default: an image-height field's angle is solved) or
+	// "rescale" (the chief direction is rescaled to the declared height, the
+	// device kernel's aim).
+	FieldAim string `yaml:"field_aim,omitempty"`
 }
 
 // SeedRepairConfig is what happens to a draw before it is gated.
@@ -118,9 +128,6 @@ type SeedGatesConfig struct {
 	// EPD is the relative entrance-pupil-diameter error, and the margin that
 	// opens the repaired stop.
 	EPD *SeedEPDGate `yaml:"epd,omitempty"`
-	// Throughput is the smallest surviving pupil fraction every field must
-	// keep (the gate of the drawn config).
-	Throughput *SeedMinGate `yaml:"throughput,omitempty"`
 	// Track rejects a candidate above this total track (0 = no gate).
 	Track *SeedMaxGate `yaml:"track,omitempty"`
 	// Gap bounds the internal airspaces (0 max = no ceiling; the back focal
@@ -128,6 +135,18 @@ type SeedGatesConfig struct {
 	Gap *SeedRangeGate `yaml:"gap,omitempty"`
 	// Edge is the geometric glass-edge floor.
 	Edge *SeedMinGate `yaml:"edge,omitempty"`
+	// Vignetting is the threshold the saved lens's prescribed-pupil survival is
+	// reported against (0 = report every seed). It is not a gate: the seed warns
+	// and saves a start whose written diameters vignette, because the aperture is
+	// design freedom for the next stage. The mid-pipeline evaluation does not
+	// clip on apertures at all (the device kernel has none), so the save is the
+	// only place the number is measured.
+	Vignetting *SeedMinGate `yaml:"vignetting,omitempty"`
+	// Margin is how far outside a limit a measurement must sit before a gate
+	// rejects, as a fraction of the limit (0 = the exact boundary, the CPU path's
+	// default). The device screen uses 0.1; setting it makes the CPU judge the
+	// same way.
+	Margin float64 `yaml:"margin,omitempty"`
 	// Rim is the smallest element-to-element clearance at the shared
 	// clear-aperture rim, measured at save time on the sized diameters (0 = no
 	// gate). It is the same number `zoom` reports as min_rim_gap: the glass edge
@@ -346,10 +365,14 @@ type SeedSweepResult struct {
 	// BelowEdge counts the seeds saved with a glass edge under
 	// gates.edge.min: the seed warns and saves them, so a campaign can see how
 	// many of its starts would need a thicker element before they are built.
-	BelowEdge    int     `yaml:"below_edge,omitempty"`
-	BestScore    float64 `yaml:"best_score,omitempty"`
-	ScrambleBase int64   `yaml:"scramble_base"`
-	OutDir       string  `yaml:"out_dir,omitempty"`
+	BelowEdge int `yaml:"below_edge,omitempty"`
+	// BelowVignetting counts the seeds saved with a field whose written apertures
+	// clip more than gates.vignetting.min allows (warned and saved, never
+	// rejected).
+	BelowVignetting int     `yaml:"below_vignetting,omitempty"`
+	BestScore       float64 `yaml:"best_score,omitempty"`
+	ScrambleBase    int64   `yaml:"scramble_base"`
+	OutDir          string  `yaml:"out_dir,omitempty"`
 }
 
 // GPUAdapterInfo is one WebGPU adapter reported by `rayweave seed --gpu-list`.
@@ -412,11 +435,15 @@ type SeedParams struct {
 	ParaxialRepair     bool    `yaml:"paraxial_repair"`
 	RepairGapSurface   int     `yaml:"repair_gap_surface,omitempty"`
 	RepairIterations   int     `yaml:"repair_iterations,omitempty"`
-	MinThroughput      float64 `yaml:"min_throughput"`
-	// MinThroughputGate reports whether the fraction was a gate or only a
-	// reported measurement, so a reader can tell the two apart.
-	MinThroughputGate bool   `yaml:"min_throughput_gate"`
-	Confirm           string `yaml:"confirm"`
+	GateMargin         float64 `yaml:"gate_margin,omitempty"`
+	MinVignetting      float64 `yaml:"min_vignetting,omitempty"`
+	// GridOuter/VignettingMode/FieldAim record the evaluation profile actually
+	// used; "interior"/"drop"/"solve" are the document's own behaviour and the
+	// other values reproduce the device ray kernel.
+	GridOuter      string `yaml:"grid_outer,omitempty"`
+	VignettingMode string `yaml:"vignetting_mode,omitempty"`
+	FieldAim       string `yaml:"field_aim,omitempty"`
+	Confirm        string `yaml:"confirm"`
 	// DrawConfig is the config the samples are drawn for (config 0, the wide
 	// end); every other active config is a cam target.
 	DrawConfig       string  `yaml:"draw_config"`
@@ -505,7 +532,6 @@ type SeedCandidate struct {
 	EPD           []SeedMetric `yaml:"epd,omitempty"`
 	BFD           []SeedMetric `yaml:"bfd,omitempty"`
 	Track         []SeedMetric `yaml:"track,omitempty"`
-	ThroughputMin float64      `yaml:"throughput_min"`
 	MaxSpotRMS    float64      `yaml:"max_spot_rms,omitempty"`
 	// MinEdgeThickness is the tightest glass edge of the saved lens at its sized
 	// clear-aperture rims (mm), with MinEdgeConfig/MinEdgeSurface naming where it
@@ -513,10 +539,17 @@ type SeedCandidate struct {
 	// rejecting it (the element thickness is design freedom for the next stage),
 	// so this is where a thin edge is visible to `seed select` and to a
 	// campaign reader.
-	MinEdgeThickness float64        `yaml:"min_edge_thickness,omitempty"`
-	MinEdgeConfig    string         `yaml:"min_edge_config,omitempty"`
-	MinEdgeSurface   int            `yaml:"min_edge_surface,omitempty"`
-	Variables        []SeedVariable `yaml:"variables,omitempty"`
+	MinEdgeThickness float64 `yaml:"min_edge_thickness,omitempty"`
+	MinEdgeConfig    string  `yaml:"min_edge_config,omitempty"`
+	MinEdgeSurface   int     `yaml:"min_edge_surface,omitempty"`
+	// MinVignetting is the smallest prescribed-pupil survival of the saved lens,
+	// measured at save time on the written diameters with the real stop (the
+	// number zoom reports per field). The seed warns below gates.vignetting.min
+	// instead of rejecting, so a start that vignettes is visible here.
+	MinVignetting       float64        `yaml:"min_vignetting,omitempty"`
+	MinVignettingConfig string         `yaml:"min_vignetting_config,omitempty"`
+	MinVignettingField  int            `yaml:"min_vignetting_field,omitempty"`
+	Variables           []SeedVariable `yaml:"variables,omitempty"`
 	// StopSurface is the materialized plane stop's surface ID when the seed
 	// converted the first pass's virtual pupil (0 = the document has none).
 	StopSurface int `yaml:"stop_surface,omitempty"`
