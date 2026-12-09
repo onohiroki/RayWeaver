@@ -291,6 +291,7 @@ rayweave cam prune [--count N | --min-count] [--keep IDS] [--freeze IDS]
 | `--freeze IDS` | surface IDs that must be fixed (they count towards the target) |
 | `--max-travel MM` | reject a candidate whose kept airspaces need a longer stroke |
 | `--fix POLICY` | fixed value for a dropped airspace: `reference` (default), `search` or `keep` (see below) |
+| `--variables MODE` | repair the thickness variables of a dropped airspace: `deactivate` (default), `keep` or `remove` (see below) |
 | `--min-airspace MM` | the cam floor used to score candidates (default: `cam.min_airspace`, else 0) |
 | `--infer` | infer `cam.surfaces` / `cam.targets` before pruning (same rules as `cam --infer`) |
 | `--config ID` | score only this position (a selector; the `cam.surfaces` change is document-wide) |
@@ -343,6 +344,32 @@ cam_prune:
 The reason is also on stderr, and no `cam_result` is written in that case. The
 input file is never modified: like every pipeline stage, the document goes to
 stdout.
+
+### Variables and links
+
+A dropped airspace is no longer a cam variable, so a thickness variable that
+still drives it is stale — and harmful. On the next `--infer` it would put the
+gap back into `cam.surfaces`, and a later `optimize` would move the "fixed"
+spacer. `cam prune` repairs them (`--variables`):
+
+- `deactivate` (default): set `active: false` on `optimization.variables`,
+  `shared_variables` and `local_variables` entries whose thickness target is a
+  dropped surface. The entry is kept for inspection.
+- `keep`: leave them active and warn; use this to inspect a reduction before
+  committing to the optimization change.
+- `remove`: delete the entry.
+
+A shared variable is one value across configs, so one fixed binding fixes the
+whole variable. `variable_links` that source a repaired variable are repaired
+too, transitively: the optimizer silently applies a dangling link as zero, so
+leaving one behind would inject a bogus value. The repair is skipped when
+`--fix keep` left the dropped gaps moving, and when the reduction was not
+applied.
+
+When an airspace that remains a cam variable is also an active thickness
+variable, both `cam` and `cam prune` warn: with `optimization.cam_solve` the
+cam overrides it every evaluation, without it `optimize` moves the cam
+solution away.
 
 ### Modes and how far the set can shrink
 

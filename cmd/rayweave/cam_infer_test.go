@@ -247,6 +247,16 @@ func TestCamPruneInfers(t *testing.T) {
 	if parsed.Cam.Infer {
 		t.Errorf("cam.infer was left in the output")
 	}
+	for _, v := range parsed.Optimization.LocalVariables {
+		if v.Name == "t99" && v.Active {
+			t.Errorf("t99 is still active")
+		}
+	}
+	for _, lk := range parsed.Optimization.VariableLinks {
+		if lk.Name == "linked" && lk.Active {
+			t.Errorf("linked is still active")
+		}
+	}
 }
 
 // TestCamPruneInferFailureLeavesNoCam: a failed prune does not write the
@@ -269,5 +279,83 @@ func TestCamPruneInferFailureLeavesNoCam(t *testing.T) {
 	}
 	if parsed.CamResult != nil {
 		t.Errorf("a failed prune wrote cam_result")
+	}
+}
+
+// TestCamPruneVariablesModes covers deactivate (default), keep, remove and the
+// --fix keep skip, including the link cascade.
+func TestCamPruneVariablesModes(t *testing.T) {
+	active := func(out string) map[string]bool {
+		parsed := parseAnyCamPruneOutput(t, out)
+		m := map[string]bool{}
+		for _, v := range parsed.Optimization.LocalVariables {
+			m[v.Name] = v.Active
+		}
+		for _, lk := range parsed.Optimization.VariableLinks {
+			m[lk.Name] = lk.Active
+		}
+		return m
+	}
+	has := func(out, name string) bool {
+		parsed := parseAnyCamPruneOutput(t, out)
+		for _, v := range parsed.Optimization.LocalVariables {
+			if v.Name == name {
+				return true
+			}
+		}
+		for _, lk := range parsed.Optimization.VariableLinks {
+			if lk.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+
+	out, stderr, code := runCamPruneCLI(t, camPruneDocWithOptimizationYAML(), "--freeze", "99")
+	if code != 0 {
+		t.Fatalf("deactivate: exit %d\n%s", code, stderr)
+	}
+	m := active(out)
+	if m["t99"] || m["linked"] || m["linked2"] {
+		t.Errorf("deactivate left a dropped variable or link active: %v", m)
+	}
+	if !m["t4"] {
+		t.Errorf("deactivate touched the kept surface's variable")
+	}
+
+	out, stderr, code = runCamPruneCLI(t, camPruneDocWithOptimizationYAML(), "--freeze", "99", "--variables", "keep")
+	if code != 0 {
+		t.Fatalf("keep: exit %d\n%s", code, stderr)
+	}
+	m = active(out)
+	if !m["t99"] || !m["linked"] {
+		t.Errorf("keep changed the variables: %v", m)
+	}
+	if !strings.Contains(stderr, "--variables keep") {
+		t.Errorf("keep did not warn:\n%s", stderr)
+	}
+
+	out, stderr, code = runCamPruneCLI(t, camPruneDocWithOptimizationYAML(), "--freeze", "99", "--variables", "remove")
+	if code != 0 {
+		t.Fatalf("remove: exit %d\n%s", code, stderr)
+	}
+	for _, name := range []string{"t99", "linked", "linked2"} {
+		if has(out, name) {
+			t.Errorf("remove left %q in the document", name)
+		}
+	}
+	if !has(out, "t4") {
+		t.Errorf("remove deleted the kept surface's variable")
+	}
+
+	out, stderr, code = runCamPruneCLI(t, camPruneDocWithOptimizationYAML(), "--freeze", "99", "--fix", "keep")
+	if code != 0 {
+		t.Fatalf("fix keep: exit %d\n%s", code, stderr)
+	}
+	if m := active(out); !m["t99"] {
+		t.Errorf("--fix keep repaired a variable although the gap still moves")
+	}
+	if !strings.Contains(stderr, "left alone") {
+		t.Errorf("--fix keep did not warn about the untouched variables:\n%s", stderr)
 	}
 }

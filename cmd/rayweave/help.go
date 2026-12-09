@@ -204,6 +204,12 @@ Options:
   --freeze IDS         comma-separated surface IDs that must be fixed
   --max-travel MM      reject a candidate whose kept airspaces need a longer
                        stroke than this (default: no limit)
+  --variables MODE     repair the thickness variables of a dropped airspace:
+                         deactivate  active: false, kept for inspection (default)
+                         keep        leave them active and warn
+                         remove      delete the variable and its links
+                       variable links that source a repaired variable are
+                       repaired too (a dangling link is applied as zero)
   --min-airspace MM    lower bound every cam airspace must stay at, in mm
                        (default: cam.min_airspace, else 0 = no bound)
   --infer              infer cam.surfaces / cam.targets from the document's
@@ -235,8 +241,11 @@ Output:
   untouched, cam_prune reports applied: false with the reason, no cam_result is
   written, the reason is on stderr, and the exit status is still 0.
 
-  An airspace that stays a cam variable and is also an active thickness
-  variable is reported: cam_solve overrides it, optimize would move it.
+  Dropped airspaces are repaired in the optimization section (--variables):
+  deactivate (default) sets active: false on the thickness variables, keep
+  warns, remove deletes them; variable_links that source a repaired variable are
+  repaired too. An airspace that stays a cam variable and is also an active
+  thickness variable is reported: cam_solve overrides it, optimize would move it.
 
   The input file is never modified; the document goes to stdout like every
   other pipeline stage.

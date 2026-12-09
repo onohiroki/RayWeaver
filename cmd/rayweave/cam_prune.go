@@ -48,6 +48,7 @@ func runCamPrune(data []byte) {
 
 	mode, count := resolvePruneMode(flags)
 	fix := resolvePruneFix(flags)
+	variables := resolveCamVariables(flags)
 	maxTravel := 0.0
 	if flags.Set("max-travel") {
 		maxTravel = flags.Float("max-travel")
@@ -109,6 +110,7 @@ func runCamPrune(data []byte) {
 		input.Cam.HoldImagePlane = &hold
 		applyCamSurfaces(&input, res.Chosen.Result)
 		warnUnfrozen(input, res, fix)
+		repairCamVariables(&input, res.Dropped, variables, fix)
 		warnCamVariableOverlap(&input)
 	}
 

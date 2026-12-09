@@ -228,3 +228,21 @@ An inferred field wins over a declared one and the replacement is reported; the
 output carries the concrete values and clears `infer`, so the result is a normal
 declaration. The evaluation is deterministic: surfaces are sorted by ID, targets
 follow the config order, and no map iteration reaches the output.
+
+## 9. Repairing the optimization variables
+
+A pruned gap is fixed, so a thickness variable that still drives it is stale.
+Left in place it would feed the next `--infer` (putting the gap back into
+`cam.surfaces`) and let `optimize` move the "fixed" spacer. `cam prune`
+therefore repairs the three declaration forms together:
+
+- `deactivate` sets `active: false` (the entry stays for inspection);
+- `remove` drops the entry;
+- `keep` leaves it and warns.
+
+A shared variable is a single value across configs, so one fixed binding fixes
+the whole variable. Links are repaired transitively: `variable_links` whose
+source was deactivated/removed are deactivated/removed too, because the
+optimizer resolves a missing source to index −1 and silently applies the link
+with a zero value. The repair runs only when the reduction was applied and the
+dropped gaps were fixed uniformly (`--fix keep` leaves them moving).

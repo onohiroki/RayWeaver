@@ -47,6 +47,8 @@ var CamPrune = Spec{Command: "cam prune", Flags: []Flag{
 		Help: "largest stroke a kept airspace may need, in mm (0 = no limit)"},
 	{Name: "fix", Kind: String, Role: RoleAction,
 		Help: "fixed value for a dropped airspace: reference (default) | search | keep"},
+	{Name: "variables", Kind: String, Role: RoleAction,
+		Help: "repair thickness variables for dropped airspaces: deactivate (default) | keep | remove"},
 	{Name: "min-airspace", Kind: Float, Role: RoleSetting, YAML: "cam.min_airspace",
 		Help: "lower bound every cam airspace must stay at, in mm (0 = no bound)"},
 	{Name: "infer", Kind: Bool, Role: RoleAction,
