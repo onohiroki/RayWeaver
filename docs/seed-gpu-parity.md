@@ -475,14 +475,21 @@ on where the aim settled. On 50 chunks of the aligned profile (2.5 M draws):
 | run | feasible | saved | wall | usable |
 |---|---:|---:|---:|---:|
 | device, strict chief, rim-probe aim (before) | 28 | 5 | 85.9 s | 5 / 5 |
-| device, faithful aim + comatic/edge deferral | 27 | 10 | 58.0 s | 10 / 10 |
-| CPU, same document | 46 | 18 | 91.2 s | 17 / 18 |
+| device, faithful aim + comatic/edge deferral | 27 | 10 | 47.8 s | 10 / 10 |
+| CPU, same document | 45 | 17 | 70.4 s | 16 / 17 |
 
-So the device is **1.57x** the CPU's speed with **92 % of its usable starts per
-hour** (10 of 10 saved are usable, against 17 of 18). The remaining cost is the
-CPU confirmation: 6 % of the draws, 5.9 s per 500 k, which is 70 % of the eval
-wall. Halving it is the next 1.3x; the lever is the kernel's comatic-field model —
-the aim and the centroid on a wide field — not the arithmetic, which agrees.
+So the device is **1.47x** the CPU's speed with **92 % of its usable starts per
+hour** (10 of 10 saved are usable, against 16 of 17).
+
+**The aim no longer pays for a grid it does not read.** For a prescribed pupil
+(`entrance_pupil_centre` or `vignetting_centre`) the height is the chief's hit and
+the aim's reach question is answered by that same ray; the pupil grid it traced
+first could only turn a chief-reached field into a rejection, which the field's
+own ray verdict does after the aim anyway. Dropping it for the prescribed branch
+made every aim step one chief trace instead of a 25-ray grid: the CPU confirmation
+fell from 188 us to 126 us per sample, the device campaign from 58.0 s to 47.8 s,
+and the CPU path itself from 91.2 s to 70.4 s. The remaining confirmation (6 % of
+the draws) is the field grid the score needs, plus the gates around it.
 
 ## Acceptance
 

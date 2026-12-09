@@ -672,16 +672,16 @@ field height:
 
 | `device.confirm_field` | feasible | saved | wall |
 |---|---:|---:|---:|
-| `true` (the default) | 27 | 10 | 58.0 s |
+| `true` (the default) | 27 | 10 | 47.8 s |
 | `false` (reject on the screen's verdict) | 2 | 1 | 22.4 s |
-| the CPU path, same document | 46 | 18 | 91.2 s |
+| the CPU path, same document | 45 | 17 | 70.4 s |
 
 So the screen's field model is still where the *seeds* live — with its verdict
-final the device is four times faster and saves a twelfth of the seeds — while
-the faithful aim (a lenient chief, aimed the way the CPU aims it) plus the
-comatic deferral leaves the device at 1.57x the CPU's speed and 92 % of its usable
-starts per hour. Tightening the deferral band narrows the set further (a band of
-2 keeps only the very near misses), so the band stays at ten times the tolerance. The screen's verdict is a filter, never the
+final the device is twice the speed and saves a twelfth of the seeds — while the
+faithful aim (a lenient chief, aimed the way the CPU aims it) plus the comatic
+deferral leaves the device at 1.47x the CPU's speed and 92 % of its usable starts
+per hour. Tightening the deferral band narrows the set further (a band of 2 keeps
+only the very near misses), so the band stays at ten times the tolerance. The screen's verdict is a filter, never the
 seed's value or its feasibility. Its field height is judged with the same
 `seedHeightTolerance` the CPU applies, on the residual the kernel's aim left (a
 large *successful* aim correction is normal — the CPU's chief solver aims the same
@@ -726,8 +726,8 @@ not a smaller hole, so they are reported instead of shrunk further.
 ## Performance
 
 Measured on the 35–70 mm varifocal campaign (8 elements, two configs, one
-wavelength) at 50 k draws per chunk: about 27 k samples/s on the CPU path and
-43 k on the GPU path once the evaluation is aligned to the device's own
+wavelength) at 50 k draws per chunk: about 36 k samples/s on the CPU path and
+52 k on the GPU path once the evaluation is aligned to the device's own
 conventions; the campaign example above uses 500 k draws per chunk. Before the
 alignment the device ran about four times faster, on a much simpler measurement.
 The device's speed comes from the samples its screen rejects. Every sample it

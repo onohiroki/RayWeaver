@@ -452,6 +452,12 @@ type System struct {
 	// reproduces the device ray kernel, so a CPU run can be configured to
 	// measure a layout exactly the way the device does.
 	Profile TraceProfile `yaml:"-"`
+	// GridWorkers bounds the goroutines one pupil-grid trace may use (0 = the
+	// machine's CPU count). A caller that already runs many samples in parallel
+	// sets it to 1: an inner pool on top of an outer one oversubscribes the
+	// scheduler, and the confirmation of a screen-accepted batch is exactly that
+	// case (the wall time there is scheduling, not rays).
+	GridWorkers int `yaml:"-"`
 }
 
 // TraceProfile is the measurement profile of one trace. Its zero value keeps

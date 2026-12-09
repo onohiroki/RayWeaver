@@ -2381,7 +2381,7 @@ func tracePupilGridHeights(
 			Remap:          remap,
 		})
 	}
-	pupil.Trace(engine, path, system.Surfaces, samples, wavelength, pol, 0)
+	pupil.Trace(engine, path, system.Surfaces, samples, wavelength, pol, system.GridWorkers)
 
 	heights = make([]float64, len(system.Surfaces))
 	surfaceIndex := make(map[int]int, len(system.Surfaces))
@@ -2868,30 +2868,19 @@ func imageHeightForAngle(
 	zStart := -100.0
 	rayDir := types.Vec3{X: sinT * dx, Y: sinT * dy, Z: cosT}.Normalize()
 
-	gc := raymath.WavefrontGridCenter(types.Vec3{Z: pupilZ}, rayDir, zStart)
-	pupilCenterX, pupilCenterY := gc.X, gc.Y
-
-	// The grid the chief computation traces — with the field's vignetting
-	// clip applied, so the angle is solved against the same bundle — decides
-	// whether the field reaches the reference surface at all.
-	cx, cy, grid := tracePupilGrid(system, engine, dls.BuildPath(system.Surfaces), numRays, apertureRadius,
-		pupilCenterX, pupilCenterY, zStart, rayDir, types.Vec3{},
-		refSurfaceID, pol, wavelength, false, gridType, vig, nil, numRings, numSpokes)
-	reached := false
-	for _, gp := range grid {
-		if gp.ImageX != nil {
-			reached = true
-			break
-		}
-	}
-	if !reached {
-		return 0, false
-	}
-
 	// A field's image height is the height of its chief ray at the reference
 	// surface under the active definition: the projected centroid (a centroid
 	// chief ray is solved onto exactly that point), or the prescribed-pupil
 	// chief ray's own hit.
+	//
+	// The prescribed branch answers both the height and the reach from that one
+	// ray. It used to trace the whole pupil grid first, only to ask whether any
+	// ray reached, but the height is the chief's hit and its reach is the reach
+	// the branch answers with anyway: the grid cannot make this branch return a
+	// value the chief does not, so the trace was four grids per aim - the seed
+	// confirmation's dominant cost (docs/seed-gpu-parity.md). A field whose
+	// bundle dies entirely is still rejected, by the grid's own ray verdict after
+	// the aim instead of by its absence here.
 	switch rayDefinition {
 	case RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
 		origin := raymath.WavefrontGridCenter(chiefRayAim(rayDefinition, pupilZ, apertureRadius, vig), rayDir, zStart)
@@ -2911,9 +2900,19 @@ func imageHeightForAngle(
 			}
 		}
 		return 0, false
-	default:
-		return cx*dx + cy*dy, true
 	}
+
+	gc := raymath.WavefrontGridCenter(types.Vec3{Z: pupilZ}, rayDir, zStart)
+	pupilCenterX, pupilCenterY := gc.X, gc.Y
+	cx, cy, grid := tracePupilGrid(system, engine, dls.BuildPath(system.Surfaces), numRays, apertureRadius,
+		pupilCenterX, pupilCenterY, zStart, rayDir, types.Vec3{},
+		refSurfaceID, pol, wavelength, false, gridType, vig, nil, numRings, numSpokes)
+	for _, gp := range grid {
+		if gp.ImageX != nil {
+			return cx*dx + cy*dy, true
+		}
+	}
+	return 0, false
 }
 
 // searchAngleForImageHeight resolves an image_height field: it finds the field

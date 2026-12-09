@@ -171,6 +171,13 @@ func evaluateSeedPass(opt *optimize.Optimizer, x []float64, ctx *seedContext, so
 			pupilModel = nil
 		}
 		sys := types.System{Surfaces: seedGridSurfaces(surfaces, stop), StopSurface: stop, Profile: ctx.profile}
+		if prepared {
+			// The confirmation already runs its samples on a worker pool; an inner
+			// pool per grid puts a hundred goroutines on ten cores and costs ~5 %
+			// in scheduler contention.
+			sys.GridWorkers = 1
+		}
+
 		pr := paraxial.Compute(sys, ctx.wavelength, ctx.gc, ctx.objectHeight, nil)
 		if g := ctx.gateParaxial(cfg.ID, pr, virtualPupil); ctx.miss(g) {
 			return seedSampleResult{stage: g.Stage, reason: g.Reason, violation: g.Violation}
