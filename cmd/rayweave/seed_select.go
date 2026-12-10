@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -36,10 +37,11 @@ type seedCampaignCandidate struct {
 	x       []float64 // the seed vector, in the document-declared order
 	// The saved lens's measurements, carried into the handover so a reader can
 	// rank or filter the starts on them.
-	maxSpot float64
-	edge    float64
-	vig     float64
-	rim     float64
+	maxSpot   float64
+	edge      float64
+	vig       float64
+	rim       float64
+	savedSpot float64
 	// rec is the campaign record itself: its lens geometry is what makes the
 	// seed rebuildable without the saved file.
 	rec *types.SeedRecord
@@ -108,19 +110,20 @@ func runSeedSelect(data []byte, args []string) {
 		}
 		seenSeed[key] = true
 		candidates = append(candidates, seedCampaignCandidate{
-			file:    seedRecordFile(campaignDir, rec.File),
-			score:   rec.Score,
-			pattern: rec.Pattern,
-			index:   rec.SampleIndex,
-			chunk:   rec.Chunk,
-			powers:  rec.Powers,
-			gaps:    rec.Gaps,
-			x:       rec.X,
-			maxSpot: rec.MaxSpot,
-			edge:    rec.Edge,
-			vig:     rec.Vig,
-			rim:     rec.Rim,
-			rec:     &rec,
+			file:      seedRecordFile(campaignDir, rec.File),
+			score:     rec.Score,
+			pattern:   rec.Pattern,
+			index:     rec.SampleIndex,
+			chunk:     rec.Chunk,
+			powers:    rec.Powers,
+			gaps:      rec.Gaps,
+			x:         rec.X,
+			savedSpot: rec.SavedSpot,
+			maxSpot:   rec.MaxSpot,
+			edge:      rec.Edge,
+			vig:       rec.Vig,
+			rim:       rec.Rim,
+			rec:       &rec,
 		})
 	}
 
@@ -229,12 +232,60 @@ func runSeedSelect(data []byte, args []string) {
 		clusterCfg.MinSamples = clusterCfg.MinClusterSize
 	}
 	res := clusterByPattern(items, clusterCfg, scaled)
-	// The confirmation drops starts (a lens whose fields do not resolve is not
-	// a start the DLS can use), so the pool it walks is much larger than the
-	// quota: every candidate in family order when that is affordable.
-	kept := seed.SelectByCluster(items, res.Labels, min(len(items), selectCfg.N*20))
+	// Rank on the saved lens, not on the coarse pre-save grid: the worst field
+	// RMS of the grid the usability check traced, then the sweep score. A
+	// candidate without the measurement (an older campaign) ranks last.
+	rankLess := func(a, b int) bool {
+		ka, kb := candidates[a].savedSpot, candidates[b].savedSpot
+		if ka <= 0 {
+			ka = math.Inf(1)
+		}
+		if kb <= 0 {
+			kb = math.Inf(1)
+		}
+		if ka != kb {
+			return ka < kb
+		}
+		return candidates[a].score < candidates[b].score
+	}
+	// Families in rank order, members in rank order. The walk takes one
+	// representative per family first, then a second pass, and so on, so the
+	// handover is as diverse as the quota allows and a family that cannot
+	// produce a start does not take another family's place.
+	type seedFamily struct {
+		label   int
+		members []int
+	}
+	byLabel := make(map[int]*seedFamily, len(res.Sizes))
+	fams := make([]*seedFamily, 0, len(res.Sizes))
+	for i, l := range res.Labels {
+		f := byLabel[l]
+		if f == nil {
+			f = &seedFamily{label: l}
+			byLabel[l] = f
+			fams = append(fams, f)
+		}
+		f.members = append(f.members, i)
+	}
+	for _, f := range fams {
+		sort.SliceStable(f.members, func(a, b int) bool { return rankLess(f.members[a], f.members[b]) })
+	}
+	sort.SliceStable(fams, func(a, b int) bool { return rankLess(fams[a].members[0], fams[b].members[0]) })
+	order := make([]int, 0, len(items))
+	for round := 0; ; round++ {
+		added := false
+		for _, f := range fams {
+			if round < len(f.members) {
+				order = append(order, f.members[round])
+				added = true
+			}
+		}
+		if !added {
+			break
+		}
+	}
 	if verbose {
-		errOut("seed select: %d candidates, %d families, selecting %d", len(items), len(res.Sizes), selectCfg.N)
+		errOut("seed select: %d candidates, %d families, selecting %d", len(items), len(fams), selectCfg.N)
 	}
 
 	glassDir := opts.String("glass-dir")
@@ -245,7 +296,7 @@ func runSeedSelect(data []byte, args []string) {
 	// The campaign document is the base every record is rebuilt on: a record
 	// carries the lens the save wrote, so the saved file is only an artefact.
 	// An old campaign without geometry falls back to reading the file.
-	docCache := make(map[int]*types.Input, len(kept))
+	docCache := make(map[int]*types.Input, len(order))
 	loadDoc := func(i int) *types.Input {
 		if doc, ok := docCache[i]; ok {
 			return doc
@@ -299,11 +350,10 @@ func runSeedSelect(data []byte, args []string) {
 	// again. selection.csv says "usable" for those, not "ok".
 	unconfirmed := make(map[int]bool)
 	var picked []int
-	for _, cand := range kept {
+	for _, i := range order {
 		if len(picked) >= selectCfg.N {
 			break
 		}
-		i := cand.Index
 		doc := prepare(loadDoc(i))
 		if !materializeStop {
 			unconfirmed[i] = true

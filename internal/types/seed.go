@@ -650,10 +650,14 @@ type SeedRecord struct {
 	// element-to-element clearance at the shared rim.
 	Edge   float64 `yaml:"edge" json:"edge"`
 	EdgeAt string  `yaml:"edge_at,omitempty" json:"edge_at,omitempty"`
-	Vig    float64 `yaml:"vig" json:"vig"`
-	VigAt  string  `yaml:"vig_at,omitempty" json:"vig_at,omitempty"`
-	Rim    float64 `yaml:"rim" json:"rim"`
-	RimAt  string  `yaml:"rim_at,omitempty" json:"rim_at,omitempty"`
+	// SavedSpot is the worst field RMS of the saved lens, measured on the grid
+	// the survival came from (the written stop and diameters). It ranks a
+	// campaign better than Score, which is the coarse pre-save grid.
+	SavedSpot float64 `yaml:"saved_spot,omitempty" json:"saved_spot,omitempty"`
+	Vig       float64 `yaml:"vig" json:"vig"`
+	VigAt     string  `yaml:"vig_at,omitempty" json:"vig_at,omitempty"`
+	Rim       float64 `yaml:"rim" json:"rim"`
+	RimAt     string  `yaml:"rim_at,omitempty" json:"rim_at,omitempty"`
 
 	// StopSurface/StopDiameter name the materialized iris and the hole it
 	// delivers; they are the save's own answer and the check a replay of x is

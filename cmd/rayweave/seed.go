@@ -3074,6 +3074,7 @@ func seedRecordOf(cand seed.Candidate, m types.SeedCandidate, lens savedLens, ct
 		Gaps:         append([]float64(nil), m.WideGaps...),
 		X:            append([]float64(nil), cand.X...),
 		Pupil:        seedRecordPupil(ctx, cand.X),
+		SavedSpot:    lens.spot,
 		Lenses:       seedRecordLenses(lens),
 		Glasses:      append([]types.Glass(nil), lens.glasses...),
 		File:         m.File,
@@ -3191,6 +3192,10 @@ type savedLens struct {
 	rim        float64
 	rimConfig  string
 	rimSurface int
+	// spot is the worst field RMS of the grid the survival was measured on: the
+	// written lens, at the saved stop and the sized apertures. It ranks a
+	// campaign better than the coarse pre-save score, at no extra trace.
+	spot float64
 	// fieldFail names a config/field whose declared image height the written
 	// lens cannot form (a zoom position that resolves the widest field but not
 	// an intermediate one). The save filter checks only the outermost field, so
@@ -3230,7 +3235,7 @@ func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *s
 	}
 	lens.edge, lens.edgeConfig, lens.edgeSurface = c.savedEdge(geo, stopID)
 	lens.rim, lens.rimConfig, lens.rimSurface = c.savedRim(geo)
-	lens.vignetting, lens.vignettingConfig, lens.vignettingField, lens.fieldFail = c.savedVignetting(geo, stopID, x)
+	lens.vignetting, lens.vignettingConfig, lens.vignettingField, lens.fieldFail, lens.spot = c.savedVignetting(geo, stopID, x)
 	return lens
 }
 
@@ -3292,13 +3297,14 @@ func seedRejectKey(reason string) string {
 // number `zoom` reports per field and the one a later stage would see. The
 // mid-pipeline evaluation does not clip apertures (the device kernel has none),
 // so this is the only place the loss is measured.
-func (c *seedContext) savedVignetting(geo map[string][]types.Surface, stopID int, x []float64) (float64, string, int, string) {
+func (c *seedContext) savedVignetting(geo map[string][]types.Surface, stopID int, x []float64) (float64, string, int, string, float64) {
 	rays := c.coarseRays
 	if rays < 64 {
 		rays = 64
 	}
 	pm := saveBeamPupil(c, x, stopID)
 	best, config, field, fieldFail := 1.0, "", 0, ""
+	worstSpot := 0.0
 	for ci := range c.configs {
 		cfg := &c.configs[ci]
 		surfaces := geo[cfg.ID]
@@ -3330,6 +3336,9 @@ func (c *seedContext) savedVignetting(geo map[string][]types.Surface, stopID int
 			if ratio < best {
 				best, config, field = ratio, cfg.ID, fi
 			}
+			if st := results[fi].SpotStats; st != nil && st.RMS_R > worstSpot {
+				worstSpot = st.RMS_R
+			}
 			// Every field, not only the outermost one: a zoom position can
 			// resolve the widest field and still fail an intermediate one, and
 			// zoom refuses the document for it.
@@ -3341,7 +3350,7 @@ func (c *seedContext) savedVignetting(geo map[string][]types.Surface, stopID int
 			}
 		}
 	}
-	return best, config, field, fieldFail
+	return best, config, field, fieldFail, worstSpot
 }
 
 // edgeShrinkMargin is how much more than the measured beam an aperture keeps when
