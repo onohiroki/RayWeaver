@@ -137,20 +137,9 @@ type ConfigInput struct {
 // applyVariables keys on. Both the type+short-param form (entrance_pupil /
 // axial_position) and the fully qualified param form are accepted.
 func pupilVariableParam(t types.VariableTarget) (string, bool) {
-	switch t.Param {
-	case "entrance_pupil_axial_position", "entrance_pupil_diameter":
-		return t.Param, true
-	}
-	if t.Type != "entrance_pupil" {
-		return "", false
-	}
-	switch t.Param {
-	case "axial_position":
-		return "entrance_pupil_axial_position", true
-	case "diameter":
-		return "entrance_pupil_diameter", true
-	}
-	return "", false
+	// One definition, in types: the optimizer and the seed must agree on which
+	// variable targets name a pupil parameter.
+	return types.PupilVariableParam(t)
 }
 
 // planeReference reports whether the wavefront merit terms must reference the
@@ -1531,11 +1520,14 @@ func (o *Optimizer) getInitialState() []float64 {
 			} else if x[i] > v.Max {
 				x[i] = v.Max
 			}
-		case "entrance_pupil_axial_position", "entrance_pupil_diameter":
+		case "entrance_pupil_axial_position", "entrance_pupil_diameter", types.PupilVergenceParam:
 			if cfg != nil && cfg.pupilModel != nil {
-				if v.Param == "entrance_pupil_diameter" {
+				switch v.Param {
+				case "entrance_pupil_diameter":
 					x[i] = cfg.pupilModel.Diameter
-				} else {
+				case types.PupilVergenceParam:
+					x[i] = types.PupilVariableFromZ(v.Param, cfg.pupilModel.AxialPosition)
+				default:
 					x[i] = cfg.pupilModel.AxialPosition
 				}
 			} else {

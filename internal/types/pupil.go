@@ -71,7 +71,7 @@ func (a *ApertureConfig) Unit() (string, error) {
 // (entrance_pupil / axial_position) and the fully qualified param.
 func PupilVariableParam(t VariableTarget) (string, bool) {
 	switch t.Param {
-	case "entrance_pupil_axial_position", "entrance_pupil_diameter":
+	case "entrance_pupil_axial_position", "entrance_pupil_diameter", "entrance_pupil_vergence":
 		return t.Param, true
 	}
 	if t.Type != "entrance_pupil" {
@@ -82,8 +82,43 @@ func PupilVariableParam(t VariableTarget) (string, bool) {
 		return "entrance_pupil_axial_position", true
 	case "diameter":
 		return "entrance_pupil_diameter", true
+	case "vergence":
+		return "entrance_pupil_vergence", true
 	}
 	return "", false
+}
+
+// PupilVergenceParam names the reciprocal coordinate of the entrance pupil's
+// axial position: v = 1/z, in 1/mm.
+const PupilVergenceParam = "entrance_pupil_vergence"
+
+// pupilInfinityMM is the finite position a vergence of zero stands for. The
+// document states z in mm and has no way to write infinity; 1 km is beyond every
+// conjugate a lens has, so a sample that lands there is judged by the same gates
+// as any other unreachable pupil instead of producing a NaN.
+const pupilInfinityMM = 1e6
+
+// PupilZFromVariable converts one entrance-pupil variable value to the
+// document's axial position in mm. The axial position is a conjugate: sampling
+// it linearly in mm makes the infinite conjugate a pole at the edge of the box,
+// which is why `vergence` exists. Any other param is already in mm.
+func PupilZFromVariable(param string, v float64) float64 {
+	if param != PupilVergenceParam {
+		return v
+	}
+	if v == 0 {
+		return pupilInfinityMM
+	}
+	return 1 / v
+}
+
+// PupilVariableFromZ is the inverse: the value an entrance-pupil variable
+// carries for this axial position.
+func PupilVariableFromZ(param string, z float64) float64 {
+	if param != PupilVergenceParam || z == 0 {
+		return z
+	}
+	return 1 / z
 }
 
 // HasPupilVariable reports whether the document optimises the named entrance-
@@ -92,6 +127,16 @@ func HasPupilVariable(opt *OptimizationConfig, param string) bool {
 	if opt == nil {
 		return false
 	}
+	// A vergence variable and an axial-position variable drive the same
+	// conjugate: a document that samples the reciprocal has a pupil-position
+	// variable as far as every rule about the pupil is concerned.
+	if param == "entrance_pupil_axial_position" && hasPupilParam(opt, PupilVergenceParam) {
+		return true
+	}
+	return hasPupilParam(opt, param)
+}
+
+func hasPupilParam(opt *OptimizationConfig, param string) bool {
 	for i := range opt.Variables {
 		if p, ok := PupilVariableParam(opt.Variables[i].Target); ok && p == param {
 			return true

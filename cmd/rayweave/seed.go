@@ -150,12 +150,14 @@ type seedContext struct {
 	initial []float64
 	active  []int
 
-	// vars resolves the virtual-entrance-pupil variable of a sample, and
-	// rayGate lists the configs whose fields are traced (the others are gated
-	// on their first order only, so a zoom's difficult end does not veto a
-	// sample the cam can still solve).
-	pupilVar int
-	rayGate  map[string]bool
+	// pupilVar is the sampled virtual-entrance-pupil variable, pupilParam its
+	// parameter (axial_position in mm, or vergence as 1/z), and rayGate lists
+	// the configs whose fields are traced (the others are gated on their first
+	// order only, so a zoom's difficult end does not veto a sample the cam can
+	// still solve).
+	pupilVar   int
+	pupilParam string
+	rayGate    map[string]bool
 
 	thicknessRepair  bool
 	edgeVars         []seedEdgeVar
@@ -918,6 +920,11 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		repairBFL:        repairBFL,
 		configID:         configs[0].ID,
 		repairBFDMin:     backFocusMin,
+	}
+	// The sampled pupil variable's parameter: the model and the document take
+	// mm, so a vergence sample (1/z) is converted at every write.
+	if ctx.pupilVar >= 0 && ctx.pupilVar < len(vars) {
+		ctx.pupilParam = vars[ctx.pupilVar].Param
 	}
 	if err := resolveSeedPass(sc, &input, configs, vars, gc, ctx); err != nil {
 		errExitf("Error: %v", err)
@@ -1990,9 +1997,25 @@ func filterSavedSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 		if cam != nil || ctx.passFirst >= 0 {
 			factory = newOpt
 		}
-		if reason := savedSeedReject(ctx, factory(), x, cam); reason != "" {
+		if reason, lens := savedSeedReject(ctx, factory(), x, cam); reason != "" {
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 				fmt.Fprintf(os.Stderr, "saved: dropped %s (sample %d)\n", reason, cand.Index)
+			}
+			if os.Getenv("RAYWEAVE_SEED_SAVE_DUMP") != "" {
+				// The measured numbers behind the verdict: a rim miss is a geometry
+				// question (clear diameters, a physical stop's air), and the reason
+				// key alone does not say how far out it is.
+				var b strings.Builder
+				fmt.Fprintf(&b, "seed-save-detail idx=%d reason=%s edge=%.4gmm edgeAt=%s/%d vig=%.3g",
+					cand.Index, reason, lens.edge, lens.edgeConfig, lens.edgeSurface, lens.vignetting)
+				for _, cfg := range ctx.configs {
+					if s := lens.geo[cfg.ID]; len(s) > 0 {
+						if gap, at := constraint.MinRimGap(s, ctx.gc); at > 0 {
+							fmt.Fprintf(&b, " rim:%s=%.4gmm@%d", cfg.ID, gap, at)
+						}
+					}
+				}
+				errOut("%s", b.String())
 			}
 			rejected[cand.Index] = reason
 			continue
@@ -2150,14 +2173,14 @@ func dumpSeedVerdicts(base int, results []seedSampleResult, dev []*seedPassDevic
 // outermost field with the same chief-ray gate the pass uses. The geometry is
 // ctx.savedGeometry, i.e. the exact surfaces (sized apertures, opened rims) the
 // save writes, so the verdict and the document cannot disagree.
-func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam *solvedCam) string {
+func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam *solvedCam) (string, savedLens) {
 	// The solver never sizes a clear aperture; the saved document's diameters
 	// come from the beam measured on the saved geometry, so the scored lens and
 	// the written lens describe the same bundle. savedGeometry also sizes them
 	// and repairs the rims, and returns the failing key when it cannot.
 	lens := ctx.savedGeometry(opt, x, cam)
 	if lens.why != "" {
-		return lens.why
+		return lens.why, lens
 	}
 	geo, stopID := lens.geo, lens.stopID
 	pm := ctx.pupilsAt(x)
@@ -2165,7 +2188,7 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 		cfg := &ctx.configs[ci]
 		surfaces := geo[cfg.ID]
 		if len(surfaces) == 0 {
-			return "no_geometry:" + cfg.ID
+			return "no_geometry:" + cfg.ID, lens
 		}
 		// The rim is the element-to-element clearance at the shared clear
 		// aperture, and it depends on the diameters just written: a wider clear
@@ -2173,7 +2196,7 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 		// clearance, so it can only be judged here. This is `zoom`'s
 		// min_rim_gap, measured through the same helper.
 		if g := ctx.gateRim(cfg.ID, surfaces); g.failed() {
-			return g.Reason
+			return g.Reason, lens
 		}
 		fields := fieldDefsFromItems(cfg.Fields)
 		outer := seedOutermostField(fields)
@@ -2194,21 +2217,21 @@ func savedSeedReject(ctx *seedContext, opt *optimize.Optimizer, x []float64, cam
 			ctx.gridType, nil, nil, nil, pupil, ctx.numRings, ctx.numSpokes, ctx.rayDefinition,
 		)
 		if len(results) == 0 {
-			return fmt.Sprintf("chief:%s/%d", cfg.ID, outer)
+			return fmt.Sprintf("chief:%s/%d", cfg.ID, outer), lens
 		}
 		r := results[0]
 		if g := ctx.gateOutermostChief(cfg.ID, outer, fields[outer], r.ImageHeight, r.ChiefRayReached, r.FieldSolution.Resolved); g.failed() {
-			return g.Reason
+			return g.Reason, lens
 		}
 		h := math.Hypot(r.ImageHeight.X, r.ImageHeight.Y)
 		if g := ctx.gateFieldImageHeight(cfg.ID, outer, fields[outer].ImageHeight, h, seedHeightTolerance); g.failed() {
-			return g.Reason
+			return g.Reason, lens
 		}
 		if r.SpotStats == nil {
-			return fmt.Sprintf("field_lost:%s/%d", cfg.ID, outer)
+			return fmt.Sprintf("field_lost:%s/%d", cfg.ID, outer), lens
 		}
 	}
-	return ""
+	return "", lens
 }
 
 // applySavedApertures writes one config's saved clear diameters from the beam
@@ -2353,9 +2376,10 @@ func (c *seedContext) pupilsAt(x []float64) seedPupils {
 	if c.pupilVar < 0 || c.pupilVar >= len(x) {
 		return c.pupils
 	}
+	position := types.PupilZFromVariable(c.pupilParam, x[c.pupilVar])
 	out := make(seedPupils, len(c.pupils))
 	for id, rp := range c.pupils {
-		rp.AxialPosition = x[c.pupilVar]
+		rp.AxialPosition = position
 		if rp.Mode == types.PupilModeDerived {
 			rp.Mode = types.PupilModeEntrancePupilPosition
 		}
@@ -2377,8 +2401,8 @@ func seedPupilVarIndex(oc *types.OptimizationConfig, vars []dls.VariableInfo) in
 	// the variable is sampled but never applied (the pupil stays at the
 	// document's value and the sampled dimension is inert).
 	isPupil := func(typ, param string) bool {
-		return param == "entrance_pupil_axial_position" ||
-			(typ == "entrance_pupil" && param == "axial_position")
+		return param == "entrance_pupil_axial_position" || param == types.PupilVergenceParam ||
+			(typ == "entrance_pupil" && (param == "axial_position" || param == "vergence"))
 	}
 	names := make(map[string]bool)
 	for i := range oc.SharedVariables {
@@ -3084,7 +3108,7 @@ func applySeedPupil(input *types.Input, ctx *seedContext, x []float64) {
 	if ctx == nil || ctx.pupilVar < 0 || ctx.pupilVar >= len(x) {
 		return
 	}
-	setEntrancePupilPosition(input, x[ctx.pupilVar])
+	setEntrancePupilPosition(input, types.PupilZFromVariable(ctx.pupilParam, x[ctx.pupilVar]))
 }
 
 // saveBeamPupil is the pupil the saved document will carry: the sample's

@@ -69,6 +69,8 @@ func resolveSeedStarts(sel *types.SeedSelectionResult, model dls.Model, limit in
 			switch {
 			case v.Param == "entrance_pupil_axial_position" && param == "axial_position":
 				param = v.Param
+			case v.Param == types.PupilVergenceParam && (param == "vergence" || param == types.PupilVergenceParam):
+				param = v.Param
 			case v.Param == "entrance_pupil_diameter" && param == "diameter":
 				param = v.Param
 			}

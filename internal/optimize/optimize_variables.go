@@ -223,7 +223,7 @@ func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surfa
 		// not a surface (their SurfaceID is unset); apply to the per-call
 		// copy before the surface-index lookup.
 		switch v.Param {
-		case "entrance_pupil_axial_position":
+		case "entrance_pupil_axial_position", types.PupilVergenceParam:
 			if p, ok := pupils[v.Config]; ok {
 				// The variable exists to drive the entrance pupil, so mark the
 				// per-call pupil active as well: presence must not be inferred
@@ -231,7 +231,7 @@ func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surfa
 				// centred on the variable's value.
 				p.active = true
 				p.zSet = true
-				p.z = val
+				p.z = types.PupilZFromVariable(v.Param, val)
 				pupils[v.Config] = p
 			}
 			continue
@@ -318,13 +318,13 @@ func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surfa
 
 		// Entrance-pupil linked variables.
 		switch lk.Param {
-		case "entrance_pupil_axial_position":
+		case "entrance_pupil_axial_position", types.PupilVergenceParam:
 			if p, ok := pupils[lk.Config]; ok {
 				// Same contract as the direct variable: mark the per-call
 				// pupil active so z=0 stays a usable position.
 				p.active = true
 				p.zSet = true
-				p.z = val
+				p.z = types.PupilZFromVariable(lk.Param, val)
 				pupils[lk.Config] = p
 			}
 			continue
@@ -537,11 +537,14 @@ func (o *Optimizer) buildVariableStates(x []float64) []VariableState {
 			st.SurfaceID = v.SurfaceID
 			st.Param = v.Param
 			st.GlassName = v.GlassName
-			if v.Param == "entrance_pupil_axial_position" || v.Param == "entrance_pupil_diameter" {
+			if v.Param == "entrance_pupil_axial_position" || v.Param == "entrance_pupil_diameter" || v.Param == types.PupilVergenceParam {
 				if cfg := findConfigByID(o.configs, v.Config); cfg != nil && cfg.pupilModel != nil {
-					if v.Param == "entrance_pupil_diameter" {
+					switch v.Param {
+					case "entrance_pupil_diameter":
 						st.Before = cfg.pupilModel.Diameter
-					} else {
+					case types.PupilVergenceParam:
+						st.Before = types.PupilVariableFromZ(v.Param, cfg.pupilModel.AxialPosition)
+					default:
 						st.Before = cfg.pupilModel.AxialPosition
 					}
 				}

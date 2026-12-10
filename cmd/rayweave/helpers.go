@@ -1140,6 +1140,8 @@ func buildOptimizeVariables(opt *types.OptimizationConfig, gc *glass.Catalog) []
 			switch v.Target.Param {
 			case "axial_position", "entrance_pupil_axial_position":
 				param = "entrance_pupil_axial_position"
+			case "vergence", "entrance_pupil_vergence":
+				param = types.PupilVergenceParam
 			case "diameter", "entrance_pupil_diameter":
 				param = "entrance_pupil_diameter"
 			default:
@@ -1150,6 +1152,10 @@ func buildOptimizeVariables(opt *types.OptimizationConfig, gc *glass.Catalog) []
 				switch param {
 				case "entrance_pupil_axial_position":
 					min, max = -200.0, 50.0
+				case types.PupilVergenceParam:
+					// Vergence is 1/z: 0.01..0.1 is 100..10 mm, and the infinite
+					// conjugate is the 0 the box approaches.
+					min, max = 0.01, 0.1
 				case "entrance_pupil_diameter":
 					min, max = 5.0, 50.0
 				}
