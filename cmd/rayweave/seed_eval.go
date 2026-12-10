@@ -691,14 +691,20 @@ func mergeSolved(a, b *solvedCam) *solvedCam {
 	if b == nil {
 		return a
 	}
-	out := &solvedCam{cam: make(map[string][]int, len(a.cam)+len(b.cam)), thick: make(map[string][]float64, len(a.thick)+len(b.thick))}
+	out := &solvedCam{
+		cam:   make(map[string][]int, len(a.cam)+len(b.cam)),
+		thick: make(map[string][]float64, len(a.thick)+len(b.thick)),
+		ids:   make(map[string][]int, len(a.ids)+len(b.ids)),
+	}
 	for id, idx := range a.cam {
 		out.cam[id] = idx
 		out.thick[id] = a.thick[id]
+		out.ids[id] = a.ids[id]
 	}
 	for id, idx := range b.cam {
 		out.cam[id] = idx
 		out.thick[id] = b.thick[id]
+		out.ids[id] = b.ids[id]
 	}
 	return out
 }

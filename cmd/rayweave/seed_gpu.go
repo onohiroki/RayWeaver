@@ -360,6 +360,13 @@ func seedTraceable(surfaces []types.Surface) bool {
 type solvedCam struct {
 	cam   map[string][]int
 	thick map[string][]float64
+	// ids names the surface each cam entry belongs to. cam's indices are valid
+	// only for the layout the screen prepared; a later rebuild (the CPU pass 2,
+	// the save) materialises the stop where that geometry puts it, so the array
+	// positions shift and an index would land on the wrong surface. The solution
+	// is resolved by ID when ids is present, and by index otherwise (a caller
+	// that built its geometry with exactly the screen's order).
+	ids map[string][]int
 }
 
 // screenVerdict is one sample's screen outcome for one pass: Reason is empty
@@ -551,9 +558,13 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 			withCam := make([]int, 0, len(in))
 			camIn := make([]seedgpu.CamSystem, 0, len(in))
 			camIdx := make([][]int, 0, len(in))
+			camIDs := make([][]int, 0, len(in))
+			camCPU := make([][]float64, 0, len(in))
 			for k, i := range in {
 				pc := preps[i].cfg[c.id]
 				cam := make([]int, 0, len(c.camIDs))
+				camID := make([]int, 0, len(c.camIDs))
+				cpu := make([]float64, 0, len(c.camIDs))
 				ok := true
 				for _, id := range c.camIDs {
 					found := -1
@@ -568,12 +579,16 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 						break
 					}
 					cam = append(cam, found)
+					camID = append(camID, pc.ids[found])
+					cpu = append(cpu, pc.para[found].Thickness)
 				}
 				if !ok {
 					continue
 				}
 				withCam = append(withCam, k)
 				camIdx = append(camIdx, cam)
+				camIDs = append(camIDs, camID)
+				camCPU = append(camCPU, cpu)
 				camIn = append(camIn, seedgpu.CamSystem{Surfaces: pc.para, Cam: cam, Target: c.camTarget})
 			}
 			if len(camIn) > 0 {
@@ -584,13 +599,17 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 					}
 					return verdicts
 				}
+				if os.Getenv("RAYWEAVE_SEED_CAM_CHECK") != "" {
+					camCompareLog(c.id, camCPU, camOut)
+				}
 				for q, k := range withCam {
 					i := in[k]
 					if at[i] < len(solved) {
 						if solved[at[i]] == nil {
-							solved[at[i]] = &solvedCam{cam: map[string][]int{}, thick: map[string][]float64{}}
+							solved[at[i]] = &solvedCam{cam: map[string][]int{}, thick: map[string][]float64{}, ids: map[string][]int{}}
 						}
 						solved[at[i]].cam[c.id] = camIdx[q]
+						solved[at[i]].ids[c.id] = camIDs[q]
 						solved[at[i]].thick[c.id] = camOut[q].Airspaces
 					}
 					for m, camAt := range camIdx[q] {
@@ -967,9 +986,77 @@ func seedFieldDirection(field types.FieldDef, efl float64) [3]float64 {
 // field the seed accepted (the seed itself never clips on a diameter).
 const beamRays = 256
 
-// camKernelAirspaces is how many airspaces the device cam kernel solves
-// reliably; a position that moves more is cammed on the CPU in the prep batch.
+// camKernelAirspaces is how many airspaces the device cam kernel may solve. It
+// is deliberately below the kernel's own limit (CAMN is 8): the cam problem is
+// underdetermined — two residuals against n airspaces — and the device's f32
+// Newton lands on a different member of that family than the CPU's
+// minimum-motion solve. Measured on the 35-70 mm campaign (RAYWEAVE_SEED_CAM_CHECK):
+// with the cap raised to 8 every sample diverged, gaps moved by 5 mm on average
+// and up to 56 mm, and the screen judged a lens the CPU never would (45 -> 12
+// feasible per 2M draws). A document that moves more airspaces is therefore
+// cammed on the CPU in the prep batch, where the seed's own branch lives.
 const camKernelAirspaces = 6
+
+// camCompareLog reports how far the device cam's answer sits from the CPU's on
+// the same samples (RAYWEAVE_SEED_CAM_CHECK). The prep has already solved the
+// cam on the CPU, so camCPU is the reference: the gaps are the answer the
+// document would have carried, and the residual is the kernel's own. It is the
+// measurement the airspace cap is set against — a cap above the count where
+// these agree would change verdicts, not just speed.
+func camCompareLog(cfg string, camCPU [][]float64, out []seedgpu.CamResult) {
+	if len(out) == 0 || len(camCPU) != len(out) {
+		return
+	}
+	notConverged, floor, compared, diverged := 0, 0, 0, 0
+	maxGap, sumGap, maxEfl, maxFocus := 0.0, 0.0, 0.0, 0.0
+	firstDiverged := -1
+	for i := range out {
+		if !out[i].Converged {
+			notConverged++
+		}
+		if out[i].HitFloor {
+			floor++
+		}
+		if v := math.Abs(out[i].ResidualEFL); v > maxEfl {
+			maxEfl = v
+		}
+		if v := math.Abs(out[i].ResidualFocus); v > maxFocus {
+			maxFocus = v
+		}
+		if len(out[i].Airspaces) != len(camCPU[i]) || len(camCPU[i]) == 0 {
+			continue
+		}
+		sample := 0.0
+		for j := range out[i].Airspaces {
+			d := math.Abs(out[i].Airspaces[j] - camCPU[i][j])
+			sumGap += d
+			compared++
+			if d > sample {
+				sample = d
+			}
+		}
+		if sample > maxGap {
+			maxGap = sample
+		}
+		if sample > 0.01 {
+			diverged++
+			if firstDiverged < 0 {
+				firstDiverged = i
+			}
+		}
+	}
+	mean := 0.0
+	if compared > 0 {
+		mean = sumGap / float64(compared)
+	}
+	errOut("seed-debug: cam-compare %s n=%d conv=%d floor=%d diverged=%d maxGap=%.3gmm meanGap=%.3gmm resEflMax=%.3gmm resFocusMax=%.3gmm",
+		cfg, len(out), len(out)-notConverged, floor, diverged, maxGap, mean, maxEfl, maxFocus)
+	if os.Getenv("RAYWEAVE_SEED_CAM_VERBOSE") != "" && firstDiverged >= 0 {
+		i := firstDiverged
+		errOut("seed-debug: cam-diverged cpu=%v kernel=%v efl=%.4g focus=%.4g iters=%d floor=%v",
+			camCPU[i], out[i].Airspaces, out[i].ResidualEFL, out[i].ResidualFocus, out[i].Iterations, out[i].HitFloor)
+	}
+}
 
 // beamDiametersAt measures the beam envelope on a finished layout: the chief
 // grid of every field is solved through the saved surfaces and traced without
@@ -1071,15 +1158,37 @@ func applyBeamDiameters(surfaces []types.Surface, heights map[int]float64, stopI
 	}
 }
 
-// apply writes the device's airspaces into the config's surfaces.
+// apply writes the device's airspaces into the config's surfaces. The surface
+// IDs are authoritative: a rebuild can place the materialized stop at a
+// different array position than the prepared layout the indices came from, and
+// an index-based write would then reshape the wrong airspaces (measured: the
+// tele EFL gate then rejects most samples, 45 -> 12 feasible per 2M draws).
 func (sc *solvedCam) apply(configID string, surfaces []types.Surface) {
+	thick, ok := sc.thick[configID]
+	if !ok {
+		return
+	}
+	if ids := sc.ids[configID]; len(ids) > 0 {
+		for k, id := range ids {
+			if k >= len(thick) {
+				break
+			}
+			for i := range surfaces {
+				if surfaces[i].ID == id {
+					surfaces[i].Thickness = thick[k]
+					break
+				}
+			}
+		}
+		return
+	}
 	idx, ok := sc.cam[configID]
 	if !ok {
 		return
 	}
 	for k, at := range idx {
-		if k < len(sc.thick[configID]) && at >= 0 && at < len(surfaces) {
-			surfaces[at].Thickness = sc.thick[configID][k]
+		if k < len(thick) && at >= 0 && at < len(surfaces) {
+			surfaces[at].Thickness = thick[k]
 		}
 	}
 }

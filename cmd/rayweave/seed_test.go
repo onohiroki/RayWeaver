@@ -576,6 +576,33 @@ func TestSolvedCamApply(t *testing.T) {
 	}
 }
 
+// TestSolvedCamApplyByID pins the portable half of that contract: a solution
+// that carries the surface IDs lands on the airspaces it was solved for even
+// when the rebuilt geometry puts them at different array positions. The index
+// form would write those thicknesses onto whatever now sits at those positions
+// — the device solves the cam on the stop-materialized layout, while the CPU
+// pass 2 and the save rebuild it, and the stop's insertion point is part of that
+// rebuild.
+func TestSolvedCamApplyByID(t *testing.T) {
+	sc := &solvedCam{
+		cam:   map[string][]int{"tele": {4, 5}},
+		ids:   map[string][]int{"tele": {12, 14}},
+		thick: map[string][]float64{"tele": {1.5, 2.5}},
+	}
+	surfaces := make([]types.Surface, 9)
+	for i := range surfaces {
+		surfaces[i] = types.Surface{ID: i + 10, Thickness: 9}
+	}
+	sc.apply("tele", surfaces)
+	if surfaces[2].Thickness != 1.5 || surfaces[4].Thickness != 2.5 {
+		t.Fatalf("apply by id wrote %v / %v onto surfaces 12 and 14, want 1.5 / 2.5",
+			surfaces[2].Thickness, surfaces[4].Thickness)
+	}
+	if surfaces[5].Thickness != 9 || surfaces[0].Thickness != 9 {
+		t.Fatalf("apply by id touched a surface that is not a cam airspace")
+	}
+}
+
 // TestSeedZoomHandover is the end-to-end contract of the save path on a zoom:
 // the saved document carries the long position's cam airspaces as its own
 // variables, the wide gap only for the wide end, a physical stop, and no cam to

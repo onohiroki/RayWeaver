@@ -238,8 +238,12 @@ the `select` handover document are not.
 - **Global families.** The per-chunk clustering overcounts; a global pass over
   the saved fingerprints would give the true family count and the top families.
 - **Device cam for more than six airspaces.** The kernel is generalised to
-  eight but its f32 solve is unreliable there; either improve it or document
-  the six-airspace limit as the interface.
+  eight, but raising its cap was measured and rejected: the cam problem is
+  underdetermined, and the f32 Newton converges to a *different* family member
+  than the CPU's minimum-motion solve (gaps 5 mm apart on average, up to 56 mm;
+  feasible 45 → 12 per 2 M draws). Raising the cap needs a solver that
+  reproduces the CPU's branch (or a cam declared with enough conditions to make
+  it unique), not a wider array.
 - **Long-position quality.** The saved long positions carry the short
   position's shape, so their spots are poor (0.2–0.5 mm in the reference run).
   A seed score that also rewards rim and focus margins would rank the seeds

@@ -433,11 +433,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             hitCeiling = 1.0;
         }
     }
-    out[4u * i] = vec4<f32>(r.x, r.y, converged, iters);
-    out[4u * i + 1u] = vec4<f32>(T[0], T[1], T[2], T[3]);
-    out[4u * i + 2u] = vec4<f32>(T[4], T[5], hitFloor, hitCeiling);
-    out[4u * i + 3u] = vec4<f32>(abort, dbgLam, dbgTrace, dbgAlpha);
-    out[4u * i + 2u] = vec4<f32>(T[4], T[5], hitFloor, hitCeiling);
+    out[5u * i] = vec4<f32>(r.x, r.y, converged, iters);
+    out[5u * i + 1u] = vec4<f32>(T[0], T[1], T[2], T[3]);
+    out[5u * i + 2u] = vec4<f32>(T[4], T[5], T[6], T[7]);
+    out[5u * i + 3u] = vec4<f32>(hitFloor, hitCeiling, abort, dbgLam);
+    out[5u * i + 4u] = vec4<f32>(dbgTrace, dbgAlpha, 0.0, 0.0);
 }
 `
 
@@ -558,7 +558,10 @@ func (d *Device) Cam(systems []CamSystem, opts CamOptions) ([]CamResult, error) 
 
 	dev := d.device
 	surfBytes := uint64(len(surfData) * 4)
-	outBytes := uint64(n * 64)
+	// Five vec4 per position: the residuals and iteration count, the CAMN=8
+	// airspaces in two vectors, the bound flags, and the debug scalars. The
+	// airspaces outgrew one vec4 when the cap rose to a whole eight-element cam.
+	outBytes := uint64(n * 80)
 	surfBuf, err := dev.CreateBuffer(&wgpu.BufferDescriptor{Label: "cam-surf", Size: surfBytes, Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopyDst})
 	if err != nil {
 		return nil, err
@@ -673,21 +676,25 @@ func (d *Device) Cam(systems []CamSystem, opts CamOptions) ([]CamResult, error) 
 	if err != nil {
 		return nil, err
 	}
-	raw := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), n*16)
+	raw := unsafe.Slice((*float32)(unsafe.Pointer(&rng.Bytes()[0])), n*20)
 	res := make([]CamResult, n)
 	for i := range res {
+		air := make([]float64, camCount)
+		for j := range air {
+			air[j] = float64(raw[i*20+4+j])
+		}
 		res[i] = CamResult{
-			Airspaces:     []float64{float64(raw[i*16+4]), float64(raw[i*16+5]), float64(raw[i*16+6]), float64(raw[i*16+7]), float64(raw[i*16+8]), float64(raw[i*16+9])},
-			ResidualEFL:   float64(raw[i*16]),
-			ResidualFocus: float64(raw[i*16+1]),
-			Converged:     raw[i*16+2] > 0.5,
-			Iterations:    int(raw[i*16+3]),
-			HitFloor:      raw[i*16+10] > 0.5,
-			HitCeiling:    raw[i*16+11] > 0.5,
-			Abort:         int(raw[i*16+12]),
-			DbgLam:        float64(raw[i*16+13]),
-			DbgTrace:      float64(raw[i*16+14]),
-			DbgAlpha:      float64(raw[i*16+15]),
+			Airspaces:     air,
+			ResidualEFL:   float64(raw[i*20]),
+			ResidualFocus: float64(raw[i*20+1]),
+			Converged:     raw[i*20+2] > 0.5,
+			Iterations:    int(raw[i*20+3]),
+			HitFloor:      raw[i*20+12] > 0.5,
+			HitCeiling:    raw[i*20+13] > 0.5,
+			Abort:         int(raw[i*20+14]),
+			DbgLam:        float64(raw[i*20+15]),
+			DbgTrace:      float64(raw[i*20+16]),
+			DbgAlpha:      float64(raw[i*20+17]),
 		}
 	}
 	return res, nil

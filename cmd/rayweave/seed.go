@@ -1935,7 +1935,7 @@ func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*s
 		var cam *solvedCam
 		factory := newOptCam
 		if src := camOf[cand.Index]; src != nil {
-			cam = &solvedCam{cam: src.cam, thick: src.thick}
+			cam = &solvedCam{cam: src.cam, thick: src.thick, ids: src.ids}
 			factory = newOpt
 		}
 		r := evaluateFullSeed(factory, x, ctx, cam, true, true)
