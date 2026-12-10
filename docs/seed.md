@@ -574,7 +574,10 @@ could build that then meets the document's own floors on the written lens
 (`gates.edge.min`, `gates.vignetting.min`, the rim floor, and a field height every
 config can form). `selected` is how many the family selection handed to the save,
 and `rejected` says where the difference went, keyed by the gate family that
-dropped it. A seed that is only nearly usable is not recorded: the tally is the
+dropped it. `keep` is the knob that sets the pool: measured on the 35-70 mm
+f/2.8 document, one 10 M-draw GPU chunk with `keep 20` took 65 s and produced
+19 usable starts, and `keep 40` took 67 s and produced 36 (+3 % wall, +89 %
+starts), because the extra seeds are sized and rejected in the same walk. A seed that is only nearly usable is not recorded: the tally is the
 campaign's answer to why a family is missing, and the per-seed value is on
 `seed_result.candidates[].min_edge_thickness` / `min_vignetting` in the chunk that
 saw it (the chunk document is not part of the campaign stream).
