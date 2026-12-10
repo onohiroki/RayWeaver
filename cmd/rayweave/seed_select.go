@@ -40,6 +40,9 @@ type seedCampaignCandidate struct {
 	edge    float64
 	vig     float64
 	rim     float64
+	// rec is the campaign record itself: its lens geometry is what makes the
+	// seed rebuildable without the saved file.
+	rec *types.SeedRecord
 }
 
 // seedRecordFile resolves a record file. A sweep records the path it was run
@@ -117,6 +120,7 @@ func runSeedSelect(data []byte, args []string) {
 			edge:    rec.Edge,
 			vig:     rec.Vig,
 			rim:     rec.Rim,
+			rec:     &rec,
 		})
 	}
 
@@ -233,26 +237,36 @@ func runSeedSelect(data []byte, args []string) {
 		errOut("seed select: %d candidates, %d families, selecting %d", len(items), len(res.Sizes), selectCfg.N)
 	}
 
-	// Confirmation runs each start through chief --all-configs. A seed the
-	// chief solver cannot image is not a start the DLS can use; "drop" removes
-	// it and takes the next one in family order.
+	glassDir := opts.String("glass-dir")
+	if glassDir == "" && stdinDoc.Input.GlassCatalog != nil {
+		glassDir = stdinDoc.Input.GlassCatalog.Directory
+	}
+	gc, _ := openGlass(&stdinDoc.Input, glassDir)
+	// The campaign document is the base every record is rebuilt on: a record
+	// carries the lens the save wrote, so the saved file is only an artefact.
+	// An old campaign without geometry falls back to reading the file.
 	docCache := make(map[int]*types.Input, len(kept))
 	loadDoc := func(i int) *types.Input {
 		if doc, ok := docCache[i]; ok {
 			return doc
 		}
-		doc, err := readSeedDocument(candidates[i].file)
-		if err != nil {
-			errExitf("Error: %v", err)
+		var doc *types.Input
+		if rec := candidates[i].rec; rec != nil && len(rec.Lenses) > 0 {
+			built, err := seedDocFromRecord(stdinDoc.Input, seedCfg, gc, *rec)
+			if err != nil {
+				errExitf("Error: %s: %v", candidates[i].file, err)
+			}
+			doc = built
+		} else {
+			loaded, err := readSeedDocument(candidates[i].file)
+			if err != nil {
+				errExitf("Error: %v", err)
+			}
+			doc = loaded
 		}
 		docCache[i] = doc
 		return doc
 	}
-	glassDir := opts.String("glass-dir")
-	if glassDir == "" && stdinDoc != nil && stdinDoc.Input.GlassCatalog != nil {
-		glassDir = stdinDoc.Input.GlassCatalog.Directory
-	}
-	gc, _ := openGlass(loadDoc(0), glassDir)
 	// By default keep the entrance-pupil setting; opt in to convert starts to a
 	// physical stop in the handover.
 	materializeStop := false
@@ -340,7 +354,21 @@ func runSeedSelect(data []byte, args []string) {
 		}
 		states := seedClampStates(seedStartStates(doc, x), boxes)
 		name := filepath.Base(candidates[i].file)
-		if err := copySeedFile(candidates[i].file, filepath.Join(outDir, name)); err != nil {
+		if name == "" || name == "." {
+			name = fmt.Sprintf("c%d-s%d.yaml", candidates[i].chunk, candidates[i].index)
+		}
+		target := filepath.Join(outDir, name)
+		// A campaign that saved its seeds is copied exactly; a record-only
+		// campaign writes the rebuilt document instead.
+		if candidates[i].file != "" {
+			if _, err := os.Stat(candidates[i].file); err == nil {
+				if err := copySeedFile(candidates[i].file, target); err != nil {
+					errExitf("Error: %v", err)
+				}
+			} else if err := writeSeedDocument(doc, target); err != nil {
+				errExitf("Error: %v", err)
+			}
+		} else if err := writeSeedDocument(doc, target); err != nil {
 			errExitf("Error: %v", err)
 		}
 		starts = append(starts, types.SeedStart{

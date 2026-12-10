@@ -1953,7 +1953,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		}
 		outCandidates = append(outCandidates, m)
 		if m.Usable {
-			outRecords = append(outRecords, seedRecordOf(cand, m, lens))
+			outRecords = append(outRecords, seedRecordOf(cand, m, lens, ctx))
 		}
 	}
 
@@ -3049,7 +3049,7 @@ func buildSeedCandidate(input types.Input, vars []dls.VariableInfo, ctx *seedCon
 // measured, the fingerprint a campaign clusters on, and the variable vector a
 // reader needs to rebuild the lens. Chunk stays 0 here; a sweep stamps it with
 // the chunk's global number.
-func seedRecordOf(cand seed.Candidate, m types.SeedCandidate, lens savedLens) types.SeedRecord {
+func seedRecordOf(cand seed.Candidate, m types.SeedCandidate, lens savedLens, ctx *seedContext) types.SeedRecord {
 	at := func(config string, id int) string {
 		if config == "" {
 			return ""
@@ -3073,8 +3073,47 @@ func seedRecordOf(cand seed.Candidate, m types.SeedCandidate, lens savedLens) ty
 		Powers:       append([]float64(nil), m.ElementPowers...),
 		Gaps:         append([]float64(nil), m.WideGaps...),
 		X:            append([]float64(nil), cand.X...),
+		Pupil:        seedRecordPupil(ctx, cand.X),
+		Lenses:       seedRecordLenses(lens),
+		Glasses:      append([]types.Glass(nil), lens.glasses...),
 		File:         m.File,
 	}
+}
+
+// seedRecordPupil is the entrance-pupil plane the sample put on the document,
+// in mm (0 when the document has no pupil variable: the stop's plane is then
+// the iris and the value is irrelevant).
+func seedRecordPupil(ctx *seedContext, x []float64) float64 {
+	if ctx == nil || ctx.pupilVar < 0 || ctx.pupilVar >= len(x) {
+		return 0
+	}
+	return types.PupilZFromVariable(ctx.pupilParam, x[ctx.pupilVar])
+}
+
+// seedRecordLenses is the saved geometry in the record's compact form, configs
+// in a stable order. It is what lets a reader rebuild the seed without the
+// saved file: the surfaces are the sized, cam-solved ones the save wrote.
+func seedRecordLenses(lens savedLens) []types.SeedLens {
+	ids := make([]string, 0, len(lens.geo))
+	for id := range lens.geo {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]types.SeedLens, 0, len(ids))
+	for _, id := range ids {
+		surfaces := lens.geo[id]
+		ss := make([]types.SeedSurface, 0, len(surfaces))
+		for _, s := range surfaces {
+			ss = append(ss, types.SeedSurface{
+				ID: s.ID, Curvature: s.Curvature, Thickness: s.Thickness,
+				Diameter: s.Diameter, Conic: s.Conic,
+				Key: s.Material.Key, ND: s.Material.ND, VD: s.Material.VD,
+				Stop: s.Role == "stop",
+			})
+		}
+		out = append(out, types.SeedLens{Config: id, Surfaces: ss})
+	}
+	return out
 }
 
 // applySeedPupil writes the sampled entrance-pupil plane into the document. It

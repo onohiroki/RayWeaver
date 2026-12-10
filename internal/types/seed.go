@@ -660,6 +660,9 @@ type SeedRecord struct {
 	// compared against.
 	StopSurface  int     `yaml:"stop_surface,omitempty" json:"stop_surface,omitempty"`
 	StopDiameter float64 `yaml:"stop_diameter,omitempty" json:"stop_diameter,omitempty"`
+	// Pupil is the sampled entrance-pupil plane (mm), the one a document
+	// without a physical stop carries. A materialized stop overrides it.
+	Pupil float64 `yaml:"pupil,omitempty" json:"pupil,omitempty"`
 
 	// Powers/Gaps are the drawn config's fingerprint: element powers and its
 	// internal air gaps, the vector the campaign clusters on.
@@ -668,9 +671,39 @@ type SeedRecord struct {
 	// X is the seed's variable vector, in the document's declaration order.
 	X []float64 `yaml:"x,omitempty" json:"x,omitempty"`
 
+	// Lenses is the geometry the save wrote, per config: the sized apertures,
+	// the repaired rims and the solved cam, exactly as the saved document
+	// carries them. A reader rebuilds the seed's document from the campaign
+	// document and this list, so the record set is self-contained and the saved
+	// file is only an artefact. Glasses carries the catalog entries the solve
+	// resolved, for a document that names its materials.
+	Lenses  []SeedLens `yaml:"lenses,omitempty" json:"lenses,omitempty"`
+	Glasses []Glass    `yaml:"glasses,omitempty" json:"glasses,omitempty"`
+
 	// File is the saved document, when the sweep wrote one. A reader that can
-	// rebuild the lens from X may ignore it.
+	// rebuild the lens from Lenses may ignore it.
 	File string `yaml:"file,omitempty" json:"file,omitempty"`
+}
+
+// SeedLens is one config of a saved seed's geometry.
+type SeedLens struct {
+	Config   string        `yaml:"config" json:"config"`
+	Surfaces []SeedSurface `yaml:"surfaces" json:"surfaces"`
+}
+
+// SeedSurface is one surface of a saved seed, in the compact form a record
+// carries: zero curvature is a plane, zero nd is air, and Stop marks the
+// materialized iris.
+type SeedSurface struct {
+	ID        int     `yaml:"id" json:"id"`
+	Curvature float64 `yaml:"c,omitempty" json:"c,omitempty"`
+	Thickness float64 `yaml:"t" json:"t"`
+	Diameter  float64 `yaml:"d,omitempty" json:"d,omitempty"`
+	Conic     float64 `yaml:"k,omitempty" json:"k,omitempty"`
+	Key       string  `yaml:"key,omitempty" json:"key,omitempty"`
+	ND        float64 `yaml:"nd,omitempty" json:"nd,omitempty"`
+	VD        float64 `yaml:"vd,omitempty" json:"vd,omitempty"`
+	Stop      bool    `yaml:"stop,omitempty" json:"stop,omitempty"`
 }
 
 // SeedMetric is one candidate's value for one config, with the document's
