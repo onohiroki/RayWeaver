@@ -43,6 +43,7 @@ nothing for the CLI/YAML three-principles rule to apply to.
 | `stop_insert_result` / `stop_remove_result` | `stop insert` / `stop remove` (the conversion report; the converted surface list and `chief.pupil` stay) |
 | `seed_result` | `seed run` (candidates, families, funnel and parameters) |
 | `seed_sweep_result` | `seed sweep` (campaign totals and `out_dir`) |
+| `seed_candidates` | `seed sweep` (the usable-seed records: the geometry, measurements and variable vectors the selection reads) |
 | `seed_selection_result` | `seed select` (the handover list `escape --seeds` / `pso --seeds` reads) |
 | `optimization.field_resolution` | `optimize` / `optimize snap` / `escape` / `pso` (the per-field image-height resolution the run froze at its start geometry) |
 

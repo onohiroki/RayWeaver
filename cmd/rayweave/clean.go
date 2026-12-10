@@ -107,6 +107,10 @@ func removeComputedResults(output *types.Output) []removedField {
 		removed = append(removed, removedField{Field: "seed_sweep_result", Count: 1})
 		output.SeedSweepResult = nil
 	}
+	if n := len(output.SeedCandidates); n > 0 {
+		removed = append(removed, removedField{Field: "seed_candidates", Count: n})
+		output.SeedCandidates = nil
+	}
 	if output.SeedSelection != nil {
 		removed = append(removed, removedField{Field: "seed_selection_result", Count: 1})
 		output.SeedSelection = nil
