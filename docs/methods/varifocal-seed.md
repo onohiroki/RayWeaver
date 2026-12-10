@@ -245,7 +245,10 @@ the `select` handover document are not.
   (feasible 45 → 12 per 2 M draws). A motion weight large enough to pin the
   family stops the CPU converging at 1e-9, so the CPU's point is a damping-path
   artifact. Raising the cap needs a *determined* cam (extra conditions) or one
-  solver on both sides, not a wider array.
+  solver on both sides, not a wider array. **Decision: the cam stays on the
+  CPU.** The two solvers' points are equally valid members of the family (the
+  device's passed the second pass slightly more often, 5.8 % against 4.4 %), so
+  a 1–3 % share of the wall time is not worth changing the campaign's results.
 - **Long-position quality.** The saved long positions carry the short
   position's shape, so their spots are poor (0.2–0.5 mm in the reference run).
   A seed score that also rewards rim and focus margins would rank the seeds

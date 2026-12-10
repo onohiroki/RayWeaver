@@ -730,6 +730,20 @@ the glass edge is judged at the beam footprint. The kept seeds are confirmed onc
 more before the save, which is where the materialized stop and the sized
 apertures exist.
 
+The **cam is not on the device's list** and stays on the CPU. The kernel solves a
+cam of up to six airspaces (`camKernelAirspaces`); this campaign moves eight, so
+the second pass's prep solves it on the CPU. Raising the cap was measured
+([seed-gpu-parity.md](seed-gpu-parity.md)): the kernel leaves a solved layout
+untouched, but from the raw layout it and the CPU reach different points of the
+cam's family — two residuals against n airspaces leave an (n−2)-dimensional set,
+and the answer is whichever point the iteration reaches (1.65 mm apart on
+average, 4.9 mm at worst). Both points are equally valid: on 2 M draws the
+device's point passed the second pass *slightly more often* (5.8 % against
+4.4 %), and the campaign-level difference came from the cascade's keep list, not
+from quality. The solve stays on the CPU because changing the solver changes the
+campaign's results for a 1–3 % share of the wall time — one lens, one solver —
+not because one answer is better.
+
 ## Apertures are not a gate
 
 A sample's clear apertures are *measured* from its own beam, not required to be

@@ -593,7 +593,10 @@ branch. A `motion_weight` large enough to pin the family does not help: the CPU
 then stops converging at its 1e-9 tolerance, so the point the CPU picks is a
 property of its damping path, not of the problem. The cap therefore stays at six
 and the interface is the CPU solve; a determined cam (extra conditions) is what
-would let the device take over. Where the kernel's paraxial is compared with the
+would let the device take over. The solve stays on the CPU not because the
+device's point is worse — on 2 M draws it passed the second pass slightly more
+often (5.8 % against 4.4 %) — but because switching solvers changes the
+campaign for a 1–3 % share of the wall time. Where the kernel's paraxial is compared with the
 CPU's on the identical layout they agree to 1e-5 (`RAYWEAVE_SEED_PARAXIAL_DUMP`),
 so the 7 are the margin, not the solver. The remaining feasible gap (38 against
 41) is therefore the *cascade*: the device accepts a slightly broader stage-1 set
