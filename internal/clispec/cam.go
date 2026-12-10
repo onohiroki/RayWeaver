@@ -53,6 +53,8 @@ var CamPrune = Spec{Command: "cam prune", Flags: []Flag{
 		Help: "lower bound every cam airspace must stay at, in mm (0 = no bound)"},
 	{Name: "infer", Kind: Bool, Role: RoleAction,
 		Help: "infer cam.surfaces / cam.targets from the optimization declarations"},
+	{Name: "infer-airspaces", Kind: Bool, Role: RoleAction,
+		Help: "use every airspace as the candidate pool (cam prune only)"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print the rank analysis and every candidate to stderr"},
 }}

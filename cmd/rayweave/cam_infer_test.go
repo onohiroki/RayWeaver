@@ -5,6 +5,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/hiroki/rayweaver/internal/types"
 )
 
 // camInferConfigYAML is one position with an efl equality constraint.
@@ -279,6 +281,103 @@ func TestCamPruneInferFailureLeavesNoCam(t *testing.T) {
 	}
 	if parsed.CamResult != nil {
 		t.Errorf("a failed prune wrote cam_result")
+	}
+}
+
+// TestCamPruneInferAirspaces: --infer-airspaces takes every air gap as the
+// candidate pool, keeps declared targets, and prunes.
+func TestCamPruneInferAirspaces(t *testing.T) {
+	out, stderr, code := runCamPruneCLI(t, camPruneDocYAML(), "--infer-airspaces", "--count", "3")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseAnyCamPruneOutput(t, out)
+	res := parsed.CamPruneResult
+	if !res.Applied || len(res.Surfaces) != 3 {
+		t.Fatalf("cam_prune = %+v", res)
+	}
+	for _, id := range res.Surfaces {
+		switch id {
+		case 2, 4, 6, 99:
+		default:
+			t.Errorf("chose non-airspace surface %d", id)
+		}
+	}
+	want := map[string]float64{"wide": 22.8, "mid": 24.2, "tele": 25.7}
+	for _, tg := range parsed.Cam.Targets {
+		if math.Abs(tg.EFL-want[tg.Config]) > 1e-9 {
+			t.Errorf("target %s = %v, want the declared %v", tg.Config, tg.EFL, want[tg.Config])
+		}
+	}
+	if strings.Contains(stderr, "replaces cam.surfaces") {
+		t.Errorf("warned about replacing the same set:\n%s", stderr)
+	}
+}
+
+// TestCamPruneInferAirspacesReplacesSubset: a declared subset is replaced by
+// every air gap.
+func TestCamPruneInferAirspacesReplacesSubset(t *testing.T) {
+	doc := strings.Replace(camPruneDocYAML(), "surfaces: [2, 99, 4, 6]", "surfaces: [2, 4]", 1)
+	out, stderr, code := runCamPruneCLI(t, doc, "--infer-airspaces", "--count", "3")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	res := parseAnyCamPruneOutput(t, out).CamPruneResult
+	if !res.Applied || len(res.Surfaces) != 3 {
+		t.Fatalf("cam_prune = %+v", res)
+	}
+	if !strings.Contains(stderr, "replaces cam.surfaces") {
+		t.Errorf("stderr does not report the pool replacement:\n%s", stderr)
+	}
+}
+
+// TestCamInferKeepsDeclaredTargets: the current-|EFL| fallback never overwrites
+// an explicit target.
+func TestCamInferKeepsDeclaredTargets(t *testing.T) {
+	out, stderr, code := runCamCLI(t, camDocYAML(), "--infer")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	parsed := parseCamOutput(t, out)
+	want := map[string]float64{"wide": 22.8, "mid": 24.2, "tele": 25.7}
+	for _, tg := range parsed.Cam.Targets {
+		if math.Abs(tg.EFL-want[tg.Config]) > 1e-9 {
+			t.Errorf("target %s = %v, want the declared %v", tg.Config, tg.EFL, want[tg.Config])
+		}
+	}
+	if strings.Contains(stderr, "current |EFL|") {
+		t.Errorf("the fallback replaced a declared target:\n%s", stderr)
+	}
+}
+
+// TestCamPruneStopWarning: a chosen airspace before the stop is reported.
+func TestCamPruneStopWarning(t *testing.T) {
+	doc := camPruneDocYAML() + "chief:\n  pupil:\n    mode: aperture_stop\n    stop_surface: 3\n"
+	out, stderr, code := runCamPruneCLI(t, doc, "--freeze", "99")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
+	}
+	if res := parseAnyCamPruneOutput(t, out).CamPruneResult; !res.Applied {
+		t.Fatalf("prune not applied: %s", res.Reason)
+	}
+	if !strings.Contains(stderr, "upstream of the stop surface") {
+		t.Errorf("stderr does not warn about the stop:\n%s", stderr)
+	}
+}
+
+// TestAllAirspaces: glass thicknesses and the image plane are not candidates.
+func TestAllAirspaces(t *testing.T) {
+	configs := []types.Config{{
+		Active: true,
+		Surfaces: []types.Surface{
+			{ID: 1, Material: types.Material{ND: 1.5, VD: 50}},
+			{ID: 2, Material: types.Material{}},
+			{ID: 3, Material: types.Material{}},
+			{ID: 4, Material: types.Material{}},
+		},
+	}}
+	if got, want := fmt.Sprint(allAirspaces(configs, []int{0}, 4)), "[2 3]"; got != want {
+		t.Errorf("allAirspaces = %v, want %v", got, want)
 	}
 }
 
