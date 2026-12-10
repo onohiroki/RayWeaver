@@ -1772,6 +1772,9 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	savedReject := make(map[int]string)
 	saveRejected := make(map[string]int)
 	kept = make([]seed.Candidate, 0, sc.Keep)
+	// The lens the verdict judged is the lens the save writes, so the save
+	// reuses it instead of building it again: one savedGeometry per kept seed.
+	lenses := make(map[int]savedLens, sc.Keep)
 	for _, cand := range order {
 		if len(kept) >= sc.Keep {
 			break
@@ -1804,7 +1807,8 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				prepared = r.cand
 			}
 		}
-		if reason, lens := savedSeedReject(ctx, judge(), append([]float64(nil), prepared.X...), cam); reason != "" {
+		reason, lens := savedSeedReject(ctx, judge(), append([]float64(nil), prepared.X...), cam)
+		if reason != "" {
 			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
 				fmt.Fprintf(os.Stderr, "saved: dropped %s (sample %d)\n", reason, cand.Index)
 			}
@@ -1832,6 +1836,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			continue
 		}
 		kept = append(kept, prepared)
+		lenses[prepared.Index] = lens
 	}
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Score < kept[j].Score })
 
@@ -1919,10 +1924,6 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		saveStem = strings.TrimSuffix(stem, saveExt)
 	}
 
-	// A device-scored seed is saved on the device's cam, so the lens written to
-	// disk is the lens the confirmation measured; a polished seed (no device
-	// cam) is saved with the CPU's own solve.
-	saveNoCam, saveWithCam := factoryNoCam(), factory()
 	outCandidates := make([]types.SeedCandidate, 0, len(kept))
 	outRecords := make([]types.SeedRecord, 0, len(kept))
 	for i, cand := range kept {
@@ -1936,14 +1937,8 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 				outlier = clusterResult.Outlier[p]
 			}
 		}
-		saveOpt, cam := saveWithCam, camOf[cand.Index]
-		if cam != nil || staged {
-			// The staged pass solves the cam itself, on the materialized stop;
-			// a cam-coupled optimizer would re-solve the derived position (and,
-			// with one active config, apply a target that belongs to another).
-			saveOpt = saveNoCam
-		}
-		m, lens := buildSeedCandidate(saveOpt, input, vars, ctx, cand, i, label, membership, outlier, gc, cam)
+		lens := lenses[cand.Index]
+		m := buildSeedCandidate(input, vars, ctx, cand, i, label, membership, outlier, lens)
 		// Only a usable seed is written: a seed the next stage cannot start
 		// from does not belong in the campaign's file set or its record stream,
 		// and the summary keeps the reason instead.
@@ -1951,7 +1946,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			m.File = fmt.Sprintf("%s%d%s", saveStem, i, saveExt)
 			// The writer warns: one warning per saved file, never two for the
 			// same lens.
-			saveSeedCandidate(input, saveOpt, cand.X, m.File, cam, ctx)
+			saveSeedCandidate(input, cand.X, m.File, lens, ctx)
 		}
 		if reason, ok := cpuReject[cand.Index]; ok {
 			m.CPUReject = reason
@@ -1967,11 +1962,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		// best_index is the position in candidates[] (0 = the best seed); the
 		// sampler position is candidates[0].sample_index.
 		bestIndex = 0
-		bestOpt, bestCam := saveWithCam, camOf[kept[0].Index]
-		if bestCam != nil || staged {
-			bestOpt = saveNoCam
-		}
-		applySeedCandidate(&input, bestOpt, kept[0].X, bestCam, ctx)
+		applySeedCandidate(&input, kept[0].X, lenses[kept[0].Index], ctx)
 	}
 
 	noise := 0
@@ -2959,7 +2950,7 @@ func seedCamTargetEFLs(input *types.Input) map[string]float64 {
 // metrics, variable values, element powers and whether it is usable. It writes
 // nothing; the caller decides which seeds to save, so the file and the record
 // set are the same seeds.
-func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, gc *glass.Catalog, cam *solvedCam) (types.SeedCandidate, savedLens) {
+func buildSeedCandidate(input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, lens savedLens) types.SeedCandidate {
 	m := types.SeedCandidate{
 		Index:        position,
 		SampleIndex:  cand.Index,
@@ -2981,11 +2972,7 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 	// The candidate's metrics and its thin-edge warning describe the lens that is
 	// written (sized apertures, repaired rims), not the one the pass scored: the
 	// numbers a handover carries have to be the saved lens's own.
-	lens := ctx.savedGeometry(opt, cand.X, cam)
 	geo, stopID := lens.geo, lens.stopID
-	if geo == nil {
-		geo, _, stopID = ctx.candidateSurfaces(opt, cand.X, cam)
-	}
 	m.MinEdgeThickness, m.MinEdgeConfig, m.MinEdgeSurface = lens.edge, lens.edgeConfig, lens.edgeSurface
 	m.MinVignetting, m.MinVignettingConfig, m.MinVignettingField = lens.vignetting, lens.vignettingConfig, lens.vignettingField
 	// The saved stop can differ from the one the pass gated (a single-config
@@ -3055,7 +3042,7 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 		}
 	}
 	m.Usable, m.Why = ctx.seedUsable(lens)
-	return m, lens
+	return m
 }
 
 // seedRecordOf is the compact record of one usable seed: the metrics the save
@@ -3435,10 +3422,9 @@ func warnThinEdge(ctx *seedContext, lens savedLens, artifact string) {
 
 // applySeedCandidate writes one candidate's prescription (with the cam solve
 // and the sized apertures) into the output document.
-func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64, cam *solvedCam, ctx *seedContext) {
+func applySeedCandidate(input *types.Input, x []float64, lens savedLens, ctx *seedContext) {
 	applySeedPupil(input, ctx, x)
 	// The same geometry the verdict judged: sized apertures and opened rims.
-	lens := ctx.savedGeometry(opt, x, cam)
 	if lens.why != "" {
 		// the save walk rejected every seed that cannot be saved, so this is
 		// a bug rather than a data condition; refuse to write a document whose
@@ -3463,7 +3449,7 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 
 // saveSeedCandidate writes one candidate as a pipeline-compatible input file:
 // YAML, or an SVG that embeds the same document when path ends in .svg.
-func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, path string, cam *solvedCam, ctx *seedContext) {
+func saveSeedCandidate(input types.Input, x []float64, path string, lens savedLens, ctx *seedContext) {
 	clone := input
 	clone.Configs = make([]types.Config, len(input.Configs))
 	copy(clone.Configs, input.Configs)
@@ -3482,7 +3468,6 @@ func saveSeedCandidate(input types.Input, opt *optimize.Optimizer, x []float64, 
 		clone.Chief = &chief
 	}
 	applySeedPupil(&clone, ctx, x)
-	lens := ctx.savedGeometry(opt, x, cam)
 	if lens.why != "" {
 		errExitf("Error: seed save %s: %s", path, lens.why)
 	}
