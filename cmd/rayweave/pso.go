@@ -20,9 +20,6 @@ func runPSO(data []byte, glassDir string, verbose bool, logFile string, saveBase
 		errExitf("Error: 'optimization' section is required")
 	}
 	writeBackWavelengthNormalization(&input)
-	if input.Optimization.PSO == nil {
-		errExitf("Error: 'optimization.pso' section is required")
-	}
 	warnApertureTargetConflicts(input)
 
 	// Apply the Go soft memory limit (CLI --mem-limit wins over

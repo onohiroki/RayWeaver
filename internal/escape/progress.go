@@ -102,7 +102,7 @@ func (p *Progress) Warnf(format string, args ...any) {
 var eventKeyOrder = []string{
 	"cycle", "elapsed", "time", "event", "merit", "worker", "index", "kind",
 	"dls_status", "phase", "distance_threshold", "h", "h_mult", "w", "w_mult",
-	"max_cycles", "max_seconds", "workers", "explored", "recorded", "best_merit",
+	"max_cycles", "max_seconds", "workers", "seeds", "explored", "recorded", "best_merit",
 	"cycles", "explorations", "minima",
 	// Minimum classification, the --save file name and the infeasible-basin
 	// list: kept in the compact stream too, so `list global` can separate the

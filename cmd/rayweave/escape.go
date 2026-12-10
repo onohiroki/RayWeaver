@@ -39,9 +39,6 @@ func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveB
 		errExitf("Error: 'optimization' section is required")
 	}
 	writeBackWavelengthNormalization(&input)
-	if input.Optimization.Escape == nil {
-		errExitf("Error: 'optimization.escape' section is required")
-	}
 	warnApertureTargetConflicts(input)
 
 	// Resolve the power-preserving glass phase under the CLI/YAML rule (CLI
@@ -82,24 +79,38 @@ type globalSettings struct {
 }
 
 // resolveGlobalSettings selects the output section for the running command and
-// resolves it into the shared cycle config. `escape` and `pso` both require
-// their own section, so the two never alias one another's settings.
-func resolveGlobalSettings(input *types.Input, command string) globalSettings {
+// resolves it into the shared cycle config. Each command owns its own section,
+// so the two never alias one another's settings; a missing section is created
+// with defaultGlobalSearch and the caller reports it (filled = true).
+func resolveGlobalSettings(input *types.Input, command string) (globalSettings, bool) {
 	if input.Optimization == nil {
 		errExitf("Error: 'optimization' section is required")
 	}
 	if command == "pso" {
+		filled := false
 		if input.Optimization.PSO == nil {
-			errExitf("Error: 'optimization.pso' section is required")
+			input.Optimization.PSO = &types.PSOConfig{GlobalConfig: defaultGlobalSearch()}
+			filled = true
 		}
 		p := input.Optimization.PSO
-		return globalSettings{config: &p.GlobalConfig}
+		return globalSettings{config: &p.GlobalConfig}, filled
 	}
+	filled := false
 	if input.Optimization.Escape == nil {
-		errExitf("Error: 'optimization.escape' section is required")
+		input.Optimization.Escape = &types.EscapeConfig{GlobalConfig: defaultGlobalSearch()}
+		filled = true
 	}
 	e := input.Optimization.Escape
-	return globalSettings{config: &e.GlobalConfig, tuning: escape.TuningFrom(*e)}
+	return globalSettings{config: &e.GlobalConfig, tuning: escape.TuningFrom(*e)}, filled
+}
+
+// defaultGlobalSearch is the bounded setting a run uses when the document has
+// no section for the method: four workers, ten cycles and a one-hour wall-clock
+// cap. A seed handover comes from a seed campaign, which usually says nothing
+// about the global search, and a pipeline must not stop for a section the next
+// stage can bound itself.
+func defaultGlobalSearch() types.GlobalConfig {
+	return types.GlobalConfig{GlobalWorkers: 4, MaxCycles: 10, MaxSeconds: 3600}
 }
 
 // runEscapeCore is the shared escape/PSO execution path. It accepts an
@@ -149,7 +160,11 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 	// optimization.mem_limit_mb); the effective value is written back.
 	applyMemLimit(&input, optEscapeMemLimit)
 
-	settings := resolveGlobalSettings(&input, command)
+	settings, defaultedSection := resolveGlobalSettings(&input, command)
+	if defaultedSection {
+		errOut("Warning: no optimization.%s section: using the built-in defaults (global_workers %d, max_cycles %d, max_seconds %g = 1 h); set the section to change them",
+			command, settings.config.GlobalWorkers, settings.config.MaxCycles, settings.config.MaxSeconds)
+	}
 
 	// Streaming switch (CLI --stream wins over the run's own `stream` key,
 	// else the built-in default is on). Only a flag that was actually given is
