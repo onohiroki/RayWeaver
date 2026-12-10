@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -431,6 +432,8 @@ func runSeedCommand(data []byte) {
 		runSeedSweep(data, args[1:])
 	case "select":
 		runSeedSelect(data, args[1:])
+	case "merge":
+		runSeedMerge(data, args[1:])
 	default:
 		stderrJSONL = false
 		seedUsage()
@@ -1693,6 +1696,9 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	} else {
 		kept = seed.SelectByScore(items, sc.Keep)
 	}
+	// How many the family selection handed to the save; the filters below can
+	// only reduce it, and the campaign summary reports both numbers.
+	selectedCount := len(kept)
 
 	position := make(map[int]int, len(items))
 	for i := range items {
@@ -1724,11 +1730,13 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	// geometry; a lens whose widest field cannot be traced after the save is not
 	// a start.
 	kept, savedReject := filterSavedSeeds(ctx, kept, camOf, factoryNoCam, factory)
+	saveRejected := make(map[string]int, len(savedReject))
 	if len(savedReject) > 0 {
 		if cpuReject == nil {
 			cpuReject = make(map[int]string, len(savedReject))
 		}
 		for index, reason := range savedReject {
+			saveRejected[seedRejectKey(reason)]++
 			if _, exists := cpuReject[index]; !exists {
 				cpuReject[index] = reason
 			}
@@ -1818,6 +1826,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	// cam) is saved with the CPU's own solve.
 	saveNoCam, saveWithCam := factoryNoCam(), factory()
 	outCandidates := make([]types.SeedCandidate, 0, len(kept))
+	outRecords := make([]types.SeedRecord, 0, len(kept))
 	for i, cand := range kept {
 		label := labelOf(cand)
 		membership, outlier := 0.0, 0.0
@@ -1836,9 +1845,22 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			// with one active config, apply a target that belongs to another).
 			saveOpt = saveNoCam
 		}
-		outCandidates = append(outCandidates, buildSeedCandidate(saveOpt, input, vars, ctx, cand, i, label, membership, outlier, saveStem, saveExt, gc, cam))
+		m, lens := buildSeedCandidate(saveOpt, input, vars, ctx, cand, i, label, membership, outlier, gc, cam)
+		// Only a usable seed is written: a seed the next stage cannot start
+		// from does not belong in the campaign's file set or its record stream,
+		// and the summary keeps the reason instead.
+		if m.Usable && saveStem != "" {
+			m.File = fmt.Sprintf("%s%d%s", saveStem, i, saveExt)
+			// The writer warns: one warning per saved file, never two for the
+			// same lens.
+			saveSeedCandidate(input, saveOpt, cand.X, m.File, cam, ctx)
+		}
 		if reason, ok := cpuReject[cand.Index]; ok {
-			outCandidates[len(outCandidates)-1].CPUReject = reason
+			m.CPUReject = reason
+		}
+		outCandidates = append(outCandidates, m)
+		if m.Usable {
+			outRecords = append(outRecords, seedRecordOf(cand, m, lens))
 		}
 	}
 
@@ -1867,12 +1889,14 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		Sampled:            sc.Draws,
 		Evaluated:          evaluated,
 		Feasible:           feasible,
+		Selected:           selectedCount,
 		Kept:               len(kept),
 		BestIndex:          bestIndex,
 		FirstFeasibleIndex: firstFeasible,
 		CandidateCount:     len(items),
 		Funnel:             funnel,
 		Rejected:           rejected,
+		SaveRejected:       saveRejected,
 		Params:             seedParams(sc, wideConfig, workers, ctx.passFirst >= 0),
 		Clusters:           outClusters,
 		Noise:              noise,
@@ -1888,7 +1912,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		reportSeed(res)
 	}
 
-	output := types.Output{Input: input, SeedResult: &res}
+	output := types.Output{Input: input, SeedResult: &res, SeedCandidates: outRecords}
 	withOutputMetadata(&output.Input, "seed", subcmdArgs())
 	writeYAML(&output)
 }
@@ -2880,9 +2904,11 @@ func seedCamTargetEFLs(input *types.Input) map[string]float64 {
 	return out
 }
 
-// buildSeedCandidate materialises one kept seed: its metrics, variable values,
-// element powers and (with --save) its YAML or embedded-document SVG file.
-func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, saveStem, saveExt string, gc *glass.Catalog, cam *solvedCam) types.SeedCandidate {
+// buildSeedCandidate measures one kept seed on the lens the save writes: its
+// metrics, variable values, element powers and whether it is usable. It writes
+// nothing; the caller decides which seeds to save, so the file and the record
+// set are the same seeds.
+func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.VariableInfo, ctx *seedContext, cand seed.Candidate, position, label int, membership, outlier float64, gc *glass.Catalog, cam *solvedCam) (types.SeedCandidate, savedLens) {
 	m := types.SeedCandidate{
 		Index:        position,
 		SampleIndex:  cand.Index,
@@ -2967,33 +2993,50 @@ func buildSeedCandidate(opt *optimize.Optimizer, input types.Input, vars []dls.V
 			m.WideGaps = internalAirGaps(surfaces)
 		}
 	}
-	if saveStem != "" {
-		m.File = fmt.Sprintf("%s%d%s", saveStem, position, saveExt)
-		// The writer warns: one warning per saved file (and one for the best
-		// candidate's document), never two for the same lens.
-		saveSeedCandidate(input, opt, cand.X, m.File, cam, ctx)
-		// The campaign log records the seeds as they are saved. This is the only
-		// per-seed record a sweep emits; the aggregate reader
-		// (readSweepAggregateCandidates) consumes exactly these fields.
-		emitLogEvent(map[string]any{
-			"event":                 "seed",
-			"file":                  m.File,
-			"score":                 m.Score,
-			"pattern":               m.PowerPattern,
-			"element_powers":        m.ElementPowers,
-			"wide_gaps":             m.WideGaps,
-			"sample_index":          m.SampleIndex,
-			"cluster":               m.Cluster,
-			"stop_surface":          m.StopSurface,
-			"min_edge":              m.MinEdgeThickness,
-			"min_edge_config":       m.MinEdgeConfig,
-			"min_edge_surface":      m.MinEdgeSurface,
-			"min_vignetting":        m.MinVignetting,
-			"min_vignetting_config": m.MinVignettingConfig,
-			"min_vignetting_field":  m.MinVignettingField,
-		})
+	if m.StopSurface > 0 {
+		for ci := range input.Configs {
+			for _, s := range geo[input.Configs[ci].ID] {
+				if s.ID == m.StopSurface {
+					m.StopDiameter = s.Diameter
+					break
+				}
+			}
+		}
 	}
-	return m
+	m.Usable, m.Why = ctx.seedUsable(lens)
+	return m, lens
+}
+
+// seedRecordOf is the compact record of one usable seed: the metrics the save
+// measured, the fingerprint a campaign clusters on, and the variable vector a
+// reader needs to rebuild the lens. Chunk stays 0 here; a sweep stamps it with
+// the chunk's global number.
+func seedRecordOf(cand seed.Candidate, m types.SeedCandidate, lens savedLens) types.SeedRecord {
+	at := func(config string, id int) string {
+		if config == "" {
+			return ""
+		}
+		return fmt.Sprintf("%s/%d", config, id)
+	}
+	return types.SeedRecord{
+		SampleIndex:  m.SampleIndex,
+		ChunkIndex:   m.Index,
+		Score:        m.Score,
+		MaxSpot:      m.MaxSpotRMS,
+		Pattern:      m.PowerPattern,
+		Edge:         m.MinEdgeThickness,
+		EdgeAt:       at(m.MinEdgeConfig, m.MinEdgeSurface),
+		Vig:          m.MinVignetting,
+		VigAt:        at(m.MinVignettingConfig, m.MinVignettingField),
+		Rim:          lens.rim,
+		RimAt:        at(lens.rimConfig, lens.rimSurface),
+		StopSurface:  m.StopSurface,
+		StopDiameter: m.StopDiameter,
+		Powers:       append([]float64(nil), m.ElementPowers...),
+		Gaps:         append([]float64(nil), m.WideGaps...),
+		X:            append([]float64(nil), cand.X...),
+		File:         m.File,
+	}
 }
 
 // applySeedPupil writes the sampled entrance-pupil plane into the document. It
@@ -3064,6 +3107,18 @@ type savedLens struct {
 	vignetting       float64
 	vignettingConfig string
 	vignettingField  int
+	// rim is the smallest element-to-element clearance at the shared clear
+	// aperture, in mm, with the config and front surface that carry it. It is
+	// the number zoom reports as min_rim_gap and the one the save gates: a rim
+	// cannot be opened by the next stage without moving glass.
+	rim        float64
+	rimConfig  string
+	rimSurface int
+	// fieldFail names a config/field whose declared image height the written
+	// lens cannot form (a zoom position that resolves the widest field but not
+	// an intermediate one). The save filter checks only the outermost field, so
+	// this is what separates a usable start from one zoom refuses.
+	fieldFail string
 }
 
 // savedGeometry builds the lens the save writes and measures it. The reason a
@@ -3097,8 +3152,62 @@ func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *s
 		return lens
 	}
 	lens.edge, lens.edgeConfig, lens.edgeSurface = c.savedEdge(geo, stopID)
-	lens.vignetting, lens.vignettingConfig, lens.vignettingField = c.savedVignetting(geo, stopID, x)
+	lens.rim, lens.rimConfig, lens.rimSurface = c.savedRim(geo)
+	lens.vignetting, lens.vignettingConfig, lens.vignettingField, lens.fieldFail = c.savedVignetting(geo, stopID, x)
 	return lens
+}
+
+// savedRim is the tightest declared element-to-element clearance at the clear
+// apertures the save wrote: the number zoom reports as min_rim_gap and the one
+// the document's rim floor gates.
+func (c *seedContext) savedRim(geo map[string][]types.Surface) (float64, string, int) {
+	best, config, surface := 0.0, "", 0
+	for ci := range c.configs {
+		id := c.configs[ci].ID
+		gap, surf := constraint.MinRimGap(geo[id], c.gc)
+		if surf == 0 {
+			continue
+		}
+		if config == "" || gap < best {
+			best, config, surface = gap, id, surf
+		}
+	}
+	return best, config, surface
+}
+
+// seedUsable decides whether the written lens is a start the next stage can
+// use: the document's own floors, measured on the geometry the save writes.
+// The mid-pipeline evaluation cannot answer this (it does not clip apertures
+// and does not size the diameters), and the save itself only gates the rim: a
+// thin edge and a clipped field are design freedom for the next stage, but they
+// are not a usable start, so a sweep records them separately.
+func (c *seedContext) seedUsable(lens savedLens) (bool, string) {
+	if lens.why != "" {
+		return false, seedRejectKey(lens.why)
+	}
+	if lens.fieldFail != "" {
+		return false, "field"
+	}
+	if c.minRim > 0 && lens.rim > 0 && lens.rim < c.minRim {
+		return false, "rim"
+	}
+	// 0 means "not measured" (a document without an element edge).
+	if c.minEdge > 0 && lens.edge != 0 && lens.edge < c.minEdge {
+		return false, "edge"
+	}
+	if c.minVignetting > 0 && lens.vignetting < c.minVignetting {
+		return false, "vignetting"
+	}
+	return true, ""
+}
+
+// seedRejectKey is the gate family of a save rejection ("rim:wide/2" -> "rim"),
+// so a campaign can tally why seeds were dropped without keeping them.
+func seedRejectKey(reason string) string {
+	if i := strings.IndexByte(reason, ':'); i > 0 {
+		return reason[:i]
+	}
+	return reason
 }
 
 // savedVignetting measures the prescribed-pupil survival the written lens
@@ -3106,13 +3215,13 @@ func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *s
 // number `zoom` reports per field and the one a later stage would see. The
 // mid-pipeline evaluation does not clip apertures (the device kernel has none),
 // so this is the only place the loss is measured.
-func (c *seedContext) savedVignetting(geo map[string][]types.Surface, stopID int, x []float64) (float64, string, int) {
+func (c *seedContext) savedVignetting(geo map[string][]types.Surface, stopID int, x []float64) (float64, string, int, string) {
 	rays := c.coarseRays
 	if rays < 64 {
 		rays = 64
 	}
 	pm := saveBeamPupil(c, x, stopID)
-	best, config, field := 1.0, "", 0
+	best, config, field, fieldFail := 1.0, "", 0, ""
 	for ci := range c.configs {
 		cfg := &c.configs[ci]
 		surfaces := geo[cfg.ID]
@@ -3144,9 +3253,18 @@ func (c *seedContext) savedVignetting(geo map[string][]types.Surface, stopID int
 			if ratio < best {
 				best, config, field = ratio, cfg.ID, fi
 			}
+			// Every field, not only the outermost one: a zoom position can
+			// resolve the widest field and still fail an intermediate one, and
+			// zoom refuses the document for it.
+			if fieldFail == "" && fi < len(fields) && fields[fi].ImageHeight > 0 {
+				h := math.Hypot(results[fi].ImageHeight.X, results[fi].ImageHeight.Y)
+				if g := c.gateFieldImageHeight(cfg.ID, fi, fields[fi].ImageHeight, h, seedHeightTolerance); g.failed() {
+					fieldFail = g.Reason
+				}
+			}
 		}
 	}
-	return best, config, field
+	return best, config, field, fieldFail
 }
 
 // edgeShrinkMargin is how much more than the measured beam an aperture keeps when
@@ -4227,7 +4345,7 @@ func runSeedSweep(data []byte, args []string) {
 		"scramble_base": scramble,
 	})
 
-	sum := types.SeedSweepResult{ScrambleBase: scramble, OutDir: absOut}
+	sum := types.SeedSweepResult{ScrambleBase: scramble, OutDir: absOut, Rejected: map[string]int{}}
 	best := math.Inf(1)
 	doneChunks := map[int]bool{}
 	if resume {
@@ -4237,25 +4355,15 @@ func runSeedSweep(data []byte, args []string) {
 			doneChunks = readSweepDoneLegacy(out)
 		}
 	}
-	// A resumed or appended run rewrites the campaign's aggregate, but the
-	// chunks it skips are not in this process's memory: the candidates they
-	// recorded are reloaded, or the aggregate would shrink to the chunks the
-	// last run executed and `select` would silently choose from that subset.
-	allCandidates := readSweepAggregateCandidates(out, logPath)
-	seenCandidates := make(map[string]bool, len(allCandidates))
-	for _, c := range allCandidates {
-		seenCandidates[c.File] = true
-	}
-
-	writeSweep := func() {
-		if !math.IsInf(best, 1) {
-			sum.BestScore = best
-		}
-		outDoc := types.Output{Input: input, SeedSweepResult: &sum, SeedResult: &types.SeedResult{Candidates: allCandidates, Feasible: sum.Feasible, Sampled: int(sum.Samples)}}
-		withOutputMetadata(&outDoc.Input, "seed", subcmdArgs())
-		if b, err := yaml.Marshal(&outDoc); err == nil {
-			_ = os.WriteFile(filepath.Join(out, "sweep_result.yaml"), b, 0o644)
-		}
+	// A resumed or appended run's stdout is the whole campaign: the chunks it
+	// skips are not in this process's memory, so their records are reloaded from
+	// the log and streamed again. The log is the store (stdout is a view of it),
+	// which is also why --resume needs nothing else.
+	stream := newSeedStream(os.Stdout)
+	withOutputMetadata(&input, "seed", subcmdArgs())
+	stream.header(input)
+	for _, r := range readSweepRecords(logPath) {
+		stream.record(r)
 	}
 
 	for i := 1; chunks <= 0 || i <= chunks; i++ {
@@ -4318,7 +4426,7 @@ func runSeedSweep(data []byte, args []string) {
 			errExitf("Error: chunk %d: %v", global, err)
 		}
 		sum.Chunks++
-		st := sweepChunkStats{}
+		st := sweepChunkStats{rejected: make(map[string]int)}
 		if doc.SeedResult != nil {
 			r := doc.SeedResult
 			st.sampled, st.feasible, st.families = r.Sampled, r.Feasible, len(r.Clusters)
@@ -4327,52 +4435,49 @@ func runSeedSweep(data []byte, args []string) {
 					st.best = c.BestScore
 				}
 			}
-			// A seed whose glass edge is under the floor is saved with a warning;
-			// the tally says how many of the campaign's starts would need a
-			// thicker element, so a reader does not have to open every file.
+			// The save filter drops a seed before it is built and the usability
+			// check drops it after: together they are the campaign's answer to
+			// "why is this family missing", now that unusable seeds are not
+			// recorded.
+			for key, n := range r.SaveRejected {
+				st.rejected[key] += n
+			}
 			for _, c := range r.Candidates {
-				// 0 means "not measured" (a document without an element);
-				// a negative edge is the worst case and must count.
-				if floor := r.Params.MinEdge; floor > 0 && c.MinEdgeThickness != 0 && c.MinEdgeThickness < floor {
-					st.belowEdge++
-				}
-				if floor := r.Params.MinVignetting; floor > 0 && c.MinVignetting > 0 && c.MinVignetting < floor {
-					st.belowVignetting++
+				if !c.Usable && c.Why != "" {
+					st.rejected[c.Why]++
 				}
 			}
-			// Keep lightweight candidates in the aggregate result. A chunk that
-			// is re-run (--resume false) names its files again, so a file
-			// already in the aggregate replaces nothing.
-			for _, c := range r.Candidates {
-				lc := c
-				lc.Variables = nil
-				if seenCandidates[lc.File] {
-					continue
-				}
-				seenCandidates[lc.File] = true
-				allCandidates = append(allCandidates, lc)
+			st.selected = r.Selected
+			st.usable = len(doc.SeedCandidates)
+			// The chunk's records are the campaign's only per-seed output: the
+			// stream carries them, the log stores them for --resume. They are
+			// ordered by sampler position, the order a resumed run reads them
+			// back in, so a live and a resumed document agree line for line.
+			recs := doc.SeedCandidates
+			sort.Slice(recs, func(i, j int) bool { return recs[i].SampleIndex < recs[j].SampleIndex })
+			for _, rec := range recs {
+				rec.Chunk = global
+				emitLogEvent(seedRecordEvent(rec))
+				stream.record(rec)
 			}
-			// One compact chunk record only. readSweepDoneJSONL and
-			// readSweepChunkStatsFromJSONL use these fields for --resume; the
-			// per-seed records come from the save path in buildSeedCandidate.
 			emitLogEvent(map[string]any{
 				"event": "chunk", "chunk": global, "scramble": scramble + int64(global-1),
-				"draws": st.sampled, "feasible": st.feasible,
-				"clusters": st.families, "below_edge": st.belowEdge, "below_vignetting": st.belowVignetting, "best_score": st.best,
+				"draws": st.sampled, "feasible": st.feasible, "clusters": st.families,
+				"selected": st.selected, "usable": st.usable, "rejected": st.rejected, "best_score": st.best,
 			})
 		}
 		addSweepStats(&sum, st, &best)
-		writeSweep()
 	}
-	writeSweep()
-	emitLogEvent(map[string]any{"event": "sweep", "chunks": sum.Chunks, "skipped": sum.Skipped, "samples": sum.Samples, "feasible": sum.Feasible, "families": sum.Families, "below_edge": sum.BelowEdge, "best_score": sum.BestScore})
-	output := types.Output{
-		Input:           input,
-		SeedSweepResult: &sum,
-		SeedResult:      &types.SeedResult{Candidates: allCandidates, Feasible: sum.Feasible, Sampled: int(sum.Samples)},
+	if !math.IsInf(best, 1) {
+		sum.BestScore = best
 	}
-	withOutputMetadata(&output.Input, "seed", subcmdArgs())
-	writeYAML(&output)
+	emitLogEvent(map[string]any{"event": "sweep", "chunks": sum.Chunks, "skipped": sum.Skipped, "samples": sum.Samples,
+		"feasible": sum.Feasible, "families": sum.Families, "selected": sum.Selected, "usable": sum.Usable,
+		"rejected": sum.Rejected, "best_score": sum.BestScore})
+	stream.complete(sum)
+	if stream.err != nil {
+		errExitf("Error: writing the sweep document: %v", stream.err)
+	}
 }
 
 // seedChunkCapture runs one chunk and captures its stdout YAML document.
@@ -4415,6 +4520,10 @@ func seedChunkCapture(data []byte, args []string) (types.Output, error) {
 	return doc, nil
 }
 
+// seedResultChunk matches a legacy campaign's per-chunk result file, the name
+// form that predates the JSONL log.
+var seedResultChunk = regexp.MustCompile(`^result-c(\d+)\.(?:yaml|yml|svg)$`)
+
 func readSweepDoneJSONL(path string) map[int]bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -4448,17 +4557,19 @@ func readSweepChunkStatsFromJSONL(path string, chunk int) (sweepChunkStats, bool
 	found := false
 	for sc.Scan() {
 		var ev struct {
-			Event           string  `json:"event"`
-			Chunk           int     `json:"chunk"`
-			Draws           int     `json:"draws"`
-			Feasible        int     `json:"feasible"`
-			Clusters        int     `json:"clusters"`
-			BelowEdge       int     `json:"below_edge"`
-			BelowVignetting int     `json:"below_vignetting"`
-			Best            float64 `json:"best_score"`
+			Event    string         `json:"event"`
+			Chunk    int            `json:"chunk"`
+			Draws    int            `json:"draws"`
+			Feasible int            `json:"feasible"`
+			Clusters int            `json:"clusters"`
+			Selected int            `json:"selected"`
+			Usable   int            `json:"usable"`
+			Rejected map[string]int `json:"rejected"`
+			Best     float64        `json:"best_score"`
 		}
 		if json.Unmarshal(sc.Bytes(), &ev) == nil && ev.Event == "chunk" && ev.Chunk == chunk {
-			st = sweepChunkStats{sampled: ev.Draws, feasible: ev.Feasible, families: ev.Clusters, belowEdge: ev.BelowEdge, belowVignetting: ev.BelowVignetting, best: ev.Best}
+			st = sweepChunkStats{sampled: ev.Draws, feasible: ev.Feasible, families: ev.Clusters,
+				selected: ev.Selected, usable: ev.Usable, rejected: ev.Rejected, best: ev.Best}
 			found = true
 		}
 	}
@@ -4484,73 +4595,25 @@ func readSweepDoneLegacy(out string) map[int]bool {
 	return done
 }
 
-// readSweepAggregateCandidates reloads the candidates a campaign already
-// recorded, so appending to it extends the aggregate instead of replacing it.
-// The aggregate document is preferred because it keeps every field; a campaign
-// whose aggregate was never written is rebuilt from the campaign log, whose
-// `file` is the path the chunk was saved with.
-func readSweepAggregateCandidates(out, logPath string) []types.SeedCandidate {
-	if data, err := os.ReadFile(filepath.Join(out, "sweep_result.yaml")); err == nil {
-		var doc types.Output
-		if yaml.Unmarshal(data, &doc) == nil && doc.SeedResult != nil && len(doc.SeedResult.Candidates) > 0 {
-			return doc.SeedResult.Candidates
-		}
-	}
-	f, err := os.Open(logPath)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	var cands []types.SeedCandidate
-	seen := map[string]bool{}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		var ev struct {
-			Event          string    `json:"event"`
-			File           string    `json:"file"`
-			Score          float64   `json:"score"`
-			Pattern        string    `json:"pattern"`
-			ElementPowers  []float64 `json:"element_powers"`
-			WideGaps       []float64 `json:"wide_gaps"`
-			SampleIndex    int       `json:"sample_index"`
-			MinEdge        float64   `json:"min_edge"`
-			MinEdgeConfig  string    `json:"min_edge_config"`
-			MinEdgeSurface int       `json:"min_edge_surface"`
-		}
-		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Event != "seed" || ev.File == "" || seen[ev.File] {
-			continue
-		}
-		seen[ev.File] = true
-		cands = append(cands, types.SeedCandidate{
-			File:             ev.File,
-			Score:            ev.Score,
-			PowerPattern:     ev.Pattern,
-			ElementPowers:    ev.ElementPowers,
-			WideGaps:         ev.WideGaps,
-			SampleIndex:      ev.SampleIndex,
-			MinEdgeThickness: ev.MinEdge,
-			MinEdgeConfig:    ev.MinEdgeConfig,
-			MinEdgeSurface:   ev.MinEdgeSurface,
-		})
-	}
-	return cands
-}
-
 // sweepChunkStats is one chunk's tally for the campaign summary.
 type sweepChunkStats struct {
-	sampled, feasible, families int
-	belowEdge                   int
-	belowVignetting             int
-	best                        float64
+	sampled, feasible, families, selected, usable int
+	rejected                                      map[string]int
+	best                                          float64
 }
 
 func addSweepStats(sum *types.SeedSweepResult, st sweepChunkStats, best *float64) {
 	sum.Samples += int64(st.sampled)
 	sum.Feasible += st.feasible
 	sum.Families += st.families
-	sum.BelowEdge += st.belowEdge
-	sum.BelowVignetting += st.belowVignetting
+	sum.Selected += st.selected
+	sum.Usable += st.usable
+	if sum.Rejected == nil {
+		sum.Rejected = make(map[string]int, len(st.rejected))
+	}
+	for key, n := range st.rejected {
+		sum.Rejected[key] += n
+	}
 	if st.best > 0 && st.best < *best {
 		*best = st.best
 	}

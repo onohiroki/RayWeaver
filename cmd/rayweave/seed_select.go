@@ -1,16 +1,12 @@
 package main
 
 import (
-	"bufio"
 	"encoding/csv"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -27,7 +23,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// seedCampaignCandidate is one kept seed of one chunk, resolved to its file.
+// seedCampaignCandidate is one usable record of the campaign, resolved to the
+// saved document when the record names one.
 type seedCampaignCandidate struct {
 	file    string // saved prescription, resolved against the campaign directory
 	score   float64
@@ -36,6 +33,29 @@ type seedCampaignCandidate struct {
 	chunk   int
 	powers  []float64
 	gaps    []float64
+	x       []float64 // the seed vector, in the document-declared order
+}
+
+// seedRecordFile resolves a record file. A sweep records the path it was run
+// with, relative to its working directory, so a reader finds it as recorded
+// first and beside the campaign directory second.
+func seedRecordFile(campaignDir, file string) string {
+	if file == "" {
+		return ""
+	}
+	if filepath.IsAbs(file) {
+		return file
+	}
+	if _, err := os.Stat(file); err == nil {
+		return file
+	}
+	if campaignDir != "" {
+		p := filepath.Join(campaignDir, filepath.Base(file))
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return file
 }
 
 // runSeedSelect reads a sweep's output, clusters every kept seed globally and
@@ -58,39 +78,36 @@ func runSeedSelect(data []byte, args []string) {
 		stdinDoc = &doc
 	}
 
-	dirs := opts.Strings("dirs")
-	if len(dirs) == 0 {
-		if dir := opts.String("dir"); dir != "" {
-			dirs = []string{dir}
-		}
+	// The campaign document is the input: a sweep streamed stdout, or a merge
+	// of several of them. A record carries the variable vector, so its saved
+	// file is an optimisation, not a requirement.
+	if stdinDoc == nil || len(stdinDoc.SeedCandidates) == 0 {
+		errExitf("Error: seed select needs a campaign document on stdin (seed_candidates); pipe seed sweep or seed merge into it")
 	}
-	// An empty --dirs value would otherwise resolve to the working directory.
-	nonEmpty := dirs[:0]
-	for _, d := range dirs {
-		if d != "" {
-			nonEmpty = append(nonEmpty, d)
-		}
-	}
-	dirs = nonEmpty
-	if len(dirs) == 0 {
-		campaignDir := ""
-		if stdinDoc != nil && stdinDoc.SeedSweepResult != nil {
-			campaignDir = strings.TrimSpace(stdinDoc.SeedSweepResult.OutDir)
-		}
-		if campaignDir == "" && stdinDoc != nil && stdinDoc.Input.Optimization != nil && stdinDoc.Input.Optimization.Seed != nil && stdinDoc.Input.Optimization.Seed.Sweep != nil {
-			campaignDir = strings.TrimSpace(stdinDoc.Input.Optimization.Seed.Sweep.Out)
-		}
-		if campaignDir == "" {
-			errExitf("Error: seed select needs --dir DIR (or pipe a seed sweep YAML on stdin)")
-		}
-		if _, err := os.Stat(campaignDir); err != nil {
-			errExitf("Error: recorded out_dir %q is not accessible: %v (pass --dir DIR)", campaignDir, err)
-		}
-		dirs = []string{campaignDir}
-	}
+	campaignDir := strings.TrimSpace(stdinDoc.SeedSweepResult.OutDir)
 	outDir := opts.String("out")
 	if outDir == "" {
-		outDir = filepath.Join(dirs[0], "selected")
+		outDir = "selected"
+	}
+
+	candidates := make([]seedCampaignCandidate, 0, len(stdinDoc.SeedCandidates))
+	seenSeed := make(map[[2]int]bool, len(stdinDoc.SeedCandidates))
+	for _, rec := range stdinDoc.SeedCandidates {
+		key := [2]int{rec.Chunk, rec.SampleIndex}
+		if seenSeed[key] {
+			continue
+		}
+		seenSeed[key] = true
+		candidates = append(candidates, seedCampaignCandidate{
+			file:    seedRecordFile(campaignDir, rec.File),
+			score:   rec.Score,
+			pattern: rec.Pattern,
+			index:   rec.SampleIndex,
+			chunk:   rec.Chunk,
+			powers:  rec.Powers,
+			gaps:    rec.Gaps,
+			x:       rec.X,
+		})
 	}
 
 	selectCfg := types.SeedSelectConfig{N: 300, Confirm: "keep"}
@@ -139,12 +156,8 @@ func runSeedSelect(data []byte, args []string) {
 		errExitf("Error: --fingerprint must be \"\" or wide_powers+gaps (got %q)", fingerprint)
 	}
 
-	candidates, err := readSeedCampaigns(dirs)
-	if err != nil {
-		errExitf("Error: %v", err)
-	}
 	if len(candidates) == 0 {
-		errExitf("Error: %s has no seed_result candidates (was the sweep run with --save?)", strings.Join(dirs, ", "))
+		errExitf("Error: the campaign document has no seed candidates")
 	}
 	capped := candidates[:0]
 	for _, c := range candidates {
@@ -373,215 +386,6 @@ func runSeedSelect(data []byte, args []string) {
 	}}
 	withOutputMetadata(&output.Input, "seed", subcmdArgs())
 	writeYAML(&output)
-}
-
-// resolveSeedCampaignFile maps a candidate's recorded file onto the campaign
-// directory. A sweep records the path it was given, which is relative to the
-// sweep's working directory ("campA/c1-s0.yaml" for --out campA), so the file
-// is looked up beside the campaign document first and by its base name second.
-func resolveSeedCampaignFile(dir, file string) (string, error) {
-	if filepath.IsAbs(file) {
-		if _, err := os.Stat(file); err != nil {
-			return file, err
-		}
-		return file, nil
-	}
-	paths := []string{filepath.Join(dir, file)}
-	if base := filepath.Base(file); base != filepath.Clean(file) {
-		paths = append(paths, filepath.Join(dir, base))
-	}
-	var firstErr error
-	for _, p := range paths {
-		if _, err := os.Stat(p); err == nil {
-			return p, nil
-		} else if firstErr == nil {
-			firstErr = err
-		}
-	}
-	return paths[0], firstErr
-}
-
-var seedResultChunk = regexp.MustCompile(`^result-c(\d+)\.(?:yaml|yml|svg)$`)
-
-// readSeedCampaigns concatenates the candidates of several campaign
-// directories, in the order given (a sharded campaign's nodes each write their
-// own directory, and the aggregate is built afterwards). A directory that
-// cannot be read is skipped as long as another one can; every directory failing
-// is an error, reported with the first failure. A seed file reached through two
-// directories (the same directory listed twice) is counted once.
-func readSeedCampaigns(dirs []string) ([]seedCampaignCandidate, error) {
-	var out []seedCampaignCandidate
-	var firstErr error
-	loaded := 0
-	for _, dir := range dirs {
-		cands, err := readSeedCampaign(dir)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		loaded++
-		out = append(out, cands...)
-	}
-	if loaded == 0 {
-		if firstErr == nil {
-			return nil, fmt.Errorf("no campaign directory given")
-		}
-		return nil, firstErr
-	}
-	seen := make(map[string]bool, len(out))
-	unique := out[:0]
-	for _, c := range out {
-		key := filepath.Clean(c.file)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		unique = append(unique, c)
-	}
-	return unique, nil
-}
-
-// readSeedCampaign reads a sweep's candidates. Preferred: sweep_result.yaml.
-// Fallbacks: campaign.jsonl seed events, then legacy result-cN.yaml files.
-func readSeedCampaign(dir string) ([]seedCampaignCandidate, error) {
-	if cands, err := readSeedCampaignSweepResult(filepath.Join(dir, "sweep_result.yaml"), dir); err == nil && len(cands) > 0 {
-		return cands, nil
-	}
-	if cands, err := readSeedCampaignJSONL(filepath.Join(dir, "campaign.jsonl"), dir); err == nil && len(cands) > 0 {
-		return cands, nil
-	}
-	return readSeedCampaignLegacy(dir)
-}
-
-func readSeedCampaignSweepResult(path, dir string) ([]seedCampaignCandidate, error) {
-	data, err := readSeedFileData(path)
-	if err != nil {
-		return nil, err
-	}
-	var doc types.Output
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, err
-	}
-	if doc.SeedResult == nil {
-		return nil, nil
-	}
-	return seedCandidatesFromResult(doc.SeedResult.Candidates, dir, path, 0), nil
-}
-
-func readSeedCampaignJSONL(path, dir string) ([]seedCampaignCandidate, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var out []seedCampaignCandidate
-	seen := map[string]bool{}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		var ev struct {
-			Event         string    `json:"event"`
-			Chunk         int       `json:"chunk"`
-			File          string    `json:"file"`
-			Score         float64   `json:"score"`
-			Pattern       string    `json:"pattern"`
-			ElementPowers []float64 `json:"element_powers"`
-			WideGaps      []float64 `json:"wide_gaps"`
-			SampleIndex   int       `json:"sample_index"`
-		}
-		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Event != "seed" || ev.File == "" {
-			continue
-		}
-		file, err := resolveSeedCampaignFile(dir, ev.File)
-		if err != nil {
-			continue
-		}
-		if seen[file] {
-			continue
-		}
-		seen[file] = true
-		out = append(out, seedCampaignCandidate{file: file, score: ev.Score, pattern: ev.Pattern, index: ev.SampleIndex, chunk: ev.Chunk, powers: ev.ElementPowers, gaps: ev.WideGaps})
-	}
-	return out, nil
-}
-
-func readSeedCampaignLegacy(dir string) ([]seedCampaignCandidate, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	type chunk struct {
-		n    int
-		file string
-	}
-	var chunks []chunk
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		m := seedResultChunk.FindStringSubmatch(e.Name())
-		if m == nil {
-			continue
-		}
-		n, _ := strconv.Atoi(m[1])
-		chunks = append(chunks, chunk{n: n, file: filepath.Join(dir, e.Name())})
-	}
-	if len(chunks) == 0 {
-		return nil, fmt.Errorf("%s has no sweep_result.yaml, campaign.jsonl, or result-cN.yaml", dir)
-	}
-	sort.Slice(chunks, func(i, j int) bool { return chunks[i].n < chunks[j].n })
-	var out []seedCampaignCandidate
-	seen := make(map[string]bool)
-	for _, ch := range chunks {
-		data, err := readSeedFileData(ch.file)
-		if err != nil {
-			return nil, err
-		}
-		var doc types.Output
-		if err := yaml.Unmarshal(data, &doc); err != nil {
-			return nil, fmt.Errorf("%s: %v", ch.file, err)
-		}
-		if doc.SeedResult == nil {
-			continue
-		}
-		for _, c := range doc.SeedResult.Candidates {
-			if c.File == "" {
-				continue
-			}
-			file, err := resolveSeedCampaignFile(dir, c.File)
-			if err != nil {
-				return nil, fmt.Errorf("%s names %s, which is missing: %v", ch.file, c.File, err)
-			}
-			if seen[file] {
-				continue
-			}
-			seen[file] = true
-			out = append(out, seedCampaignCandidate{file: file, score: c.Score, pattern: c.PowerPattern, index: c.SampleIndex, chunk: ch.n, powers: c.ElementPowers, gaps: c.WideGaps})
-		}
-	}
-	return out, nil
-}
-
-func seedCandidatesFromResult(cands []types.SeedCandidate, dir, src string, chunk int) []seedCampaignCandidate {
-	out := make([]seedCampaignCandidate, 0, len(cands))
-	seen := map[string]bool{}
-	for _, c := range cands {
-		if c.File == "" {
-			continue
-		}
-		file, err := resolveSeedCampaignFile(dir, c.File)
-		if err != nil {
-			continue
-		}
-		if seen[file] {
-			continue
-		}
-		seen[file] = true
-		out = append(out, seedCampaignCandidate{file: file, score: c.Score, pattern: c.PowerPattern, index: c.SampleIndex, chunk: chunk, powers: c.ElementPowers, gaps: c.WideGaps})
-	}
-	return out
 }
 
 func descriptorsOf(items []seed.Candidate) [][]float64 {

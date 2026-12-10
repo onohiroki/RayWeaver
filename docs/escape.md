@@ -734,7 +734,7 @@ the workers begin at different points instead of every one of them at the
 document's single vector:
 
 ```sh
-rayweave seed select --dir campaign --n 300 > handover.yaml
+rayweave seed sweep --out campaign < lens.yaml | rayweave seed select --n 300 > handover.yaml
 rayweave escape < handover.yaml > escape-result.yaml
 ```
 

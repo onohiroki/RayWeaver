@@ -1901,8 +1901,8 @@ Options:
                          0.1; 0 = reject at the margin)
   --gpu-list             list the WebGPU adapters and exit
   --workers N            evaluation workers (default GOMAXPROCS)
-  --save PREFIX          save every kept seed to PREFIX0.yaml, PREFIX1.yaml, ...
-                         (a .svg PREFIX embeds the document and the rays)
+  --save PREFIX          save every usable kept seed (PREFIX0.yaml, PREFIX1.yaml,
+                         ...); a .svg PREFIX embeds the document and the rays
   --verbose              print a search summary to stderr
   --log FILE             write the progress stream to FILE
   --glass-dir DIR        AGF glass catalog directory
@@ -1919,9 +1919,13 @@ Examples:
 
 Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digital shift
 (chunk i uses scramble + i - 1), and writes cN-sM.yaml (or cN-sM.svg with
---save ...svg), campaign.jsonl and a single sweep_result.yaml under DIR.
-Stdout is the aggregate pipeline document (seed_sweep_result including out_dir,
-plus seed_result.candidates); the same aggregate is written to sweep_result.yaml.
+--save ...svg) and campaign.jsonl under DIR.
+Stdout is the campaign document, written as the run goes: the input document,
+then seed_candidates (one flow-style line per usable seed, carrying its
+variable vector), then seed_sweep_result (including out_dir). A resumed or
+appended run streams the records the log already holds and then the new
+chunks, so its stdout is the campaign, not only this run: the JSONL log is
+the store, and there is no second aggregate file.
 SIGTERM stops after the chunk in
 flight; --resume (default true) skips chunks already recorded in campaign.jsonl (legacy result-cN.yaml is also recognised).
 --append N, --chunk-start N and --node-index/--node-count extend or shard a
@@ -1948,26 +1952,22 @@ sample the same point twice.
   --device MODE --workers N --verbose --log FILE --glass-dir DIR
 `)
 	case "seed select":
-		fmt.Print(`Usage: rayweave seed select --dir DIR [options]
-       rayweave seed select --dirs DIR --dirs DIR ... [options]
-       rayweave seed sweep ... | rayweave seed select [options]
+		fmt.Print(`Usage: rayweave seed sweep ... | rayweave seed select [options]
+       rayweave seed merge ... | rayweave seed select [options]
 
-Reads a sweep campaign (a piped sweep YAML on stdin, or a campaign directory via
---dir/--dirs: sweep_result.yaml, campaign.jsonl, or legacy result-cN.yaml, plus
-the saved seeds), clusters every kept seed globally (the power pattern first,
+Reads a campaign document on stdin (a sweep streamed stdout, or the merge of
+several of them) and clusters every usable seed globally (the power pattern first,
 HDBSCAN inside each group), and writes the starts the next stage consumes: the
 selected seed files and selection.csv under --out, and a handover document on
 stdout (the rank-1 prescription with a rigid physical stop, wide EPD = 8.75
 constraint, rim_gap >= 0.2 constraints, no cam, and a seed_selection_result.seeds[]
-list that escape/pso read for multi-start). --dir/--dirs takes precedence over a
-piped document. Select settings default from the piped document's
+list that escape/pso read for multi-start). A record carries its variable
+vector, so a start is rebuilt from the document; a saved file is used when the
+record names one. Select settings default from the document's
 optimization.seed (select/cluster) when present; CLI options override (and are
 written back when given).
 
-  --dir DIR              campaign directory (or pipe a seed sweep YAML on stdin)
-  --dirs DIR             campaign directory to aggregate; repeat the flag for
-                         several (overrides --dir)
-  --out DIR              selected seeds and selection.csv (default DIR/selected)
+  --out DIR              selected seeds and selection.csv (default ./selected)
   --n N                  starts to select (default 300)
   --max-score F          drop seeds above this score before the family
                          round-robin (0 = no cap)
@@ -1978,6 +1978,22 @@ written back when given).
   --min-cluster N        smallest family (default: max(5, 2% of candidates))
   --verbose              print the family and selection summary to stderr
   --glass-dir DIR        AGF glass catalog directory
+`)
+	case "seed merge":
+		fmt.Print(`Usage: rayweave seed merge --in FILE [--in FILE ...] > campaign.yaml
+
+Unions the usable-seed records of several campaign documents into one. It is a
+data operation, not a selection: no clustering, no thresholds, no geometry. A
+sharded campaign runs one sweep per node and each node keeps its own document;
+merge is how the shards become the single document seed select reads. Records
+are ordered by (chunk, sample_index) and a duplicate of the same pair resolves
+to the later input, so a resumed or appended run that repeats a chunk still has
+one record per seed. The inputs must describe the same system and variable set
+(run settings such as a shard first chunk may differ).
+
+  --in FILE              campaign document to merge; repeat for several (a file,
+                         not a directory)
+  --verbose              print the record counts per input to stderr
 `)
 	case "trace single":
 		fmt.Print(`Usage: rayweave trace single [FLAGS] < system.yaml

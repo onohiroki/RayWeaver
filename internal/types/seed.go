@@ -386,17 +386,22 @@ type SeedSweepResult struct {
 	Samples  int64 `yaml:"samples"`
 	Feasible int   `yaml:"feasible"`
 	Families int   `yaml:"families"`
-	// BelowEdge counts the seeds saved with a glass edge under
-	// gates.edge.min: the seed warns and saves them, so a campaign can see how
-	// many of its starts would need a thicker element before they are built.
-	BelowEdge int `yaml:"below_edge,omitempty"`
-	// BelowVignetting counts the seeds saved with a field whose written apertures
-	// clip more than gates.vignetting.min allows (warned and saved, never
-	// rejected).
-	BelowVignetting int     `yaml:"below_vignetting,omitempty"`
-	BestScore       float64 `yaml:"best_score,omitempty"`
-	ScrambleBase    int64   `yaml:"scramble_base"`
-	OutDir          string  `yaml:"out_dir,omitempty"`
+	// Selected is how many kept seeds reached the save: the family selection
+	// (keep per chunk) minus the ones the saved geometry cannot carry (rim,
+	// chief, image height).
+	Selected int `yaml:"selected,omitempty"`
+	// Usable is how many of those meet the document's own gates on the written
+	// lens (edge, prescribed-pupil survival, every field forms); those are the
+	// records `seed_candidates` carries.
+	Usable int `yaml:"usable,omitempty"`
+	// Rejected counts the seeds a stage dropped, keyed by the gate that failed
+	// (rim, chief, height, edge, vignetting, field). It is the campaign's
+	// answer to "why is this family missing" now that unusable seeds are not
+	// recorded.
+	Rejected     map[string]int `yaml:"rejected,omitempty"`
+	BestScore    float64        `yaml:"best_score,omitempty"`
+	ScrambleBase int64          `yaml:"scramble_base"`
+	OutDir       string         `yaml:"out_dir,omitempty"`
 }
 
 // GPUAdapterInfo is one WebGPU adapter reported by `rayweave seed --gpu-list`.
@@ -413,19 +418,26 @@ type GPUAdapterInfo struct {
 
 // SeedResult is the `seed_result` section appended by `rayweave seed`.
 type SeedResult struct {
-	Sampled            int             `yaml:"sampled"`
-	Evaluated          int             `yaml:"evaluated"`
-	Feasible           int             `yaml:"feasible"`
-	Kept               int             `yaml:"kept"`
-	BestIndex          int             `yaml:"best_index"`
-	FirstFeasibleIndex int             `yaml:"first_feasible_index"`
-	CandidateCount     int             `yaml:"candidate_count"`
-	Funnel             SeedFunnel      `yaml:"funnel"`
-	Rejected           map[string]int  `yaml:"rejected,omitempty"`
-	Params             SeedParams      `yaml:"params"`
-	Clusters           []SeedCluster   `yaml:"clusters,omitempty"`
-	Noise              int             `yaml:"noise"`
-	Candidates         []SeedCandidate `yaml:"candidates"`
+	Sampled   int `yaml:"sampled"`
+	Evaluated int `yaml:"evaluated"`
+	Feasible  int `yaml:"feasible"`
+	// Selected is how many seeds the family selection kept for the save; Kept
+	// is how many survived the save filter and were built.
+	Selected           int            `yaml:"selected,omitempty"`
+	Kept               int            `yaml:"kept"`
+	BestIndex          int            `yaml:"best_index"`
+	FirstFeasibleIndex int            `yaml:"first_feasible_index"`
+	CandidateCount     int            `yaml:"candidate_count"`
+	Funnel             SeedFunnel     `yaml:"funnel"`
+	Rejected           map[string]int `yaml:"rejected,omitempty"`
+	// SaveRejected counts the kept seeds the save dropped, keyed by the gate
+	// that failed (rim, chief, height, beam). A dropped seed is not built, so
+	// its reason only survives in this tally.
+	SaveRejected map[string]int  `yaml:"save_rejected,omitempty"`
+	Params       SeedParams      `yaml:"params"`
+	Clusters     []SeedCluster   `yaml:"clusters,omitempty"`
+	Noise        int             `yaml:"noise"`
+	Candidates   []SeedCandidate `yaml:"candidates"`
 }
 
 // SeedFunnel counts how many samples reached each gate stage.
@@ -578,8 +590,10 @@ type SeedCandidate struct {
 	MinVignettingField  int            `yaml:"min_vignetting_field,omitempty"`
 	Variables           []SeedVariable `yaml:"variables,omitempty"`
 	// StopSurface is the materialized plane stop's surface ID when the seed
-	// converted the first pass's virtual pupil (0 = the document has none).
-	StopSurface int `yaml:"stop_surface,omitempty"`
+	// converted the first pass's virtual pupil (0 = the document has none);
+	// StopDiameter is the hole the saved geometry writes there.
+	StopSurface  int     `yaml:"stop_surface,omitempty"`
+	StopDiameter float64 `yaml:"stop_diameter,omitempty"`
 	// WideGaps is the drawn config's internal air gaps, in system order. The
 	// campaign's fingerprint uses them (`wide_powers+gaps`); recording them on
 	// the candidate lets `select` cluster globally without re-reading every
@@ -589,7 +603,64 @@ type SeedCandidate struct {
 	// was kept anyway (optimization.seed.confirm_keep). Empty means the CPU
 	// confirmed it.
 	CPUReject string `yaml:"cpu_reject,omitempty"`
-	File      string `yaml:"file,omitempty"`
+	// Usable marks a candidate that also meets the document's gates on the
+	// written lens (edge, prescribed-pupil survival, every field forms); Why
+	// names the gate that failed and is empty when the seed is usable. Only
+	// usable seeds become SeedRecords.
+	Usable bool   `yaml:"usable,omitempty"`
+	Why    string `yaml:"why,omitempty"`
+	File   string `yaml:"file,omitempty"`
+}
+
+// SeedRecord is one usable seed of a campaign, in the compact form the sweep
+// streams on stdout and appends to campaign.jsonl. A record carries the
+// variable vector, so a reader can rebuild the lens from the document it was
+// drawn from without opening a saved file: x is the value of every
+// optimization variable in declaration order (shared_variables, then
+// local_variables), applied to that input document.
+//
+// Only a seed that survives the save and then meets the document's own gates on
+// the written lens is recorded: the mid-pipeline evaluation does not clip
+// apertures, so the edge and the survival of the prescribed pupil can only be
+// judged after the apertures are sized and the stop materialized.
+type SeedRecord struct {
+	Chunk       int `yaml:"chunk,omitempty" json:"chunk,omitempty"`
+	SampleIndex int `yaml:"sample_index" json:"sample_index"`
+	ChunkIndex  int `yaml:"chunk_index,omitempty" json:"chunk_index,omitempty"`
+
+	// Score and MaxSpot are the pre-save ranking: the coarse grid's spot RMS
+	// with the survival penalty applied and the worst field it saw.
+	Score   float64 `yaml:"score" json:"score"`
+	MaxSpot float64 `yaml:"max_spot,omitempty" json:"max_spot,omitempty"`
+	Pattern string  `yaml:"pattern,omitempty" json:"pattern,omitempty"`
+
+	// Edge/Vig/Rim are the saved lens's own measurements: the tightest glass
+	// edge at the written clear apertures (mm), the smallest prescribed-pupil
+	// survival over every field of every config, and the smallest
+	// element-to-element clearance at the shared rim.
+	Edge   float64 `yaml:"edge" json:"edge"`
+	EdgeAt string  `yaml:"edge_at,omitempty" json:"edge_at,omitempty"`
+	Vig    float64 `yaml:"vig" json:"vig"`
+	VigAt  string  `yaml:"vig_at,omitempty" json:"vig_at,omitempty"`
+	Rim    float64 `yaml:"rim" json:"rim"`
+	RimAt  string  `yaml:"rim_at,omitempty" json:"rim_at,omitempty"`
+
+	// StopSurface/StopDiameter name the materialized iris and the hole it
+	// delivers; they are the save's own answer and the check a replay of x is
+	// compared against.
+	StopSurface  int     `yaml:"stop_surface,omitempty" json:"stop_surface,omitempty"`
+	StopDiameter float64 `yaml:"stop_diameter,omitempty" json:"stop_diameter,omitempty"`
+
+	// Powers/Gaps are the drawn config's fingerprint: element powers and its
+	// internal air gaps, the vector the campaign clusters on.
+	Powers []float64 `yaml:"powers,omitempty" json:"powers,omitempty"`
+	Gaps   []float64 `yaml:"gaps,omitempty" json:"gaps,omitempty"`
+	// X is the seed's variable vector, in the document's declaration order.
+	X []float64 `yaml:"x,omitempty" json:"x,omitempty"`
+
+	// File is the saved document, when the sweep wrote one. A reader that can
+	// rebuild the lens from X may ignore it.
+	File string `yaml:"file,omitempty" json:"file,omitempty"`
 }
 
 // SeedMetric is one candidate's value for one config, with the document's

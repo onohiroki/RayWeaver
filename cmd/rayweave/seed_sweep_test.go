@@ -83,33 +83,15 @@ func runSeedSweepForTest(t *testing.T, input string, extra ...string) types.Outp
 	return parsed
 }
 
-// sweepResultFiles lists the candidate files the aggregate sweep_result.yaml a
-// campaign keeps records.
-func sweepResultFiles(t *testing.T, dir string) []string {
+// sweepRecordFiles lists the saved files a sweep document records, in stream
+// order: the records and the files are the same seeds.
+func sweepRecordFiles(t *testing.T, out types.Output) []string {
 	t.Helper()
-	doc := readSweepResultFile(t, dir)
-	if doc.SeedResult == nil {
-		return nil
-	}
-	files := make([]string, 0, len(doc.SeedResult.Candidates))
-	for _, c := range doc.SeedResult.Candidates {
-		files = append(files, filepath.Base(c.File))
+	files := make([]string, 0, len(out.SeedCandidates))
+	for _, r := range out.SeedCandidates {
+		files = append(files, filepath.Base(r.File))
 	}
 	return files
-}
-
-// readSweepResultFile parses the aggregate sweep_result.yaml a campaign keeps.
-func readSweepResultFile(t *testing.T, dir string) types.Output {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, "sweep_result.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc types.Output
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		t.Fatalf("sweep_result.yaml: %v", err)
-	}
-	return doc
 }
 
 // TestSeedSweep pins the chunk loop: two chunks write their own documents and
@@ -132,11 +114,19 @@ func TestSeedSweep(t *testing.T) {
 	if sr.ScrambleBase != 1 {
 		t.Fatalf("scramble base = %d, want 1", sr.ScrambleBase)
 	}
-	for _, name := range []string{"sweep_result.yaml", "campaign.jsonl"} {
+	for _, name := range []string{"campaign.jsonl"} {
 		fi, err := os.Stat(filepath.Join(dir, name))
 		if err != nil || fi.Size() == 0 {
 			t.Fatalf("%s missing or empty: %v", name, err)
 		}
+	}
+	// stdout is the campaign: the candidate records are the summary of the
+	// run, and there is no second aggregate file to go stale.
+	if _, err := os.Stat(filepath.Join(dir, "sweep_result.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("sweep_result.yaml should not be written: %v", err)
+	}
+	if len(out.SeedCandidates) == 0 {
+		t.Fatal("the sweep document has no seed_candidates")
 	}
 	seeds, err := filepath.Glob(filepath.Join(dir, "c1-s*.yaml"))
 	if err != nil || len(seeds) == 0 {
@@ -186,10 +176,10 @@ func TestSeedSweepAppend(t *testing.T) {
 	if seeds, _ := filepath.Glob(filepath.Join(dir, "c2-s*.yaml")); len(seeds) == 0 {
 		t.Fatal("the appended run wrote no c2-s*.yaml seeds")
 	}
-	// The aggregate keeps the chunks the run skipped: an appended campaign is
-	// one campaign, not just its newest chunks (two seeds per chunk).
-	if got := sweepResultFiles(t, dir); len(got) != 4 {
-		t.Fatalf("aggregate candidates = %v, want 4 (two per chunk)", got)
+	// stdout keeps the chunks the run skipped: an appended campaign is one
+	// campaign, not just its newest chunks (two seeds per chunk).
+	if got := sweepRecordFiles(t, out2); len(got) != 4 {
+		t.Fatalf("appended document records = %v, want 4 (two per chunk)", got)
 	}
 	chunks := sweepLogEvents(t, filepath.Join(dir, "campaign.jsonl"))
 	if len(chunks) != 2 || chunks[1] != 1 || chunks[2] != 2 {
@@ -209,8 +199,8 @@ func TestSeedSweepAppend(t *testing.T) {
 	if sr3.Samples != sr.Samples+32 {
 		t.Fatalf("resume samples = %d, want %d", sr3.Samples, sr.Samples+32)
 	}
-	if got := sweepResultFiles(t, dir); len(got) != 4 {
-		t.Fatalf("resume aggregate candidates = %v, want 4 (two per chunk)", got)
+	if got := sweepRecordFiles(t, out3); len(got) != 4 {
+		t.Fatalf("resumed document records = %v, want 4 (two per chunk)", got)
 	}
 }
 

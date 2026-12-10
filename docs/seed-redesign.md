@@ -20,6 +20,11 @@ Two implementation notes that differ from the text below:
   and the wide `entrance_pupil_diameter` is the only pupil constraint. The seed
   stage gates the physical stop in pass 2 (wide throughput on the materialized
   iris) and rejects a stop that no longer fits its host gap after cam.
+- The campaign per-seed output is a streamed record set, not an aggregate
+  file: `seed sweep` writes `seed_candidates` (one line per usable seed, with
+  its variable vector) on stdout and the same records in `campaign.jsonl`, and
+  `seed merge` unions several shard documents. There is no `sweep_result.yaml`,
+  and `seed select` reads the document on stdin rather than a directory.
 - `materialize-then-cam` is used for frame correctness (a front stop shifts the
   frame); a post-cam fit check rejects a stop pushed out of its host gap. The
   current manual is [seed.md](seed.md); the method

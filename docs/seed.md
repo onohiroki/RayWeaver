@@ -435,10 +435,14 @@ family's best member, which selection step 1 always keeps.
 
 If **no** candidate passes every gate, `kept` is 0, `candidates` is empty,
 `first_feasible_index` is `-1`, and the output document's `configs[].surfaces`
-is the input unchanged.
+is the input unchanged. `seed_candidates` carries the same run's usable
+seeds in the compact record form a sweep streams (a single run has no chunk
+number).
 
-`--save PREFIX` writes every kept seed to `PREFIX0.yaml`, `PREFIX1.yaml`, … and
-records the file in `seed_result.candidates[].file`. A `.svg` PREFIX
+`--save PREFIX` writes every usable kept seed to `PREFIX0.yaml`, `PREFIX1.yaml`,
+and records the file in `seed_result.candidates[].file`; a kept seed that fails
+the document floors on the written lens is reported in the candidate `why`
+instead and is not written. A `.svg` PREFIX
 (`--save seeds/seed.svg`) writes `seed0.svg`, `seed1.svg`, … instead: each is a
 lens drawing with rays and the pipeline document embedded in its `<metadata>`
 (the same container `plot` and `escape --save` write). The rays come from the
@@ -459,23 +463,25 @@ rayweave seed sweep --chunks 200 --draws 500000 --keep 20 --out campaign \
     --device gpu < zoom.yaml > campaign-summary.yaml
 ```
 
-- Chunk `i` runs `seed run` with `scramble + i − 1` and writes `cN-sM.yaml`
-  seeds, appends to `campaign.jsonl`, and keeps a single aggregate
-  `sweep_result.yaml` under `--out`. Here `i` is the **global** chunk number: a
-  run that starts at `chunk_start` numbers its chunks from there (see below).
+- Chunk `i` runs `seed run` with `scramble + i − 1`, writes `cN-sM.yaml` for its
+  usable seeds, appends to `campaign.jsonl`, and streams the campaign document on
+  stdout. Here `i` is the **global** chunk number: a run that starts at
+  `chunk_start` numbers its chunks from there (see below).
 - `--save PREFIX` names the per-chunk seed prefix (default `c%d-s`, a template
   whose `%d` is the global chunk number). `--save c%d-s.svg` writes
-  `cN-sM.svg` embedded-document drawings with rays; `seed select` reads either
-  form. The aggregate `sweep_result.yaml` stays YAML either way.
-- stdout is the aggregate pipeline document (the input plus `seed_sweep_result`
-  — including the absolute `out_dir` — and the lightweight
-  `seed_result.candidates` list), the same content written to `sweep_result.yaml`.
-  It can be piped into `seed select`.
+  `cN-sM.svg` embedded-document drawings with rays. Only a usable seed is
+  written: the file set and the record stream are the same seeds.
+- stdout is the campaign document, written as the run goes: the input, then
+  `seed_candidates` (one flow-style line per usable seed, carrying its variable
+  vector), then `seed_sweep_result` (including the absolute `out_dir`) at the
+  end. A resumed or appended run streams the records the log already holds and
+  then the new chunks, so its stdout is the campaign, not only this run. Pipe it
+  into `seed select`, or merge several shards first.
 - `--resume` (default on) skips a chunk already recorded as a `chunk` event in
   `campaign.jsonl` (legacy `result-cN.yaml` files are also recognised), so
   extending a campaign from N to 2N chunks keeps the first N unchanged.
-- SIGTERM stops the loop after the chunk in flight; finished chunks, the log and
-  `sweep_result.yaml` survive.
+- SIGTERM stops the loop after the chunk in flight; finished chunks and their
+  streamed records survive (the log is written as each chunk completes).
 - `--hours H` stops starting new chunks after the budget; `--chunks 0` means
   "until the budget".
 - Settings the flags do not name come from the document, as in `run`.
@@ -486,12 +492,12 @@ rayweave seed sweep --chunks 200 --draws 500000 --keep 20 --out campaign \
 - `--append N` runs N chunks after the highest completed chunk recorded in
   `--out` (read from `campaign.jsonl` — or the `--log FILE` given — or the legacy
   `result-cN.yaml` files), and needs no `--chunks`. This extends a finished
-  campaign in place, and `sweep_result.yaml` keeps the union of the chunks it did
+  campaign in place, and the stdout document keeps the union of the chunks it did
   not run.
 - `--node-index` / `--node-count` shard a campaign: with `--chunks M` a node runs
   the contiguous range `node-index*M+1 … (node-index+1)*M` (0-based; an explicit
-  `--chunk-start` wins). Each node writes its own `--out` directory, and
-  `select --dirs` aggregates them afterwards.
+  `--chunk-start` wins). Each node writes its own `--out` directory and streams
+  its own document; `seed merge` unions them afterwards.
 
 **Non-overlap** rests entirely on disjoint global chunk ranges: chunk `i` always
 uses `scramble + i − 1`, so two runs sample the same points exactly when their
@@ -501,9 +507,9 @@ construction; nothing else has to be coordinated.
 A distributed campaign — one directory per node, aggregated after the fact:
 
 ```sh
-rayweave seed sweep --chunks 50 --chunk-start 1  --out campA < lens.yaml
-rayweave seed sweep --chunks 50 --chunk-start 51 --out campB < lens.yaml
-rayweave seed select --dirs campA --dirs campB --n 300 > handover.yaml
+rayweave seed sweep --chunks 50 --chunk-start 1  --out campA < lens.yaml > a.yaml
+rayweave seed sweep --chunks 50 --chunk-start 51 --out campB < lens.yaml > b.yaml
+rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 > handover.yaml
 ```
 
 `--node-index` / `--node-count` is the same split without computing the start by
@@ -515,35 +521,69 @@ stderr and the log are JSONL events. The stream is deliberately small:
   `hardware_gpu`, worker count, `GOMAXPROCS`, draws/keep/chunks/hours, out dir and
   scramble base;
 - one compact `chunk` record per completed chunk (`chunk`, `scramble`, `draws`,
-  `feasible`, `clusters`, `best_score`) — `--resume` reads these;
-- one `seed` record each time a seed is saved, naming its file, score, pattern,
-  element powers, wide gaps, sample index, cluster and stop surface;
+  `feasible`, `clusters`, `selected`, `usable`, `rejected`, `best_score`) —
+  `--resume` reads these;
+- one `seed` record per usable seed, carrying the whole record the stdout line
+  carries (score, measurements, pattern, powers, gaps, variable vector, file);
 - a final `sweep` summary.
 
-stdout is the aggregate pipeline document (same as `sweep_result.yaml`): the
-input, a `seed_sweep_result` summary (including `out_dir`), and the lightweight
-`seed_result.candidates` list:
+stdout is the campaign document: the input, one `seed_candidates` flow-style
+line per usable seed, and a `seed_sweep_result` summary (including `out_dir`):
 
 ```yaml
+seed_candidates:
+  - {chunk: 3, sample_index: 5018312, score: 3283.98, max_spot: 0.44, pattern: --++S++++,
+     edge: 1.30, edge_at: wide/15, vig: 1, rim: 0.21, rim_at: tele/2,
+     stop_surface: 18, stop_diameter: 13.75, powers: [...], gaps: [...], x: [...]}
 seed_sweep_result:
   chunks: 200
   skipped: 0
   samples: 100000000
   feasible: 4211
   families: 1832
-  below_edge: 7                 # seeds saved with a glass edge under gates.edge.min
-  below_vignetting: 3           # seeds saved with a field under gates.vignetting.min
+  selected: 4000
+  usable: 3120
+  rejected: {rim: 880, edge: 62, vignetting: 18, field: 3}
   best_score: 12.16
   scramble_base: 1
   out_dir: /abs/path/to/campaign
 ```
 
-`below_edge` is the count of saved seeds whose glass edge is thinner than
-`gates.edge.min` at the diameters the save wrote: the seed warns and saves them
-(the element thickness is design freedom for the next stage), so the number is
-how many starts a campaign produced that would need a thicker element before they
-are built. The per-seed value is on `seed_result.candidates[].min_edge_thickness`, and
-`zoom` reports the same measurement as `min_edge_thickness`.
+`usable` is the number of records `seed_candidates` carries: a seed the save
+could build that then meets the document's own floors on the written lens
+(`gates.edge.min`, `gates.vignetting.min`, the rim floor, and a field height every
+config can form). `selected` is how many the family selection handed to the save,
+and `rejected` says where the difference went, keyed by the gate family that
+dropped it. A seed that is only nearly usable is not recorded: the tally is the
+campaign's answer to why a family is missing, and the per-seed value is on
+`seed_result.candidates[].min_edge_thickness` / `min_vignetting` in the chunk that
+saw it (the chunk document is not part of the campaign stream).
+
+## `seed merge`
+
+A sharded campaign runs one sweep per node, and each node streams its own
+document. `merge` unions their records into the single document `seed select`
+reads:
+
+```sh
+rayweave seed merge --in a.yaml --in b.yaml > campaign.yaml
+rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 > handover.yaml
+```
+
+- It is a data operation, not a selection: no clustering, no thresholds and no
+  geometry, so it is cheap and deterministic.
+- `--in FILE` (repeatable) takes a campaign document, never a directory. stdin,
+  when it carries a document, is the first input.
+- Records are ordered by `(chunk, sample_index)` and a duplicate pair resolves to
+  the later input, so a resumed or appended run that repeated a chunk still has
+  one record per seed.
+- `seed_sweep_result` is summed (`best_score` is the minimum). Merge is for
+  documents covering disjoint chunks; merging overlapping documents double
+  counts the summary even though the records stay deduplicated.
+- The inputs must describe the same system and variable set (the configs, the
+  chief block, the cam, the glass catalog and the variable declarations). Run
+  settings such as a shard's first chunk differ by construction and are not
+  compared.
 
 ## `seed select`
 
@@ -553,23 +593,19 @@ campaign and decides once:
 
 ```sh
 rayweave seed sweep --out campaign < zoom.yaml | rayweave seed select --n 300 > handover.yaml
-rayweave seed select --dir campaign --n 300 --max-score 5000 --confirm drop > handover.yaml
+rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max-score 5000 > handover.yaml
 ```
 
-- It reads a piped sweep/campaign YAML on stdin, or a campaign directory named by
-  `--dir`/`--dirs` (`--dir`/`--dirs` takes precedence). For a piped sweep document
-  it uses `seed_sweep_result.out_dir` (absolute) as the campaign directory; if
-  that recorded path is not accessible, pass `--dir`.
-- It reads `sweep_result.yaml` (or `campaign.jsonl` seed events, or legacy
-  `result-cN.yaml`) in order, takes the kept candidates (their scores, element
-  powers, wide gaps and patterns) and resolves each saved file against the
-  campaign directory. A saved seed may be YAML or an embedded-document SVG
-  (`--save ...svg`); both are unwrapped to the same pipeline document.
-- `--dirs DIR` (repeatable) aggregates several campaign directories in the order
-  given — the nodes of a sharded campaign. It overrides `--dir`. A directory
-  that cannot be read is skipped while another one can; the run fails only when
-  none can be read, and a seed file reached twice is counted once. The default
-  `--out` is `DIR/selected` of the first directory.
+- It reads a campaign document on stdin: a sweep's streamed stdout, or the merge
+  of several of them. `seed_candidates` is the candidate set (the usable seeds,
+  with their scores, measurements, element powers, wide gaps and variable
+  vectors); `seed_sweep_result.out_dir` is where their saved files sit, and a
+  record's `file` is resolved as recorded and then beside that directory.
+- A record carries its variable vector (`x`), so the lens can be rebuilt from
+  the document; the saved file (YAML or an embedded-document SVG) is used when
+  the record names one.
+- Records are ordered by `(chunk, sample_index)`, and `seed sweep` / `seed merge`
+  have already resolved duplicates (the later record wins).
 - Select settings default from the input document's `optimization.seed.select`
   and `optimization.seed.cluster` (and `glass_catalog.directory`) when present;
   CLI options override, and only the options actually given are written back.
@@ -577,8 +613,8 @@ rayweave seed select --dir campaign --n 300 --max-score 5000 --confirm drop > ha
 - The **global family pass** is the seed's own rule applied once: the power
   pattern (with the stop's `S`) groups the candidates and HDBSCAN splits each
   group. `--fingerprint wide_powers+gaps` clusters on the air gaps as well; it
-  needs the campaign to carry `seed_result.candidates[].wide_gaps`, which this
-  revision records (an older campaign has to select on powers).
+  needs the campaign to carry `seed_candidates[].gaps`, which this revision
+  records (an older campaign has to select on powers).
 - `--confirm` runs the chief solver over every active config of each start, which
   is what `chief --all-configs` reports as an error. `keep` (default) records a
   failure in `selection.csv` and keeps the start; `drop` drops it and takes the
@@ -589,7 +625,7 @@ rayweave seed select --dir campaign --n 300 --max-score 5000 --confirm drop > ha
   document's box is clamped into the box rather than dropped. The listed value
   is what `escape` / `pso` start from.
 - The selected files and `selection.csv` (`rank,file,score,family,pattern,chief`)
-  go to `--out` (default `DIR/selected`).
+  go to `--out` (default `./selected`).
 
 stdout is the **handover document**: the rank-1 seed's prescription with
 

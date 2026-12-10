@@ -252,14 +252,10 @@ func seedResumeBool(input *types.Input, o *Options) {
 }
 
 // SeedSelect is the flag surface of `rayweave seed select`, which reads a
-// campaign directory and writes the handover document.
+// campaign document on stdin (a sweep or a merge) and writes the handover.
 var SeedSelect = Spec{Command: "seed-select", Flags: []Flag{
-	{Name: "dir", Kind: String, Role: RoleSelector,
-		Help: "campaign directory (result-cN.yaml and the saved seeds)"},
-	{Name: "dirs", Kind: StringList, Role: RoleSelector, Repeat: true,
-		Help: "campaign directories to aggregate (repeatable; overrides --dir)"},
 	{Name: "out", Kind: String, Role: RoleOutput,
-		Help: "directory for the selected seeds and selection.csv (default DIR/selected)"},
+		Help: "directory for the selected seeds and selection.csv (default ./selected)"},
 	{Name: "n", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.select.n",
 		Help: "starts to select (default 300)"},
 	{Name: "max-score", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.select.max_score",
@@ -276,4 +272,13 @@ var SeedSelect = Spec{Command: "seed-select", Flags: []Flag{
 		Help: "print the family and selection summary to stderr"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
 		Help: "AGF glass catalog directory"},
+}}
+
+// SeedMerge is the flag surface of `rayweave seed merge`, which unions the
+// usable-seed records of several campaign documents into one.
+var SeedMerge = Spec{Command: "seed-merge", Flags: []Flag{
+	{Name: "in", Kind: StringList, Role: RoleSelector, Repeat: true,
+		Help: "campaign document to merge (repeatable; a file, not a directory)"},
+	{Name: "verbose", Kind: Bool, Role: RoleAction,
+		Help: "print the record counts per input to stderr"},
 }}

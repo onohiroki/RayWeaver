@@ -390,7 +390,10 @@ func main() {
 		// `query` can evaluate literal expressions / bindings without any
 		// document. `seed select` reads a piped sweep/campaign YAML when
 		// present, but also works from --dir with no stdin.
-		if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select" && err.Error() == "no input data (pipe YAML into stdin)" {
+		if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "merge" && err.Error() == "no input data (pipe YAML into stdin)" {
+			// merge also takes every source through --in.
+			data = nil
+		} else if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select" && err.Error() == "no input data (pipe YAML into stdin)" {
 			data = nil
 		} else if !noStdin {
 			errExitf("Error reading stdin: %v", err)

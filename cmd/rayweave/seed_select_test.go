@@ -13,9 +13,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// runSeedSelectForTest runs `seed select` with the given flags and returns the
-// parsed handover document.
-func runSeedSelectForTest(t *testing.T, extra ...string) types.Output {
+// runSeedSelectForTest runs `seed select` on a campaign document and returns
+// the parsed handover document.
+func runSeedSelectForTest(t *testing.T, data []byte, extra ...string) types.Output {
 	t.Helper()
 	oldArgs := os.Args
 	oldStdout := os.Stdout
@@ -37,7 +37,7 @@ func runSeedSelectForTest(t *testing.T, extra ...string) types.Output {
 			os.Stdout = oldStdout
 			os.Stderr = oldStderr
 		}()
-		runSeedSelect(nil, extra)
+		runSeedSelect(data, extra)
 		w.Close()
 		ew.Close()
 	}()
@@ -53,23 +53,75 @@ func runSeedSelectForTest(t *testing.T, extra ...string) types.Output {
 	return parsed
 }
 
-// seedSelectCampaign runs a two-chunk sweep of the zoom smoke document.
-func seedSelectCampaign(t *testing.T) (string, types.Output) {
+// seedSelectCampaign runs a two-chunk sweep of the zoom smoke document and
+// selects from the document it streamed.
+func seedSelectCampaign(t *testing.T) (string, types.Output, types.Output) {
 	t.Helper()
 	data, err := os.ReadFile("testdata/seed_zoom_smoke.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	runSeedSweepForTest(t, string(data), "--chunks", "2", "--out", dir)
-	return dir, runSeedSelectForTest(t, "--dir", dir, "--out", filepath.Join(dir, "selected"), "--n", "4")
+	sweep := runSeedSweepForTest(t, string(data), "--chunks", "2", "--out", dir)
+	doc := yamlBytes(t, sweep)
+	sel := runSeedSelectForTest(t, doc, "--out", filepath.Join(dir, "selected"), "--n", "4")
+	return dir, sweep, sel
+}
+
+// yamlBytes renders a document the way a pipeline stage would hand it on.
+func yamlBytes(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := yaml.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// runSeedMergeForTest runs `seed merge` and returns the merged document.
+func runSeedMergeForTest(t *testing.T, data []byte, extra ...string) types.Output {
+	t.Helper()
+	oldArgs := os.Args
+	oldStdout := os.Stdout
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ew, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	os.Stderr = ew
+	os.Args = append([]string{"rayweave", "seed", "merge"}, extra...)
+	func() {
+		defer func() {
+			os.Args = oldArgs
+			os.Stdout = oldStdout
+			os.Stderr = oldStderr
+		}()
+		runSeedMerge(data, extra)
+		w.Close()
+		ew.Close()
+	}()
+	var out bytes.Buffer
+	if _, err := io.Copy(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	var parsed types.Output
+	if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
+		t.Fatalf("merge output yaml.Unmarshal: %v", err)
+	}
+	return parsed
 }
 
 // TestSeedSelect pins the select contract: the stdout document is the rank-1
 // handover (physical stop, no cam, rim_gap constraints), and the starts carry
 // the document's variables.
 func TestSeedSelect(t *testing.T) {
-	dir, out := seedSelectCampaign(t)
+	dir, _, out := seedSelectCampaign(t)
 	sel := out.SeedSelection
 	if sel == nil {
 		t.Fatal("no seed_selection_result")
@@ -160,10 +212,10 @@ func TestSeedSelectMaxScore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runSeedSweepForTest(t, string(data), "--chunks", "1", "--out", dir)
+	sweep := runSeedSweepForTest(t, string(data), "--chunks", "1", "--out", dir)
 	// The best score of the smoke campaign is about 6.8; a cap below it leaves
 	// only the tails.
-	out := runSeedSelectForTest(t, "--dir", dir, "--out", filepath.Join(dir, "s"), "--n", "50", "--max-score", "1000")
+	out := runSeedSelectForTest(t, yamlBytes(t, sweep), "--out", filepath.Join(dir, "s"), "--n", "50", "--max-score", "1000")
 	if out.SeedSelection == nil || out.SeedSelection.MaxScore != 1000 {
 		t.Fatalf("max score not recorded: %+v", out.SeedSelection)
 	}
@@ -174,61 +226,63 @@ func TestSeedSelectMaxScore(t *testing.T) {
 	}
 }
 
-// TestSeedSelectDirs aggregates two campaign directories, which is what a
-// sharded campaign needs: each node writes its own directory and the selection
-// is made once over both.
-func TestSeedSelectDirs(t *testing.T) {
+// TestSeedMergeDocuments unions two shard documents, which is what a sharded
+// campaign needs: each node streams its own document and merge makes them one
+// record set for the selection.
+func TestSeedMergeDocuments(t *testing.T) {
 	data, err := os.ReadFile("testdata/seed_zoom_smoke.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	a, b := t.TempDir(), t.TempDir()
-	runSeedSweepForTest(t, string(data), "--chunks", "1", "--out", a)
-	runSeedSweepForTest(t, string(data), "--chunks", "1", "--chunk-start", "2", "--out", b)
-
-	candsA, err := readSeedCampaign(a)
-	if err != nil || len(candsA) == 0 {
-		t.Fatalf("campaign A: %d candidates, err %v", len(candsA), err)
+	outA := runSeedSweepForTest(t, string(data), "--chunks", "1", "--out", a)
+	outB := runSeedSweepForTest(t, string(data), "--chunks", "1", "--chunk-start", "2", "--out", b)
+	if len(outA.SeedCandidates) == 0 || len(outB.SeedCandidates) == 0 {
+		t.Fatalf("shards recorded %d/%d seeds", len(outA.SeedCandidates), len(outB.SeedCandidates))
 	}
-	candsB, err := readSeedCampaign(b)
-	if err != nil || len(candsB) == 0 {
-		t.Fatalf("campaign B: %d candidates, err %v", len(candsB), err)
-	}
-	merged, err := readSeedCampaigns([]string{a, b})
-	if err != nil {
+	fileA, fileB := filepath.Join(a, "stream.yaml"), filepath.Join(b, "stream.yaml")
+	if err := os.WriteFile(fileA, yamlBytes(t, outA), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if len(merged) != len(candsA)+len(candsB) {
-		t.Fatalf("merged %d candidates, want %d + %d", len(merged), len(candsA), len(candsB))
-	}
-	// The same directory twice is one campaign, not two.
-	if merged, err := readSeedCampaigns([]string{a, a}); err != nil || len(merged) != len(candsA) {
-		t.Fatalf("duplicate directory: %d candidates, err %v, want %d", len(merged), err, len(candsA))
-	}
-	// One readable directory is enough; all of them failing is an error.
-	if merged, err := readSeedCampaigns([]string{a, t.TempDir()}); err != nil || len(merged) != len(candsA) {
-		t.Fatalf("one bad directory: %d candidates, err %v", len(merged), err)
-	}
-	if _, err := readSeedCampaigns([]string{t.TempDir()}); err == nil {
-		t.Fatal("a directory that is not a campaign was accepted")
+	if err := os.WriteFile(fileB, yamlBytes(t, outB), 0o644); err != nil {
+		t.Fatal(err)
 	}
 
-	out := runSeedSelectForTest(t, "--dirs", a, "--dirs", b, "--n", "4")
-	sel := out.SeedSelection
-	if sel == nil || sel.Count == 0 {
-		t.Fatalf("no selection: %+v", sel)
+	merged := runSeedMergeForTest(t, nil, "--in", fileA, "--in", fileB)
+	want := len(outA.SeedCandidates) + len(outB.SeedCandidates)
+	if len(merged.SeedCandidates) != want {
+		t.Fatalf("merged %d records, want %d + %d", len(merged.SeedCandidates), len(outA.SeedCandidates), len(outB.SeedCandidates))
 	}
-	for _, s := range sel.Seeds {
-		if _, err := os.Stat(filepath.Join(a, "selected", s.File)); err != nil {
-			t.Fatalf("start file %s is missing from the default out dir: %v", s.File, err)
-		}
+	if merged.SeedSweepResult == nil || merged.SeedSweepResult.Chunks != 2 {
+		t.Fatalf("merged summary %+v, want 2 chunks", merged.SeedSweepResult)
+	}
+	// The later input wins: merging a document with itself is one record set.
+	again := runSeedMergeForTest(t, nil, "--in", fileA, "--in", fileA)
+	if len(again.SeedCandidates) != len(outA.SeedCandidates) {
+		t.Fatalf("self-merge %d records, want %d", len(again.SeedCandidates), len(outA.SeedCandidates))
+	}
+	// Two records with the same (chunk, sample_index) collapse to the later one.
+	dup := outA
+	dup.SeedCandidates = append(append([]types.SeedRecord{}, outA.SeedCandidates...), outA.SeedCandidates...)
+	fileDup := filepath.Join(a, "dup.yaml")
+	if err := os.WriteFile(fileDup, yamlBytes(t, dup), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := runSeedMergeForTest(t, nil, "--in", fileDup); len(got.SeedCandidates) != len(outA.SeedCandidates) {
+		t.Fatalf("duplicate records: %d, want %d", len(got.SeedCandidates), len(outA.SeedCandidates))
+	}
+
+	// The merged document is what select reads.
+	sel := runSeedSelectForTest(t, yamlBytes(t, merged), "--out", filepath.Join(a, "selected"), "--n", "4")
+	if sel.SeedSelection == nil || sel.SeedSelection.Count == 0 {
+		t.Fatalf("no selection from the merged document: %+v", sel.SeedSelection)
 	}
 }
 
-// TestSeedCampaignFileResolution pins how a recorded seed path is found again:
-// a sweep with a relative --out records "campA/c1-s0.yaml", while the file sits
-// in the campaign directory the document belongs to.
-func TestSeedCampaignFileResolution(t *testing.T) {
+// TestSeedRecordFileResolution pins how a record's saved file is found: an
+// absolute path as recorded, a relative one as recorded, else beside the
+// campaign directory the document came from.
+func TestSeedRecordFileResolution(t *testing.T) {
 	root := t.TempDir()
 	camp := filepath.Join(root, "campA")
 	if err := os.MkdirAll(camp, 0o755); err != nil {
@@ -238,16 +292,15 @@ func TestSeedCampaignFileResolution(t *testing.T) {
 	if err := os.WriteFile(want, []byte("seed: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := resolveSeedCampaignFile(camp, filepath.Join("campA", "c1-s0.yaml"))
-	if err != nil || got != want {
-		t.Fatalf("resolved %q (err %v), want %q", got, err, want)
+	if got := seedRecordFile(root, want); got != want {
+		t.Fatalf("absolute %q, want %q", got, want)
 	}
-	// An absolute path is taken as recorded.
-	if got, err := resolveSeedCampaignFile(camp, want); err != nil || got != want {
-		t.Fatalf("absolute %q (err %v), want %q", got, err, want)
+	if got := seedRecordFile(camp, filepath.Join("campA", "c1-s0.yaml")); got != want {
+		t.Fatalf("relative %q, want %q", got, want)
 	}
-	if _, err := resolveSeedCampaignFile(camp, "missing.yaml"); err == nil {
-		t.Fatal("a missing seed file was accepted")
+	// An unresolvable path is returned as recorded; the caller reports it.
+	if got := seedRecordFile(camp, "missing.yaml"); got != "missing.yaml" {
+		t.Fatalf("missing %q, want the recorded name", got)
 	}
 }
 
@@ -255,7 +308,7 @@ func TestSeedCampaignFileResolution(t *testing.T) {
 // as a pipeline document, escape's reader finds its starts, and they map onto
 // the document's own variable vector.
 func TestSeedSelectionFeedsMultiStart(t *testing.T) {
-	_, out := seedSelectCampaign(t)
+	_, _, out := seedSelectCampaign(t)
 	data, err := yaml.Marshal(out)
 	if err != nil {
 		t.Fatal(err)
@@ -284,45 +337,5 @@ func TestSeedSelectionFeedsMultiStart(t *testing.T) {
 	}
 	if got, err := resolveSeedStarts(sel, model, 0, true); err != nil || got != nil {
 		t.Fatalf("--no-seeds: %v %v", got, err)
-	}
-}
-
-func TestSeedSelectFromSweepStdin(t *testing.T) {
-	dir, _ := seedSelectCampaign(t)
-	data, err := os.ReadFile(filepath.Join(dir, "sweep_result.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldArgs := os.Args
-	oldStdout := os.Stdout
-	oldStderr := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, ew, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	os.Stderr = ew
-	os.Args = []string{"rayweave", "seed", "select", "--n", "2"}
-	func() {
-		defer func() { os.Args = oldArgs; os.Stdout = oldStdout; os.Stderr = oldStderr }()
-		runSeedSelect(data, []string{"--n", "2"})
-		w.Close()
-		ew.Close()
-	}()
-	var out bytes.Buffer
-	if _, err := io.Copy(&out, r); err != nil {
-		t.Fatal(err)
-	}
-	r.Close()
-	var parsed types.Output
-	if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
-		t.Fatalf("output yaml.Unmarshal: %v", err)
-	}
-	if parsed.SeedSelection == nil || len(parsed.SeedSelection.Seeds) == 0 {
-		t.Fatalf("expected selection from stdin sweep doc")
 	}
 }
