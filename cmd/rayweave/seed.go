@@ -50,6 +50,15 @@ import (
 // in units of 10 µm.
 const seedSpotScale = 0.01
 
+// seedSaveBackfill is how many times the per-chunk quota the save walk is
+// willing to consider. The confirmation and the save filter each drop seeds
+// (the CPU's grid disagrees, or the written geometry collides), and the pool
+// behind the quota holds far more than the quota: walking on down the family
+// order instead of stopping at the first drop is what keeps a chunk from
+// handing over half the diversity it selected. Four times the quota costs a
+// geometry build per extra candidate (~0.14 s) and fills 50 %-reject chunks.
+const seedSaveBackfill = 4
+
 // seedFanInset keeps the fan's marginal rays just inside the prescribed pupil:
 // a ray exactly on the stop edge is lost to numerical pupil distortion and to
 // the auto-aperture envelope, which would reject most samples (5 % inset).
@@ -1719,9 +1728,29 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	} else {
 		kept = seed.SelectByScore(items, sc.Keep)
 	}
-	// How many the family selection handed to the save; the filters below can
-	// only reduce it, and the campaign summary reports both numbers.
+	// How many the family selection hands over; the campaign summary reports it.
 	selectedCount := len(kept)
+
+	// The selection is an *order*, not just a set. The CPU confirmation and the
+	// save filter can each drop a seed, and the pool behind the quota holds many
+	// more than the quota: a run that hands over 8 of 20 because the other 12
+	// collided (measured on the 35-70 mm campaign) throws away the interleaving
+	// the family rule just built. So the walk continues down the same order -
+	// the next member of a family first - until the quota is filled.
+	order := kept
+	if want := sc.Keep; want > 0 {
+		extended := want * seedSaveBackfill
+		if extended > len(items) {
+			extended = len(items)
+		}
+		if extended > len(order) {
+			if clusterEnabled && len(clusterResult.Sizes) > 0 {
+				order = seed.SelectByCluster(items, labels, extended)
+			} else {
+				order = seed.SelectByScore(items, extended)
+			}
+		}
+	}
 
 	position := make(map[int]int, len(items))
 	for i := range items {
@@ -1734,46 +1763,92 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		return -1
 	}
 
-	// The pool was ranked on the device's 33-ray score. A kept seed is what the
-	// run hands over, so it is re-measured on the CPU's chief grid (with the
-	// CPU's auto apertures) and a seed the CPU rejects is dropped. This is the
-	// only CPU ray work a device run pays for.
-	var cpuReject map[int]string
-	if screen != nil && screen.score {
-		newOpt := factoryNoCam
-		newCam := factory
-		if ctx.passFirst >= 0 {
+	// One walk: confirm on the CPU's own grid (the only CPU ray work a device
+	// run pays for), then judge the geometry the save would actually write.
+	// The pool was ranked on the device's score; a kept seed is what the run
+	// hands over, so the CPU re-measures it and a seed the CPU rejects is
+	// dropped, and the candidate whose saved geometry collides is dropped too.
+	cpuReject := make(map[int]string)
+	savedReject := make(map[int]string)
+	saveRejected := make(map[string]int)
+	kept = make([]seed.Candidate, 0, sc.Keep)
+	for _, cand := range order {
+		if len(kept) >= sc.Keep {
+			break
+		}
+		x := append([]float64(nil), cand.X...)
+		// The device's cam, but not its score: the CPU still traces its own
+		// grid, so the number reported for the handover is the CPU's.
+		var cam *solvedCam
+		judge := factory
+		if src := camOf[cand.Index]; src != nil {
+			cam = &solvedCam{cam: src.cam, thick: src.thick, ids: src.ids}
+		}
+		if cam != nil || ctx.passFirst >= 0 {
 			// The staged pass solves the cam itself, on the materialized stop.
-			newCam = factoryNoCam
+			judge = factoryNoCam
 		}
-		kept, cpuReject = confirmKeptSeeds(ctx, kept, camOf, newOpt, newCam)
-	}
-	// The saved document carries a materialized stop and sized apertures, not the
-	// virtual pupil the pass scored. Re-judge the outermost field on exactly that
-	// geometry; a lens whose widest field cannot be traced after the save is not
-	// a start.
-	kept, savedReject := filterSavedSeeds(ctx, kept, camOf, factoryNoCam, factory)
-	saveRejected := make(map[string]int, len(savedReject))
-	if len(savedReject) > 0 {
-		if cpuReject == nil {
-			cpuReject = make(map[int]string, len(savedReject))
-		}
-		for index, reason := range savedReject {
-			saveRejected[seedRejectKey(reason)]++
-			if _, exists := cpuReject[index]; !exists {
-				cpuReject[index] = reason
+		prepared := cand
+		if screen != nil && screen.score {
+			r := evaluateFullSeed(judge, x, ctx, cam, true, true)
+			if r.stage < 4 {
+				if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+					fmt.Fprintf(os.Stderr, "confirm: dropped stage %d %s\n", r.stage, r.reason)
+				}
+				cpuReject[cand.Index] = r.reason
+				if !ctx.confirmKeep || !seedConfirmKeepable(r.reason) {
+					continue
+				}
+			} else {
+				r.cand.Index = cand.Index
+				prepared = r.cand
 			}
 		}
+		if reason, lens := savedSeedReject(ctx, judge(), append([]float64(nil), prepared.X...), cam); reason != "" {
+			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
+				fmt.Fprintf(os.Stderr, "saved: dropped %s (sample %d)\n", reason, cand.Index)
+			}
+			if os.Getenv("RAYWEAVE_SEED_SAVE_DUMP") != "" {
+				// The measured numbers behind the verdict: a rim miss is a geometry
+				// question (clear diameters, a physical stop's air), and the reason
+				// key alone does not say how far out it is.
+				var b strings.Builder
+				fmt.Fprintf(&b, "seed-save-detail idx=%d reason=%s edge=%.4gmm edgeAt=%s/%d vig=%.3g",
+					cand.Index, reason, lens.edge, lens.edgeConfig, lens.edgeSurface, lens.vignetting)
+				for _, cfg := range ctx.configs {
+					if s := lens.geo[cfg.ID]; len(s) > 0 {
+						if gap, at := constraint.MinRimGap(s, ctx.gc); at > 0 {
+							fmt.Fprintf(&b, " rim:%s=%.4gmm@%d", cfg.ID, gap, at)
+						}
+					}
+				}
+				errOut("%s", b.String())
+			}
+			savedReject[cand.Index] = reason
+			saveRejected[seedRejectKey(reason)]++
+			if _, exists := cpuReject[cand.Index]; !exists {
+				cpuReject[cand.Index] = reason
+			}
+			continue
+		}
+		kept = append(kept, prepared)
 	}
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Score < kept[j].Score })
 
 	if os.Getenv("RAYWEAVE_SEED_SAVE_DUMP") != "" {
-		// The handover chain per feasible sample: selected into the kept list,
-		// and whether the confirmation or the saved-geometry filter dropped it.
-		// A comparison of this dump against the CPU path's is the save-path
-		// measurement (docs/seed-gpu-parity.md).
-		selected := make(map[int]bool, len(kept))
+		// The handover chain per feasible sample: inside the family quota,
+		// accepted into the handover, and why not. A comparison of this dump
+		// against the CPU path's is the save-path measurement.
+		quota := make(map[int]bool, len(order))
+		for i, cand := range order {
+			if i >= selectedCount {
+				break
+			}
+			quota[cand.Index] = true
+		}
+		saved := make(map[int]bool, len(kept))
 		for _, cand := range kept {
-			selected[cand.Index] = true
+			saved[cand.Index] = true
 		}
 		for _, cand := range items {
 			why := ""
@@ -1783,11 +1858,11 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			if s, ok := cpuReject[cand.Index]; ok {
 				why = s
 			}
-			saved := "no"
-			if selected[cand.Index] && why == "" {
-				saved = "yes"
+			yes := "no"
+			if saved[cand.Index] && why == "" {
+				yes = "yes"
 			}
-			errOut("seed-save idx=%d score=%.4f selected=%v saved=%s why=%s", cand.Index, cand.Score, selected[cand.Index], saved, why)
+			errOut("seed-save idx=%d score=%.4f selected=%v saved=%s why=%s", cand.Index, cand.Score, quota[cand.Index], yes, why)
 		}
 	}
 
@@ -1938,91 +2013,6 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	output := types.Output{Input: input, SeedResult: &res, SeedCandidates: outRecords}
 	withOutputMetadata(&output.Input, "seed", subcmdArgs())
 	writeYAML(&output)
-}
-
-// confirmKeptSeeds re-measures the selected seeds on the CPU's chief grid and
-// drops any the CPU rejects. The device score ranks thousands of samples; this
-// run's handover is a handful of starts, and those must be measured the way the
-// later stages will measure them.
-//
-// A seed the device scored is measured on the device's cam (the cam problem is
-// underdetermined, so re-solving it would measure a different lens); a polished
-// seed has no device cam and is measured with the CPU's own solve.
-func confirmKeptSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*solvedCam, newOpt, newOptCam func() *optimize.Optimizer) ([]seed.Candidate, map[int]string) {
-	out := cands[:0]
-	rejected := make(map[int]string)
-	for _, cand := range cands {
-		x := append([]float64(nil), cand.X...)
-		// The device's cam, but not its score: the CPU still traces its own
-		// grid, so the number reported for the handover is the CPU's.
-		var cam *solvedCam
-		factory := newOptCam
-		if src := camOf[cand.Index]; src != nil {
-			cam = &solvedCam{cam: src.cam, thick: src.thick, ids: src.ids}
-			factory = newOpt
-		}
-		r := evaluateFullSeed(factory, x, ctx, cam, true, true)
-		if r.stage < 4 {
-			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
-				fmt.Fprintf(os.Stderr, "confirm: dropped stage %d %s\n", r.stage, r.reason)
-			}
-			if ctx.confirmKeep && seedConfirmKeepable(r.reason) {
-				// Keep the device-scored candidate and say which gate the CPU
-				// missed. A campaign's handover is a set of *starts*; the two
-				// grids differ at the pupil edge, and dropping every seed for
-				// that difference would throw the search away.
-				rejected[cand.Index] = r.reason
-				out = append(out, cand)
-			}
-			continue
-		}
-		r.cand.Index = cand.Index
-		out = append(out, r.cand)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Score < out[j].Score })
-	return out, rejected
-}
-
-// filterSavedSeeds drops starts whose outermost field the document written to
-// disk cannot form. The pass evaluates a single-config sample with the virtual
-// pupil; the saved file has the materialized stop and the sized apertures, and
-// those can clip a field the pass never saw clip. Re-judging the outermost
-// field on the saved geometry is what keeps a bad handover out of the campaign.
-func filterSavedSeeds(ctx *seedContext, cands []seed.Candidate, camOf map[int]*solvedCam, newOpt, newOptCam func() *optimize.Optimizer) ([]seed.Candidate, map[int]string) {
-	out := cands[:0]
-	rejected := make(map[int]string)
-	for _, cand := range cands {
-		x := append([]float64(nil), cand.X...)
-		factory, cam := newOptCam, camOf[cand.Index]
-		if cam != nil || ctx.passFirst >= 0 {
-			factory = newOpt
-		}
-		if reason, lens := savedSeedReject(ctx, factory(), x, cam); reason != "" {
-			if os.Getenv("RAYWEAVE_SEED_DEBUG") != "" {
-				fmt.Fprintf(os.Stderr, "saved: dropped %s (sample %d)\n", reason, cand.Index)
-			}
-			if os.Getenv("RAYWEAVE_SEED_SAVE_DUMP") != "" {
-				// The measured numbers behind the verdict: a rim miss is a geometry
-				// question (clear diameters, a physical stop's air), and the reason
-				// key alone does not say how far out it is.
-				var b strings.Builder
-				fmt.Fprintf(&b, "seed-save-detail idx=%d reason=%s edge=%.4gmm edgeAt=%s/%d vig=%.3g",
-					cand.Index, reason, lens.edge, lens.edgeConfig, lens.edgeSurface, lens.vignetting)
-				for _, cfg := range ctx.configs {
-					if s := lens.geo[cfg.ID]; len(s) > 0 {
-						if gap, at := constraint.MinRimGap(s, ctx.gc); at > 0 {
-							fmt.Fprintf(&b, " rim:%s=%.4gmm@%d", cfg.ID, gap, at)
-						}
-					}
-				}
-				errOut("%s", b.String())
-			}
-			rejected[cand.Index] = reason
-			continue
-		}
-		out = append(out, cand)
-	}
-	return out, rejected
 }
 
 // dumpSeedLayout writes one JSONL line per sample when RAYWEAVE_SEED_PREP is set:
@@ -3450,7 +3440,7 @@ func applySeedCandidate(input *types.Input, opt *optimize.Optimizer, x []float64
 	// The same geometry the verdict judged: sized apertures and opened rims.
 	lens := ctx.savedGeometry(opt, x, cam)
 	if lens.why != "" {
-		// filterSavedSeeds rejected every seed that cannot be saved, so this is
+		// the save walk rejected every seed that cannot be saved, so this is
 		// a bug rather than a data condition; refuse to write a document whose
 		// surfaces do not match the verdict instead of saving an unjudged lens.
 		errExitf("Error: seed save: %s", lens.why)
