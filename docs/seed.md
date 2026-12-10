@@ -11,15 +11,14 @@ Three sub-commands name the task:
 ```sh
 rayweave seed run    < lens.yaml > seed.yaml      # one draw, one document
 rayweave seed sweep  --chunks N --out DIR < ...   # a chunk campaign
-rayweave seed select < campaign directory         # families → N starts (specified, not built)
+rayweave seed sweep ... | seed merge ... | rayweave seed select   # families → N starts
 rayweave seed                                     # usage error
 ```
 
 A bare `rayweave seed` is an error: the option surface is wide enough that the
-task has to be named. The next revision — `select` and the multi-start handover —
-is specified in [seed-redesign.md](seed-redesign.md); the varifocal workflow that
-motivated it is written up in
-[methods/varifocal-seed.md](methods/varifocal-seed.md).
+task has to be named. The design rationale is in
+[seed-redesign.md](seed-redesign.md); the varifocal workflow it was built for is
+written up in [methods/varifocal-seed.md](methods/varifocal-seed.md).
 
 ## `seed run`
 
@@ -542,9 +541,11 @@ line per usable seed, and a `seed_sweep_result` summary (including `out_dir`):
 
 ```yaml
 seed_candidates:
-  - {chunk: 3, sample_index: 5018312, score: 3283.98, max_spot: 0.44, pattern: --++S++++,
-     edge: 1.30, edge_at: wide/15, vig: 1, rim: 0.21, rim_at: tele/2,
-     stop_surface: 18, stop_diameter: 13.75, powers: [...], gaps: [...], x: [...]}
+  - {chunk: 3, sample_index: 5018312, score: 3283.98, saved_spot: 0.031, max_spot: 0.44,
+     pattern: --++S++++, edge: 1.30, edge_at: wide/15, vig: 1, rim: 0.21, rim_at: tele/2,
+     stop_surface: 18, stop_diameter: 13.75, pupil: -0.5,
+     powers: [...], gaps: [...], x: [...],
+     lenses: [{config: wide, surfaces: [{id: 1, c: 0.00478, t: 17.9, d: 124.7, nd: 1.5168, vd: 64.17}, ...]}, ...]}
 seed_sweep_result:
   chunks: 200
   skipped: 0
@@ -558,6 +559,15 @@ seed_sweep_result:
   scramble_base: 1
   out_dir: /abs/path/to/campaign
 ```
+
+Each record carries the lens the save wrote (`lenses`: the sized apertures, the
+repaired rims and the solved cam, per config, with the material and the stop
+marker), the catalog entries the solve resolved (`glasses`), the sampled pupil plane
+(`pupil`) and the variable vector `x`. The campaign document plus those fields
+rebuilds the saved document, so `seed select` does not read the cN-sM files and
+`--save` is only useful for inspection. `saved_spot` is the worst field RMS of the
+grid the usability check traced (the written stop and diameters); it ranks a
+campaign better than `score`, which is the coarse pre-save grid.
 
 `usable` is the number of records `seed_candidates` carries: a seed the save
 could build that then meets the document's own floors on the written lens
@@ -611,9 +621,10 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
   with their scores, measurements, element powers, wide gaps and variable
   vectors); `seed_sweep_result.out_dir` is where their saved files sit, and a
   record's `file` is resolved as recorded and then beside that directory.
-- A record carries its variable vector (`x`), so the lens can be rebuilt from
-  the document; the saved file (YAML or an embedded-document SVG) is used when
-  the record names one.
+- A record carries the lens the save wrote (`lenses`) and the variable vector, so
+  the document is rebuilt from the campaign document; the saved file (YAML or
+  an embedded-document SVG) is only read for a campaign that predates the
+  geometry field. The rebuilt document is what is written under `--out`.
 - Records are ordered by `(chunk, sample_index)`, and `seed sweep` / `seed merge`
   have already resolved duplicates (the later record wins).
 - Select settings default from the input document's `optimization.seed.select`
@@ -622,7 +633,10 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
 - `--max-score` drops the seeds above the cap before the family round-robin.
 - The **global family pass** is the seed's own rule applied once: the power
   pattern (with the stop's `S`) groups the candidates and HDBSCAN splits each
-  group. `--fingerprint wide_powers+gaps` clusters on the air gaps as well; it
+  group. Families are ordered by their best member, members by `saved_spot` then
+  `score`, and the walk takes **one representative per family first**, then a
+  second pass, and so on: the starts are as diverse as the quota allows, and a
+  family that cannot produce a start does not take another family's place. `--fingerprint wide_powers+gaps` clusters on the air gaps as well; it
   needs the campaign to carry `seed_candidates[].gaps`, which this revision
   records (an older campaign has to select on powers).
 - `--confirm` runs the chief solver over every active config of each start, which

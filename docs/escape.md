@@ -729,22 +729,29 @@ given, so an unset flag never overrides the input YAML.
 
 `rayweave seed select` writes a handover document whose
 `seed_selection_result.seeds[]` lists the starts it chose (the same shape as
-`global_result.minima[].variables`). Piping that document into `escape` makes
-the workers begin at different points instead of every one of them at the
-document's single vector:
+`global_result.minima[].variables`, plus the saved lens's `max_spot`, `edge`,
+`vig` and `rim`). Piping that document into `escape` makes the workers begin
+at different points instead of every one of them at the document's single
+vector:
 
 ```sh
 rayweave seed sweep --out campaign < lens.yaml | rayweave seed select --n 300 > handover.yaml
 rayweave escape < handover.yaml > escape-result.yaml
 ```
 
+- The handover is a seed document, so it usually carries no `optimization.escape`.
+  When the section is missing the run uses a bounded default (four workers, ten
+  cycles, one hour of wall clock), says so on stderr with the effective values,
+  and records the section in the output. Write the section in the campaign
+  document to choose the workers, the cycle budget and the merit tuning.
 - Worker `w` starts at `seeds[w mod N]` (plus `initial_perturb` for `w > 0`).
 - The seeds beyond the worker count are handed to the workers one per cycle, in
   order, so all N starts are visited instead of only the first `workers`.
   After a cycle with no seed left the worker continues from its own best point
   as usual.
 - `--seeds N` uses only the first N starts; `--no-seeds` ignores the list and
-  reproduces the single-start behaviour.
+  reproduces the single-start behaviour. The start event reports the count
+  (`seeds` in the JSONL stream).
 - Every start is checked against the document's own variable definitions: an
   unknown name, a different `param` or `surf`, or a value outside its box is an
   error naming the start and the variable. A start that silently did not apply

@@ -1936,8 +1936,9 @@ Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digi
 (chunk i uses scramble + i - 1), and writes cN-sM.yaml (or cN-sM.svg with
 --save ...svg) and campaign.jsonl under DIR.
 Stdout is the campaign document, written as the run goes: the input document,
-then seed_candidates (one flow-style line per usable seed, carrying its
-variable vector), then seed_sweep_result (including out_dir). A resumed or
+then seed_candidates (one flow-style line per usable seed, carrying the lens
+the save wrote and its variable vector), then seed_sweep_result (including
+out_dir). A resumed or
 appended run streams the records the log already holds and then the new
 chunks, so its stdout is the campaign, not only this run: the JSONL log is
 the store, and there is no second aggregate file.
@@ -1989,7 +1990,8 @@ written back when given).
   --fingerprint NAME     clustering vector: "" (element powers) or
                          wide_powers+gaps (needs the campaign's wide_gaps)
   --confirm keep|drop    run chief --all-configs on each start and keep the
-                         failures (default) or drop them and fill the quota
+                         failures (default) or drop them and fill the quota;
+                         skipped when the handover does not materialize the stop
   --min-cluster N        smallest family (default: max(5, 2% of candidates))
   --verbose              print the family and selection summary to stderr
   --glass-dir DIR        AGF glass catalog directory

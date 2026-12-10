@@ -248,7 +248,9 @@ and `global_result.minima_improvements` are described in
 `pso` reads the same `seed_selection_result.seeds[]` list as `escape` (they
 share the run core): each worker's swarm is initialised around its assigned
 start, `--seeds N` uses the first N, `--no-seeds` ignores the list, and the
-seeds beyond the worker count are consumed one per cycle. See
+seeds beyond the worker count are consumed one per cycle. A handover without
+`optimization.pso` runs with the same bounded default as escape (four workers,
+ten cycles, one hour), with a warning naming the values. See
 [escape.md](escape.md#multi-start-from-a-seed-handover) for the flags and the
 validation rules.
 
