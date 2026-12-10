@@ -2817,10 +2817,31 @@ func seedVariables(input types.Input, configs []optimize.ConfigInput) ([]types.S
 
 // seedStopVariableIndices finds the per-config diameter variable that controls
 // the stop, matched by name so the order of Variables() is not assumed.
+//
+// A document that already carries a physical stop declares the diameter the way
+// the seed's own handover does: one shared variable bound across the positions
+// (one iris). Both forms are read here, or the EPD repair silently never runs
+// and the stop keeps whatever width the draw gave it.
 func seedStopVariableIndices(oc *types.OptimizationConfig, vars []dls.VariableInfo, stopSurface int, soleConfig string) map[string]seedStopVar {
 	out := make(map[string]seedStopVar)
 	if oc == nil || stopSurface <= 0 {
 		return out
+	}
+	for i := range oc.SharedVariables {
+		sv := &oc.SharedVariables[i]
+		if !sv.Active {
+			continue
+		}
+		for _, b := range sv.Bindings {
+			if b.Param != "diameter" || b.ID != stopSurface {
+				continue
+			}
+			for vi := range vars {
+				if vars[vi].Name == sv.Name {
+					out[b.Config] = seedStopVar{idx: vi, min: sv.Min, max: sv.Max}
+				}
+			}
+		}
 	}
 	for i := range oc.LocalVariables {
 		lv := &oc.LocalVariables[i]
