@@ -319,6 +319,16 @@ reported with its size, best member, centre, spread and stability.
 The kept list is sorted by score. With `cluster.enabled: false` the seeds are
 simply the `keep` best scorers.
 
+That list is an **order**, and the walk to the handover continues down it past a
+drop: the CPU confirmation and the save filter can each reject a seed (the
+CPU's grid disagrees, or the written geometry collides), and the pool behind the
+quota holds far more seeds than the quota. On the 35-70 mm campaign (5 M draws)
+a chunk's 20 selected seeds became 5 usable ones when the walk stopped at the
+first drop, and 18 when it continued (four times the quota at most, one geometry
+build per extra candidate: 34.9 s to 41.9 s). Shrinking the clear apertures to
+meet the rim floor was measured beside it and is neutral once the walk can fill
+the quota (17 against 18 usable): the aperture is not what the quota was losing.
+
 ## Output
 
 The best candidate's prescription (cam solve and sized apertures included) is
