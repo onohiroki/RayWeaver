@@ -583,13 +583,17 @@ the same numbers to the sixth decimal.
 The **device cam kernel is not in this document's path**: it caps a solve at six
 airspaces and the campaign moves eight, so the prep solves the cam on the CPU and
 the screen judges that layout. Raising the cap to eight was measured
-(`RAYWEAVE_SEED_CAM_CHECK`): the f32 Newton still converges on every sample, but
-the cam problem is underdetermined — two residuals against n airspaces — and the
-kernel lands on a different member of that family than the CPU's
-minimum-motion solve. The solved gaps moved by 5 mm on average and up to 56 mm,
-the screen judged a lens the CPU never would, and feasible fell from 45 to 12 per
-2 M draws. The cap therefore stays at six; the interface is the CPU solve, not a
-second branch. Where the kernel's paraxial is compared with the
+(`RAYWEAVE_SEED_CAM_CHECK`). The kernel keeps a converged answer untouched — fed
+the CPU's solved layout it reports 0 iterations and agrees to 3e-7 mm — but the
+cam problem is underdetermined (two residuals against n airspaces), and from the
+*raw* layout the two solvers land on different members of that family: 1.65 mm
+apart on average, worst 4.9 mm on the test fixture, and the campaign's feasible
+count moved from 45 to 12 per 2 M draws once the screen judged the device's
+branch. A `motion_weight` large enough to pin the family does not help: the CPU
+then stops converging at its 1e-9 tolerance, so the point the CPU picks is a
+property of its damping path, not of the problem. The cap therefore stays at six
+and the interface is the CPU solve; a determined cam (extra conditions) is what
+would let the device take over. Where the kernel's paraxial is compared with the
 CPU's on the identical layout they agree to 1e-5 (`RAYWEAVE_SEED_PARAXIAL_DUMP`),
 so the 7 are the margin, not the solver. The remaining feasible gap (38 against
 41) is therefore the *cascade*: the device accepts a slightly broader stage-1 set

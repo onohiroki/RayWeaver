@@ -284,8 +284,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 A[a * 8u + c] = J[a] * J[c] + J[8u + a] * J[8u + c];
             }
             trace = trace + A[a * 8u + a];
-            A[a * 8u + a] = A[a * 8u + a] * (1.0 + mu) + 1e-6 * trace / f32(P.camN);
-            b[a] = -(J[a] * r.x + J[8u + a] * r.y);
+            // The motion pull is a condition on the airspaces, not only a line
+            // search term: without it in the normal equations the two residuals
+            // leave an (n - 2)-dimensional family and the step lands wherever
+            // the numerics put it. Same term as the CPU's leastSquares.
+            let lam2 = P.lambda * P.lambda;
+            A[a * 8u + a] = (A[a * 8u + a] + lam2) * (1.0 + mu) + 1e-6 * trace / f32(P.camN);
+            b[a] = -(J[a] * r.x + J[8u + a] * r.y) + lam2 * (T0[a] - T[a]);
         }
         // Active set: an airspace on a bound cannot move outward; hold it (its
         // row and column become the identity) and re-solve for the rest.

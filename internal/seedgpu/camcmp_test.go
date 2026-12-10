@@ -91,3 +91,78 @@ func TestCamKernelConvergesLikeCPU(t *testing.T) {
 		t.Fatalf("%d layouts converged on the CPU but not on the device", cpuOnly)
 	}
 }
+
+// TestCamKernelKeepsCPUAnswer pins the wiring the seed depends on: the prep
+// solves the cam on the CPU, and the screen's kernel re-solves it from that
+// answer. The kernel must leave a converged answer alone — the cam is
+// underdetermined (two residuals against n airspaces), so a solver that takes
+// even one step lands on another member of that family. From the *raw* layout
+// the two solvers disagree by 1.65 mm on average (worst 4.9 mm, measured with
+// this fixture's perturbation), which is why the prep is the only solver.
+func TestCamKernelKeepsCPUAnswer(t *testing.T) {
+	dev, err := Open(ModeGPU, false)
+	if err != nil {
+		t.Skipf("no GPU: %v", err)
+	}
+	defer dev.Close()
+
+	raw, err := os.ReadFile(zoomFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var in types.Input
+	if err := yaml.Unmarshal(raw, &in); err != nil {
+		t.Fatal(err)
+	}
+	base := append([]types.Surface{}, in.Configs[0].Surfaces...)
+	surface.Precompute(base)
+	gc := glass.NewCatalog()
+	camIdx := []int{3, 5, 6, 8, 10, 12}
+	cpuOpts := cam.Options{Surfaces: []int{4, 6, 7, 9, 11, 13}, ImagePlane: 14,
+		Wavelength: 0.00058756, MinAirspace: 1, MaxAirspace: 25, Tolerance: 1e-9, MaxIterations: 50}
+	gpuOpts := CamOptions{MinAirspace: 1, MaxAirspace: 25, MaxIterations: 50}
+
+	rng := rand.New(rand.NewSource(5))
+	checked := 0
+	for i := 0; i < 40; i++ {
+		ts := append([]types.Surface{}, base...)
+		for k := range ts {
+			if ts[k].Curvature != 0 {
+				ts[k].Curvature *= 0.7 + rng.Float64()*0.6
+			}
+			ts[k].Thickness *= 0.6 + rng.Float64()*0.8
+		}
+		surface.Precompute(ts)
+		res, cerr := cam.Solve([]cam.Config{{ID: "wide", Surfaces: ts, TargetEFL: 35}}, gc, cpuOpts)
+		if cerr != nil || len(res.Configs) != 1 || !res.Configs[0].Converged {
+			continue
+		}
+		cr := res.Configs[0]
+		flat := make([]ParaxialSurface, len(cr.Surfaces))
+		for k := range cr.Surfaces {
+			n := 1.0
+			if cr.Surfaces[k].Material.ND > 0 {
+				n = cr.Surfaces[k].Material.ND
+			}
+			flat[k] = ParaxialSurface{Radius: cr.Surfaces[k].ParaxialRadius, Thickness: cr.Surfaces[k].Thickness, Index: n}
+		}
+		g, gerr := dev.Cam([]CamSystem{{Surfaces: flat, Cam: camIdx, Target: 35}}, gpuOpts)
+		if gerr != nil || len(g) != 1 || !g[0].Converged {
+			t.Fatalf("case %d: the kernel lost a layout the CPU solved (%v)", i, gerr)
+		}
+		if g[0].Iterations != 0 {
+			t.Fatalf("case %d: the kernel moved a solved layout (%d iterations)", i, g[0].Iterations)
+		}
+		for k := range cr.Airspaces {
+			if d := math.Abs(cr.Airspaces[k].To - g[0].Airspaces[k]); d > 1e-4 {
+				t.Fatalf("case %d: surface %d moved %.3g mm (cpu %.6f, kernel %.6f)",
+					i, cr.Airspaces[k].Surface, d, cr.Airspaces[k].To, g[0].Airspaces[k])
+			}
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no converged case")
+	}
+	t.Logf("kept %d solved layouts unchanged", checked)
+}

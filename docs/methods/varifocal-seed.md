@@ -238,12 +238,14 @@ the `select` handover document are not.
 - **Global families.** The per-chunk clustering overcounts; a global pass over
   the saved fingerprints would give the true family count and the top families.
 - **Device cam for more than six airspaces.** The kernel is generalised to
-  eight, but raising its cap was measured and rejected: the cam problem is
-  underdetermined, and the f32 Newton converges to a *different* family member
-  than the CPU's minimum-motion solve (gaps 5 mm apart on average, up to 56 mm;
-  feasible 45 → 12 per 2 M draws). Raising the cap needs a solver that
-  reproduces the CPU's branch (or a cam declared with enough conditions to make
-  it unique), not a wider array.
+  eight, but raising its cap was measured and rejected. It keeps a converged
+  answer untouched (0 iterations, 3e-7 mm), yet from the raw layout it and the
+  CPU solver reach different members of the cam's solution family (1.65 mm apart
+  on average, worst 4.9 mm), and the campaign's verdicts move with the branch
+  (feasible 45 → 12 per 2 M draws). A motion weight large enough to pin the
+  family stops the CPU converging at 1e-9, so the CPU's point is a damping-path
+  artifact. Raising the cap needs a *determined* cam (extra conditions) or one
+  solver on both sides, not a wider array.
 - **Long-position quality.** The saved long positions carry the short
   position's shape, so their spots are poor (0.2–0.5 mm in the reference run).
   A seed score that also rewards rim and focus margins would rank the seeds

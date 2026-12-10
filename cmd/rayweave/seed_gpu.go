@@ -446,6 +446,12 @@ func prepareSample(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gp
 // and the cam solved on it. A sample whose stop cannot be materialized returns
 // the rejection reason instead.
 func prepareSamplePass2(opt *optimize.Optimizer, x []float64, ctx *seedContext, s *gpuScreen) (*preparedSample, string) {
+	// The prep solves the cam on the CPU and the screen's kernel re-solves it
+	// from that answer, which leaves it where the CPU put it (measured: 0
+	// iterations, 3e-7 mm). Leaving the solve to the kernel alone was measured
+	// too: from the raw layout the two solvers land 1.65 mm apart on average
+	// (worst 4.9 mm), because the cam is underdetermined and the CPU's point is
+	// a damping-path artifact. One solver, the CPU's, is what the document gets.
 	geo, stopID, why := ctx.pass2Surfaces(opt, x, nil)
 	if why != "" {
 		return nil, why
@@ -601,6 +607,17 @@ func (s *gpuScreen) screenBatch(preps []*preparedSample, at []int, cfgs []gpuScr
 				}
 				if os.Getenv("RAYWEAVE_SEED_CAM_CHECK") != "" {
 					camCompareLog(c.id, camCPU, camOut)
+				}
+				if os.Getenv("RAYWEAVE_SEED_CAM_VERBOSE") != "" {
+					// Converge at iteration 0 so the kernel reports the residual at
+					// the layout the CPU already solved: a large value there is a
+					// model difference between the two, not a step difference.
+					probe := s.cam
+					probe.Tolerance = 1e6
+					probe.MaxIterations = 1
+					if pr, err := s.dev.Cam(camIn, probe); err == nil && len(pr) > 0 {
+						errOut("seed-debug: cam-start efl=%.4g focus=%.4g", pr[0].ResidualEFL, pr[0].ResidualFocus)
+					}
 				}
 				for q, k := range withCam {
 					i := in[k]

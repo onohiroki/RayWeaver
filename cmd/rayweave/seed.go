@@ -1373,6 +1373,22 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 						}
 					}
 				}
+				if os.Getenv("RAYWEAVE_SEED_STAGE2_TALLY") != "" && screen != nil {
+					cnt := make(map[string]int)
+					passed := 0
+					for _, r := range dev2 {
+						if r == "" {
+							passed++
+							continue
+						}
+						key := r
+						if i := strings.IndexByte(key, ':'); i > 0 {
+							key = key[:i]
+						}
+						cnt[key]++
+					}
+					errOut("seed-debug: stage2 tally sound=%d passed=%d rejected=%v", len(dev2), passed, cnt)
+				}
 				cpu2 := make([]int, 0, len(surv))
 				for k := range surv {
 					if !rejected2[k] {
