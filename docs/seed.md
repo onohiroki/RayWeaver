@@ -225,19 +225,16 @@ and reported as `min_vignetting`. The outermost field
      gap cannot be opened (the drawn position's gaps are the sampled design, or
      the cam cannot reach the EFL with the gap held) is rejected as
      `rim:<config>/<surface>`;
-   - the **glass edge is measured again on the final diameters and reported**:
-     below `gates.edge.min` the save warns, records `min_edge_thickness` /
-     `min_edge_config` / `min_edge_surface` on the candidate and writes the seed
-     anyway, and the sweep summary counts them as `below_edge`. The seed does not
-     reject on it: the element thickness is design freedom for the next stage,
-     while an air gap either exists or the elements collide (which is why the rim
-     *is* a gate);
+   - the **glass edge is measured again on the final diameters and recorded**:
+     below `gates.edge.min` the seed is not a usable start, so it is not
+     written and not recorded, and the campaign summary counts the rejection
+     (`rejected.edge`). The value is design freedom for the next stage, but a
+     start the next stage would have to rebuild is not a start;
    - the **prescribed-pupil survival is measured on the written lens** (real
      stop, sized diameters, clipping on — the number `zoom` reports per field)
-     and reported the same way: below `gates.vignetting.min` (default 0.5, 0 =
-     report every seed) the save warns, records `min_vignetting` /
-     `min_vignetting_config` / `min_vignetting_field`, and the sweep counts
-     `below_vignetting`. The cascade does **not** rank on the rim: a ranking term
+     and judged the same way: below `gates.vignetting.min` (default 0.5) the
+     seed is not usable, so it is neither written nor recorded and the summary
+     counts `rejected.vignetting`. The cascade does **not** rank on the rim: a ranking term
      was measured and removed (3.2× CPU, 30× GPU per chunk, no seed recovered),
      because the pool has no sample near the floor for a polish step to reach.
 
@@ -578,9 +575,9 @@ dropped it. `keep` is the knob that sets the pool: measured on the 35-70 mm
 f/2.8 document, one 10 M-draw GPU chunk with `keep 20` took 65 s and produced
 19 usable starts, and `keep 40` took 67 s and produced 36 (+3 % wall, +89 %
 starts), because the extra seeds are sized and rejected in the same walk. A seed that is only nearly usable is not recorded: the tally is the
-campaign's answer to why a family is missing, and the per-seed value is on
-`seed_result.candidates[].min_edge_thickness` / `min_vignetting` in the chunk that
-saw it (the chunk document is not part of the campaign stream).
+campaign's answer to why a family is missing. A recorded seed carries its own
+measurements (`edge`, `vig`, `rim`, `saved_spot`) for the selection to rank and
+filter on.
 
 ## `seed merge`
 

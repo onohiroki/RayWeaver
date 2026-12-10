@@ -130,8 +130,8 @@ focus, so the reference campaign ran the CPU cam on the surviving samples.
   brightness; `chief.aperture` is dropped, because an aperture spec would
   re-solve the hole per position and give one iris two diameters. The drawn
   position's EPD survives as its optimization constraint.
-- The sampled variable values and the seed's score, in the chunk document's
-  `seed_result.candidates[]`.
+- The sampled variable values and the seed's score, as a campaign record
+  (`seed_candidates[]` in the streamed document, the same line in `campaign.jsonl`).
 
 ## Families
 

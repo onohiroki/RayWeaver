@@ -348,9 +348,9 @@ kernel conventions are settings (see the table in `seed.md`):
   surface or cannot refract. `gates.throughput` is therefore gone (schema break,
   with a migration message), the score carries the device's `Total/Surviving`
   loss factor so losing rays can never improve a rank, and the written lens's
-  prescribed-pupil survival is measured and reported at the save
-  (`min_vignetting`, `below_vignetting`, `gates.vignetting.min` — a warning, not a
-  gate).
+  prescribed-pupil survival is measured at the save and judges usability
+  (`min_vignetting` against `gates.vignetting.min`): a seed below the floor is not
+  recorded, and the campaign summary counts it under `rejected`.
 - **The kernel's grid, ellipse and aim are settings:** `score.grid_outer: rim`,
   `score.vignetting: remap`, `score.field_aim: rescale`, `gates.margin: 0.1`
   (with `chief.num_rings/num_spokes: 3/8`), so one document measures the same way
