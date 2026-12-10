@@ -45,6 +45,7 @@ func runCam(data []byte) {
 	hold := setup.hold
 	input.Cam.HoldImagePlane = &hold
 	warnCamVariableOverlap(&input)
+	warnCamStopMotion(&input, setup, input.Cam.Surfaces)
 
 	opts := cam.Options{
 		Surfaces:       input.Cam.Surfaces,
@@ -150,6 +151,13 @@ func resolveCamSetup(input *types.Input, flags *clispec.Options, gc *glass.Catal
 		errExitf("Error: no active config to solve")
 	}
 
+	// Resolve the image plane before inference: --infer-airspaces excludes it
+	// from the candidate pool.
+	st.imagePlane = resolveCamImagePlane(input, st.selection)
+	if st.imagePlane <= 0 {
+		errExitf("Error: cannot determine the image plane (set cam.image_plane or chief.reference_surface)")
+	}
+
 	// Minimum airspace: the flag wins over the YAML field; 0 disables it.
 	st.minAirspace = input.Cam.MinAirspace
 	explicitMin := flags.Set("min-airspace") || input.Cam.MinAirspace > 0
@@ -157,21 +165,38 @@ func resolveCamSetup(input *types.Input, flags *clispec.Options, gc *glass.Catal
 		errExitf("Error: cam.min_airspace must not be negative (got %g)", st.minAirspace)
 	}
 
-	// Inference: --infer wins over cam.infer, and an inferred field wins over
-	// the declaration (with a warning). The effect is the concrete section, so
-	// the flag itself is cleared in the output.
+	// Inference: --infer wins over cam.infer, and --infer-airspaces (cam prune
+	// only) is --infer with the candidate pool replaced by every airspace. An
+	// inferred field wins over a declared one, with a warning. The effect is the
+	// concrete section, so the flag itself is cleared in the output.
+	inferAir := flags.Bool("infer-airspaces")
 	infer := input.Cam.Infer
 	if flags.Set("infer") {
 		infer = flags.Bool("infer")
 	}
+	if inferAir {
+		infer = true
+	}
 	if infer {
+		source := "--infer"
+		if inferAir {
+			source = "--infer-airspaces"
+		}
 		inf := inferCamInference(input, st.selection, st.wavelength, gc)
+		if inferAir {
+			inf.Surfaces = allAirspaces(input.Configs, st.selection, st.imagePlane)
+			if len(inf.Surfaces) == 0 {
+				errExitf("Error: --infer-airspaces found no air space in the solved configs")
+			}
+		}
 
 		if len(inf.Surfaces) > 0 {
-			if len(input.Cam.Surfaces) > 0 && !sameSurfaceList(input.Cam.Surfaces, inf.Surfaces) {
-				errOut("Warning: --infer replaces cam.surfaces %v with the inferred %v", input.Cam.Surfaces, inf.Surfaces)
+			if len(input.Cam.Surfaces) > 0 && !sameSurfaceSet(input.Cam.Surfaces, inf.Surfaces) {
+				errOut("Warning: %s replaces cam.surfaces %v with the inferred %v", source, input.Cam.Surfaces, inf.Surfaces)
+				input.Cam.Surfaces = inf.Surfaces
+			} else if len(input.Cam.Surfaces) == 0 {
+				input.Cam.Surfaces = inf.Surfaces
 			}
-			input.Cam.Surfaces = inf.Surfaces
 		} else if len(input.Cam.Surfaces) > 0 {
 			errOut("Warning: --infer found no thickness variables; keeping the declared cam.surfaces %v", input.Cam.Surfaces)
 		}
@@ -181,23 +206,32 @@ func resolveCamSetup(input *types.Input, flags *clispec.Options, gc *glass.Catal
 			for _, t := range input.Cam.Targets {
 				declared[t.Config] = t.EFL
 			}
+			fallback := make(map[string]bool, len(inf.TargetFallback))
+			for _, id := range inf.TargetFallback {
+				fallback[id] = true
+			}
 			for _, ci := range st.selection {
 				id := input.Configs[ci].ID
 				v, ok := inf.Targets[id]
 				if !ok {
 					continue
 				}
-				if old, ok := declared[id]; ok && math.Abs(old-v) > 1e-9 {
-					errOut("Warning: --infer replaces the %q EFL target %g with the inferred %g", id, old, v)
+				old, declaredOK := declared[id]
+				if fallback[id] {
+					// The current |EFL| is a guess: never overwrite an explicit target.
+					if !declaredOK {
+						errOut("Warning: %s used the current |EFL| of config %q (no efl constraint and no declared target)", source, id)
+					}
+					continue
 				}
-			}
-			for _, id := range inf.TargetFallback {
-				errOut("Warning: --infer used the current |EFL| of config %q (no efl constraint)", id)
+				if declaredOK && math.Abs(old-v) > 1e-9 {
+					errOut("Warning: %s replaces the %q EFL target %g with the inferred %g", source, id, old, v)
+				}
 			}
 			merged := make([]types.CamTarget, 0, len(input.Cam.Targets)+len(st.selection))
 			seen := make(map[string]bool, len(input.Cam.Targets))
 			for _, t := range input.Cam.Targets {
-				if v, ok := inf.Targets[t.Config]; ok {
+				if v, ok := inf.Targets[t.Config]; ok && !fallback[t.Config] {
 					t.EFL = v
 				}
 				merged = append(merged, t)
@@ -264,24 +298,10 @@ func resolveCamSetup(input *types.Input, flags *clispec.Options, gc *glass.Catal
 		errExitf("Error: cam.targets is missing an EFL for %s (every solved position needs one)", strings.Join(missing, ", "))
 	}
 
-	// Image plane: cam.image_plane, else the chief reference surface, else the
-	// last surface of the first solved config. The Z it is held at defaults to
-	// that config's current image-plane vertex: with several positions solved,
+	// The image plane is resolved above (before inference). Its Z defaults to
+	// the first solved config's current vertex: with several positions solved,
 	// the first one is the reference the others are moved to (one detector).
 	refIdx := st.selection[0]
-	st.imagePlane = input.Cam.ImagePlane
-	if st.imagePlane <= 0 && input.Chief != nil && input.Chief.ReferenceSurface > 0 {
-		st.imagePlane = input.Chief.ReferenceSurface
-	}
-	if st.imagePlane <= 0 {
-		if n := len(input.Configs[refIdx].Surfaces); n > 0 {
-			st.imagePlane = input.Configs[refIdx].Surfaces[n-1].ID
-		}
-	}
-	if st.imagePlane <= 0 {
-		errExitf("Error: cannot determine the image plane (set cam.image_plane or chief.reference_surface)")
-	}
-
 	st.imagePlaneZ = input.Cam.ImagePlaneZ
 	if st.imagePlaneZ <= 0 {
 		refSurfaces := append([]types.Surface{}, input.Configs[refIdx].Surfaces...)
@@ -423,6 +443,22 @@ func reportCamPositions(res cam.Result, setup camSetup) {
 			errOut("Warning: %s: a cam airspace is at its lower bound — the barrels cannot reach this EFL %s", cr.ID, where)
 		}
 	}
+}
+
+// resolveCamImagePlane returns the image-plane surface: cam.image_plane, else
+// the chief reference surface, else the last surface of the first solved
+// config. 0 means it cannot be determined.
+func resolveCamImagePlane(input *types.Input, selection []int) int {
+	plane := input.Cam.ImagePlane
+	if plane <= 0 && input.Chief != nil && input.Chief.ReferenceSurface > 0 {
+		plane = input.Chief.ReferenceSurface
+	}
+	if plane <= 0 && len(selection) > 0 {
+		if n := len(input.Configs[selection[0]].Surfaces); n > 0 {
+			plane = input.Configs[selection[0]].Surfaces[n-1].ID
+		}
+	}
+	return plane
 }
 
 // camSurfaceZ returns the physical vertex Z of the surface with the given ID.

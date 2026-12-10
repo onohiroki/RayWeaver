@@ -20,7 +20,7 @@ system → ray bundle → quantities
 | [chief.md](chief.md) | `rayweave chief` | chief rays, pupil grids, spot statistics, ray fans, clear aperture |
 | [paraxial.md](paraxial.md) | `rayweave paraxial` | first-order (paraxial) analysis: EFL, pupils, cardinal points |
 | [zoom.md](zoom.md) | `rayweave zoom` | per-config summary of a multi-config (zoom) system: first order, spot RMS, vignetting |
-| [cam.md](cam.md) | `rayweave cam`, `rayweave cam prune` | first-order cam solve: the group airspaces per zoom position so every position hits its EFL with the focus on one fixed image plane; `--infer` reads the declaration from the optimization section, and the prune reduces the set by re-solving candidate subsets and repairs the matching variables |
+| [cam.md](cam.md) | `rayweave cam`, `rayweave cam prune` | first-order cam solve: the group airspaces per zoom position so every position hits its EFL with the focus on one fixed image plane; `--infer` reads the declaration from the optimization section, `cam prune --infer-airspaces` makes every airspace a candidate, and the prune reduces the set by re-solving subsets and repairs the matching variables |
 | [tmm.md](tmm.md) | `rayweave tmm` | thin-film coating analysis (transfer-matrix method) |
 | [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and fit the clear diameter of surfaces without a fixed one, with the prescribed (or prepared virtual) pupil |
 | [plot.md](plot.md) | `rayweave plot` | SVG / PNG cross-section diagrams |

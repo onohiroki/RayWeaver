@@ -215,6 +215,11 @@ Options:
   --infer              infer cam.surfaces / cam.targets from the document's
                        optimization declarations before pruning; the concrete
                        values are written back and the flag is cleared
+  --infer-airspaces    use every airspace of the solved positions as the
+                       candidate pool (the image plane is excluded), then prune;
+                       targets and min_airspace are inferred as with --infer.
+                       There is no YAML counterpart: list the IDs in
+                       cam.surfaces instead.
   --fix POLICY         fixed value for a dropped airspace:
                          reference  the first solved position's solved value
                                     (the default; one spacer everywhere)
@@ -240,6 +245,14 @@ Output:
   When no candidate is feasible, cam.surfaces and every thickness are left
   untouched, cam_prune reports applied: false with the reason, no cam_result is
   written, the reason is on stderr, and the exit status is still 0.
+
+  Targets are inferred as: active efl constraint, else a declared cam.targets
+  entry, else the current |EFL| (the last resort does not overwrite a declared
+  target).
+
+  A chosen airspace upstream of, or directly after, the stop surface is
+  reported: moving it changes the pupil and f-number between positions, which
+  cam does not model.
 
   Dropped airspaces are repaired in the optimization section (--variables):
   deactivate (default) sets active: false on the thickness variables, keep
@@ -1120,7 +1133,9 @@ Inference (--infer / cam.infer):
   cam.surfaces  <- active thickness variables on airspaces (variables,
                    shared_variables, local_variables); the airspace after the
                    surface must be air in every solved position;
-  cam.targets   <- each position's active efl constraint, else its current |EFL|;
+  cam.targets   <- each position's active efl constraint, else its declared
+                   target, else its current |EFL| (the last resort, with a
+                   warning);
   cam.min_airspace <- the variables' shared positive minimum (a mixed
                    declaration is reported, not guessed).
   An inferred field replaces a declared one with a warning; the concrete values

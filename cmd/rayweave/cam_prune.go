@@ -112,6 +112,7 @@ func runCamPrune(data []byte) {
 		warnUnfrozen(input, res, fix)
 		repairCamVariables(&input, res.Dropped, variables, fix)
 		warnCamVariableOverlap(&input)
+		warnCamStopMotion(&input, setup, res.Surfaces)
 	}
 
 	output := types.Output{Input: input, CamPruneResult: prune}

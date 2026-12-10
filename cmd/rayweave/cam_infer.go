@@ -276,13 +276,85 @@ func formatFloats(vs []float64) string {
 	return strings.Join(parts, ", ")
 }
 
-// sameSurfaceList reports whether two surface lists are identical in order.
-func sameSurfaceList(a, b []int) bool {
+// allAirspaces returns every airspace of the solved positions as a cam
+// candidate pool: a surface present in every selected config whose following
+// medium is air, excluding the image plane (the detector's own plane). The
+// result is sorted by ID.
+func allAirspaces(configs []types.Config, selection []int, imagePlane int) []int {
+	if len(selection) == 0 {
+		return nil
+	}
+	seen := map[int]bool{}
+	var ids []int
+	for _, s := range configs[selection[0]].Surfaces {
+		if s.ID <= 0 || s.ID == imagePlane || seen[s.ID] {
+			continue
+		}
+		if !airCamSurface(configs, selection, s.ID) {
+			continue
+		}
+		seen[s.ID] = true
+		ids = append(ids, s.ID)
+	}
+	sort.Ints(ids)
+	return ids
+}
+
+// warnCamStopMotion reports cam airspaces that move the aperture stop between
+// positions: a gap before the stop moves the stop's absolute Z, and the gap
+// after it changes the stop-to-next spacing. cam only solves EFL, focus and
+// the image plane, so the pupil/f-number drift is otherwise silent.
+func warnCamStopMotion(input *types.Input, setup camSetup, surfaces []int) {
+	if setup.stopSurface <= 0 || len(surfaces) == 0 || len(setup.selection) == 0 {
+		return
+	}
+	order := input.Configs[setup.selection[0]].Surfaces
+	stopIdx := -1
+	for i := range order {
+		if order[i].ID == setup.stopSurface {
+			stopIdx = i
+			break
+		}
+	}
+	if stopIdx < 0 {
+		return
+	}
+	selected := make(map[int]bool, len(surfaces))
+	for _, id := range surfaces {
+		selected[id] = true
+	}
+	var upstream, after []int
+	for i, s := range order {
+		if !selected[s.ID] {
+			continue
+		}
+		switch {
+		case i < stopIdx:
+			upstream = append(upstream, s.ID)
+		case i == stopIdx:
+			after = append(after, s.ID)
+		}
+	}
+	if len(upstream) > 0 {
+		errOut("Warning: the cam airspaces %v are upstream of the stop surface %d; the stop plane moves between positions, so the pupil and f-number change (cam does not model f/#)", upstream, setup.stopSurface)
+	}
+	if len(after) > 0 {
+		errOut("Warning: the cam airspace after the stop surface %d (%v) changes the stop-to-next spacing between positions", setup.stopSurface, after)
+	}
+}
+
+// sameSurfaceSet reports whether two surface lists name the same set (the
+// order is the output order, not part of the declaration).
+func sameSurfaceSet(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	for i := range a {
-		if a[i] != b[i] {
+	seen := make(map[int]bool, len(a))
+	for _, id := range a {
+		seen[id] = true
+	}
+	for _, id := range b {
+		if !seen[id] {
 			return false
 		}
 	}

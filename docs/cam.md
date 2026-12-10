@@ -85,7 +85,8 @@ targets. `--infer` (or `cam.infer: true`) reads them:
   are no such variables, the airspaces whose thickness differs across the
   active configs are used.
 - **`cam.targets`**: each solved position's active `efl` equality constraint.
-  A position without one falls back to its current `|EFL|`, with a warning.
+  A position without one keeps a declared target; only when neither exists does
+  it fall back to the current `|EFL|`, with a warning.
 - **`cam.min_airspace`**: adopted from the variables only when *every* thickness
   variable declares the same positive minimum. A mixed declaration (0.2 and 0,
   for example) is reported and left unset; pass `--min-airspace` to choose one.
@@ -177,7 +178,9 @@ What it does **not** do:
 - **No f-number control.** The stop diameter is not a cam variable, so the
   working f/# drifts as the EFL changes. A constant-f/# zoom needs the stop
   diameter (or an iris) on the cam as an extra variable and condition — that is
-  outside this command.
+  outside this command. A cam airspace at or before the stop surface also moves
+  the stop itself between positions; `cam` warns about that, because the pupil
+  and the f-number follow it.
 - **No powers.** The curvatures and glasses are fixed. If a target is out of
   reach, the fix is a different group power or total track, not a bigger cam
   step; the reported residual shows by how much.
@@ -294,10 +297,21 @@ rayweave cam prune [--count N | --min-count] [--keep IDS] [--freeze IDS]
 | `--variables MODE` | repair the thickness variables of a dropped airspace: `deactivate` (default), `keep` or `remove` (see below) |
 | `--min-airspace MM` | the cam floor used to score candidates (default: `cam.min_airspace`, else 0) |
 | `--infer` | infer `cam.surfaces` / `cam.targets` before pruning (same rules as `cam --infer`) |
+| `--infer-airspaces` | use every airspace of the solved positions as the candidate pool (image plane excluded), then prune; targets/min as `--infer`. CLI-only: in YAML, list the IDs in `cam.surfaces`. |
 | `--config ID` | score only this position (a selector; the `cam.surfaces` change is document-wide) |
 | `--wl`, `--max-iter`, `--tolerance` | the cam solver settings, as for `cam` |
 | `--verbose` | rank analysis and every candidate on stderr |
 | `--glass-dir DIR` | AGF glass catalog directory |
+
+The candidate pool is `cam.surfaces`. `--infer-airspaces` is a CLI action that
+replaces it with every airspace (air after the surface, present in every solved
+position, image plane excluded, ID order) and then prunes; the output records
+the concrete pool, so there is no YAML flag.
+
+A chosen airspace before the stop surface moves the stop plane between
+positions; the gap after the stop changes the stop-to-next spacing. Both are
+reported, because `cam` solves EFL, focus and the image plane but not the
+f-number.
 
 The choice is **not** "the airspace that moved least". The default cam is the
 minimum-norm solution, which moves an effective airspace *least*, so little

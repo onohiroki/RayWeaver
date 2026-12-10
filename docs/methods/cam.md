@@ -200,6 +200,11 @@ closest candidate and leaves `cam.surfaces` and every thickness untouched, so a
 "this cam cannot be reduced" answer is visible without silently shipping an
 unbuildable spacer.
 
+A chosen airspace before the stop surface moves the stop between positions, and
+the gap after the stop changes the stop-to-next spacing; both are reported.
+`cam` solves EFL, focus and the image plane only, so the warning is the only
+report of the pupil/f-number drift.
+
 ## 8. Inferring the declaration
 
 `--infer` (or `cam.infer: true`) treats the optimization section as the source
@@ -215,10 +220,13 @@ The sources are read in order:
    only when the airspace after it is **air in every solved position**; a glass
    centre thickness is a variable too, but it is not a gap a cam barrel carries.
    Without thickness variables the fallback is the airspaces whose thickness
-   differs across the active configs (also air-only).
+   differs across the active configs (also air-only). `cam prune
+   --infer-airspaces` replaces this source with **every airspace** (image plane
+   excluded), which is the candidate pool for choosing a subset.
 2. **Targets** — each solved position's active `efl` equality constraint. A
-   position without one uses its current paraxial `|EFL|` and the fallback is
-   reported.
+   position without one keeps its declared `cam.targets` entry; only when
+   neither exists does it use the current paraxial `|EFL|`, and that fallback
+   is reported. The current EFL never overwrites an explicit target.
 3. **Minimum** — adopted only when every matched thickness variable declares the
    same positive minimum. A mixed declaration (0.2 and 0) is a design decision
    the document does not settle, so it is reported and `min_airspace` stays
