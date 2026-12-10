@@ -537,10 +537,20 @@ type SeedSelectionResult struct {
 // score it was ranked on, its family and pattern, and the variable values the
 // next stage starts from.
 type SeedStart struct {
-	File      string           `yaml:"file"`
-	Score     float64          `yaml:"score"`
-	Family    int              `yaml:"family"`
-	Pattern   string           `yaml:"pattern"`
+	File    string  `yaml:"file"`
+	Score   float64 `yaml:"score"`
+	Family  int     `yaml:"family"`
+	Pattern string  `yaml:"pattern"`
+	// MaxSpot, Edge, Vig and Rim are the saved lens's own measurements from the
+	// sweep: the coarse grid's worst field, the tightest glass edge at the
+	// written apertures, the smallest prescribed-pupil survival over every
+	// field, and the tightest rim. They describe the seed the sweep saved (the
+	// handover re-states the floors, it does not re-measure the lens), and a
+	// reader can rank or filter the starts on them.
+	MaxSpot   float64          `yaml:"max_spot,omitempty"`
+	Edge      float64          `yaml:"edge,omitempty"`
+	Vig       float64          `yaml:"vig,omitempty"`
+	Rim       float64          `yaml:"rim,omitempty"`
 	Variables []GlobalVarState `yaml:"variables"`
 }
 

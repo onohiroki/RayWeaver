@@ -631,6 +631,12 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
   next start in family order. The candidate pool the confirmation walks is
   twenty times the quota (bounded by the candidate count), because a start the
   chief solver rejects is not a start the DLS can use.
+- The confirmation is **skipped when the handover does not materialize the
+  stop**: the records are usable-only (the sweep judged every field of the
+  written lens) and `stop.materialize: false` leaves the seed document as
+  saved, so the document-level check would trace the same fields again.
+  `selection.csv` then says `usable` for those starts, `ok` for a confirmed
+  one and `failed: ...` for a kept failure.
 - A start whose own prescription puts a variable slightly outside the handover
   document's box is clamped into the box rather than dropped. The listed value
   is what `escape` / `pso` start from.
@@ -657,10 +663,18 @@ seed_selection_result:
       score: 59.27
       family: 21
       pattern: --S++++-+
+      max_spot: 0.44              # the saved lens's measurements, from the sweep
+      edge: 1.30
+      vig: 1
+      rim: 0.21
       variables:                 # the same shape as global_result.minima[].variables
         - {name: r1, param: curvature, after: -0.0110}
         - {name: t_a2, config: tele, surf: 2, param: thickness, after: 11.90}
 ```
+
+The four measurements describe the seed the sweep saved; the handover re-states
+the floors as constraints, it does not re-measure the lens. A reader can rank or
+filter the starts on them without opening a file.
 
 `escape` and `pso` consume that list for multi-start: worker `w` begins at
 `seeds[w mod N]`, the surplus seeds are handed out one per cycle, `--seeds N`

@@ -34,6 +34,12 @@ type seedCampaignCandidate struct {
 	powers  []float64
 	gaps    []float64
 	x       []float64 // the seed vector, in the document-declared order
+	// The saved lens's measurements, carried into the handover so a reader can
+	// rank or filter the starts on them.
+	maxSpot float64
+	edge    float64
+	vig     float64
+	rim     float64
 }
 
 // seedRecordFile resolves a record file. A sweep records the path it was run
@@ -107,6 +113,10 @@ func runSeedSelect(data []byte, args []string) {
 			powers:  rec.Powers,
 			gaps:    rec.Gaps,
 			x:       rec.X,
+			maxSpot: rec.MaxSpot,
+			edge:    rec.Edge,
+			vig:     rec.Vig,
+			rim:     rec.Rim,
 		})
 	}
 
@@ -268,6 +278,12 @@ func runSeedSelect(data []byte, args []string) {
 		return cp
 	}
 	failures := make(map[int]string)
+	// unconfirmed marks a start whose chief confirmation was skipped: the sweep
+	// already judged every field of exactly this lens (the record set is
+	// usable-only) and prepare() does not change the geometry unless it
+	// materializes the stop, so the confirmation would trace the same fields
+	// again. selection.csv says "usable" for those, not "ok".
+	unconfirmed := make(map[int]bool)
 	var picked []int
 	for _, cand := range kept {
 		if len(picked) >= selectCfg.N {
@@ -275,6 +291,11 @@ func runSeedSelect(data []byte, args []string) {
 		}
 		i := cand.Index
 		doc := prepare(loadDoc(i))
+		if !materializeStop {
+			unconfirmed[i] = true
+			picked = append(picked, i)
+			continue
+		}
 		if err := seedConfirmStart(doc, gc); err != nil {
 			failures[i] = err.Error()
 			if selectCfg.Confirm == "drop" {
@@ -327,13 +348,17 @@ func runSeedSelect(data []byte, args []string) {
 			Score:     candidates[i].score,
 			Family:    labelOf[i],
 			Pattern:   candidates[i].pattern,
+			MaxSpot:   candidates[i].maxSpot,
+			Edge:      candidates[i].edge,
+			Vig:       candidates[i].vig,
+			Rim:       candidates[i].rim,
 			Variables: states,
 		})
 		if verbose {
 			errOut("seed select: %d %s score %.6g family %d", rank+1, name, candidates[i].score, labelOf[i])
 		}
 	}
-	if err := writeSeedSelectionCSV(filepath.Join(outDir, "selection.csv"), starts, failures, picked); err != nil {
+	if err := writeSeedSelectionCSV(filepath.Join(outDir, "selection.csv"), starts, failures, picked, unconfirmed); err != nil {
 		errExitf("Error: %v", err)
 	}
 
@@ -614,8 +639,11 @@ func copySeedFile(src, dst string) error {
 }
 
 // writeSeedSelectionCSV records the selection in the campaign's own words: rank,
-// file, score, family, pattern and whether the chief confirmation passed.
-func writeSeedSelectionCSV(path string, starts []types.SeedStart, failures map[int]string, picked []int) error {
+// file, score, family, pattern and how the start was checked. The chief column
+// is "ok" when the document-level confirmation passed, "failed: ..." when it
+// did not, and "usable" when it was skipped because the sweep had already
+// judged every field of the same lens.
+func writeSeedSelectionCSV(path string, starts []types.SeedStart, failures map[int]string, picked []int, unconfirmed map[int]bool) error {
 	f, err := os.Create(path)
 	if err != nil {
 		return err
@@ -629,6 +657,9 @@ func writeSeedSelectionCSV(path string, starts []types.SeedStart, failures map[i
 	for i, s := range starts {
 		status := "ok"
 		if i < len(picked) {
+			if unconfirmed[picked[i]] {
+				status = "usable"
+			}
 			if msg, bad := failures[picked[i]]; bad {
 				status = "failed: " + msg
 			}
