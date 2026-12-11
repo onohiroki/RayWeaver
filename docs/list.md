@@ -76,6 +76,7 @@ rayweave list surfaces glasses paraxial fields < lens.yaml  # all four (same as 
 | `optimization` | Optimizer configuration from `optimization[]`: solver settings, variables/shared/local variables/variable links, `merit_schedule`, and the sub-configs (`escape`, `pso`, `glass_hull`, `glass_attraction`, `degenerate`, `power_solve`, `region_active`, `adaptive_damping`). No constraints (the merit target owns the effective constraint display). When piped from `optimize`, also shows the optimization result. |
 | `global` | Global-optimisation results for either global method (`escape` or `pso`). Reads either the `global_result` section of a pipeline document or, detected automatically, an escape/pso JSONL run log (`--log FILE` / a captured `--verbose` stream), showing the run parameters (escape-only ones listed for an `escape` run), the run aggregate, discovered local minima with their per-minimum element powers and variable values (both from a pipeline document; the variables only in structured output), and the per-worker completion list (run log only). See [§11](#11-global-section--escapepso-global-search-results). |
 | `focus` | Image-plane comparison results from the `focus_comparison` section (requires `focus mtf` / `focus psf` output). Auto-detects the MTF/PSF sub-section and renders the per-(field, wavelength) × plane table. |
+| `cam` | First-order cam report: the declaration from the `cam:` section (surfaces, targets, image plane, solver controls, airspace floor), the solve from `cam_result` (image plane Z, wavelength, convergence, one row per position with its EFL, focus, residuals and iterations, the solved airspaces and the stroke table across the positions), and the `cam prune` report from `cam_prune` (kept surfaces, dropped airspaces with their fixed thickness, or the reason no reduction was possible). See [§12](#12-cam-section--cam-solve-and-cam-prune-results). |
 | `summary` | Compact, JSON-safe view of a document: `configs` become ids and surface counts, `rays`/`grid_points` become counts, `results[]` keeps its scalars and drops the per-surface path, `chief_rays[]` keeps the per-field `spot_stats`; every other top-level section is passed through unchanged. YAML/JSON only. This is the view the MCP server returns as its tool summary, so the CLI owns what a document means. |
 
 Default (no target arguments): `surfaces glasses paraxial fields`. The
@@ -88,6 +89,8 @@ merit first. The explicit keyword `all` expands to all ten targets
 `--all-glasses`, and `--roles`
 so every optional detail is shown without specifying each flag individually.
 Duplicate targets (e.g. `default surfaces`, `all merit`) are shown once.
+`cam` is deliberately in neither set: the report belongs to an earlier pipeline
+stage (it needs `cam` / `cam prune` output), so name it explicitly.
 
 ```sh
 rayweave list paraxial < lens.yaml            # first-order properties
@@ -100,6 +103,7 @@ rayweave list default merit < lens.yaml       # default targets, then merit
 rayweave list all < lens.yaml                 # all targets, implies --computed-aperture --all-glasses --roles
 rayweave list optimization < lens.yaml        # optimizer configuration
 rayweave list global < run.jsonl              # escape/pso run log (auto-detected)
+rayweave list cam < solved.yaml               # cam solve + cam prune report
 rayweave chief | rayweave trace | rayweave list rays
 rayweave optimize < lens.yaml | rayweave list merit         # + optimization result
 rayweave optimize < lens.yaml | rayweave list optimization  # + optimization result
@@ -1068,7 +1072,135 @@ clock `e` (`HH:MM`) is still used for the elapsed column, at minute resolution.
 
 ---
 
-## 12. Output formats
+## 12. Cam section — cam solve and cam prune results
+
+The `cam` target renders a first-order cam solve (the `cam_result` section of
+`rayweave cam`) and the reduction report of `rayweave cam prune` (`cam_prune`),
+together with the `cam:` declaration that produced them. It never solves: the
+data comes straight from the pipeline document.
+
+```sh
+rayweave cam < zoom.yaml | rayweave list cam
+rayweave cam prune < zoom.yaml | rayweave list cam --format csv
+```
+
+Unlike the other result targets it is in neither the default set nor the `all`
+keyword — the report belongs to an earlier pipeline stage, so name it
+explicitly.
+
+### Table format
+
+```
+Cam:
+Property              Value
+Surfaces            [2 4 6]
+Image Plane               7
+Image Plane Z     43.000000
+Hold Image Plane       true
+
+Cam Targets:
+Config    EFL[mm]
+wide    22.800000
+mid     24.200000
+tele    25.700000
+
+Cam Result:
+Property            Value
+Image Plane Z   43.000000
+Wavelength     5.8756e-04
+Converged            true
+
+Cam Positions:
+Config  EFL Target        EFL    Plane Z      Focus Δ       EFL Δ      Plane Δ  Iters  OK
+wide     22.800000  22.800000  43.000000  -1.2649e-11  1.2836e-11  -5.3149e-12      4  true
+mid      24.200000  24.200000  43.000000  -1.4948e-10  1.2520e-10  -4.5972e-11      3  true
+tele     25.700000  25.700000  43.000000  -7.0477e-13  7.8870e-13  -5.7554e-13      4  true
+
+Cam Airspaces:
+Config  Surface       From         To      Delta
+wide          2  12.000000  14.948537   2.948537
+wide          4  10.000000   4.915710  -5.084290
+...
+
+Cam Strokes:
+Surface       wide        mid       tele
+      2  14.948537  13.465778  12.690697
+      4   4.915710   8.810665  11.891304
+      6   6.135753   3.723557   1.417998
+```
+
+Each section appears only when the document carries it:
+
+| Section | Source | When shown |
+|---|---|---|
+| `Cam` | `cam:` | When the document has a cam declaration |
+| `Cam Targets` | `cam.targets` | When targets are declared |
+| `Cam Result` | `cam_result` | When the solve ran |
+| `Cam Positions` | `cam_result.configs` | One row per solved position |
+| `Cam Airspaces` | `cam_result.configs[].airspaces` | When the solve reported a position's airspaces |
+| `Cam Strokes` | `cam_result.strokes` | When 2+ positions were solved |
+| `Cam Prune` | `cam_prune` | When `cam prune` ran |
+| `Cam Prune Dropped` | `cam_prune.dropped` | When the prune dropped an airspace |
+
+`Cam Positions` maps one-to-one onto `cam_result.configs`: `EFL` is the signed
+paraxial value (negative after an odd reflection count), `Focus Δ` is
+`residual_focus_mm` (focus − plane, positive = the focus falls beyond the
+plane), `EFL Δ` is `residual_efl_mm` (`|EFL|` − target), `Plane Δ` is
+`residual_image_plane_mm`, and `OK` is that position's `converged` flag — the
+`Cam Result` block reports the run-level `converged`, true only when every
+position converged. `Cam Strokes` is the cam curve as a table (one row per cam
+surface, one column per position), the slot positions a barrel must carry; a
+value a stroke does not list renders as `-`. `Cam Prune` shows `Applied`
+always, because `applied: false` is the report of a reduction that was not
+possible, with its `Reason`.
+
+A document that has not run the solve yet keeps the declaration and adds
+`Cam Result: (no cam_result; run 'cam' first)`; a failed prune (no candidate
+converged) shows its report and no such hint, because `cam prune` writes no
+`cam_result` in that case. With neither a declaration nor a result the target
+prints `Cam: (no cam section or cam_result; run 'cam' first)`.
+
+### Structured output
+
+`--format yaml` / `--format json` echo the document's own sections under their
+pipeline keys, so a script reads the same fields it would from the document
+(keys are omitted when the section is absent):
+
+```yaml
+cam:
+    surfaces: [2, 4, 6]
+    image_plane: 7
+    image_plane_z: 43
+    hold_image_plane: true
+    targets:
+        - {config: wide, efl: 22.8}
+        - {config: mid, efl: 24.2}
+cam_result:
+    image_plane_z: 43
+    wavelength: 0.00058756
+    converged: true
+    configs:
+        - {config: wide, efl_target: 22.8, efl: 22.8, ...}
+    strokes:
+        - {surface: 2, values: [{config: wide, thickness: 14.948537}, ...]}
+cam_prune:
+    applied: true
+    mode: drop-one
+    surfaces: [2, 4]
+    dropped:
+        - {surface: 6, fixed_thickness: 4.0}
+```
+
+`--format csv` emits one block per section — `Cam:` and `Cam Result:` /
+`Cam Prune:` as `property,value`, `Cam Targets:` as `config,efl`,
+`Cam Positions:` as
+`config,efl_target,efl,image_plane_z,focus_z,residual_efl_mm,residual_focus_mm,residual_image_plane_mm,iterations,converged`,
+`Cam Airspaces:` as `config,surface,from,to,delta`, `Cam Strokes:` as
+`surface,<config>...`, and `Cam Prune Dropped:` as `surface,fixed_thickness`.
+
+---
+
+## 13. Output formats
 
 ### Table (default)
 
@@ -1145,7 +1277,7 @@ rayweave list --format json < lens.yaml
 
 ---
 
-## 13. Examples
+## 14. Examples
 
 ```sh
 # Full listing (surfaces + glasses + paraxial + fields)

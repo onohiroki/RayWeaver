@@ -117,7 +117,10 @@ later `optimize` moves the cam solution away.
 ## Output
 
 The solved airspaces are written back into `configs[].surfaces[].thickness` (the
-same contract as `scale`), and a `cam_result:` section reports the solve:
+same contract as `scale`), and a `cam_result:` section reports the solve. Read
+it back as tables with `rayweave list cam` (see
+[list.md §12](list.md#12-cam-section--cam-solve-and-cam-prune-results)), which
+also renders the `cam` declaration and a `cam prune` report:
 
 ```yaml
 cam_result:
