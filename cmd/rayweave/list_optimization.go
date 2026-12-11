@@ -39,6 +39,7 @@ func listOptimization(input types.Input, output types.Output, format string) {
 		solver = appendIntProp(solver, "Jacobian Workers", opt.JacobianWorkers)
 		solver = appendBoolTrueProp(solver, "Central Diff", opt.CentralDiff)
 		solver = appendBoolTrueProp(solver, "BFGS", opt.BFGS)
+		solver = appendBoolTrueProp(solver, "Cam Solve", opt.CamSolve)
 
 		for _, v := range opt.Variables {
 			variables = append(variables, OptVarRow{

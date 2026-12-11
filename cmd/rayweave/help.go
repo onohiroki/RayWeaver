@@ -1731,6 +1731,16 @@ and implies --computed-aperture, --all-glasses, and --roles):
              psf, spot or through_focus sub-section and renders the per-(field,
              wavelength) x plane table (file / focus_plane_all / best_focus), the
              through-focus scan (base x focus_mm), plus the MTF/PSF/spot metrics.
+  cam        first-order cam report: the declaration from cam (surfaces,
+             targets, image plane, solver controls, airspace floor), the solve
+             from cam_result (image plane Z, wavelength, convergence, one row
+             per position with its EFL, focus, residuals and iterations, the
+             solved airspaces and the stroke table across the positions), and
+             the cam prune report from cam_prune (kept surfaces, dropped
+             airspaces with their fixed thickness, or the reason no reduction
+             was possible). Requires cam / cam prune output. It is not part of
+             the default set nor of the "all" keyword — the report belongs to an
+             earlier pipeline stage, so name it explicitly.
   summary    compact, JSON-safe view of the document (yaml/json only): configs
              become ids and surface counts, rays/grid_points become counts,
              results[] keeps its scalars and drops the per-surface path, and
@@ -1802,6 +1812,8 @@ Examples:
   rayweave chief | rayweave trace | rayweave list rays --summary
   rayweave focus psf --planes all,best < lens.yaml | rayweave list focus
   rayweave focus mtf --frequencies 30,50,80 < lens.yaml | rayweave list focus --format csv
+  rayweave cam < zoom.yaml | rayweave list cam
+  rayweave cam prune < zoom.yaml | rayweave list cam --format csv
 `)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml

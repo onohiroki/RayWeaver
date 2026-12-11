@@ -90,7 +90,7 @@ func runList(data []byte) {
 
 	needsOutput := false
 	for _, t := range targets {
-		if t == "rays" || t == "merit" || t == "optimization" || t == "global" || t == "focus" {
+		if t == "rays" || t == "merit" || t == "optimization" || t == "global" || t == "focus" || t == "cam" {
 			needsOutput = true
 		}
 	}
@@ -139,10 +139,12 @@ func runList(data []byte) {
 			listGlobal(output, opts.String("format"))
 		case "focus":
 			listFocus(output, opts.String("format"))
+		case "cam":
+			listCam(input, output, opts.String("format"))
 		case "summary":
 			listSummary(data, opts.String("format"))
 		default:
-			errExitf("Error: unknown list target %q (supported: surfaces, glasses, paraxial, fields, wavelengths, rays, merit, optimization, global, focus, summary, \"default\", or \"all\")", target)
+			errExitf("Error: unknown list target %q (supported: surfaces, glasses, paraxial, fields, wavelengths, rays, merit, optimization, global, focus, cam, summary, \"default\", or \"all\")", target)
 		}
 	}
 }
