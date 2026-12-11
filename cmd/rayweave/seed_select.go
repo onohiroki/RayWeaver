@@ -471,6 +471,7 @@ func runSeedSelect(data []byte, args []string) {
 	// stage needs and without what would fight it.
 	doc := base
 	seedHandoverConstraints(doc, 0.2)
+	seedHandoverMeritGuard(doc)
 	if opts.Set("n") || opts.Set("max-score") || opts.Set("confirm") {
 		if doc.Optimization == nil {
 			doc.Optimization = &types.OptimizationConfig{}
@@ -877,5 +878,49 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 			})
 		}
 		cfg.Constraints = list
+	}
+}
+
+// seedHandoverMeritGuard appends a field_alive guardrail to every off-axis
+// field of every config. The handover's clear apertures are the seed's written
+// ones and the merit (spot RMS) has no aperture term, so a DLS free to move the
+// curvatures can grow the beam past them and lose the field entirely — the
+// validator then rejects every converged point as insufficient field
+// throughput. Measured on the 35-70 mm f/2.8 handover: without the guardrail a
+// five-minute escape found 100 converged points and no feasible minimum; with
+// it the same run found minima. The guardrail is the one
+// merit-and-constraints.md documents for exactly this purpose: the target is
+// the aliveness threshold and the weight is high enough to bind.
+func seedHandoverMeritGuard(input *types.Input) {
+	if input == nil {
+		return
+	}
+	const weight = 5000.0
+	const threshold = 0.3
+	for ci := range input.Configs {
+		cfg := &input.Configs[ci]
+		if cfg.Merit == nil || len(cfg.Fields) == 0 {
+			continue
+		}
+		guarded := make(map[int]bool)
+		for _, term := range cfg.Merit.Terms {
+			if term.Kind == optimize.MeritFieldAlive {
+				guarded[term.Field] = true
+			}
+		}
+		for _, f := range cfg.Fields {
+			if f.ImageHeight == 0 && f.AngleDeg == 0 {
+				continue // on-axis; it survives by construction
+			}
+			if guarded[f.ID] {
+				continue
+			}
+			cfg.Merit.Terms = append(cfg.Merit.Terms, types.MeritTerm{
+				Kind:   optimize.MeritFieldAlive,
+				Field:  f.ID,
+				Target: threshold,
+				Weight: weight,
+			})
+		}
 	}
 }
