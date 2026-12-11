@@ -62,6 +62,7 @@ func camDeclarationProps(cam *types.CamConfig) []propRow {
 	p = appendNumProp(p, "Tolerance", cam.Tolerance)
 	p = appendNumProp(p, "Motion Weight", cam.MotionWeight)
 	p = appendNumProp(p, "Min Airspace", cam.MinAirspace)
+	p = appendNumProp(p, "Max Airspace", cam.MaxAirspace)
 	p = appendBoolTrueProp(p, "Infer", cam.Infer)
 	return p
 }
