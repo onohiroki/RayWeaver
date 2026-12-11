@@ -45,8 +45,15 @@ func seedDocFromRecord(input types.Input, sc *types.SeedConfig, gc *glass.Catalo
 	for _, lens := range rec.Lenses {
 		surfaces := make([]types.Surface, 0, len(lens.Surfaces))
 		for _, s := range lens.Surfaces {
+			// A record from before the type field carries none; the seed only
+			// draws spheres, so that is what the saved lens was.
+			typ := s.Type
+			if typ == "" {
+				typ = types.Sphere
+			}
 			surfaces = append(surfaces, types.Surface{
 				ID:               s.ID,
+				Type:             typ,
 				Curvature:        s.Curvature,
 				Thickness:        s.Thickness,
 				Diameter:         s.Diameter,

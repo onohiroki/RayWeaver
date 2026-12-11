@@ -57,6 +57,30 @@ func TestSeedDocFromRecordMatchesSavedFile(t *testing.T) {
 				t.Fatalf("%s: variable %d = %v, want %v", rec.File, i, gotX[i], wantX[i])
 			}
 		}
+		// The surfaces themselves, not only the variable values: a rebuilt
+		// surface without its type traces as a different surface (the empty
+		// type is not a sphere).
+		for _, cfg := range saved.Configs {
+			var builtSurfaces []types.Surface
+			for _, c := range built.Configs {
+				if c.ID == cfg.ID {
+					builtSurfaces = c.Surfaces
+					break
+				}
+			}
+			if len(builtSurfaces) != len(cfg.Surfaces) {
+				t.Fatalf("%s: config %s rebuilt %d surfaces, saved %d", rec.File, cfg.ID, len(builtSurfaces), len(cfg.Surfaces))
+			}
+			for i := range cfg.Surfaces {
+				if builtSurfaces[i].Type != cfg.Surfaces[i].Type ||
+					builtSurfaces[i].Curvature != cfg.Surfaces[i].Curvature ||
+					builtSurfaces[i].Thickness != cfg.Surfaces[i].Thickness ||
+					builtSurfaces[i].Diameter != cfg.Surfaces[i].Diameter {
+					t.Fatalf("%s: config %s surface %d rebuilt %+v, saved %+v", rec.File, cfg.ID, i,
+						builtSurfaces[i], cfg.Surfaces[i])
+				}
+			}
+		}
 		checked++
 	}
 	if checked == 0 {

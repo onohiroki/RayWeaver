@@ -699,15 +699,16 @@ type SeedLens struct {
 // carries: zero curvature is a plane, zero nd is air, and Stop marks the
 // materialized iris.
 type SeedSurface struct {
-	ID        int     `yaml:"id" json:"id"`
-	Curvature float64 `yaml:"c,omitempty" json:"c,omitempty"`
-	Thickness float64 `yaml:"t" json:"t"`
-	Diameter  float64 `yaml:"d,omitempty" json:"d,omitempty"`
-	Conic     float64 `yaml:"k,omitempty" json:"k,omitempty"`
-	Key       string  `yaml:"key,omitempty" json:"key,omitempty"`
-	ND        float64 `yaml:"nd,omitempty" json:"nd,omitempty"`
-	VD        float64 `yaml:"vd,omitempty" json:"vd,omitempty"`
-	Stop      bool    `yaml:"stop,omitempty" json:"stop,omitempty"`
+	ID        int         `yaml:"id" json:"id"`
+	Type      SurfaceType `yaml:"type,omitempty" json:"type,omitempty"`
+	Curvature float64     `yaml:"c,omitempty" json:"c,omitempty"`
+	Thickness float64     `yaml:"t" json:"t"`
+	Diameter  float64     `yaml:"d,omitempty" json:"d,omitempty"`
+	Conic     float64     `yaml:"k,omitempty" json:"k,omitempty"`
+	Key       string      `yaml:"key,omitempty" json:"key,omitempty"`
+	ND        float64     `yaml:"nd,omitempty" json:"nd,omitempty"`
+	VD        float64     `yaml:"vd,omitempty" json:"vd,omitempty"`
+	Stop      bool        `yaml:"stop,omitempty" json:"stop,omitempty"`
 }
 
 // SeedMetric is one candidate's value for one config, with the document's

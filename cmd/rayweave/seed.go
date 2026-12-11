@@ -3106,7 +3106,7 @@ func seedRecordLenses(lens savedLens) []types.SeedLens {
 		ss := make([]types.SeedSurface, 0, len(surfaces))
 		for _, s := range surfaces {
 			ss = append(ss, types.SeedSurface{
-				ID: s.ID, Curvature: s.Curvature, Thickness: s.Thickness,
+				ID: s.ID, Type: s.Type, Curvature: s.Curvature, Thickness: s.Thickness,
 				Diameter: s.Diameter, Conic: s.Conic,
 				Key: s.Material.Key, ND: s.Material.ND, VD: s.Material.VD,
 				Stop: s.Role == "stop",
