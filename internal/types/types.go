@@ -1782,6 +1782,13 @@ const (
 	// the design is not feasible; recording it as a minimum is what let a
 	// 445 mm EFL point ship as `feasible_local_minimum`.
 	ReasonConstraintViolation InvalidReason = "constraint_violation"
+	// ReasonFieldHeightMismatch: a field the document declares by
+	// image_height is not the field the converged lens forms. The merit scores
+	// the spot at the angle the run froze at its start geometry, so a lens can
+	// shrink a field's image height and still look good; the chief solver (the
+	// one `chief` and `zoom` run) cannot reach the declared height at this
+	// point, so the next stage would refuse the document.
+	ReasonFieldHeightMismatch InvalidReason = "field_height_mismatch"
 )
 
 // ConfigFeatures is one config's feature set for a local minimum — a compact

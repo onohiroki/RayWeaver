@@ -513,6 +513,13 @@ The invalid reason is reported per basin:
 | `numerical_failure` | merit is NaN or Inf |
 | `glass_hull_violation` | a converged nd/vd pair lies outside the real-glass convex hull (see below) |
 | `constraint_violation` | an active hard constraint (EFL, image height, ...) is violated by more than 1% of its natural scale. The recorded merit does not include constraints (only the DLS augmented Lagrangian does during a solve), so feasibility is the only place they are enforced. |
+| `field_height_mismatch` | a field the document declares by `image_height` is not the field the converged lens forms: the merit scores the spot at the angle frozen at the start geometry, so a lens can shrink the declared image height and still score well, and the chief solver (`chief`, `zoom`) cannot reach it. The validator runs the same chief solve per converged point, so `best_index` never names a document the next stage refuses. Measured: a 2 h PSO run ranked a point whose wide 21.633 mm field delivered at most 19.09 mm first. |
+
+The field-height check is a **core** verdict, not a merit penalty: a point that
+cannot form a declared field is recorded as an infeasible basin (with the reason
+above) and never enters `minima`. It runs once per converged point with a small
+field grid (the verdict comes from the chief solve, not from the ray count), so
+it protects every explorer that shares the run core (`escape` and `pso` today).
 
 By default infeasible basins are discarded from the stdout YAML. Pass
 `--keep-infeasible` to include them as `global_result.infeasible_basins[]`

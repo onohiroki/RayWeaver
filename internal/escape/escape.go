@@ -54,6 +54,10 @@ const (
 	// feasible design; recording it as a minimum is what let a 445 mm EFL
 	// point ship as `feasible_local_minimum`.
 	ReasonConstraintViolation
+	// ReasonFieldHeightMismatch marks a converged point whose lens cannot form a
+	// field the document declares by image_height (the chief solver resolves a
+	// different height). See types.ReasonFieldHeightMismatch.
+	ReasonFieldHeightMismatch
 )
 
 // Params holds the escape-function parameters. H controls the bump height

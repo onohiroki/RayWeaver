@@ -470,6 +470,24 @@ func singleEscapeConfig(input types.Input, surfaces []types.Surface, variables [
 // and the hard constraints. configID names the optimizer config whose grids and
 // pupil model are inspected; fallback materialises the prescription the merit
 // evaluated at x for the chief-grid fallback.
+// fieldResolutionRays is the ray count of the validator's field-height pass.
+// The resolution comes from the chief solve (the angle search), not from the
+// ray count, so a small grid is enough: the gate runs once per converged point,
+// not per evaluation.
+const fieldResolutionRays = 16
+
+// badField returns the index of the first field a chief pass could not resolve
+// to its declared image_height, or -1 when every field is the one the document
+// declares (a field declared by angle needs no resolution and reports Resolved).
+func badField(results []chief.Result) int {
+	for i := range results {
+		if !results[i].FieldSolution.Resolved {
+			return i
+		}
+	}
+	return -1
+}
+
 func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catalog, configID string,
 	fallback func(x []float64) ([]types.Surface, *glass.Catalog)) func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason) {
 
@@ -512,6 +530,27 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 		for i := range surf {
 			if i > 0 && surf[i].Thickness < -1e-9 {
 				return escape.MinStatusInfeasibleBasin, escape.ReasonGeometryViolation
+			}
+		}
+		// Field height: the merit scores the spot at the angle frozen at the run's
+		// start geometry, so a lens can shrink the image height of a field the
+		// document declares and still look good on that angle. Judge every
+		// image_height field with the chief solver the next stage (`chief`,
+		// `zoom`) uses; a point whose declared field cannot be formed is not a
+		// minimum, or `best_index` would point at a lens the next stage refuses.
+		// Measured on the 35-70 mm f/2.8 campaign: a 2 h PSO run ranked a point
+		// whose wide 21.633 mm field delivered at most 19.09 mm first.
+		{
+			sys := types.System{Surfaces: surf, StopSurface: stopSurface}
+			pm := effectivePupilModel(inner, x, configID, pupilModel)
+			results := chief.DetermineChiefRaysGridMode(
+				sys, fieldDefs, refSurf, fieldResolutionRays, gcForTrace,
+				types.NewCircularJones(true), wl,
+				false, types.GridPolar, nil, nil, nil, pm, 0, 0,
+				rayDefinition,
+			)
+			if badField(results) >= 0 {
+				return escape.MinStatusInfeasibleBasin, escape.ReasonFieldHeightMismatch
 			}
 		}
 		// Feasibility must mean what the merit means: the optimizer's own grids
@@ -1755,6 +1794,8 @@ func reasonString(r escape.InvalidReason) string {
 		return string(types.ReasonGlassHullViolation)
 	case escape.ReasonConstraintViolation:
 		return string(types.ReasonConstraintViolation)
+	case escape.ReasonFieldHeightMismatch:
+		return string(types.ReasonFieldHeightMismatch)
 	default:
 		return "unknown"
 	}
