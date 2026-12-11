@@ -542,7 +542,7 @@ seed_candidates:
      pattern: --++S++++, edge: 1.30, edge_at: wide/15, vig: 1, rim: 0.21, rim_at: tele/2,
      stop_surface: 18, stop_diameter: 13.75, pupil: -0.5,
      powers: [...], gaps: [...], x: [...],
-     lenses: [{config: wide, surfaces: [{id: 1, c: 0.00478, t: 17.9, d: 124.7, nd: 1.5168, vd: 64.17}, ...]}, ...]}
+     lenses: [{config: wide, surfaces: [{id: 1, type: sphere, c: 0.00478, t: 17.9, d: 124.7, nd: 1.5168, vd: 64.17}, ...]}, ...]}
 seed_sweep_result:
   chunks: 200
   skipped: 0
@@ -651,6 +651,14 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
   saved, so the document-level check would trace the same fields again.
   `selection.csv` then says `usable` for those starts, `ok` for a confirmed
   one and `failed: ...` for a kept failure.
+- **Rank 1 must form the declared fields.** The optimiser freezes every
+  image-height field on a strict trace when it builds the run's model, and the
+  chief command resolves the same field leniently; a rank-1 whose written
+  apertures clip the wide field leaves every `escape` / `pso` minimum
+  infeasible (measured at f/2.8 with a 0.5 mm edge floor). The selection checks
+  the model-level resolution of the rank-1 lens and, when it fails, promotes the
+  first start that passes; if none does, it stops instead of handing over a
+  document that cannot be optimised.
 - A start whose own prescription puts a variable slightly outside the handover
   document's box is clamped into the box rather than dropped. The listed value
   is what `escape` / `pso` start from.
@@ -660,9 +668,17 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
 stdout is the **handover document**: the rank-1 seed's prescription with
 
 - the physical stop kept rigid, a shared `stop_diameter` variable and a wide
-  `entrance_pupil_diameter = 8.75` equality constraint (tele F-number free);
+  `entrance_pupil_diameter` equality constraint at the document's own wide EPD
+  (8.75 mm in the r6 campaign, 12.5 mm at f/2.8; tele F-number free);
 - a `rim_gap >= 0.2` constraint (`inequality_lower`) on every internal air gap
   (the stop plane is excluded — it has no rim), applied to every position;
+- a `field_alive` guardrail per off-axis field (`target: 0.3`, `weight: 5000`,
+  the term merit-and-constraints.md documents). The handover's clear apertures
+  are the seed's written ones and the spot merit has no aperture term, so a DLS
+  free to move the curvatures can grow the beam past them and lose the field:
+  measured on the f/2.8 handover, a five-minute run without the guardrail found
+  100 converged points and no feasible minimum, and the same run with it found
+  minima;
 - the EFL constraints as they are;
 - no `cam:` / `cam_solve` (the long positions' gaps are variables, see above);
 - `seed_selection_result`:
@@ -830,6 +846,24 @@ repair is now the largest single piece of the device's evaluation. At 5 k draws
 both paths lose about half their wall time to the per-chunk cascade polish, so
 chunk size matters more than the device.
 [seed-gpu-parity.md](seed-gpu-parity.md) has the per-phase measurements.
+
+A full pipeline on the same machine and document, at f/2.8 (EPD 12.5 mm: 35/2.8,
+and the same iris at 70 mm is f/5.6) with `gates.edge.min: 0.2`: the two-hour
+sweep ran 102 chunks of 10 M draws (1.02 B samples) and recorded 1,592 usable
+seeds in 166 families (23,289 feasible, 2,040 selected, rejected rim 2,915 /
+edge 426 / chief 203 / height 15 / vignetting 22; 52 MB of seed files and an
+8 MB streamed document). `seed select --n 40` took about two seconds and handed
+over one start per family. The two-hour `escape` (10 workers, 40 starts)
+explored 1,562 cycles, found 85 minima and stopped on its budget with best merit
+0.0300; the delivered lens forms every field (wide field 2 at 35.8 deg,
+21.633 mm), with a worst-field RMS of 0.145 wide and 0.109 tele against 0.309 and
+0.363 at the handover, `min_edge_thickness` 0.554 mm and `min_rim_gap` 0.294 mm.
+
+The same document at `gates.edge.min: 0.5` produced 1,933 usable seeds but no
+escape result: the aperture shrink the edge floor needs clips the wide field
+(the strict trace misses surface 7 past 36 deg), so every converged point was
+rejected as insufficient field throughput. That is why the handover now checks
+the rank-1 lens's field resolution and carries the `field_alive` guardrail.
 
 On the CPU the gates are what the rate costs: judging the glass edge at the beam
 needs the grid trace, so the samples an earlier pre-grid estimate used to discard
