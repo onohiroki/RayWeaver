@@ -378,6 +378,33 @@ func runSeedSelect(data []byte, args []string) {
 		errOut("seed select: only %d starts selected (asked %d)", len(picked), selectCfg.N)
 	}
 
+	// The handover document is the rank-1 start's, so rank 1 must be a lens the
+	// next stage can actually optimise: the optimiser freezes every
+	// image-height field on a strict trace, and a rank-1 whose written apertures
+	// clip the declared wide field leaves every escape/pso minimum infeasible
+	// (measured at f/2.8 with a 0.5 mm edge floor). The chief command resolves
+	// fields leniently, so this is a separate check, and only rank 1 needs it:
+	// the other starts are points in the same variable space.
+	baseIdx := -1
+	for _, i := range picked {
+		if seedConfirmFields(loadDoc(i), gc) == nil {
+			baseIdx = i
+			break
+		}
+	}
+	if baseIdx < 0 {
+		errExitf("Error: no selected start forms the declared fields at the handover geometry")
+	}
+	if baseIdx != picked[0] {
+		for k, i := range picked {
+			if i == baseIdx {
+				copy(picked[1:k+1], picked[0:k])
+				picked[0] = baseIdx
+				break
+			}
+		}
+	}
+
 	// The starts, in selection order. The handover's box is the rank-1
 	// document's; a value slightly outside it is clamped in rather than
 	// dropped: it is a start, and the DLS moves it.
@@ -542,6 +569,30 @@ func seedConfirmPupil(input *types.Input, cfg types.Config, gc *glass.Catalog, w
 	}
 	if rp, ok := preparePupilFor(input, &cfg, fieldDefsFromItems(cfg.Fields), wl, gc); ok {
 		return &rp
+	}
+	return nil
+}
+
+// seedConfirmFields checks the field resolution the optimiser freezes when it
+// builds the run's model: every image-height field must be reachable on a
+// strict trace at the start geometry. The chief command resolves fields
+// leniently, so a lens whose written apertures clip a declared field can pass
+// that check and still be unoptimisable (no escape/pso minimum is feasible).
+func seedConfirmFields(doc *types.Input, gc *glass.Catalog) error {
+	model, err := seedDocumentModel(doc, gc)
+	if err != nil {
+		return err
+	}
+	fr, ok := model.(dls.FieldResolutionReporter)
+	if !ok {
+		return nil
+	}
+	for _, row := range fr.FieldResolutionDiagnostics() {
+		if row.Resolved {
+			continue
+		}
+		return fmt.Errorf("config %q: field %d declares image_height %g mm, which this system cannot form (closest %g mm at %g deg)",
+			row.Config, row.FieldIndex, row.Requested, row.Reached, row.AngleDeg)
 	}
 	return nil
 }
