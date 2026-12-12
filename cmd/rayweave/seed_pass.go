@@ -77,7 +77,7 @@ func resolveSeedStop(sc types.SeedConfig, input *types.Input, configs []optimize
 // validates the request against the resolved configs and variables. It is a
 // no-op for a single-config document: the drawn config is always configs[0],
 // and with two or more configs the other positions are always derived by the
-// cam (docs/seed-redesign.md).
+// cam (docs/seed.md).
 func resolveSeedPass(sc types.SeedConfig, input *types.Input, configs []optimize.ConfigInput, vars []dls.VariableInfo, gc *glass.Catalog, ctx *seedContext) error {
 	ctx.passFirst = -1
 	ctx.closeCurv = -1

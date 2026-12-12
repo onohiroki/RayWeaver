@@ -268,7 +268,7 @@ type seedSampleResult struct {
 
 // seedKeyTree is the optimization.seed schema this command owns. A key that is
 // not in it is an error rather than a silent no-op: the section was regrouped
-// (docs/seed-redesign.md), and a document written for the old flat layout must
+// (docs/seed.md), and a document written for the old flat layout must
 // say so instead of running with half of its settings dropped.
 var seedKeyTree = map[string]any{
 	"draws": nil, "keep": nil, "sampler": nil, "box": nil, "jitter": nil,
@@ -395,7 +395,7 @@ func walkSeedKeys(prefix string, m map[string]any, tree map[string]any, legacy m
 					return fmt.Errorf("%s is gone: %s", path, repl)
 				}
 			}
-			return fmt.Errorf("%s is not a seed setting (see docs/seed-redesign.md)", path)
+			return fmt.Errorf("%s is not a seed setting (see docs/seed.md)", path)
 		}
 		sub, isTree := v.(map[string]any)
 		child, isMap := m[k].(map[string]any)
@@ -451,15 +451,16 @@ func runSeedCommand(data []byte) {
 }
 
 func seedUsage() {
-	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|select [options] < system.yaml
+	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|merge|select [options] < system.yaml
 
   run     draw once, repair and gate the samples, and write the augmented
           document to stdout
-  sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml (or
-          cN-sM.svg with --save ...svg) and campaign.log under --out
+  sweep   draw a sequence of chunks and write cN-sM.yaml (or cN-sM.svg with
+          --save ...svg) and campaign.jsonl under --out
+  merge   join several campaign documents into one (--in FILE, repeatable)
   select  cluster a sweep's seeds globally and write the handover document
 
-Run 'rayweave help seed run|sweep|select' for the detailed options.
+Run 'rayweave help seed run|sweep|merge|select' for the detailed options.
 `)
 }
 
@@ -707,7 +708,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		errExitf("Error: every optimization variable is pinned (Min == Max)")
 	}
 	if sc.Sampler == "sobol" && len(bounds) > seed.SobolMaxDim {
-		errExitf("Error: Sobol supports %d dimensions; the document has %d active variables (use --mode uniform)", seed.SobolMaxDim, len(bounds))
+		errExitf("Error: Sobol supports %d dimensions; the document has %d active variables (use --sampler uniform)", seed.SobolMaxDim, len(bounds))
 	}
 
 	// Gate targets: EFL from the cam targets (or an efl constraint), EPD from
@@ -766,7 +767,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	repairEFL, repairBFL := 0.0, 0.0
 	if sc.Repair.Paraxial != nil && sc.Repair.Paraxial.Enabled {
 		if len(configs) != 1 {
-			errExitf("Error: optimization.seed.paraxial_repair needs a single active config (got %d)", len(configs))
+			errExitf("Error: optimization.seed.repair.paraxial needs a single active config (got %d)", len(configs))
 		}
 		repairGapSurfaceID = sc.Repair.Paraxial.GapSurface
 		for _, i := range active {
@@ -777,7 +778,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			}
 		}
 		if repairGap < 0 {
-			errExitf("Error: optimization.seed.paraxial_repair.gap_surface %d has no active thickness variable", repairGapSurfaceID)
+			errExitf("Error: optimization.seed.repair.paraxial.gap_surface %d has no active thickness variable", repairGapSurfaceID)
 		}
 		pickCurv := func(i int) {
 			repairCurv = []int{i}
@@ -800,17 +801,17 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			}
 		}
 		if len(repairCurv) == 0 {
-			errExitf("Error: optimization.seed.paraxial_repair needs active curvature variables")
+			errExitf("Error: optimization.seed.repair.paraxial needs active curvature variables")
 		}
 		repairEFL = eflTargets[configs[0].ID]
 		if repairEFL <= 0 {
-			errExitf("Error: optimization.seed.paraxial_repair needs an EFL target")
+			errExitf("Error: optimization.seed.repair.paraxial needs an EFL target")
 		}
 		if sc.Gates.BackFocus != nil {
 			repairBFL = sc.Gates.BackFocus.Target
 		}
 		if repairBFL <= 0 {
-			errExitf("Error: optimization.seed.paraxial_repair needs optimization.seed.back_focus.target")
+			errExitf("Error: optimization.seed.repair.paraxial needs optimization.seed.gates.back_focus.target")
 		}
 		repairIters = sc.Repair.Paraxial.Iterations
 		if repairIters <= 0 {
@@ -846,7 +847,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			}
 		}
 		if !found {
-			errExitf("Error: optimization.seed.ray_gate_configs names %q, which is not an active config", id)
+			errExitf("Error: optimization.seed.gates.ray_configs names %q, which is not an active config", id)
 		}
 	}
 

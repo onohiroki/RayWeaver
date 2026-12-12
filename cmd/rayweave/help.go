@@ -1810,7 +1810,7 @@ Examples:
   rayweave cam prune < zoom.yaml | rayweave list cam --format csv
 `)
 	case "seed":
-		fmt.Print(`Usage: rayweave seed <run|sweep|select> [options] < input.yaml
+		fmt.Print(`Usage: rayweave seed <run|sweep|merge|select> [options] < input.yaml
 
 Samples the optimization variable box of the drawn config (config 0, the wide
 end), repairs each draw into a usable first-order layout, gates it on the
@@ -1820,10 +1820,12 @@ groups them into solution families. The kept seeds are starts for ` + "`escape`"
 Sub-commands:
   run      one draw; writes the augmented document to stdout
   sweep    repeat run over a chunk campaign (--chunks/--hours, --out DIR)
+  merge    join several campaign documents into one (--in FILE, repeatable)
   select   cluster a campaign's seeds and write the handover document
 
-Run 'rayweave help seed run', 'rayweave help seed sweep' or
-'rayweave help seed select' for the options of each task.
+Run 'rayweave help seed run', 'rayweave help seed sweep',
+'rayweave help seed merge' or 'rayweave help seed select' for the options of
+each task.
 
 Common settings live in optimization.seed; CLI flags override them, and only
 the flags actually given are written back. Old flat keys are an error that
@@ -1866,7 +1868,7 @@ Options:
                          config's EFL (0 = the last active curvature variable)
   --stop-materialize true|false
                          convert the virtual entrance pupil into a real plane
-                         stop when the seed is saved (default true)
+                         stop when the seed is saved (default false)
   --stop-place MODE      pupil (solve the plane imaging the virtual pupil) |
                          gap (put the iris at a fraction of the host gap)
   --stop-anchor SIDE     where the stop sits in the other positions: rear
@@ -2004,6 +2006,9 @@ written back when given).
   --confirm keep|drop    run chief --all-configs on each start and keep the
                          failures (default) or drop them and fill the quota;
                          skipped when the handover does not materialize the stop
+  --stop-materialize true|false
+                         convert the virtual entrance pupil into a real plane
+                         stop in the handover (default false); not written back
   --min-cluster N        smallest family (default: max(5, 2% of candidates))
   --verbose              print the family and selection summary to stderr
   --glass-dir DIR        AGF glass catalog directory

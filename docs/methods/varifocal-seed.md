@@ -63,8 +63,8 @@ Two details matter more than they look:
    damped least squares when the scale folds, then the image-plane airspace is
    set to the paraxial back focus.
 3. Gate the wide: geometry, first order, glass edge at the beam, the real-ray
-   grid (`min_throughput`), the field's image height, the intermediate-image
-   sign, and the air gap at the beam.
+   grid (the pupil-coverage gate), the field's image height, the
+   intermediate-image sign, and the air gap at the beam.
 4. Cam the tele on that layout: the listed airspaces solve the EFL and the
    defocus. With `hold_image_plane: false` the detector is not pinned to the
    wide's Z, but the defocus residual still lands it on the long position's
@@ -206,8 +206,11 @@ seed's field gate would trade seeds for that agreement.
 
 ```sh
 rayweave seed sweep --chunks 200 --draws 500000 --scramble 1 \
-    --device gpu --keep 20 --out campaign < zoom-35-70.yaml
+    --device gpu --keep 20 --out campaign < your-two-position-zoom.yaml
 ```
+
+`your-two-position-zoom.yaml` is your own document: one prescription with a
+short position (config 0, the drawn one) and a long position the cam derives.
 
 - One chunk per scramble; a chunk is a **re-draw over the whole box**, not a
   partition of it, and it is the unit of resume, save and clustering.
@@ -226,15 +229,11 @@ rayweave seed sweep --chunks 200 --draws 500000 --scramble 1 \
 
 ## Open issues
 
-The `seed` revision is specified in [../seed-redesign.md](../seed-redesign.md):
-the sub-command split, the enforced wide-first rule and the grouped schema are
-implemented; the save path (physical stop, long-position gaps as variables) and
-the `select` handover document are not.
+The `seed` revision is implemented and documented in [../seed.md](../seed.md):
+the sub-command split, the wide-first rule, the grouped schema, the save path
+(physical stop, long-position gaps as variables) and the `select` handover
+document.
 
-- **Handover and DLS.** The conversion from a seed to an optimisation document
-  (long-position gaps as variables, `rim_gap ≥ 0.2` on both positions, EFL
-  constraints) is the next stage; without it the seeds are optical starts with
-  unbuildable long positions.
 - **Global families.** The per-chunk clustering overcounts; a global pass over
   the saved fingerprints would give the true family count and the top families.
 - **Device cam for more than six airspaces.** The kernel is generalised to

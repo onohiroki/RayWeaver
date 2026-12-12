@@ -16,9 +16,8 @@ rayweave seed                                     # usage error
 ```
 
 A bare `rayweave seed` is an error: the option surface is wide enough that the
-task has to be named. The design rationale is in
-[seed-redesign.md](seed-redesign.md); the varifocal workflow it was built for is
-written up in [methods/varifocal-seed.md](methods/varifocal-seed.md).
+task has to be named. The varifocal workflow it was built for is written up in
+[methods/varifocal-seed.md](methods/varifocal-seed.md).
 
 ## `seed run`
 

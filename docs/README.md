@@ -55,6 +55,7 @@ documents explain *how* each quantity is computed, not *how to invoke* it.
 - [methods/chief-rays-and-spot.md](methods/chief-rays-and-spot.md) — pupil grids, centroid chief ray, spot statistics, ray fans, clear aperture
 - [methods/paraxial.md](methods/paraxial.md) — first-order ray trace, cardinal points, entrance/exit pupils, f/#
 - [methods/cam.md](methods/cam.md) — first-order cam solve: per-position residuals, regularised Gauss-Newton with a trust region and a thickness-floor active set, and the prune's candidate enumeration and scoring
+- [methods/varifocal-seed.md](methods/varifocal-seed.md) — two-position zoom seeding from one prescription: airspace-only focal change, cam-derived long position, reachability and handover constraints
 - [methods/merit-functions.md](methods/merit-functions.md) — merit terms (spot RMS, distortion, colour, Seidel, OPD RMS) and weighting
 - [methods/dls-optimization.md](methods/dls-optimization.md) — damped least squares, Jacobian, augmented-Lagrangian constraints, damping control
 - [methods/region-active.md](methods/region-active.md) — Okudaira Region Active Method: dynamic active-set with hysteresis for inequality constraints
@@ -70,12 +71,11 @@ documents explain *how* each quantity is computed, not *how to invoke* it.
 
 ## Design notes
 
-These are specifications of a revision that is not fully implemented. They
-record the target design and are not the behaviour reference; the manuals above
-and the code are.
+These record the design decisions and the measurements behind a revision. Where
+one disagrees with the manuals above or with the code, the manuals and the code
+win; they are history, not the behaviour reference.
 
-- [seed-redesign.md](seed-redesign.md) — the `seed` revision (sub-command split, grouped schema, enforced document rules, handover)
-- [seed-gpu-parity.md](seed-gpu-parity.md) — measured `seed` yield: saved seeds are mostly not usable starts (the rim clearance is never gated until it is sized), and the device screen's "feasible" is not the CPU's; the plan to gate the rim and align the two predicates
+- [seed-gpu-parity.md](seed-gpu-parity.md) — what the `seed` revision changed and what it was measured on: the saved-seed yield, the rim gate the measurements forced, and the device screen's predicate against the CPU's
 - [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil and clear-aperture models that shipped (`chief.pupil` position + `chief.aperture` brightness; a diameter-less surface is fitted into `computed_diameter`), and the survival work still open
 
 ## Conventions

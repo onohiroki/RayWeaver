@@ -233,7 +233,7 @@ var SeedSweep = Spec{Command: "seed-sweep", Flags: []Flag{
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "per-chunk summaries on stderr"},
 	{Name: "log", Kind: String, Role: RoleOutput,
-		Help: "campaign log file (default OUT/campaign.log)"},
+		Help: "campaign log file (default OUT/campaign.jsonl)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
 		Help: "AGF glass catalog directory"},
 }}

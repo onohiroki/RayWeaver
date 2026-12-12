@@ -74,11 +74,12 @@ GOBIN=$HOME/.local/bin go install honnef.co/go/tools/cmd/staticcheck@latest
 - `cmd/importsweep` — batch sweep of a lens directory through
   `import | trace | paraxial`, CSV status report (manual:
   [docs/importsweep.md](docs/importsweep.md)).
-- `internal/<domain>` — `asphere`, `chief`, `coating`, `cluster`, `constraint`,
-  `dls`, `escape`, `exporter`, `feasibility`, `fft`, `glass`, `importer`,
-  `mcpsrv`, `mesh`, `optimize`, `paraxial`, `polarization`, `psf`, `pso`,
-  `pupil`, `ray`, `raymath`, `render`, `resource`, `runctl`, `seed`, `seedgpu`,
-  `spectral`, `surface`, `types`, `vignette`, `wavefront`.
+- `internal/<domain>` — `asphere`, `cam`, `chief`, `clispec`, `cluster`,
+  `coating`, `constraint`, `dls`, `escape`, `exporter`, `feasibility`, `fft`,
+  `glass`, `importer`, `mcpsrv`, `mesh`, `optimize`, `paraxial`, `polarization`,
+  `psf`, `pso`, `pupil`, `ray`, `raymath`, `render`, `resource`, `runctl`,
+  `seed`, `seedgpu`, `spectral`, `stop`, `surface`, `svgmeta`, `types`,
+  `vignette`, `wavefront`.
   `runctl` is the detached-launch/SIGTERM-twice policy shared by `rwrun` and the
   MCP server; `mcpsrv` is only the protocol adapter (it must not reimplement
   YAML semantics).
@@ -87,7 +88,8 @@ GOBIN=$HOME/.local/bin go install honnef.co/go/tools/cmd/staticcheck@latest
 
 Dependencies are `gopkg.in/yaml.v3`, `golang.org/x/image` (PNG), the official
 `github.com/modelcontextprotocol/go-sdk` for the MCP companion (its transitive
-modules come with it), and `github.com/gogpu/wgpu` for WebGPU: pure Go, no cgo
+modules come with it), and `github.com/gogpu/wgpu` with `github.com/gogpu/gputypes`
+for WebGPU: pure Go, no cgo
 (`CGO_ENABLED=0`), so the GPU stack is linked into every build. `internal/seedgpu`
 holds the device selection and the seed's compute kernels (paraxial, cam,
 geometry); the seed screens each batch on the device and the CPU confirms every
@@ -172,6 +174,7 @@ everywhere, add it to the document that owns the topic, not to this file.
 | Entrance-pupil plane ⇄ physical stop | [docs/stop.md](docs/stop.md) |
 | Coatings (transfer matrix) | [docs/tmm.md](docs/tmm.md), [methods/thin-film-tmm.md](docs/methods/thin-film-tmm.md) |
 | DLS optimization, variables, hard solves, apertures, glass hull/attraction, snap | [docs/optimize.md](docs/optimize.md) |
+| WebGPU merit tracing, device selection, float32 policy | [docs/webgpu.md](docs/webgpu.md) |
 | Merit terms and constraints (full catalog), contrast/MTF kinds | [docs/merit-and-constraints.md](docs/merit-and-constraints.md), [docs/contrast.md](docs/contrast.md), [methods/merit-functions.md](docs/methods/merit-functions.md) |
 | DLS internals, determinism, adaptive damping, active-set region method | [methods/dls-optimization.md](docs/methods/dls-optimization.md), [methods/region-active.md](docs/methods/region-active.md) |
 | Escape-function global optimization, save/stream/signals | [docs/escape.md](docs/escape.md), [methods/escape-function.md](docs/methods/escape-function.md) |

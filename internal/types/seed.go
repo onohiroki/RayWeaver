@@ -10,7 +10,7 @@ package types
 // how the search narrows (Cascade) and groups (Cluster), and where the output
 // goes. There is no staged-evaluation selector: config 0 is the drawn config
 // and every other active config is a cam target, always (see
-// docs/seed-redesign.md).
+// docs/seed.md).
 type SeedConfig struct {
 	// Draws is the number of variable vectors to draw per stage.
 	Draws int `yaml:"draws,omitempty"`
@@ -335,7 +335,7 @@ type SeedSweepConfig struct {
 	Chunks int `yaml:"chunks,omitempty"`
 	// Hours is the wall-clock budget in hours (0 = no deadline).
 	Hours float64 `yaml:"hours,omitempty"`
-	// Out is the directory for result-cN.yaml, cN-sM.yaml and campaign.log.
+	// Out is the directory for cN-sM.yaml and campaign.jsonl.
 	Out string `yaml:"out,omitempty"`
 	// Save is the per-chunk seed prefix template. "%d" is replaced by the
 	// global chunk number (default "c%d-s"); the saved seed files append their
