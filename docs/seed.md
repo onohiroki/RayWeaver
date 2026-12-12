@@ -579,7 +579,134 @@ campaign's answer to why a family is missing. A recorded seed carries its own
 measurements (`edge`, `vig`, `rim`, `saved_spot`) for the selection to rank and
 filter on.
 
-## `seed merge`
+## `seed glass`
+
+A lens whose elements carry model glasses (`material: {nd: …, vd: …}` with `nd`
+and `vd` optimization variables) has no real dispersion, so a final design must
+swap those models for catalog glasses. `seed glass rank` proposes the swaps and
+`seed glass sweep` evaluates them:
+
+```sh
+rayweave seed glass rank --glass-dir ~/catalogs/NIKON-HIKARI.agf --count 6 \
+    < lens.yaml > ranked.yaml
+# edit optimization.seed.glass.candidates by hand (drop glasses, add others)
+rayweave seed glass sweep --draws 200 --chunks 4 --keep 10 --out glass-camp \
+    --save glass-camp/best < ranked.yaml > glass-result.yaml
+```
+
+**`seed glass rank`** finds every element whose `nd` *and* `vd` are free (a
+shared variable bound across the positions or a local variable in the drawn
+config), and writes one `optimization.seed.glass.candidates` slot per element:
+
+```yaml
+optimization:
+  seed:
+    glass:
+      count: 6
+      metric: ndvd
+      include_current: true
+      candidates:
+        - slot: s3
+          surface: 3
+          config: wide
+          bindings:                 # the same glass in every position
+            - {config: wide, surface: 3}
+            - {config: tele, surface: 3}
+          current: {nd: 1.63854, vd: 55.42}
+          glasses: [1.63854:55.42, SK18, E-SK18, J-SK18, E-LAK04, LAK04]
+          diagnostics:
+            power: -0.1101
+            nu: 55.42
+            h_marginal: 3.246
+            h_chief: -0.0297
+            axial_color: -0.0209
+            lateral_color: 0.0002
+```
+
+- `metric: ndvd` (default) ranks by the normalized `(nd, vd)` distance to the
+  slot's current model glass; `metric: sensitivity` also weights the distance by
+  the slot's paraxial axial/lateral colour contribution, so an insensitive slot
+  is allowed to move further in glass space.
+- `include_current: true` keeps `nd:vd` as the first candidate, so the sweep can
+  say "the model glass is still the best". Delete it from a slot's list to force
+  a catalog glass.
+- `manufacturer` (repeatable `--manufacturer`) limits the catalog.
+- `diagnostics` are first-order numbers at the reference wavelength, with the
+  marginal ray (entrance-pupil height `EPD/2`) and the chief ray of the widest
+  field traced paraxially from the entrance pupil: `power` is the element power,
+  `axial_color` and `lateral_color` its thin-element colour contributions
+  (`h²φ/ν` and `h·h̄·φ/ν`).
+- The candidate names are catalog keys, or `nd:vd` for an inline model glass.
+  **Edit the lists freely**: reorder, delete, or add any catalog key from the
+  loaded catalog (a name the catalog does not know is accepted at sweep time and
+  fails only if it cannot be resolved).
+
+**`seed glass sweep`** walks the Cartesian product of the slots' lists (6551
+combinations for eight slots × four glasses, for example). Every non-glass
+variable stays at its input value: only the glass is substituted, so this is a
+glass exploration of the current geometry, not another geometry search. A
+combination is scored by the field-, config- and wavelength-weighted spot RMS
+squared over the drawn config's design wavelengths (the first five, with their
+weights; `optimization.seed.glass.wavelengths` overrides them):
+
+```
+score = Σ_configs Σ_fields Σ_λ  w_config · w_field · w_λ · (RMSλ / 1 mm)²
+```
+
+Each candidate also records the drawn config's paraxial `focal_length` and its
+`axial_color` span (the BFL drift across the design wavelengths), so a
+combination that wins the spot score with a shifted EFL or a large colour error
+is visible instead of silently ranked first. The result section ranks the
+combinations:
+
+```yaml
+seed_glass_result:
+  sampled: 800
+  evaluated: 800
+  feasible: 800
+  kept: 10
+  best_index: 217
+  combinations: 6551
+  chunks: 4
+  out_dir: /abs/path/glass-camp
+  wavelengths: [{value: 0.00048613, weight: 1}, …]
+  candidates:
+    - index: 217
+      score: 0.6619
+      glasses: {s1: E-PKH1, s3: J-K3, …}
+      max_spot_rms: 0.3066
+      focal_length: 35.43
+      axial_color: 0.7307
+```
+
+**Campaign files.** A chunk covers the fixed combination range
+`[(n−1)·draws, n·draws)`. With `--out DIR` each completed chunk is written to
+`DIR/glass-chunk-NNNNNN.yaml`, and `DIR/campaign.jsonl` records `sweep_start`,
+one `glass_chunk` event per finished chunk and a `stop` event. `--resume`
+(default on) reads the finished chunk files instead of re-tracing them,
+`--append N` continues after the highest finished chunk, and
+`--node-index`/`--node-count` shard the chunks across nodes exactly as
+`seed sweep` does. `--hours H` and SIGTERM stop between chunks; the candidates
+of every finished chunk are still ranked and written. A single run
+(`--chunks 1`, the default) needs no `--out`: it evaluates one chunk in memory
+and writes only the result document (plus `--save` files, if asked).
+
+**`--save PREFIX`** writes each kept combination as a lens document
+(`PREFIX<combination-index>.yaml`) with the catalog glass in place of the model
+value. The `nd`/`vd` variables that owned the replaced elements are removed from
+that document: `applyVariables` drops a material's key when it sets `nd` or
+`vd`, so leaving them behind would let the next optimization undo the glass
+choice.
+
+**Limits.** The sweep evaluates glasses on the current geometry: it does not run
+the seed's geometry repair, first-order gates or cascade, and it does not
+re-optimize curvatures afterwards. Compare the top combinations with `paraxial`
+and `psf` on the saved lens, then start the next optimization from the saved
+document. The evaluation is CPU-only for now; `--device` and `--workers` are
+accepted (`--workers` parallelizes the combinations) but no GPU kernel is
+selected yet.
+
+
 
 A sharded campaign runs one sweep per node, and each node streams its own
 document. `merge` unions their records into the single document `seed select`

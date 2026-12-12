@@ -419,8 +419,18 @@ type SeedGlassSlot struct {
 	Current SeedGlassValue `yaml:"current,omitempty"`
 	// Glasses is the editable candidate list (catalog keys or inline nd:vd).
 	Glasses []string `yaml:"glasses,omitempty"`
+	// Bindings locates the slot in every config it occupies: a shared nd/vd
+	// variable can bind different surface IDs in different positions, and the
+	// sweep must replace exactly those.
+	Bindings []SeedGlassBinding `yaml:"bindings,omitempty"`
 	// Diagnostics carries per-slot paraxial sensitivity numbers.
 	Diagnostics SeedGlassDiagnostics `yaml:"diagnostics,omitempty"`
+}
+
+// SeedGlassBinding is one (config, surface) a slot's glass occupies.
+type SeedGlassBinding struct {
+	Config  string `yaml:"config"`
+	Surface int    `yaml:"surface"`
 }
 
 // SeedGlassValue is a glass point in (nd, vd) space.
@@ -447,6 +457,9 @@ type SeedGlassResult struct {
 	Kept         int                  `yaml:"kept"`
 	BestIndex    int                  `yaml:"best_index"`
 	Combinations int                  `yaml:"combinations"`
+	Chunks       int                  `yaml:"chunks,omitempty"`
+	Skipped      int                  `yaml:"skipped,omitempty"`
+	OutDir       string               `yaml:"out_dir,omitempty"`
 	Wavelengths  []WavelengthSample   `yaml:"wavelengths,omitempty"`
 	Candidates   []SeedGlassCandidate `yaml:"candidates,omitempty"`
 }
@@ -457,6 +470,7 @@ type SeedGlassCandidate struct {
 	Score        float64           `yaml:"score"`
 	Glasses      map[string]string `yaml:"glasses,omitempty"`
 	MaxSpotRMS   float64           `yaml:"max_spot_rms,omitempty"`
+	FocalLength  float64           `yaml:"focal_length,omitempty"`
 	AxialColor   float64           `yaml:"axial_color,omitempty"`
 	LateralColor float64           `yaml:"lateral_color,omitempty"`
 	File         string            `yaml:"file,omitempty"`
