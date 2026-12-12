@@ -2,9 +2,7 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,37 +45,11 @@ func sweepLogEvents(t *testing.T, path string) map[int]int64 {
 // parsed summary document.
 func runSeedSweepForTest(t *testing.T, input string, extra ...string) types.Output {
 	t.Helper()
-	oldArgs := os.Args
-	oldStdout := os.Stdout
-	oldStderr := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, ew, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	os.Stderr = ew
-	os.Args = append([]string{"rayweave", "seed", "sweep"}, extra...)
-	func() {
-		defer func() {
-			os.Args = oldArgs
-			os.Stdout = oldStdout
-			os.Stderr = oldStderr
-		}()
+	out := runSeedDocumentForTest(t, append([]string{"rayweave", "seed", "sweep"}, extra...), func() {
 		runSeedSweep([]byte(input), extra)
-		w.Close()
-		ew.Close()
-	}()
-	var out bytes.Buffer
-	if _, err := io.Copy(&out, r); err != nil {
-		t.Fatal(err)
-	}
-	r.Close()
+	})
 	var parsed types.Output
-	if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
 		t.Fatalf("output yaml.Unmarshal: %v", err)
 	}
 	return parsed

@@ -59,41 +59,67 @@ optimization:
         - {config: wide, id: 2, param: curvature}
 `
 
-// runSeedForTest runs the command with the given extra flags and returns the
-// parsed pipeline output.
-func runSeedForTest(t *testing.T, input string, extra ...string) types.Output {
+// runSeedDocumentForTest runs a seed sub-command with stdout and stderr
+// redirected into pipes that are drained while it runs, and returns stdout.
+//
+// The reading has to start before the command runs: a seed document is
+// routinely larger than the 64 KiB pipe buffer, and a read that begins only
+// after the command returns deadlocks the write once that buffer fills (the
+// parity test writes ~67 KiB and hung for the full test timeout). stderr is
+// drained for the same reason and kept for the test log, so a failure still
+// shows the warnings the command printed instead of dropping them.
+func runSeedDocumentForTest(t *testing.T, args []string, run func()) []byte {
 	t.Helper()
-	oldArgs := os.Args
-	oldStdout := os.Stdout
-	oldStderr := os.Stderr
-	r, w, err := os.Pipe()
+	oldArgs, oldStdout, oldStderr := os.Args, os.Stdout, os.Stderr
+	rOut, wOut, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, ew, err := os.Pipe()
+	rErr, wErr, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.Stdout = w
-	os.Stderr = ew
-	os.Args = append([]string{"rayweave", "seed", "run"}, extra...)
+
+	var out, errOut bytes.Buffer
+	copied := make(chan error, 2)
+	go func() { _, err := io.Copy(&out, rOut); copied <- err }()
+	go func() { _, err := io.Copy(&errOut, rErr); copied <- err }()
+
+	os.Stdout = wOut
+	os.Stderr = wErr
+	os.Args = args
 	func() {
 		defer func() {
 			os.Args = oldArgs
 			os.Stdout = oldStdout
 			os.Stderr = oldStderr
 		}()
-		runSeed([]byte(input), extra)
-		w.Close()
-		ew.Close()
+		run()
+		wOut.Close()
+		wErr.Close()
 	}()
-	var out bytes.Buffer
-	if _, err := io.Copy(&out, r); err != nil {
-		t.Fatal(err)
+	for i := 0; i < 2; i++ {
+		if err := <-copied; err != nil {
+			t.Fatal(err)
+		}
 	}
-	r.Close()
+	rOut.Close()
+	rErr.Close()
+	if errOut.Len() > 0 {
+		t.Logf("stderr: %s", errOut.String())
+	}
+	return out.Bytes()
+}
+
+// runSeedForTest runs the command with the given extra flags and returns the
+// parsed pipeline output.
+func runSeedForTest(t *testing.T, input string, extra ...string) types.Output {
+	t.Helper()
+	out := runSeedDocumentForTest(t, append([]string{"rayweave", "seed", "run"}, extra...), func() {
+		runSeed([]byte(input), extra)
+	})
 	var parsed types.Output
-	if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
 		t.Fatalf("output yaml.Unmarshal: %v", err)
 	}
 	return parsed

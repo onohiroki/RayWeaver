@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"encoding/csv"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,37 +15,11 @@ import (
 // the parsed handover document.
 func runSeedSelectForTest(t *testing.T, data []byte, extra ...string) types.Output {
 	t.Helper()
-	oldArgs := os.Args
-	oldStdout := os.Stdout
-	oldStderr := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, ew, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	os.Stderr = ew
-	os.Args = append([]string{"rayweave", "seed", "select"}, extra...)
-	func() {
-		defer func() {
-			os.Args = oldArgs
-			os.Stdout = oldStdout
-			os.Stderr = oldStderr
-		}()
+	out := runSeedDocumentForTest(t, append([]string{"rayweave", "seed", "select"}, extra...), func() {
 		runSeedSelect(data, extra)
-		w.Close()
-		ew.Close()
-	}()
-	var out bytes.Buffer
-	if _, err := io.Copy(&out, r); err != nil {
-		t.Fatal(err)
-	}
-	r.Close()
+	})
 	var parsed types.Output
-	if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
 		t.Fatalf("output yaml.Unmarshal: %v", err)
 	}
 	return parsed
@@ -81,37 +53,11 @@ func yamlBytes(t *testing.T, v any) []byte {
 // runSeedMergeForTest runs `seed merge` and returns the merged document.
 func runSeedMergeForTest(t *testing.T, data []byte, extra ...string) types.Output {
 	t.Helper()
-	oldArgs := os.Args
-	oldStdout := os.Stdout
-	oldStderr := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, ew, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	os.Stderr = ew
-	os.Args = append([]string{"rayweave", "seed", "merge"}, extra...)
-	func() {
-		defer func() {
-			os.Args = oldArgs
-			os.Stdout = oldStdout
-			os.Stderr = oldStderr
-		}()
+	out := runSeedDocumentForTest(t, append([]string{"rayweave", "seed", "merge"}, extra...), func() {
 		runSeedMerge(data, extra)
-		w.Close()
-		ew.Close()
-	}()
-	var out bytes.Buffer
-	if _, err := io.Copy(&out, r); err != nil {
-		t.Fatal(err)
-	}
-	r.Close()
+	})
 	var parsed types.Output
-	if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
 		t.Fatalf("merge output yaml.Unmarshal: %v", err)
 	}
 	return parsed
