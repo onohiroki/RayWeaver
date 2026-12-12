@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -1258,4 +1259,63 @@ func TestPhaseScheduleCleanDLSMoves(t *testing.T) {
 	// The start point x0=0.8 should have been pushed away from the well at
 	// +0.5.  A well-converged result has |x| < 0.6 (near the minimum).
 	_ = bestX
+}
+
+// twinWell is a 1D landscape with minima at 0.2 and 0.8 and a barrier at 0.5.
+// Its InitialState is the barrier, so a single start cannot reach both basins
+// without bumps; a multi-start run can.
+type twinWell struct{}
+
+func (twinWell) Variables() []dls.VariableInfo {
+	return []dls.VariableInfo{{Name: "x", Param: "x", Min: -1, Max: 2}}
+}
+func (twinWell) InitialState() []float64 { return []float64{0.5} }
+func (twinWell) Options() dls.Options {
+	return dls.Options{MaxIter: 200, Mu: 0.1, Tol: 1e-9, Epsilon: 1e-9}
+}
+func (twinWell) EvaluateMerit(x []float64) float64 {
+	r := (x[0] - 0.2) * (x[0] - 0.8)
+	return r * r
+}
+func (twinWell) ComputeResiduals(x []float64) []float64 {
+	return []float64{(x[0] - 0.2) * (x[0] - 0.8)}
+}
+func (twinWell) ComputeConstraints(x []float64) []float64 { return nil }
+
+// TestParallelEscapeMultiStart pins the multi-start contract: with N > workers
+// the surplus seeds are handed out one per cycle, so every start in the list is
+// explored instead of only the first `workers` of them.
+func TestParallelEscapeMultiStart(t *testing.T) {
+	cfg := types.EscapeConfig{GlobalConfig: types.GlobalConfig{
+		MaxCycles:         2,
+		GlobalWorkers:     1,
+		DistanceThreshold: 0.2,
+	}}
+	res := parallelEscapeOf(func() dls.Model { return twinWell{} }, cfg, RunOptions{
+		Seeds: [][]float64{{0.15}, {0.85}},
+	})
+	if len(res.Minima) != 2 {
+		t.Fatalf("minima = %d (%+v), want the two seeded basins", len(res.Minima), res.Minima)
+	}
+	got := []float64{res.Minima[0].X[0], res.Minima[1].X[0]}
+	sort.Float64s(got)
+	if math.Abs(got[0]-0.2) > 0.02 || math.Abs(got[1]-0.8) > 0.02 {
+		t.Fatalf("minima at %v, want ~0.2 and ~0.8", got)
+	}
+}
+
+// TestParallelEscapeSeedsBeyondWorkers checks the same hand-out across two
+// workers: worker w begins at seed w and the rest follow at cycle boundaries.
+func TestParallelEscapeSeedsBeyondWorkers(t *testing.T) {
+	cfg := types.EscapeConfig{GlobalConfig: types.GlobalConfig{
+		MaxCycles:         2,
+		GlobalWorkers:     2,
+		DistanceThreshold: 0.2,
+	}}
+	res := parallelEscapeOf(func() dls.Model { return twinWell{} }, cfg, RunOptions{
+		Seeds: [][]float64{{0.15}, {0.85}},
+	})
+	if len(res.Minima) != 2 {
+		t.Fatalf("minima = %d (%+v), want 2", len(res.Minima), res.Minima)
+	}
 }

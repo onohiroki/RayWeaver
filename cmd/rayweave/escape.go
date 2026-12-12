@@ -29,7 +29,7 @@ import (
 // saveBase1.yaml, ... (see escapeFileSaver). SIGINT/SIGTERM stops the search
 // in three escalating stages (graceful cycle boundary → mid-DLS interrupt →
 // force quit), each producing interrupted: true and exit 0 except the last.
-func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, debug bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, debug bool, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	input := parseYAML[types.Input](data)
 	setReferenceWavelength(input.Chief)
 	if input.Optimization != nil && input.Optimization.BackFocusSolve != nil {
@@ -39,9 +39,6 @@ func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveB
 		errExitf("Error: 'optimization' section is required")
 	}
 	writeBackWavelengthNormalization(&input)
-	if input.Optimization.Escape == nil {
-		errExitf("Error: 'optimization.escape' section is required")
-	}
 	warnApertureTargetConflicts(input)
 
 	// Resolve the power-preserving glass phase under the CLI/YAML rule (CLI
@@ -65,7 +62,7 @@ func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveB
 		errExitf("Error: %v", err)
 	}
 
-	runEscapeCore(input, gc, progress, saveBase, keepInfeasible, debug, "escape", newExplorer)
+	runEscapeCore(input, gc, progress, saveBase, keepInfeasible, debug, "escape", parseSeedSelection(data), seedLimit, noSeeds, newExplorer)
 }
 
 // globalSettings is the resolved configuration of one global-search run. It
@@ -82,31 +79,45 @@ type globalSettings struct {
 }
 
 // resolveGlobalSettings selects the output section for the running command and
-// resolves it into the shared cycle config. `escape` and `pso` both require
-// their own section, so the two never alias one another's settings.
-func resolveGlobalSettings(input *types.Input, command string) globalSettings {
+// resolves it into the shared cycle config. Each command owns its own section,
+// so the two never alias one another's settings; a missing section is created
+// with defaultGlobalSearch and the caller reports it (filled = true).
+func resolveGlobalSettings(input *types.Input, command string) (globalSettings, bool) {
 	if input.Optimization == nil {
 		errExitf("Error: 'optimization' section is required")
 	}
 	if command == "pso" {
+		filled := false
 		if input.Optimization.PSO == nil {
-			errExitf("Error: 'optimization.pso' section is required")
+			input.Optimization.PSO = &types.PSOConfig{GlobalConfig: defaultGlobalSearch()}
+			filled = true
 		}
 		p := input.Optimization.PSO
-		return globalSettings{config: &p.GlobalConfig}
+		return globalSettings{config: &p.GlobalConfig}, filled
 	}
+	filled := false
 	if input.Optimization.Escape == nil {
-		errExitf("Error: 'optimization.escape' section is required")
+		input.Optimization.Escape = &types.EscapeConfig{GlobalConfig: defaultGlobalSearch()}
+		filled = true
 	}
 	e := input.Optimization.Escape
-	return globalSettings{config: &e.GlobalConfig, tuning: escape.TuningFrom(*e)}
+	return globalSettings{config: &e.GlobalConfig, tuning: escape.TuningFrom(*e)}, filled
+}
+
+// defaultGlobalSearch is the bounded setting a run uses when the document has
+// no section for the method: four workers, ten cycles and a one-hour wall-clock
+// cap. A seed handover comes from a seed campaign, which usually says nothing
+// about the global search, and a pipeline must not stop for a section the next
+// stage can bound itself.
+func defaultGlobalSearch() types.GlobalConfig {
+	return types.GlobalConfig{GlobalWorkers: 4, MaxCycles: 10, MaxSeconds: 3600}
 }
 
 // runEscapeCore is the shared escape/PSO execution path. It accepts an
 // already-parsed input (so callers like runPSO can modify it first) plus the
 // loaded glass catalog, and handles progress logging, signal handling, single/
 // multi-config dispatch, output, and result validation.
-func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progress, saveBase string, keepInfeasible bool, debug bool, command string, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progress, saveBase string, keepInfeasible bool, debug bool, command string, sel *types.SeedSelectionResult, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	gpuList := optEscapeGPUList
 	devMode, devAdapter, devAllowSW := optEscapeDevice, optEscapeGPUAdapter, optEscapeAllowSoftware
 	if command == "pso" {
@@ -149,7 +160,11 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 	// optimization.mem_limit_mb); the effective value is written back.
 	applyMemLimit(&input, optEscapeMemLimit)
 
-	settings := resolveGlobalSettings(&input, command)
+	settings, defaultedSection := resolveGlobalSettings(&input, command)
+	if defaultedSection {
+		errOut("Warning: no optimization.%s section: using the built-in defaults (global_workers %d, max_cycles %d, max_seconds %g = 1 h); set the section to change them",
+			command, settings.config.GlobalWorkers, settings.config.MaxCycles, settings.config.MaxSeconds)
+	}
 
 	// Streaming switch (CLI --stream wins over the run's own `stream` key,
 	// else the built-in default is on). Only a flag that was actually given is
@@ -242,10 +257,10 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 	}
 
 	if isMultiConfig && len(input.Configs) > 1 {
-		runEscapeMulti(input, gc, settings, progress, dlsLogger, saveBase, ctx, hardStop, gctx, keepInfeasible, debug, command, newExplorer)
+		runEscapeMulti(input, gc, settings, progress, dlsLogger, saveBase, ctx, hardStop, gctx, keepInfeasible, debug, command, sel, seedLimit, noSeeds, newExplorer)
 		return
 	}
-	runEscapeSingle(input, gc, settings, progress, dlsLogger, saveBase, ctx, hardStop, gctx, keepInfeasible, debug, command, newExplorer)
+	runEscapeSingle(input, gc, settings, progress, dlsLogger, saveBase, ctx, hardStop, gctx, keepInfeasible, debug, command, sel, seedLimit, noSeeds, newExplorer)
 }
 
 // glassPhaseCtx carries the power-preserving glass-phase configuration through
@@ -455,6 +470,24 @@ func singleEscapeConfig(input types.Input, surfaces []types.Surface, variables [
 // and the hard constraints. configID names the optimizer config whose grids and
 // pupil model are inspected; fallback materialises the prescription the merit
 // evaluated at x for the chief-grid fallback.
+// fieldResolutionRays is the ray count of the validator's field-height pass.
+// The resolution comes from the chief solve (the angle search), not from the
+// ray count, so a small grid is enough: the gate runs once per converged point,
+// not per evaluation.
+const fieldResolutionRays = 16
+
+// badField returns the index of the first field a chief pass could not resolve
+// to its declared image_height, or -1 when every field is the one the document
+// declares (a field declared by angle needs no resolution and reports Resolved).
+func badField(results []chief.Result) int {
+	for i := range results {
+		if !results[i].FieldSolution.Resolved {
+			return i
+		}
+	}
+	return -1
+}
+
 func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catalog, configID string,
 	fallback func(x []float64) ([]types.Surface, *glass.Catalog)) func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason) {
 
@@ -497,6 +530,27 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 		for i := range surf {
 			if i > 0 && surf[i].Thickness < -1e-9 {
 				return escape.MinStatusInfeasibleBasin, escape.ReasonGeometryViolation
+			}
+		}
+		// Field height: the merit scores the spot at the angle frozen at the run's
+		// start geometry, so a lens can shrink the image height of a field the
+		// document declares and still look good on that angle. Judge every
+		// image_height field with the chief solver the next stage (`chief`,
+		// `zoom`) uses; a point whose declared field cannot be formed is not a
+		// minimum, or `best_index` would point at a lens the next stage refuses.
+		// Measured on the 35-70 mm f/2.8 campaign: a 2 h PSO run ranked a point
+		// whose wide 21.633 mm field delivered at most 19.09 mm first.
+		{
+			sys := types.System{Surfaces: surf, StopSurface: stopSurface}
+			pm := effectivePupilModel(inner, x, configID, pupilModel)
+			results := chief.DetermineChiefRaysGridMode(
+				sys, fieldDefs, refSurf, fieldResolutionRays, gcForTrace,
+				types.NewCircularJones(true), wl,
+				false, types.GridPolar, nil, nil, nil, pm, 0, 0,
+				rayDefinition,
+			)
+			if badField(results) >= 0 {
+				return escape.MinStatusInfeasibleBasin, escape.ReasonFieldHeightMismatch
 			}
 		}
 		// Feasibility must mean what the merit means: the optimizer's own grids
@@ -557,7 +611,7 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 	}
 }
 
-func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettings, progress *escape.Progress, dlsLogger dls.Logger, saveBase string, ctx context.Context, hardStop <-chan struct{}, gctx glassPhaseCtx, keepInfeasible bool, debug bool, command string, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettings, progress *escape.Progress, dlsLogger dls.Logger, saveBase string, ctx context.Context, hardStop <-chan struct{}, gctx glassPhaseCtx, keepInfeasible bool, debug bool, command string, sel *types.SeedSelectionResult, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	var surfaces []types.Surface
 	if len(input.Configs) > 0 {
 		surfaces = input.Configs[0].Surfaces
@@ -744,6 +798,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		settings:        settings,
 		progress:        progress,
 		factory:         factory,
+		seeds:           seedStartsOrExit(sel, factory(), seedLimit, noSeeds),
 		fingerprint:     fingerprint,
 		validateFn:      validateFn,
 		ctx:             ctx,
@@ -785,7 +840,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	})
 }
 
-func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSettings, progress *escape.Progress, dlsLogger dls.Logger, saveBase string, ctx context.Context, hardStop <-chan struct{}, gctx glassPhaseCtx, keepInfeasible bool, debug bool, command string, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSettings, progress *escape.Progress, dlsLogger dls.Logger, saveBase string, ctx context.Context, hardStop <-chan struct{}, gctx glassPhaseCtx, keepInfeasible bool, debug bool, command string, sel *types.SeedSelectionResult, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	configs := buildConfigInputs(input, gc)
 	if len(configs) == 0 {
 		errExitf("Error: no active configs found")
@@ -961,6 +1016,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 		settings:        settings,
 		progress:        progress,
 		factory:         factory,
+		seeds:           seedStartsOrExit(sel, factory(), seedLimit, noSeeds),
 		fingerprint:     fingerprint,
 		validateFn:      validateFn,
 		ctx:             ctx,
@@ -1635,8 +1691,46 @@ func runEscapeExtract(data []byte, index int, command string) {
 		errExitf("Error: local minimum %d has no surface data", index)
 	}
 
+	applyMinimumPupil(&output, min)
+
 	withOutputMetadata(&output.Input, command, subcmdArgs())
 	writeYAML(&output)
+}
+
+// applyMinimumPupil restores the entrance pupil a stored minimum was evaluated
+// with. A minimum carries its surfaces, but the pupil declaration lives on the
+// document (chief.pupil + chief.aperture), so without this every extracted
+// minimum would come out with the best solution's pupil and all of them would
+// show the same stop position.
+func applyMinimumPupil(output *types.Output, min types.GlobalMinimum) {
+	for _, v := range min.Variables {
+		switch minimumPupilParam(v) {
+		case "axial_position":
+			setEntrancePupilPosition(&output.Input, v.After)
+		case "diameter":
+			setEntrancePupilDiameter(&output.Input, v.After)
+		}
+	}
+}
+
+// minimumPupilParam classifies a stored minimum's variable as an entrance-pupil
+// parameter. The document spells the target `axial_position` / `diameter`
+// (a type: entrance_pupil target), while the optimiser names them
+// `entrance_pupil_axial_position` / `entrance_pupil_diameter`; a stored state
+// can carry either. A surface diameter is told apart by its surface id, because
+// an entrance-pupil target has none.
+func minimumPupilParam(v types.GlobalVarState) string {
+	switch v.Param {
+	case "entrance_pupil_axial_position", "axial_position":
+		return "axial_position"
+	case "entrance_pupil_diameter":
+		return "diameter"
+	case "diameter":
+		if v.Surf == 0 {
+			return "diameter"
+		}
+	}
+	return ""
 }
 
 // parseEscapeExtractFlags parses `--index N` for the extract subcommand.
@@ -1700,6 +1794,8 @@ func reasonString(r escape.InvalidReason) string {
 		return string(types.ReasonGlassHullViolation)
 	case escape.ReasonConstraintViolation:
 		return string(types.ReasonConstraintViolation)
+	case escape.ReasonFieldHeightMismatch:
+		return string(types.ReasonFieldHeightMismatch)
 	default:
 		return "unknown"
 	}

@@ -153,9 +153,11 @@ The chief ray is defined by `chief.chief_ray_definition` (`--chief-ray`), with
   trace).
 - **`vignetting_centre` (the default when the pupil is prescribed):** the ray
   through the centre of the field's vignetting ellipse
-  (`fields[].vignetting` decenter·R in the pupil plane). Without a vignetting
-  specification the decenter is zero, so this coincides with
-  `entrance_pupil_centre` and the default only differs for a field the document
+  (`fields[].vignetting` decenter·R, scaled by the stop radius for a physical
+  stop). For a physical stop it is solved to that point on the stop surface;
+  without a vignetting specification the decenter is zero, so this coincides
+  with `entrance_pupil_centre` and the default only differs for a field the
+  document
   marks as vignetted.
 - **`pass_through`:** the ray that passes through a given coordinate on a given
   surface (`--pass-through N` or YAML `pass_through`). The origin (angle case)

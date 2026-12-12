@@ -69,6 +69,7 @@ func runCamPrune(data []byte) {
 			Tolerance:      setup.tolerance,
 			MotionWeight:   input.Cam.MotionWeight,
 			MinAirspace:    setup.minAirspace,
+			MaxAirspace:    input.Cam.MaxAirspace,
 		},
 		Mode:      mode,
 		Count:     count,

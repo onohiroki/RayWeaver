@@ -25,6 +25,7 @@ instead.
 | [psf.md](psf.md) | point-spread function: polarized ray tracing, Delaunay-weighted wavefront sampling, vector Huygens integration |
 | [polychromatic.md](polychromatic.md) | wavelength sets and weights, white spot, white best focus, axial colour, secondary spectrum |
 | [efl-scaling.md](efl-scaling.md) | uniform EFL scaling and why it preserves f/# |
+| [varifocal-seed.md](varifocal-seed.md) | two-position zoom seeding: one prescription, airspace-only focal change, cam-derived long position, reachability and handover constraints |
 
 ## Units and conventions used throughout
 

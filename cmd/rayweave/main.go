@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"runtime/pprof"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/svgmeta"
@@ -29,45 +32,136 @@ var currentCmd string
 // every later warning.
 var warnSinksRouted bool
 
+// errLogWriter, when set, receives a copy of every errOut line (--log).
+var errLogWriter io.Writer
+
+// stderrJSONL makes errOut/errExitf emit JSONL records instead of tagged text.
+// Seed sets it so both stderr and --log are machine-readable.
+var stderrJSONL bool
+
+var logMu sync.Mutex
+
+func logNow() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+// emitLogEvent writes one JSONL event to stderr and, if --log is open, to the
+// log file. It is the structured form seed uses for chunk/run/sweep records.
+func emitLogEvent(ev map[string]any) {
+	if _, ok := ev["ts"]; !ok {
+		ev["ts"] = logNow()
+	}
+	if _, ok := ev["cmd"]; !ok && currentCmd != "" {
+		ev["cmd"] = currentCmd
+	}
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	b = append(b, '\n')
+	logMu.Lock()
+	defer logMu.Unlock()
+	os.Stderr.Write(b)
+	if errLogWriter != nil {
+		errLogWriter.Write(b)
+	}
+}
+
 // errOut writes a tagged line to stderr. The tag identifies the subcommand
 // that produced the message, which is essential when commands are piped
 // (e.g. "rayweave chief | rayweave trace | rayweave plot").
 func errOut(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if stderrJSONL {
+		ev := map[string]any{"level": "info", "msg": msg}
+		if currentCmd != "" {
+			ev["cmd"] = currentCmd
+		}
+		emitLogEvent(ev)
+		return
+	}
 	prefix := "rayweave"
 	if currentCmd != "" {
 		prefix = "rayweave[" + currentCmd + "]"
 	}
-	fmt.Fprintf(os.Stderr, prefix+": "+format+"\n", args...)
+	line := prefix + ": " + msg + "\n"
+	logMu.Lock()
+	defer logMu.Unlock()
+	fmt.Fprint(os.Stderr, line)
+	// A command that keeps a log ($--log) gets the same stream there, so the
+	// file does not depend on how the caller captured stderr.
+	if errLogWriter != nil {
+		fmt.Fprint(errLogWriter, line)
+	}
 }
 
-// errExitf reports a fatal error through errOut and exits with status 1. It is
-// the single-call form of the `errOut(...); os.Exit(1)` pair that every
-// command used to spell out, so a fatal error is one statement and the tag /
-// exit policy lives in one place. The message keeps its own "Error:" prefix
-// where the docs show one (e.g. `rayweave[zoom]: Error: ...`).
+// errExitf reports a fatal error and exits with status 1.
 func errExitf(format string, args ...any) {
-	errOut(format, args...)
+	msg := fmt.Sprintf(format, args...)
+	if stderrJSONL {
+		emitLogEvent(map[string]any{"level": "error", "msg": msg})
+		os.Exit(1)
+	}
+	errOut("%s", msg)
 	os.Exit(1)
+}
+
+// helpSubcommands lists the commands whose second word is a real sub-command
+// with its own help topic (seed sweep, escape extract, ...).
+var helpSubcommands = map[string]map[string]bool{
+	"seed":     {"run": true, "sweep": true, "select": true},
+	"trace":    {"single": true},
+	"optimize": {"snap": true},
+	"escape":   {"extract": true},
+	"pso":      {"extract": true},
+	"stop":     {"insert": true, "remove": true},
+	"cam":      {"prune": true},
+}
+
+// helpTopic resolves the words after `help` (or before --help) to a help key.
+// It stops at the first flag, so "seed run --draws 10 --help" still resolves to
+// "seed run", and joins a known sub-command to its parent.
+func helpTopic(words []string) string {
+	var clean []string
+	for _, w := range words {
+		if strings.HasPrefix(w, "-") {
+			break
+		}
+		clean = append(clean, w)
+	}
+	if len(clean) == 0 {
+		return ""
+	}
+	topic := clean[0]
+	if len(clean) > 1 && helpSubcommands[topic][clean[1]] {
+		topic += " " + clean[1]
+	}
+	return topic
 }
 
 func main() {
 	args := os.Args[1:]
 
-	// Help handling — no stdin required. "rayweave stop insert --help" names a
-	// sub-subcommand, so the help target is the whole prefix before the flag.
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		printHelpFor(args[1:])
+	// Help handling — no stdin required. The words before --help name the
+	// topic, so "seed sweep --help" and "stop insert --help" reach the
+	// sub-command's own manual through helpTopic.
+	if len(args) == 0 {
+		printHelp("")
+		return
+	}
+	if args[0] == "--help" || args[0] == "-h" {
+		printHelp(helpTopic(args[1:]))
 		return
 	}
 	if args[0] == "help" {
-		printHelpFor(args[1:])
+		printHelp(helpTopic(args[1:]))
 		return
 	}
 
-	// Subcommand help (no stdin required) — check before any flag parsing
-	for _, a := range args[1:] {
+	// Subcommand help (no stdin required) — check before any flag parsing.
+	// The words before --help name the topic, so "seed sweep --help" reaches
+	// the sweep help rather than the parent seed help.
+	for i, a := range args[1:] {
 		if a == "--help" || a == "-h" {
-			printHelpFor(args)
+			printHelp(helpTopic(args[:i+1]))
 			return
 		}
 	}
@@ -86,6 +180,17 @@ func main() {
 	optOptimizeGOGC := 0
 	subcommand := args[0]
 	currentCmd = subcommand
+
+	// --gpu-list is a diagnostic: it needs no document. It still reads a piped
+	// document so the adapter list can be appended to it as YAML.
+	if subcommand == "seed" {
+		for _, a := range args[1:] {
+			if a == "--gpu-list" {
+				runSeedGPUList()
+				return
+			}
+		}
+	}
 
 	// stop has required sub-subcommands. Validate before stdin is read so a
 	// bare "rayweave stop" fails immediately instead of blocking on a terminal.
@@ -165,6 +270,8 @@ func main() {
 	optEscapeMemProfile := ""
 	optEscapeGorProfile := ""
 	optEscapeGOGC := 0
+	optEscapeSeedLimit := 0
+	optEscapeNoSeeds := false
 	if subcommand == "escape" {
 		if len(args) >= 2 && args[1] == "extract" {
 			escapeExtractMode = true
@@ -191,6 +298,8 @@ func main() {
 			optEscapeMemLimit = o.String("mem-limit")
 			optEscapePhases.cleanDLS = o.String("clean-dls")
 			optEscapePhases.cleanDLSSet = o.Set("clean-dls")
+			optEscapeSeedLimit = o.Int("seeds")
+			optEscapeNoSeeds = o.Bool("no-seeds")
 			optEscapeDevice = o.String("device")
 			optEscapeDeviceSet = o.Set("device")
 			optEscapeGPUAdapter = o.String("gpu-adapter")
@@ -221,6 +330,8 @@ func main() {
 	optPSOMemProfile := ""
 	optPSOGorProfile := ""
 	optPSOGOGC := 0
+	optPSOSeedLimit := 0
+	optPSONoSeeds := false
 	if subcommand == "pso" {
 		if len(args) >= 2 && args[1] == "extract" {
 			psoExtractMode = true
@@ -250,6 +361,8 @@ func main() {
 			optPSOMemLimit = o.String("mem-limit")
 			optPSOPhases.cleanDLS = o.String("clean-dls")
 			optPSOPhases.cleanDLSSet = o.Set("clean-dls")
+			optPSOSeedLimit = o.Int("seeds")
+			optPSONoSeeds = o.Bool("no-seeds")
 			optPSODevice = o.String("device")
 			optPSODeviceSet = o.Set("device")
 			optPSOGPUAdapter = o.String("gpu-adapter")
@@ -269,14 +382,24 @@ func main() {
 		}
 	}
 
+	// The commands that do not consume a pipeline document from stdin.
+	noStdin := subcommand == "query" ||
+		(subcommand == "seed" && len(os.Args) == 2)
 	data, err := readStdin()
 	if err != nil {
 		// `query` can evaluate literal expressions / bindings without any
-		// document, so an interactive terminal is not an error for it.
-		if subcommand != "query" {
+		// document. `seed select` reads a piped sweep/campaign YAML when
+		// present, but also works from --dir with no stdin.
+		if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "merge" && err.Error() == "no input data (pipe YAML into stdin)" {
+			// merge also takes every source through --in.
+			data = nil
+		} else if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select" && err.Error() == "no input data (pipe YAML into stdin)" {
+			data = nil
+		} else if !noStdin {
 			errExitf("Error reading stdin: %v", err)
+		} else {
+			data = nil
 		}
-		data = nil
 	}
 
 	var svgComments []string
@@ -301,6 +424,8 @@ func main() {
 		runParaxial(data)
 	case "zoom":
 		runZoom(data)
+	case "seed":
+		runSeedCommand(data)
 	case "tmm":
 		runTMM(data)
 	case "plot":
@@ -323,7 +448,7 @@ func main() {
 		} else {
 			applyGCPercent(optEscapeGOGC)
 			stop := startCPUProfile(optEscapeCPUProfile)
-			runEscape(data, optEscapeGlassDir, optEscapeVerbose, optEscapeLogFile, optEscapeSaveFile, optEscapePowerSolve, optEscapePowerSolveSurfaces, optEscapeGlassVariables, optEscapeKeepInfeasible, optEscapeDebug, nil)
+			runEscape(data, optEscapeGlassDir, optEscapeVerbose, optEscapeLogFile, optEscapeSaveFile, optEscapePowerSolve, optEscapePowerSolveSurfaces, optEscapeGlassVariables, optEscapeKeepInfeasible, optEscapeDebug, optEscapeSeedLimit, optEscapeNoSeeds, nil)
 			stop()
 			writeMemGorProfiles(optEscapeMemProfile, optEscapeGorProfile)
 		}
@@ -333,7 +458,7 @@ func main() {
 		} else {
 			applyGCPercent(optPSOGOGC)
 			stop := startCPUProfile(optPSOCPUProfile)
-			runPSO(data, optPSOGlassDir, optPSOVerbose, optPSOLogFile, optPSOSaveFile, optPSOPowerSolve, optPSOPowerSolveSurfaces, optPSOGlassVariables, optPSOKeepInfeasible, optPSOSwarmSize, optPSOIterations, optPSOConstraintPenalty, optPSOGbest)
+			runPSO(data, optPSOGlassDir, optPSOVerbose, optPSOLogFile, optPSOSaveFile, optPSOPowerSolve, optPSOPowerSolveSurfaces, optPSOGlassVariables, optPSOKeepInfeasible, optPSOSwarmSize, optPSOIterations, optPSOConstraintPenalty, optPSOGbest, optPSOSeedLimit, optPSONoSeeds)
 			stop()
 			writeMemGorProfiles(optPSOMemProfile, optPSOGorProfile)
 		}

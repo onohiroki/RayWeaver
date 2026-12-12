@@ -2,23 +2,12 @@ package main
 
 import (
 	"fmt"
-	"strings"
 )
 
 // printHelpText writes a help string verbatim (wrapping fmt.Print so go vet's
 // printf check does not mistake format directives in the text for a Printf).
 func printHelpText(s string) {
 	fmt.Print(s)
-}
-
-// printHelpFor resolves the help target from the arguments after the help
-// keyword: a command and, for stop, an optional insert|remove action.
-func printHelpFor(rest []string) {
-	if len(rest) == 0 {
-		printHelp("")
-		return
-	}
-	printHelp(rest[0], rest[1:]...)
 }
 
 // printStopHelp prints the overview or one action's manual. "rayweave help
@@ -270,12 +259,7 @@ Examples:
   rayweave cam prune --count 3 --fix search < zoom.yaml > cam3.yaml
 `
 
-func printHelp(cmd string, sub ...string) {
-	// A trailing flag (rayweave stop --help) is not a sub-subcommand.
-	action := ""
-	if len(sub) > 0 && !strings.HasPrefix(sub[0], "-") {
-		action = sub[0]
-	}
+func printHelp(cmd string) {
 	switch cmd {
 	case "chief":
 		fmt.Print(`Usage: rayweave chief [--config ID] [--pass-through N] < system.yaml
@@ -418,7 +402,7 @@ Single-ray options:
   --verbose             print per-surface info to stderr
 
 Common options:
-  --config ID           select config by id (multi-config mode)
+  --config ID           select config by id (default: all configs, union diameters)
   --configs "id1,..."   trace only these configs, by id or 0-based index
                           (comma-separated). Without a selector, every config
                           that carries its own rays (chief --all-configs) is
@@ -815,6 +799,10 @@ Options:
   --memprofile FILE  write a heap profile (pprof) to FILE at exit
   --gorprofile FILE  write a goroutine profile to FILE at exit
   --gogc N           GC target percentage (0 = 400 for compute commands)
+  --seeds N          start the workers from the first N seed_selection_result
+                     starts of a ` + "`seed select`" + ` handover (0 = all)
+  --no-seeds         ignore seed_selection_result and start from the document's
+                     single vector
 
 A SIGINT/SIGTERM stops the search in three stages: the first signal waits for
 the current DLS run to finish (everything saved, interrupted: true, exit 0); the
@@ -940,6 +928,10 @@ Options:
   --memprofile FILE  write a heap profile (pprof) to FILE at exit
   --gorprofile FILE  write a goroutine profile to FILE at exit
   --gogc N           GC target percentage (0 = 400 for compute commands)
+  --seeds N          start each swarm around the first N seed_selection_result
+                     starts of a ` + "`seed select`" + ` handover (0 = all)
+  --no-seeds         ignore seed_selection_result and start from the document's
+                     single vector
 
 Sub-commands:
   pso (default)       run the PSO global optimisation loop
@@ -1086,12 +1078,14 @@ Example:
   rayweave scale --efl 50 < ref25.yaml | rayweave optimize > optimized.yaml
 `)
 	case "stop":
-		printStopHelp(action)
+		printStopHelp("")
+	case "stop insert":
+		printStopHelp("insert")
+	case "stop remove":
+		printStopHelp("remove")
+	case "cam prune":
+		printHelpText(camPruneHelp)
 	case "cam":
-		if action == "prune" {
-			printHelpText(camPruneHelp)
-			return
-		}
 		printHelpText(`Usage: rayweave cam [--config ID] [--wl MM] [--max-iter N] [--tolerance T] < system.yaml
 
 First-order cam solve of a multi-config (zoom) system. For every position the
@@ -1732,10 +1726,10 @@ and implies --computed-aperture, --all-glasses, and --roles):
              wavelength) x plane table (file / focus_plane_all / best_focus), the
              through-focus scan (base x focus_mm), plus the MTF/PSF/spot metrics.
   cam        first-order cam report: the declaration from cam (surfaces,
-             targets, image plane, solver controls, airspace floor), the solve
-             from cam_result (image plane Z, wavelength, convergence, one row
-             per position with its EFL, focus, residuals and iterations, the
-             solved airspaces and the stroke table across the positions), and
+             targets, image plane, solver controls, airspace floor / ceiling),
+             the solve from cam_result (image plane Z, wavelength, convergence,
+             one row per position with its EFL, focus, residuals and iterations,
+             the solved airspaces and the stroke table across the positions), and
              the cam prune report from cam_prune (kept surfaces, dropped
              airspaces with their fixed thickness, or the reason no reduction
              was possible). Requires cam / cam prune output. It is not part of
@@ -1815,9 +1809,280 @@ Examples:
   rayweave cam < zoom.yaml | rayweave list cam
   rayweave cam prune < zoom.yaml | rayweave list cam --format csv
 `)
+	case "seed":
+		fmt.Print(`Usage: rayweave seed <run|sweep|select> [options] < input.yaml
+
+Samples the optimization variable box of the drawn config (config 0, the wide
+end), repairs each draw into a usable first-order layout, gates it on the
+first-order targets and track, scores the survivors on a real-ray spot, and
+groups them into solution families. The kept seeds are starts for ` + "`escape`" + ` / ` + "`pso`" + `.
+
+Sub-commands:
+  run      one draw; writes the augmented document to stdout
+  sweep    repeat run over a chunk campaign (--chunks/--hours, --out DIR)
+  select   cluster a campaign's seeds and write the handover document
+
+Run 'rayweave help seed run', 'rayweave help seed sweep' or
+'rayweave help seed select' for the options of each task.
+
+Common settings live in optimization.seed; CLI flags override them, and only
+the flags actually given are written back. Old flat keys are an error that
+names their replacement.
+`)
+	case "seed run":
+		fmt.Print(`Usage: rayweave seed run [options] < zoom.yaml
+
+Samples the optimization variable box of config 0 — the wide end — with a Sobol
+low-discrepancy sequence, repairs each draw into a usable first-order layout
+(cam airspaces, stop, optionally thicknesses), gates it on the first-order
+targets and total track, scores the survivors on a real-ray grid spot, and groups
+them into solution families (element powers, with the stop's gap, plus optionally
+the drawn config's air gaps). The kept seeds are diverse starts for ` + "`escape`" + ` / ` + "`pso`" + `;
+the best one is also written into configs[].surfaces.
+
+Document rules (enforced, not options):
+  configs[0] must be active and have the smallest |EFL| target — it is what the
+  samples draw;
+  every other active config must be a cam target, and the cam's efl must match
+  that config's efl constraint.
+
+CLI options are overrides of optimization.seed (a flag wins, and only the flags
+actually given are written back). Old flat keys are an error that names their
+replacement.
+
+Options:
+  --draws N              variable vectors to draw per stage (default 1000)
+  --keep N               seeds to keep (default 10)
+  --sampler sobol|uniform|lhs   sampler (default sobol)
+  --box bounds|jitter    sampling box (default bounds)
+  --jitter F             jitter half-width as a fraction of the range
+                         (default 0.3; box jitter only)
+  --scramble N           Sobol digital-shift seed, not a random seed
+                         (0 = unscrambled; default 1)
+  --score grid|fan       score mode: grid (pupil grid) or fan (chief + upper/
+                         lower marginal per field, scaled by fields[].pupil_fraction)
+  --grid-rays N          pupil-grid rays for the gates and the score (default 16)
+  --close-curvature N    surface whose curvature is solved from the drawn
+                         config's EFL (0 = the last active curvature variable)
+  --stop-materialize true|false
+                         convert the virtual entrance pupil into a real plane
+                         stop when the seed is saved (default true)
+  --stop-place MODE      pupil (solve the plane imaging the virtual pupil) |
+                         gap (put the iris at a fraction of the host gap)
+  --stop-anchor SIDE     where the stop sits in the other positions: rear
+                         (default) | front
+  --stop-surface N       surface whose following airspace hosts the stop
+                         (0 = search every gap)
+  --stop-fraction F      iris position within the host gap for --stop-place gap
+                         (default 0.5)
+  --paraxial-repair true|false
+                         solve a single-config lens's EFL/BFD after the draw
+                         (default false; a group curvature solve + one airspace)
+  --repair-gap N         surface whose thickness the paraxial repair adjusts
+  --repair-iterations N  paraxial-repair rounds (default 3)
+  --thickness-repair     grow active element thickness variables to meet the
+                         edge floor
+  --efl-tolerance R      relative EFL error a sample may have (default 0.01)
+  --epd-tolerance R      relative EPD error a sample may have (default 0.05)
+  --stop-margin F        multiply the EPD-repaired stop diameter (default 1.0)
+  --min-vignetting R     warn when the saved lens's prescribed-pupil survival
+                         is below this (default 0.5; 0 = report every seed)
+  --gate-margin R        how far outside a limit a gate must sit before it
+                         rejects (default 0; the device screen uses 0.1)
+  --max-track MM         reject a candidate above this total track (0 = off)
+  --min-gap MM           smallest airspace a cam solve may leave (default 0.05)
+  --max-gap MM           largest internal airspace a sample may carry (0 = no
+                         ceiling; the back focus is exempt)
+  --min-edge MM          geometric glass-edge floor of the gate (default 0.1)
+  --min-rim MM           element-to-element clearance at the shared rim,
+                         measured at save on the sized diameters (default 0.2;
+                         0 = no gate)
+  --back-focus MM        gate the paraxial back focal distance (last surface ->
+                         focus) to MM (0 = no gate)
+  --back-focus-tolerance R   relative back-focal tolerance (default 0.05)
+  --back-focus-kind K        target (default) or min (BFL >= target)
+  --confirm keep|drop    keep (default) a device-scored seed whose CPU
+                         confirmation misses a gate, or drop it
+  --cluster true|false   group the seeds into families (default true)
+  --min-size N           smallest family (default: max(5, 2% of feasible))
+  --min-samples N        HDBSCAN neighbourhood size (default: min-size)
+  --cluster-epsilon F    HDBSCAN cluster_selection_epsilon: merge a family whose
+                         separation is below F (default 0 = no merge)
+  --allow-single true|false   one family when the set is a single dense group
+                         (default true)
+  --whitening true|false normalise each power dimension by its spread
+                         (default true)
+  --fingerprint NAME     clustering vector: "" (element powers) or
+                         wide_powers+gaps (adds the drawn config's air gaps)
+  --max-points N         feasible candidates that are clustered/stored
+                         (default 20000; the best by score are kept)
+  --device MODE          evaluation device: auto (hardware GPU, else CPU) |
+                         gpu | cpu | software (SPIR-V interpreter, debug)
+  --allow-software       let --device auto use the interpreter when no
+                         hardware adapter exists (off by default)
+  --gpu-adapter NAME     pin the adapter by index or by a name/vendor substring
+  --screen-margin R      how far outside a limit the device screen rejects, as
+                         a fraction (default 1.10; 1.0 = the exact boundary)
+  --confirm-band R       hand a screen miss within this band (beyond the 10%
+                         margin) to the CPU instead of rejecting it (default
+                         0.1; 0 = reject at the margin)
+  --gpu-list             list the WebGPU adapters and exit
+  --workers N            evaluation workers (default GOMAXPROCS)
+  --save PREFIX          save every usable kept seed (PREFIX0.yaml, PREFIX1.yaml,
+                         ...); a .svg PREFIX embeds the document and the rays
+  --verbose              print a search summary to stderr
+  --log FILE             write the progress stream to FILE
+  --glass-dir DIR        AGF glass catalog directory
+  --cpuprofile FILE      write a CPU profile (pprof) for the sampling loop
+                         and the clustering
+  --memprofile FILE      write a heap profile (pprof)
+
+Examples:
+  rayweave seed run --draws 10000 --keep 10 --verbose < zoom.yaml > seed.yaml
+  rayweave seed run --draws 10000 --save seed < zoom.yaml > seed.yaml
+`)
+	case "seed sweep":
+		fmt.Print(`Usage: rayweave seed sweep --chunks N --out DIR [options] < zoom.yaml
+
+Repeats ` + "`seed run`" + ` over a chunk sequence, each chunk with its own digital shift
+(chunk i uses scramble + i - 1), and writes cN-sM.yaml (or cN-sM.svg with
+--save ...svg) and campaign.jsonl under DIR.
+Stdout is the campaign document, written as the run goes: the input document,
+then seed_candidates (one flow-style line per usable seed, carrying the lens
+the save wrote and its variable vector), then seed_sweep_result (including
+out_dir). A resumed or
+appended run streams the records the log already holds and then the new
+chunks, so its stdout is the campaign, not only this run: the JSONL log is
+the store, and there is no second aggregate file.
+SIGTERM stops after the chunk in
+flight; --resume (default true) skips chunks already recorded in campaign.jsonl (legacy result-cN.yaml is also recognised).
+--append N, --chunk-start N and --node-index/--node-count extend or shard a
+campaign: the global chunk number fixes the shift, so disjoint ranges never
+sample the same point twice.
+
+  --chunks N             chunks to run (0 = until --hours)
+  --hours H              wall-clock budget in hours (0 = no deadline)
+  --out DIR              directory for the result, seed and log files (required)
+  --resume true|false    skip a chunk already recorded (default true)
+  --chunk-start N        first global chunk number (default 1) and the digital
+                         shift it implies; for appending or sharding
+  --append N             run N additional chunks after the last completed chunk
+                         recorded in --out (no --chunks needed)
+  --node-index N         shard index (0-based) when splitting a campaign
+  --node-count N         number of shards; with --chunks M a node runs chunks
+                         node-index*M+1 .. (node-index+1)*M
+  --draws N              draws per chunk (default: the document's)
+  --keep N               seeds per chunk (default: the document's)
+  --scramble N           first chunk's digital shift (default 1)
+  --save PREFIX          per-chunk seed prefix template (default cN-s, N = the
+                         chunk number) and a .svg suffix writes embedded SVG
+                         documents with rays instead of YAML
+  --device MODE --workers N --verbose --log FILE --glass-dir DIR
+`)
+	case "seed select":
+		fmt.Print(`Usage: rayweave seed sweep ... | rayweave seed select [options]
+       rayweave seed merge ... | rayweave seed select [options]
+
+Reads a campaign document on stdin (a sweep streamed stdout, or the merge of
+several of them) and clusters every usable seed globally (the power pattern first,
+HDBSCAN inside each group), and writes the starts the next stage consumes: the
+selected seed files and selection.csv under --out, and a handover document on
+stdout (the rank-1 prescription with a rigid physical stop, wide EPD = 8.75
+constraint, rim_gap >= 0.2 constraints, no cam, and a seed_selection_result.seeds[]
+list that escape/pso read for multi-start). A record carries its variable
+vector, so a start is rebuilt from the document; a saved file is used when the
+record names one. Select settings default from the document's
+optimization.seed (select/cluster) when present; CLI options override (and are
+written back when given).
+
+  --out DIR              selected seeds and selection.csv (default ./selected)
+  --n N                  starts to select (default 300)
+  --max-score F          drop seeds above this score before the family
+                         round-robin (0 = no cap)
+  --fingerprint NAME     clustering vector: "" (element powers) or
+                         wide_powers+gaps (needs the campaign's wide_gaps)
+  --confirm keep|drop    run chief --all-configs on each start and keep the
+                         failures (default) or drop them and fill the quota;
+                         skipped when the handover does not materialize the stop
+  --min-cluster N        smallest family (default: max(5, 2% of candidates))
+  --verbose              print the family and selection summary to stderr
+  --glass-dir DIR        AGF glass catalog directory
+`)
+	case "seed merge":
+		fmt.Print(`Usage: rayweave seed merge --in FILE [--in FILE ...] > campaign.yaml
+
+Unions the usable-seed records of several campaign documents into one. It is a
+data operation, not a selection: no clustering, no thresholds, no geometry. A
+sharded campaign runs one sweep per node and each node keeps its own document;
+merge is how the shards become the single document seed select reads. Records
+are ordered by (chunk, sample_index) and a duplicate of the same pair resolves
+to the later input, so a resumed or appended run that repeats a chunk still has
+one record per seed. The inputs must describe the same system and variable set
+(run settings such as a shard first chunk may differ).
+
+  --in FILE              campaign document to merge; repeat for several (a file,
+                         not a directory)
+  --verbose              print the record counts per input to stderr
+`)
+	case "trace single":
+		fmt.Print(`Usage: rayweave trace single [FLAGS] < system.yaml
+
+Traces one ray specified by CLI flags and overwrites any existing results.
+
+Options:
+  --origin X,Y,Z        ray origin (mm)
+  --direction DX,DY,DZ  ray direction vector
+  --aim X,Y,Z           aim target (auto-computes direction)
+  --angle-yz DEG        incidence angle in YZ plane (degrees)
+  --pass-through S:Y:X  pass through Y,X on surface S
+  --path 0,1,2,...      surface path (comma-separated; default: sequential)
+  --wavelength MM       wavelength (mm)
+  --id NAME             ray ID (default: "trace_single")
+  --details             add per-surface detail to output YAML
+  --verbose             print per-surface info to stderr
+  --config ID           select config by id (multi-config mode)
+  --glass-dir DIR       AGF glass catalog directory
+  --lenient             skip aperture/glass-path checks
+
+Input YAML — trace_single section (CLI flags win, effective values are
+written back):
+  trace_single:
+    origin: [0, 5, -100]
+    direction: [0, 0, 1]      # or aim / angle_yz / pass_through
+    path: [0, 1, 2, ...]
+    wavelength: 0.00058756
+
+Example:
+  rayweave trace single --origin 0,5,-100 --angle-yz 5 < lens.yaml
+`)
+	case "optimize snap":
+		fmt.Print(`Usage: rayweave optimize snap [--glass-dir DIR] < optimized.yaml
+
+Replaces every declared nd/vd glass variable with the nearest real catalog
+glass (no DLS) and reports the optical-merit cost. Intended for an already
+optimized document.
+
+Options:
+  --glass-dir DIR  AGF glass catalog directory
+`)
+	case "escape extract":
+		fmt.Print(`Usage: rayweave escape extract --index N < escape-output.yaml
+
+Extracts local minimum N from an escape result document as a clean lens YAML.
+
+Options:
+  --index N  minimum index (0-based) to extract
+`)
+	case "pso extract":
+		fmt.Print(`Usage: rayweave pso extract --index N < pso-output.yaml
+
+Extracts local minimum N from a PSO result document as a clean lens YAML.
+
+Options:
+  --index N  minimum index (0-based) to extract
+`)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml
-
 Strips calculation results from a pipeline document, keeping only
 configuration settings. The metadata.tool section is overwritten with
 this tool's own identity.
@@ -1825,7 +2090,8 @@ this tool's own identity.
 Removed fields: chief_rays, results, paraxial_result, opt_results,
 global_result, global_minimum, vignetting_result,
 asphere_candidate_result, psf_results, focus_comparison,
-wavefront_result.
+wavefront_result, stop_insert_result, seed_result, seed_sweep_result,
+seed_selection_result.
 
 The "stop" section is preserved (it may be hand-entered as input).
 
@@ -1853,6 +2119,7 @@ Subcommands:
   optimize   DLS optimization of lens surfaces
   escape     Escape-function global optimization (multiple local minima)
   pso        PSO global optimization (particle swarm, no escape bumps)
+  seed       Sobol-sampled initial solutions clustered by element power
   scale      Scale a system so its EFL equals --efl TARGET
   stop       Convert an entrance-pupil plane to a real plane stop, or remove one
   cam        First-order cam solve of a zoom (airspaces, fixed image plane)

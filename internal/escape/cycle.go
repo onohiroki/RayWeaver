@@ -41,6 +41,7 @@ type Cycle struct {
 	store      *Store
 	params     Params
 	maxCycles  int
+	nextStart  func(cycle int) ([]float64, bool)
 	maxFail    int
 	seed       int64
 	workerID   int
@@ -120,6 +121,12 @@ func (c *Cycle) BestMerit() float64 {
 // midDLS is true the running DLS solve is additionally aborted (the shared
 // hard-stop and ch are merged into one stop channel) instead of waiting for the
 // cycle boundary.
+// SetNextStart installs the multi-start hook: at the top of every cycle after
+// the first, a non-nil point replaces the cycle's carry-over start.
+func (c *Cycle) SetNextStart(fn func(cycle int) ([]float64, bool)) {
+	c.nextStart = fn
+}
+
 func (c *Cycle) SetRetire(ch <-chan struct{}, reason *string, midDLS bool) {
 	c.retire = ch
 	c.retireReason = reason
@@ -385,6 +392,14 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 		// Resource guard graceful stop: finish at this cycle boundary (the
 		// previous cycle's result is already recorded) and report the reason
 		// plus the resource metrics that triggered it.
+		// A multi-start run hands the worker a fresh start at a cycle boundary:
+		// the previous cycle's best is already recorded, so the next one can
+		// spend its budget on a different seed.
+		if c.nextStart != nil && cyc > 0 {
+			if x, ok := c.nextStart(cyc); ok && len(x) == len(currentX) {
+				copy(currentX, x)
+			}
+		}
 		if c.retireRequested() {
 			c.retiredA.Store(true)
 			c.progress.Event("worker_retired", map[string]any{

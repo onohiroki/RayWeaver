@@ -61,7 +61,9 @@ Sub-commands:
 - `escape extract --index N` — extract local minimum N as a clean lens YAML.
   `N` is a position in the document's `minima` list, and the improved entry for
   that position (`minima_improvements`, when present) is applied, so the
-  extracted lens is that minimum's final version
+  extracted lens is that minimum's final version. The minimum's pupil travels
+  with it: `entrance_pupil_*` variables are written into `chief.pupil` /
+  `chief.aperture`, so an extracted solution keeps the pupil it was found at.
 
 ### Diagnostics
 
@@ -422,10 +424,13 @@ applied, ready for `chief`/`trace`/`plot` or a re-optimisation):
   treated as the extension). If `FILE` ends with `.svg`, the files are
   `FILE0.svg`, `FILE1.svg`, …: each is an SVG cross-section with the same
   document embedded in `<metadata>` (so it can be read back by RayWeaver like a
-  normal document). For SVG saves RayWeaver also traces marginal rays
-  (`--marginal-rays` equivalent) in-process so the diagram shows rays; if
-  chief/trace fails for a minimum, it saves a cross-section without rays and
-  prints a warning (the save itself does not fail).
+  normal document). For SVG saves RayWeaver resolves the minimum the way
+  `vignette` does — fitting the clear apertures and the per-field vignetting —
+  and draws the chief ray plus the surviving marginal rays of every field, so
+  the diagram matches `vignette | trace | plot`. If that solve refuses the
+  geometry it falls back to the plain chief/marginal solve, and if that fails
+  too it saves a cross-section without rays and prints a warning (the save
+  itself does not fail).
 - When a minimum is improved, the current `FILE N.<ext>` is renamed to
   `FILE N.<version>.<ext>` (the old, worse version is kept) and the better point
   is written to `FILE N.<ext>`. The version files are the improvement history:
@@ -508,6 +513,13 @@ The invalid reason is reported per basin:
 | `numerical_failure` | merit is NaN or Inf |
 | `glass_hull_violation` | a converged nd/vd pair lies outside the real-glass convex hull (see below) |
 | `constraint_violation` | an active hard constraint (EFL, image height, ...) is violated by more than 1% of its natural scale. The recorded merit does not include constraints (only the DLS augmented Lagrangian does during a solve), so feasibility is the only place they are enforced. |
+| `field_height_mismatch` | a field the document declares by `image_height` is not the field the converged lens forms: the merit scores the spot at the angle frozen at the start geometry, so a lens can shrink the declared image height and still score well, and the chief solver (`chief`, `zoom`) cannot reach it. The validator runs the same chief solve per converged point, so `best_index` never names a document the next stage refuses. Measured: a 2 h PSO run ranked a point whose wide 21.633 mm field delivered at most 19.09 mm first. |
+
+The field-height check is a **core** verdict, not a merit penalty: a point that
+cannot form a declared field is recorded as an infeasible basin (with the reason
+above) and never enters `minima`. It runs once per converged point with a small
+field grid (the verdict comes from the chief solve, not from the ray count), so
+it protects every explorer that shares the run core (`escape` and `pso` today).
 
 By default infeasible basins are discarded from the stdout YAML. Pass
 `--keep-infeasible` to include them as `global_result.infeasible_basins[]`
@@ -719,6 +731,42 @@ the completion writes it. A force-quit run also loses the completion block, so
 `--stream` and `--clean-dls` are each echoed back as
 `optimization.escape.stream` / `.clean_dls` only when the flag is actually
 given, so an unset flag never overrides the input YAML.
+
+## Multi-start from a seed handover
+
+`rayweave seed select` writes a handover document whose
+`seed_selection_result.seeds[]` lists the starts it chose (the same shape as
+`global_result.minima[].variables`, plus the saved lens's `max_spot`, `edge`,
+`vig` and `rim`). Piping that document into `escape` makes the workers begin
+at different points instead of every one of them at the document's single
+vector:
+
+```sh
+rayweave seed sweep --out campaign < lens.yaml | rayweave seed select --n 300 > handover.yaml
+rayweave escape < handover.yaml > escape-result.yaml
+```
+
+- The handover is a seed document, so it usually carries no `optimization.escape`.
+  When the section is missing the run uses a bounded default (four workers, ten
+  cycles, one hour of wall clock), says so on stderr with the effective values,
+  and records the section in the output. Write the section in the campaign
+  document to choose the workers, the cycle budget and the merit tuning.
+- Worker `w` starts at `seeds[w mod N]` (plus `initial_perturb` for `w > 0`).
+- The seeds beyond the worker count are handed to the workers one per cycle, in
+  order, so all N starts are visited instead of only the first `workers`.
+  After a cycle with no seed left the worker continues from its own best point
+  as usual.
+- `--seeds N` uses only the first N starts; `--no-seeds` ignores the list and
+  reproduces the single-start behaviour. The start event reports the count
+  (`seeds` in the JSONL stream).
+- Every start is checked against the document's own variable definitions: an
+  unknown name, a different `param` or `surf`, or a value outside its box is an
+  error naming the start and the variable. A start that silently did not apply
+  would look like a multi-start run that found nothing new.
+
+The handover document carries `rim_gap >= 0.2` constraints on every internal air
+gap and no `cam:`/`cam_solve`, so the escape's merit keeps the mechanical
+clearance the seed's shape needs at every position.
 
 ## Examples
 

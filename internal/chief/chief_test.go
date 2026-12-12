@@ -158,7 +158,7 @@ func TestSearchOriginForTargetAsphereRecovery(t *testing.T) {
 
 	path := dls.BuildPath(surfaces)
 	result := searchOriginForTarget(
-		rayDir.Y, rayDir, -100.0, 3, 0,
+		rayDir.Y, rayDir, types.Vec3{Z: -100}, -100.0, 3, 0,
 		path, 0.00058756,
 		types.JonesVector{Ex: complex(1, 0), Ey: complex(0, 1)},
 		engine, surfaces, computeStopZ(surfaces, 3), false,
@@ -209,7 +209,7 @@ func TestSearchOriginForTargetVignettingRecovery(t *testing.T) {
 
 	// But we need the search to find an origin that gives Y=0 at the stop (surface 3).
 	// Test the function and verify the result is reasonable.
-	result := searchOriginForTarget(rayDir.Y, rayDir, -100.0, 3, 0,
+	result := searchOriginForTarget(rayDir.Y, rayDir, types.Vec3{Z: -100}, -100.0, 3, 0,
 		dls.BuildPath(surfaces), 0.00058756,
 		types.JonesVector{Ex: complex(1, 0), Ey: complex(0, 1)},
 		engine, surfaces, computeStopZ(surfaces, 3), false,
@@ -1055,19 +1055,29 @@ func chiefRayForDefinition(t *testing.T, sys types.System, gc *glass.Catalog, fd
 	return res[0]
 }
 
-// chiefRayAtZ returns where the chief ray crosses the plane z.
-func chiefRayAtZ(r Result, z float64) types.Vec3 {
-	o := r.ChiefRay.Initial.Origin
-	d := r.ChiefRay.Initial.Direction
-	t := (z - o.Z) / d.Z
-	return types.Vec3{X: o.X + d.X*t, Y: o.Y + d.Y*t, Z: z}
+// chiefRayAtSurface returns where the traced chief ray actually crosses the
+// given surface. The ray bends inside the lens, so an object-space straight
+// line to z is only valid in front of the first surface.
+func chiefRayAtSurface(t *testing.T, sys types.System, gc *glass.Catalog, r Result, surfaceID int) types.Vec3 {
+	t.Helper()
+	tr := ray.NewEngine(gc, nil).TraceRay(r.ChiefRay, sys.Surfaces, false)
+	for _, sr := range tr.Surfaces {
+		if sr.SurfaceID == surfaceID {
+			return sr.Position
+		}
+	}
+	t.Fatalf("chief ray did not reach surface %d", surfaceID)
+	return types.Vec3{}
 }
 
-// TestChiefRayDefinitionModes verifies the prescribed-pupil definitions: the
-// default of a stop-specified system is the vignetting centre, which without a
-// vignetting specification is exactly the entrance-pupil centre, and both launch
-// the chief ray through the prescribed pupil-plane point — on the axis for the
-// entrance-pupil centre, at the ellipse decenter for the vignetting centre.
+// TestChiefRayDefinitionModes verifies the prescribed-pupil definitions on a
+// system with a physical stop: the default is the vignetting centre, which
+// without a vignetting specification is exactly the stop centre, and both
+// definitions launch the chief ray through the stop itself (at the ellipse
+// decenter for the vignetting centre). The paraxial entrance-pupil point is
+// not the aim: an in-lens stop's image is displaced from the stop by pupil
+// aberration, so the chief ray crosses the entrance-pupil plane slightly off
+// the axis.
 func TestChiefRayDefinitionModes(t *testing.T) {
 	sys, gc := passThroughTripletSystem()
 	sys.StopSurface = 2
@@ -1076,6 +1086,15 @@ func TestChiefRayDefinitionModes(t *testing.T) {
 	rad := paraxial.EntrancePupilRadius(sys.Surfaces, sys.StopSurface, wl, gc)
 	if zEP == 0 || rad == 0 {
 		t.Fatalf("no paraxial entrance pupil (z=%v, r=%v)", zEP, rad)
+	}
+	stopR := 0.0
+	for _, s := range sys.Surfaces {
+		if s.ID == sys.StopSurface {
+			stopR = s.Diameter / 2
+		}
+	}
+	if stopR <= 0 {
+		t.Fatalf("stop %d has no clear aperture", sys.StopSurface)
 	}
 	fd := types.FieldDef{Angle: 10.0, Direction: []float64{0, 1}}
 
@@ -1089,25 +1108,25 @@ func TestChiefRayDefinitionModes(t *testing.T) {
 			t.Errorf("default definition origin component %d = %v, want the entrance-pupil-centre value %v", i, v.got, v.want)
 		}
 	}
-	if at := chiefRayAtZ(ep, zEP); math.Abs(at.X) > 1e-9 || math.Abs(at.Y) > 1e-9 {
-		t.Errorf("entrance-pupil-centre chief ray crosses zEP at (%v,%v), want (0,0)", at.X, at.Y)
+	if at := chiefRayAtSurface(t, sys, gc, ep, sys.StopSurface); math.Abs(at.X) > 1e-3 || math.Abs(at.Y) > 1e-3 {
+		t.Errorf("entrance-pupil-centre chief ray crosses the stop plane at (%v,%v), want (0,0)", at.X, at.Y)
 	}
 
 	// With a vignetting specification the two prescribed-pupil definitions part
-	// ways: vignetting_centre follows the ellipse centre, entrance_pupil_centre
-	// stays on the axis.
+	// ways: vignetting_centre follows the ellipse centre (the stop radius times
+	// the decenter fraction), entrance_pupil_centre stays on the stop centre.
 	vig := fd
 	vig.Vignetting = &types.VignettingDef{
 		DecenterX: 0.4, DecenterY: -0.2, CompressionX: 0.5, CompressionY: 0.5,
 	}
 	vc := chiefRayForDefinition(t, sys, gc, vig, RayDefinitionVignettingCentre)
-	if at := chiefRayAtZ(vc, zEP); math.Abs(at.X-0.4*rad) > 1e-6 || math.Abs(at.Y+0.2*rad) > 1e-6 {
-		t.Errorf("vignetting-centre chief ray crosses zEP at (%v,%v), want the ellipse centre (%v,%v)",
-			at.X, at.Y, 0.4*rad, -0.2*rad)
+	if at := chiefRayAtSurface(t, sys, gc, vc, sys.StopSurface); math.Abs(at.X-0.4*stopR) > 0.2 || math.Abs(at.Y+0.2*stopR) > 0.2 {
+		t.Errorf("vignetting-centre chief ray crosses the stop plane at (%v,%v), want the ellipse centre (%v,%v)",
+			at.X, at.Y, 0.4*stopR, -0.2*stopR)
 	}
 	epVig := chiefRayForDefinition(t, sys, gc, vig, RayDefinitionEntrancePupilCentre)
-	if at := chiefRayAtZ(epVig, zEP); math.Abs(at.X) > 1e-9 || math.Abs(at.Y) > 1e-9 {
-		t.Errorf("entrance-pupil-centre chief ray (vignetted field) crosses zEP at (%v,%v), want (0,0)", at.X, at.Y)
+	if at := chiefRayAtSurface(t, sys, gc, epVig, sys.StopSurface); math.Abs(at.X) > 1e-3 || math.Abs(at.Y) > 1e-3 {
+		t.Errorf("entrance-pupil-centre chief ray (vignetted field) crosses the stop plane at (%v,%v), want (0,0)", at.X, at.Y)
 	}
 }
 
@@ -1308,8 +1327,11 @@ func TestStopFreeDerivationMatchesExplicitStop(t *testing.T) {
 		if explicit[i].SpotStats == nil || derived[i].SpotStats == nil {
 			t.Fatalf("field %d: missing spot stats", i)
 		}
-		if math.Abs(explicit[i].SpotStats.RMS_R-derived[i].SpotStats.RMS_R) > 1e-9 {
-			t.Errorf("field %d spot RMS: explicit %v, derived %v", i, explicit[i].SpotStats.RMS_R, derived[i].SpotStats.RMS_R)
+		// A physical stop aims the chief ray at the stop itself, while a
+		// derived pupil has no stop to aim at; the two bundles are the same to
+		// first order but not bit-identical, so the spot is compared loosely.
+		if e, d := explicit[i].SpotStats.RMS_R, derived[i].SpotStats.RMS_R; math.Abs(e-d) > 1e-2*math.Max(e, 1e-9) {
+			t.Errorf("field %d spot RMS: explicit %v, derived %v", i, e, d)
 		}
 	}
 

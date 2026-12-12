@@ -31,6 +31,8 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 		return evaluateThickness(surfaces, op.Surface)
 	case types.MeasureEFL:
 		return evaluateEFL(surfaces, op.Wavelength, gc)
+	case types.MeasureBackFocalLength:
+		return evaluateBackFocalLength(surfaces, op.Wavelength, gc)
 	case types.MeasureFocalLength:
 		return math.Abs(evaluateEFL(surfaces, op.Wavelength, gc))
 	case types.MeasureSystemLength:
@@ -65,6 +67,12 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 		return evaluateBeamClearance(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd)
 	case types.MeasureVignettingFactor:
 		return evaluateVignettingFactor(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, numRays, apertureMargin, epd)
+	case types.MeasureRimGap:
+		if op.BackSurface != 0 {
+			return evaluateRimGap(surfaces, op.Surface, op.BackSurface)
+		}
+		backID, acrossStop := nextMechanicalSurface(surfaces, op.Surface)
+		return evaluateRimGap(surfaces, op.Surface, backID) + acrossStop
 	case types.MeasureBeamDiameter:
 		return evaluateBeamDiameter(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd)
 	default:
@@ -243,6 +251,18 @@ func evaluateEFL(surfaces []types.Surface, wavelength float64, gc *glass.Catalog
 	return res.FocalLength
 }
 
+// evaluateBackFocalLength returns the paraxial back focal distance: the last
+// surface vertex to the paraxial focus. It is the quantity a mirrorless camera
+// flange distance constrains, and it is independent of where the image plane
+// happens to be.
+func evaluateBackFocalLength(surfaces []types.Surface, wavelength float64, gc *glass.Catalog) float64 {
+	if wavelength <= 0 {
+		wavelength = types.DefaultWavelength
+	}
+	res := paraxial.Compute(types.System{Surfaces: surfaces}, wavelength, gc, 0, nil)
+	return res.SecondPrincipalFocus
+}
+
 func evaluateDiameter(surfaces []types.Surface, id int) float64 {
 	for _, s := range surfaces {
 		if s.ID == id {
@@ -313,7 +333,11 @@ func evaluateVignettingFactor(surfaces []types.Surface, stopSurface int, pupilZ 
 	return dls.PrescribedSurvival(gc, surfaces, stopSurface, pupilZ, fieldAngle, []float64{0, 1}, wavelength, numRays, 0, 1, epd)
 }
 
-func sagitta(curvature, semiDiam float64) float64 {
+// Sagitta returns the surface sag at a semi-diameter: R − copysign(sqrt(R² − h²), R),
+// and zero for a flat surface or a height outside the sphere. It is exported so a
+// gate that measures an element at the beam height (rather than at the clear
+// diameter) uses the same geometry as the edge-thickness constraint.
+func Sagitta(curvature, semiDiam float64) float64 {
 	if curvature == 0 || semiDiam <= 0 {
 		return 0
 	}
@@ -368,7 +392,60 @@ func evaluateEdgeThickness(surfaces []types.Surface, frontID, backID int, gc *gl
 	if r := prescribedPupilRadius(surfaces, gc, stopSurface, epd); r > h {
 		h = r
 	}
-	return center + sagitta(back.Curvature, h) - sagitta(front.Curvature, h)
+	return center + Sagitta(back.Curvature, h) - Sagitta(front.Curvature, h)
+}
+
+// EdgeGap is one element's glass edge: the axial thickness left at the rim of
+// the element whose front surface is Surface (its centre thickness is that
+// surface's thickness, its rear the next surface in order).
+type EdgeGap struct {
+	Thickness float64
+	Surface   int
+}
+
+// EdgeThickness returns the glass edge of every element in a surface list, in
+// system order. An element is a glass surface and the surface after it (the
+// document stores an element's centre thickness on its front surface and the
+// rear surface's material is the medium the light enters), so a cemented group
+// contributes one entry per piece of glass, which is what a grinder has to hold.
+//
+// The rim radius is the smaller of the pair's report diameters, raised to the
+// prescribed pupil when that is wider: a saved document has its diameters sized,
+// so this is the edge the finished part has; an unsized one falls back to the
+// pupil, which is what the seed's own gate measures before the save.
+func EdgeThickness(surfaces []types.Surface, gc *glass.Catalog, stopSurface int, epd float64) []EdgeGap {
+	out := make([]EdgeGap, 0, len(surfaces)/2)
+	for i := 0; i+1 < len(surfaces); i++ {
+		if surfaces[i].Material.IsAir() {
+			continue
+		}
+		front, back := &surfaces[i], &surfaces[i+1]
+		h := math.Min(front.ReportDiameter(), back.ReportDiameter()) / 2.0
+		if r := prescribedPupilRadius(surfaces, gc, stopSurface, epd); r > h {
+			h = r
+		}
+		out = append(out, EdgeGap{
+			Thickness: front.Thickness + Sagitta(back.Curvature, h) - Sagitta(front.Curvature, h),
+			Surface:   front.ID,
+		})
+	}
+	return out
+}
+
+// MinEdgeThickness returns the tightest glass edge of a surface list and the
+// front surface of the element that carries it (0 for a list with no glass).
+func MinEdgeThickness(surfaces []types.Surface, gc *glass.Catalog, stopSurface int, epd float64) (float64, int) {
+	edges := EdgeThickness(surfaces, gc, stopSurface, epd)
+	if len(edges) == 0 {
+		return 0, 0
+	}
+	best := edges[0]
+	for _, e := range edges[1:] {
+		if e.Thickness < best.Thickness {
+			best = e
+		}
+	}
+	return best.Thickness, best.Surface
 }
 
 // prescribedPupilRadius is the radius at which the prescribed beam reaches the
@@ -387,6 +464,152 @@ func prescribedPupilRadius(surfaces []types.Surface, gc *glass.Catalog, stopSurf
 		return r
 	}
 	return 0
+}
+
+// evaluateRimGap returns the axial clearance between two adjacent surfaces at
+// their shared clear-aperture rim:
+//
+//	t_front + sag(back, r) − sag(front, r),   r = min(d_front, d_back) / 2
+//
+// It is the mechanical air gap a barrel has to leave between two elements; the
+// vertex-to-vertex thickness says nothing about it when the surfaces are
+// strongly curved. A zoom whose positions share one piece of glass needs it:
+// the wide position sizes the diameters, and the cam can bring the tele
+// position's rims together while the vertex gap stays positive.
+
+// nextMechanicalSurface returns the ID of the surface after id and the summed
+// thickness of any plane stops between them. A materialized stop is a zero-power
+// air plane, not a mechanical surface: the clearance between two elements is
+// measured across it, or the gap on the element's side of the stop would be
+// mistaken for the whole gap (and a seed's handover would ask the DLS to open
+// the wrong airspace).
+func nextMechanicalSurface(surfaces []types.Surface, id int) (int, float64) {
+	at := -1
+	for i := range surfaces {
+		if surfaces[i].ID == id {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return 0, 0
+	}
+	across := 0.0
+	for i := at + 1; i < len(surfaces); i++ {
+		if surfaces[i].Role == "stop" && surfaces[i].Material.IsAir() && surfaces[i].Curvature == 0 {
+			across += surfaces[i].Thickness
+			continue
+		}
+		return surfaces[i].ID, across
+	}
+	return 0, across
+}
+
+func evaluateRimGap(surfaces []types.Surface, frontID, backID int) float64 {
+	var front, back *types.Surface
+	for i := range surfaces {
+		if surfaces[i].ID == frontID {
+			front = &surfaces[i]
+		}
+		if surfaces[i].ID == backID {
+			back = &surfaces[i]
+		}
+	}
+	if front == nil || back == nil {
+		return 0
+	}
+	d := math.Min(front.Diameter, back.Diameter)
+	if d <= 0 {
+		// One rim undeclared: the other is the only aperture the pair has.
+		d = math.Max(front.Diameter, back.Diameter)
+	}
+	if d <= 0 {
+		return 0
+	}
+	r := d / 2
+	return front.Thickness + rimSag(back, r) - rimSag(front, r)
+}
+
+// rimSag is the axial sag at radius r, clamped to the surface's own edge: a
+// surface whose curvature radius is smaller than the rim cannot reach it, and
+// the hemisphere is the largest sag it can have there (the conservative side
+// for a clearance).
+func rimSag(s *types.Surface, r float64) float64 {
+	if s.Curvature == 0 || r <= 0 {
+		return 0
+	}
+	R := 1 / s.Curvature
+	absR := math.Abs(R)
+	if r > absR {
+		r = absR
+	}
+	return R - math.Copysign(math.Sqrt(absR*absR-r*r), R)
+}
+
+// RimGap is one element-to-element axial clearance: the air space between an
+// element's rear surface and the next element's front surface, measured at
+// their shared clear-aperture rim.
+type RimGap struct {
+	// Gap is the clearance in mm (negative when the rims overlap).
+	Gap float64
+	// Surface is the rear surface of the front element (the air surface the gap
+	// starts at), which is the id a rim_gap constraint names.
+	Surface int
+	// Declared reports that both surfaces carry a diameter, so Gap was measured
+	// at a rim the document states. A pair with an undeclared side falls back to
+	// the one aperture it has, which is a vertex-projected guess, not a rim.
+	Declared bool
+}
+
+// RimGaps returns every element-to-element clearance of a surface list, in
+// system order. A pair is an air surface that follows glass: the object-side
+// air, the back focal distance and a stop plane are not gaps. A materialized
+// plane stop inside a gap is crossed (nextMechanicalSurface) and its thickness
+// counts toward the clearance, while a stop in front of the first element has
+// no element behind it to leave a rim against.
+//
+// zoom's min_rim_gap and the seed's rim gate both measure through here, so the
+// reported number and the verdict cannot drift.
+func RimGaps(surfaces []types.Surface, gc *glass.Catalog) []RimGap {
+	byID := make(map[int]types.Surface, len(surfaces))
+	for i := range surfaces {
+		byID[surfaces[i].ID] = surfaces[i]
+	}
+	out := make([]RimGap, 0, len(surfaces)/2)
+	for i := 1; i < len(surfaces); i++ {
+		if !surfaces[i].Material.IsAir() || surfaces[i-1].Material.IsAir() {
+			continue
+		}
+		back, _ := nextMechanicalSurface(surfaces, surfaces[i].ID)
+		if b, ok := byID[back]; !ok || b.Material.IsAir() {
+			continue
+		}
+		g := Evaluate(types.ConstraintOperand{
+			Measure: types.MeasureRimGap, Surface: surfaces[i].ID, Active: true,
+		}, surfaces, 0, gc, 0, 0, 0, 0, 0)
+		out = append(out, RimGap{
+			Gap:      g,
+			Surface:  surfaces[i].ID,
+			Declared: surfaces[i].Diameter > 0 && byID[back].Diameter > 0,
+		})
+	}
+	return out
+}
+
+// MinRimGap returns the tightest element-to-element clearance and the rear
+// surface of the pair that carries it (0 for a list without a gap).
+func MinRimGap(surfaces []types.Surface, gc *glass.Catalog) (float64, int) {
+	gaps := RimGaps(surfaces, gc)
+	if len(gaps) == 0 {
+		return 0, 0
+	}
+	best := gaps[0]
+	for _, g := range gaps[1:] {
+		if g.Gap < best.Gap {
+			best = g
+		}
+	}
+	return best.Gap, best.Surface
 }
 
 func evaluateFNumber(surfaces []types.Surface, wavelength float64, gc *glass.Catalog, stopSurface int, preparedEPD float64) float64 {

@@ -178,12 +178,13 @@ func splitFlagsAndPositional(args []string) flagAndPositional {
 
 // formatTableFloat formats a value for fixed-width table cells: 6 decimal
 // places in the readable range, scientific notation outside it
-// (|x| < 0.001 or |x| > 9999.999999).
+// (|x| < 0.001 or |x| > 9999.999999). Values indistinguishable from zero
+// are rendered as 0 to avoid floating-point noise like -2.2642e-20.
 func formatTableFloat(v float64) string {
-	if v == 0 {
+	a := math.Abs(v)
+	if a < 1e-12 {
 		return "0"
 	}
-	a := math.Abs(v)
 	if a < 1e-3 || a > 9999.999999 {
 		return fmt.Sprintf("%.4e", v)
 	}

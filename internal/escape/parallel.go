@@ -28,6 +28,31 @@ type Result struct {
 	Interrupted        bool
 }
 
+// startQueue hands the seeds beyond the first worker count to the workers, one
+// per cycle. It is safe for concurrent use and deterministic: the order in
+// which the workers arrive does not change which seed is consumed next, only
+// which worker gets it.
+type startQueue struct {
+	mu    sync.Mutex
+	seeds [][]float64
+	next  int
+}
+
+// take returns the next unused start, or nil when the list is exhausted.
+func (q *startQueue) take(cycle int) ([]float64, bool) {
+	if cycle == 0 {
+		return nil, false // the first cycle already started from the worker's seed
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.next >= len(q.seeds) {
+		return nil, false
+	}
+	s := q.seeds[q.next]
+	q.next++
+	return s, true
+}
+
 // RunOptions configures a parallel escape search.
 type RunOptions struct {
 	// Progress is the JSONL reporter (nil disables verbose reporting).
@@ -85,6 +110,12 @@ type RunOptions struct {
 	// cycle installs no escape points and the params report omits the h/w
 	// fields.
 	Tuning *Tuning
+	// Seeds are multi-start points in the model's variable order (already
+	// mapped and bounds-checked by the caller). Worker w begins at
+	// Seeds[w % N]; the seeds beyond the worker count are handed out one per
+	// cycle in order, so a campaign's starts are all visited. Empty keeps the
+	// document's single start.
+	Seeds [][]float64
 	// ExplorationGPU, when non-nil, is used for merit ray tracing during the
 	// exploration phase only. Clean and glass phases stay on CPU.
 	ExplorationGPU *seedgpu.Device
@@ -278,6 +309,9 @@ func ParallelEscape(newModel func() dls.Model, cfg types.GlobalConfig, opts RunO
 	}
 	progress.Event("params", paramsEvent)
 	start := map[string]any{"workers": numWorkers, "max_cycles": maxCycles}
+	if len(opts.Seeds) > 0 {
+		start["seeds"] = len(opts.Seeds)
+	}
 	if !deadline.IsZero() {
 		start["max_seconds"] = cfg.MaxSeconds
 	}
@@ -286,6 +320,17 @@ func ParallelEscape(newModel func() dls.Model, cfg types.GlobalConfig, opts RunO
 		start["clean_dls"] = false
 	}
 	progress.Event("start", start)
+
+	// The seeds beyond the workers are consumed one per cycle, in order, so a
+	// campaign's whole start list is explored without waiting for the workers
+	// to retire.
+	seedQueue := &startQueue{}
+	if len(opts.Seeds) > numWorkers {
+		seedQueue.mu.Lock()
+		seedQueue.next = numWorkers
+		seedQueue.seeds = opts.Seeds
+		seedQueue.mu.Unlock()
+	}
 
 	store := NewStore(params)
 	store.SetFingerprint(opts.Fingerprint)
@@ -330,13 +375,19 @@ func ParallelEscape(newModel func() dls.Model, cfg types.GlobalConfig, opts RunO
 		retires[i] = make(chan struct{})
 		cycle := NewCycle(wrapper, store, workerParams, maxCycles, seed, progress, deadline, opts.Context, opts.HardStop, opts.ValidateFn, explorer, opts.Debug)
 		cycle.SetRetire(retires[i], &reasons[i], midDLS)
+		cycle.SetNextStart(seedQueue.take)
 		cycles[i] = cycle
 
 		wg.Add(1)
 		go func(seed int64, inner dls.Model, cyc *Cycle, perturbAmp float64) {
 			defer wg.Done()
 			x0 := inner.InitialState()
-			if seed != 0 {
+			if len(opts.Seeds) > 0 {
+				x0 = append([]float64{}, opts.Seeds[int(seed)%len(opts.Seeds)]...)
+				if seed != 0 {
+					x0 = cyc.perturb(x0, int(seed), perturbAmp)
+				}
+			} else if seed != 0 {
 				x0 = cyc.perturb(x0, int(seed), perturbAmp)
 			}
 			cyc.Run(x0)

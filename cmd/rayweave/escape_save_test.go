@@ -403,6 +403,56 @@ func TestSavedBackFocusLandsOnItsFixedPoint(t *testing.T) {
 // The pin is the delivered document's own fixed point: re-solving it under
 // the pupil it carries must be a no-op, while re-solving it under the declared
 // pupil must move a long way (that contrast is what the defect looked like).
+// TestSavedDiagramPreparesItsOwnPupil pins the save path to the drawn system's
+// pupil. A cloned document can carry the optimiser's prepared pupil, which
+// describes the surfaces that evaluation used; reading it silently sized the
+// grid for another system and dropped every off-axis field from the saved SVG.
+func TestSavedDiagramPreparesItsOwnPupil(t *testing.T) {
+	doc := backFocusPupilInput()
+	input := parseYAML[types.Input]([]byte(doc))
+	gc, _ := loadCatalogs(&input, "")
+	fresh, err := buildMinimumPanels(input, nil, gc, true)
+	if err != nil {
+		t.Fatalf("buildMinimumPanels: %v", err)
+	}
+
+	stale := parseYAML[types.Input]([]byte(doc))
+	// The optimiser's evaluation could have prepared a pupil for other
+	// surfaces (a different axial position and diameter). The diagram must not
+	// inherit it.
+	stale.Configs[0].PreparedPupil = &types.ResolvedPupil{
+		Mode:          types.PupilModeEntrancePupilPosition,
+		AxialPosition: -40,
+		Diameter:      1.0,
+	}
+	gc2, _ := loadCatalogs(&stale, "")
+	drawn, err := buildMinimumPanels(stale, nil, gc2, true)
+	if err != nil {
+		t.Fatalf("buildMinimumPanels with a stale pupil: %v", err)
+	}
+
+	if len(fresh) == 0 || len(fresh[0].Config.Results) == 0 {
+		t.Fatal("test setup: the fixture drew no rays")
+	}
+	if len(drawn) != len(fresh) {
+		t.Fatalf("panels = %d, want %d", len(drawn), len(fresh))
+	}
+	for i := range fresh {
+		if len(drawn[i].Config.Results) != len(fresh[i].Config.Results) {
+			t.Fatalf("config %d: traced rays = %d, want %d (the stale pupil changed the bundle)",
+				i, len(drawn[i].Config.Results), len(fresh[i].Config.Results))
+		}
+		if len(drawn[i].Config.ChiefRays) != len(fresh[i].Config.ChiefRays) {
+			t.Fatalf("config %d: chief rays = %d, want %d", i, len(drawn[i].Config.ChiefRays), len(fresh[i].Config.ChiefRays))
+		}
+		for j := range fresh[i].Config.ChiefRays {
+			a, b := fresh[i].Config.ChiefRays[j], drawn[i].Config.ChiefRays[j]
+			if a.FieldAngle != b.FieldAngle || a.ChiefRay.Initial.Origin != b.ChiefRay.Initial.Origin {
+				t.Fatalf("config %d field %d: chief ray origin = %+v, want %+v", i, j, b.ChiefRay.Initial.Origin, a.ChiefRay.Initial.Origin)
+			}
+		}
+	}
+}
 func TestSavedMinimumSolvesWithItsOwnPupil(t *testing.T) {
 	const declaredZ, variableZ = -2.0, -20.0
 

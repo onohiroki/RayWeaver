@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/types"
 	"github.com/hiroki/rayweaver/internal/vignette"
 )
@@ -120,25 +119,9 @@ func runVignette(data []byte) {
 		}
 
 		// Diameter sizing envelopes every declared/evaluated wavelength.
-		sizingWavelengths := []float64{wlEff}
-		seenWL := map[float64]bool{wlEff: true}
-		addWL := func(wl float64) {
-			if wl > 0 && !seenWL[wl] {
-				seenWL[wl] = true
-				sizingWavelengths = append(sizingWavelengths, wl)
-			}
-		}
-		for _, w := range cfg.Wavelengths {
-			addWL(w.Value)
-		}
-		if input.Spectrum != nil {
-			samples, err := spectral.SpectralSamples(input.Spectrum, 10)
-			if err != nil {
-				errExitf("Error: %v", err)
-			}
-			for _, s := range samples {
-				addWL(s.Value)
-			}
+		sizingWavelengths, err := vignetteSizingWavelengths(&input, cfg, wlEff)
+		if err != nil {
+			errExitf("Error: %v", err)
 		}
 
 		pupil := prepareConfigPupil(&input, cfg, fields, wlEff, gc)

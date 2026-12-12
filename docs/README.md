@@ -32,6 +32,7 @@ system → ray bundle → quantities
 | [contrast.md](contrast.md) | _optimization reference_ | contrast optimization: geometric MTF, wavefront-shift and diffraction (Huygens) MTF merit kinds |
 | [escape.md](escape.md) | `rayweave escape` | escape-function global optimization |
 | [pso.md](pso.md) | `rayweave pso` | particle-swarm global optimization (same cycle and output as `escape`, no bumps) |
+| [seed.md](seed.md) | `rayweave seed run\|sweep\|merge\|select` | Sampled initial solutions of the wide config, gated and clustered into solution families by element power; chunked campaigns with resume, a streamed usable-seed record set, and the global selection |
 | [asphere.md](asphere.md) | `rayweave asphere` | rank candidate surfaces for asphere introduction and estimate initial coefficients |
 | [psf.md](psf.md) | `rayweave psf` | point-spread function on the flat image plane via direct vector Huygens integration |
 | [focus.md](focus.md) | `rayweave focus` | image-plane comparison of MTF/PSF across focus conventions |
@@ -74,6 +75,7 @@ record the target design and are not the behaviour reference; the manuals above
 and the code are.
 
 - [seed-redesign.md](seed-redesign.md) — the `seed` revision (sub-command split, grouped schema, enforced document rules, handover)
+- [seed-gpu-parity.md](seed-gpu-parity.md) — measured `seed` yield: saved seeds are mostly not usable starts (the rim clearance is never gated until it is sized), and the device screen's "feasible" is not the CPU's; the plan to gate the rim and align the two predicates
 - [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil and clear-aperture models that shipped (`chief.pupil` position + `chief.aperture` brightness; a diameter-less surface is fitted into `computed_diameter`), and the survival work still open
 
 ## Conventions

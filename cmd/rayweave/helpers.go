@@ -417,6 +417,36 @@ func ensurePreparedPupil(input *types.Input, cfg *types.Config, gc *glass.Catalo
 	return &p
 }
 
+// vignetteSizingWavelengths is the wavelength set the clear-diameter fit must
+// envelope: the reference wavelength plus every declared spectrum and config
+// sample. `vignette` and the saved-diagram ray solve share it, so a drawn clear
+// aperture fits the same beams the command reports.
+func vignetteSizingWavelengths(input *types.Input, cfg *types.Config, ref float64) ([]float64, error) {
+	out := []float64{ref}
+	seen := map[float64]bool{ref: true}
+	add := func(wl float64) {
+		if wl > 0 && !seen[wl] {
+			seen[wl] = true
+			out = append(out, wl)
+		}
+	}
+	if cfg != nil {
+		for _, w := range cfg.Wavelengths {
+			add(w.Value)
+		}
+	}
+	if input != nil && input.Spectrum != nil {
+		samples, err := spectral.SpectralSamples(input.Spectrum, 10)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range samples {
+			add(s.Value)
+		}
+	}
+	return out, nil
+}
+
 // prepareSelectedSurfaces resolves the selected config's pupil and returns it
 // with the config's surfaces (the solved stop diameter is copied into the
 // document's own slice).
@@ -817,12 +847,13 @@ func fieldDefsFromItems(items []types.FieldItem) []types.FieldDef {
 	out := make([]types.FieldDef, len(items))
 	for i, f := range items {
 		out[i] = types.FieldDef{
-			Angle:       f.AngleDeg,
-			ImageHeight: f.ImageHeight,
-			Height:      f.Height,
-			ObjectZ:     f.ObjectZ,
-			Direction:   f.Direction,
-			Vignetting:  f.Vignetting,
+			Angle:         f.AngleDeg,
+			ImageHeight:   f.ImageHeight,
+			Height:        f.Height,
+			ObjectZ:       f.ObjectZ,
+			Direction:     f.Direction,
+			PupilFraction: f.PupilFraction,
+			Vignetting:    f.Vignetting,
 		}
 		if len(f.Direction) == 0 {
 			out[i].Direction = []float64{0, 1}
@@ -1109,6 +1140,8 @@ func buildOptimizeVariables(opt *types.OptimizationConfig, gc *glass.Catalog) []
 			switch v.Target.Param {
 			case "axial_position", "entrance_pupil_axial_position":
 				param = "entrance_pupil_axial_position"
+			case "vergence", "entrance_pupil_vergence":
+				param = types.PupilVergenceParam
 			case "diameter", "entrance_pupil_diameter":
 				param = "entrance_pupil_diameter"
 			default:
@@ -1119,6 +1152,10 @@ func buildOptimizeVariables(opt *types.OptimizationConfig, gc *glass.Catalog) []
 				switch param {
 				case "entrance_pupil_axial_position":
 					min, max = -200.0, 50.0
+				case types.PupilVergenceParam:
+					// Vergence is 1/z: 0.01..0.1 is 100..10 mm, and the infinite
+					// conjugate is the 0 the box approaches.
+					min, max = 0.01, 0.1
 				case "entrance_pupil_diameter":
 					min, max = 5.0, 50.0
 				}

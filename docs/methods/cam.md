@@ -62,6 +62,21 @@ steepest-descent step; `mu` starts at `1e-6`, is multiplied by ten on a rejected
 step and divided by three on an accepted one. The `n × n` system is solved by
 Gaussian elimination with partial pivoting.
 
+### The family, measured
+
+The solution set is an affine family of dimension `n − conditions` (8 airspaces
+and three conditions leave five), and the residuals have no gradient along it:
+the iteration stops at the first point it reaches. Solving from perturbed
+starting layouts makes that visible: on the 35–70 mm campaign (8 airspaces, image
+plane held) a 20 % perturbation of the start gives layouts that still meet EFL
+and focus to 1e-11 and differ by **3.2 mm** at the wide position and 1.24 mm at
+the tele position (`TestSolveFamilyIsPathDependent` pins the property on the
+test fixture). The point the solver reports is therefore one member of that
+family, not a unique answer, and which member it is depends on the iteration's
+path — the same property that keeps the device cam kernel from reproducing the
+CPU's layout ([seed-gpu-parity.md](../seed-gpu-parity.md)), and the reason the
+seed solves the cam on the CPU only.
+
 ## 3. Two ways the geometry fights back
 
 **Thickness floor.** Airspaces are positive, so a step may not push one below

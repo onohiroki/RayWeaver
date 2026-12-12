@@ -105,6 +105,18 @@ func TestListCamDeclarationOnly(t *testing.T) {
 	}
 }
 
+// TestListCamMaxAirspace verifies the declaration block shows the airspace
+// ceiling the cam solve enforces (a solved layout needs both bounds to be
+// readable: the floor alone hides a degenerate collapsed airspace).
+func TestListCamMaxAirspace(t *testing.T) {
+	doc := strings.Replace(camDocYAML(), "surfaces: [2, 4, 6]",
+		"surfaces: [2, 4, 6]\n  max_airspace: 40", 1)
+	text := string(runListCam(t, []byte(doc)))
+	if !strings.Contains(text, "Max Airspace") || !strings.Contains(text, "40.000000") {
+		t.Errorf("declaration block missing the max_airspace ceiling:\n%s", text)
+	}
+}
+
 // TestListCamPrune verifies that a cam prune output renders its report: the
 // applied reduction, its kept surfaces and the dropped airspaces.
 func TestListCamPrune(t *testing.T) {

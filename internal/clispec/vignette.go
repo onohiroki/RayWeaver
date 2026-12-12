@@ -1,6 +1,9 @@
 package clispec
 
-import "github.com/hiroki/rayweaver/internal/types"
+import (
+	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/hiroki/rayweaver/internal/vignette"
+)
 
 // Vignette is the flag surface of `rayweave vignette`.
 var Vignette = Spec{Command: "vignette", Flags: []Flag{
@@ -10,9 +13,9 @@ var Vignette = Spec{Command: "vignette", Flags: []Flag{
 		Help: "AGF glass catalog directory"},
 	{Name: "iterations", Kind: Int, Role: RoleSetting, YAML: "vignette.iterations",
 		Help: "number of diameter/pupil passes (default 3, else vignette.iterations)"},
-	{Name: "min-glass-path", Kind: Float, Default: 0.5, Role: RoleSetting, YAML: "vignette.min_glass_path",
+	{Name: "min-glass-path", Kind: Float, Default: vignette.DefaultMinGlassPath, Role: RoleSetting, YAML: "vignette.min_glass_path",
 		Help: "minimum glass path (edge thickness) below which a ray fails, applied to every glass element (mm)"},
-	{Name: "clearance-mm", Kind: Float, Default: 0.2, Role: RoleSetting, YAML: "vignette.clearance_mm",
+	{Name: "clearance-mm", Kind: Float, Default: vignette.DefaultClearanceMM, Role: RoleSetting, YAML: "vignette.clearance_mm",
 		Help: "clearance added to each side of the fitted clear diameter (mm)"},
 	{Name: "freeze", Kind: Bool, Role: RoleAction,
 		Help: "turn fit-managed surfaces into fixed ones (computed_diameter -> diameter)"},

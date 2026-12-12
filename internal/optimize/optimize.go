@@ -137,20 +137,9 @@ type ConfigInput struct {
 // applyVariables keys on. Both the type+short-param form (entrance_pupil /
 // axial_position) and the fully qualified param form are accepted.
 func pupilVariableParam(t types.VariableTarget) (string, bool) {
-	switch t.Param {
-	case "entrance_pupil_axial_position", "entrance_pupil_diameter":
-		return t.Param, true
-	}
-	if t.Type != "entrance_pupil" {
-		return "", false
-	}
-	switch t.Param {
-	case "axial_position":
-		return "entrance_pupil_axial_position", true
-	case "diameter":
-		return "entrance_pupil_diameter", true
-	}
-	return "", false
+	// One definition, in types: the optimizer and the seed must agree on which
+	// variable targets name a pupil parameter.
+	return types.PupilVariableParam(t)
 }
 
 // planeReference reports whether the wavefront merit terms must reference the
@@ -335,6 +324,10 @@ func (o *Optimizer) wavefrontShearScale(cfg *config, surfaces []types.Surface, g
 }
 
 type Optimizer struct {
+	// surfaceScratch is the reuse buffer behind FinalConfigsScratch: the seed
+	// applies the variables tens of thousands of times per batch, and the copy
+	// of every surface of every config is its largest allocation.
+	surfaceScratch  map[string][]types.Surface
 	configs         []config
 	variables       []Variable
 	gc              *glass.Catalog
@@ -1382,7 +1375,26 @@ func (o *Optimizer) Optimize() Result {
 // nd/vd-optimised model glasses materialised (surface materials rewritten to
 // the optimised inline model glass).
 func (o *Optimizer) FinalConfigs(x []float64) (map[string][]types.Surface, []types.Glass) {
-	configSurfaces, _, _ := o.applyVariables(x)
+	return o.finalConfigsInto(x, nil)
+}
+
+// FinalConfigsScratch is FinalConfigs into a buffer this optimizer owns: the
+// surfaces are valid until the next call on the same optimizer, so a caller that
+// uses the layout transiently (the seed flattens it for the screen, or judges it
+// and drops it) does not deep-copy every surface per sample. Never retain the
+// result; use FinalConfigs for a layout that outlives the call.
+//
+// One optimizer per worker makes the buffer safe: the seed's evaluation builds
+// one per worker and never shares it.
+func (o *Optimizer) FinalConfigsScratch(x []float64) (map[string][]types.Surface, []types.Glass) {
+	if o.surfaceScratch == nil {
+		o.surfaceScratch = make(map[string][]types.Surface, len(o.configs))
+	}
+	return o.finalConfigsInto(x, o.surfaceScratch)
+}
+
+func (o *Optimizer) finalConfigsInto(x []float64, dst map[string][]types.Surface) (map[string][]types.Surface, []types.Glass) {
+	configSurfaces, _, _ := o.applyVariablesInto(x, dst)
 	newGlasses := o.materializeGlasses(configSurfaces, x)
 	// applyVariables clears a fit surface's computed aperture for the solver.
 	// The output document is not an evaluation: restore the declared report so
@@ -1508,11 +1520,14 @@ func (o *Optimizer) getInitialState() []float64 {
 			} else if x[i] > v.Max {
 				x[i] = v.Max
 			}
-		case "entrance_pupil_axial_position", "entrance_pupil_diameter":
+		case "entrance_pupil_axial_position", "entrance_pupil_diameter", types.PupilVergenceParam:
 			if cfg != nil && cfg.pupilModel != nil {
-				if v.Param == "entrance_pupil_diameter" {
+				switch v.Param {
+				case "entrance_pupil_diameter":
 					x[i] = cfg.pupilModel.Diameter
-				} else {
+				case types.PupilVergenceParam:
+					x[i] = types.PupilVariableFromZ(v.Param, cfg.pupilModel.AxialPosition)
+				default:
 					x[i] = cfg.pupilModel.AxialPosition
 				}
 			} else {

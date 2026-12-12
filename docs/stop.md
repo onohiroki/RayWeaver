@@ -105,10 +105,23 @@ stop_insert:
   stop replaces them. Per-config brightness (`configs[].aperture`) is kept,
   because each position's clear diameter is solved from its own specification.
 - Optimisation variables that targeted the entrance pupil (type
-  `entrance_pupil` with params `axial_position` / `diameter`, or the flat
-  `entrance_pupil_axial_position` / `entrance_pupil_diameter`) are removed,
-  together with variable links sourced from them. A later `optimize`/`escape`
-  must not move a pupil that is now fixed by a physical stop.
+  `entrance_pupil` with params `axial_position` / `vergence` / `diameter`, or the
+  flat `entrance_pupil_axial_position` / `entrance_pupil_vergence` /
+  `entrance_pupil_diameter`) are removed, together with variable links sourced
+  from them. A later `optimize`/`escape` must not move a pupil that is now fixed
+  by a physical stop.
+
+### The pupil position as a conjugate
+
+`axial_position` is a distance in mm, but the entrance pupil is a *conjugate*:
+its position is the image of the stop through the front group. A variable may
+declare the reciprocal instead — `param: vergence`, in 1/mm — which turns the
+infinite conjugate (an afocal front group, or a pupil far enough away to be one)
+into an ordinary point of the box (0) instead of a pole at the edge of it. The
+box is then in 1/mm: `0.01..0.05` is `z = 100..20 mm`, negative values place the
+pupil in front of the first surface, and a sample at 0 is written as the finite
+1 km cap so the paraxial model never sees an infinity. Every write converts back
+to the document's `axial_position`, so the document still states millimetres.
 - Explicit ray paths (`rays[].path`, `configs[].rays[].path`,
   `chief.fields[].path`, `trace_single.path`) are updated to visit the new stop
   when they are forward traversals. A non-monotonic (ghost) path is left alone

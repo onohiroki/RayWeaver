@@ -36,8 +36,18 @@ func runCommonFlags() []Flag {
 	}
 }
 
-func escapeOnlyFlags() []Flag {
+// multiStartFlags are the escape/pso knobs that read a `seed select` handover.
+func multiStartFlags() []Flag {
 	return []Flag{
+		{Name: "seeds", Kind: Int, Role: RoleSelector,
+			Help: "start the workers from the first N seed_selection_result starts (0 = all)"},
+		{Name: "no-seeds", Kind: Bool, Role: RoleSelector,
+			Help: "ignore seed_selection_result and start from the document's single vector"},
+	}
+}
+
+func escapeOnlyFlags() []Flag {
+	return append(multiStartFlags(), []Flag{
 		{Name: "save", Kind: String, Role: RoleOutput,
 			Help: "save each discovered local minimum to FILE0.yaml, FILE1.yaml, ... (or FILE0.svg, ... with embedded document when FILE ends with .svg)"},
 		{Name: "keep-infeasible", Kind: Bool, Role: RoleSetting,
@@ -48,7 +58,7 @@ func escapeOnlyFlags() []Flag {
 			Help: "run the clean DLS that closes each cycle: true (default) or false"},
 		{Name: "mem-limit", Kind: String, Role: RoleSetting,
 			Help: "cap the Go heap: 2GiB, 2048MiB, 2048 (MB) or -1 (unlimited); default optimization.mem_limit_mb"},
-	}
+	}...)
 }
 
 // Optimize is the flag surface of `rayweave optimize`.

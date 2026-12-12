@@ -98,6 +98,14 @@ func ResolvePolarDims(numRays, numRings, numSpokes int) (rings, spokes int) {
 // carry area 1; polar samples carry the rotational weight r/apertureRadius
 // so area-weighted sums recover the disk area.  The centre point has area 0.
 func PupilGrid(numRays int, apertureRadius float64, gridType types.GridType, rotationOffset float64, rings, spokes int) []GridPoint {
+	return PupilGridOuter(numRays, apertureRadius, gridType, rotationOffset, rings, spokes, false)
+}
+
+// PupilGridOuter is PupilGrid with the polar grid's outermost ring placed either
+// inside the pupil (outerRim false, (i+1)/(rings+1)) or on the rim itself
+// (true, (i+1)/rings). The device's ray kernel samples the rim, so a CPU run
+// that reproduces it sets outerRim.
+func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType, rotationOffset float64, rings, spokes int, outerRim bool) []GridPoint {
 	switch gridType {
 	case types.GridSquare:
 		n := int(math.Sqrt(float64(numRays)))
@@ -157,6 +165,12 @@ func PupilGrid(numRays int, apertureRadius float64, gridType types.GridType, rot
 			out = append(out, GridPoint{X: 0, Y: 0, Area: 0}) // centre (chief ray)
 			for i := 0; i < rings; i++ {
 				r := (float64(i) + 1) / float64(rings+1) * apertureRadius
+				if outerRim {
+					// The kernel's ring/rings reaches the pupil rim; a rim ray is
+					// the first to be clipped in a real lens, which is exactly what
+					// the device screen judges.
+					r = (float64(i) + 1) / float64(rings) * apertureRadius
+				}
 				area := r / apertureRadius
 				for j := 0; j < spokes; j++ {
 					theta := 2*math.Pi*float64(j)/float64(spokes) + rotationOffset
@@ -166,6 +180,12 @@ func PupilGrid(numRays int, apertureRadius float64, gridType types.GridType, rot
 		} else {
 			for i := 0; i < rings; i++ {
 				r := (float64(i) + 0.5) / float64(rings) * apertureRadius
+				if outerRim {
+					// Mid-ring sampling (i+0.5)/rings already stops inside the rim;
+					// the rim variant shifts the outer half-ring onto the rim so the
+					// grid covers the full pupil diameter the kernel samples.
+					r = (float64(i) + 1) / float64(rings) * apertureRadius
+				}
 				area := r / apertureRadius
 				for j := 0; j < spokes; j++ {
 					theta := 2*math.Pi*(float64(j)+0.5)/float64(spokes) + rotationOffset

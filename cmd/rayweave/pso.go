@@ -13,16 +13,13 @@ import (
 // identical to escape; only the exploration engine differs, and the run keeps
 // its settings in optimization.pso throughout — it never borrows
 // optimization.escape.
-func runPSO(data []byte, glassDir string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, swarmSize int, psoIterations int, constraintPenalty float64, gbest string) {
+func runPSO(data []byte, glassDir string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, swarmSize int, psoIterations int, constraintPenalty float64, gbest string, seedLimit int, noSeeds bool) {
 	input := parseYAML[types.Input](data)
 	setReferenceWavelength(input.Chief)
 	if input.Optimization == nil {
 		errExitf("Error: 'optimization' section is required")
 	}
 	writeBackWavelengthNormalization(&input)
-	if input.Optimization.PSO == nil {
-		errExitf("Error: 'optimization.pso' section is required")
-	}
 	warnApertureTargetConflicts(input)
 
 	// Apply the Go soft memory limit (CLI --mem-limit wins over
@@ -85,7 +82,7 @@ func runPSO(data []byte, glassDir string, verbose bool, logFile string, saveBase
 
 	// Delegate to the shared escape core with the PSO explorer factory. The
 	// command name is stamped into the output metadata as "pso".
-	runEscapeCore(input, gc, progress, saveBase, keepInfeasible, false, "pso", newExplorer)
+	runEscapeCore(input, gc, progress, saveBase, keepInfeasible, false, "pso", parseSeedSelection(data), seedLimit, noSeeds, newExplorer)
 }
 
 // buildPSOConfig translates the PSOConfig (with CLI overrides already applied)

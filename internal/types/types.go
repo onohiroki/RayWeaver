@@ -446,6 +446,38 @@ type System struct {
 	// Pupil is the prepared entrance pupil (position and diameter). Nil means
 	// the consumer should fall back to the stop / stop-free estimate.
 	Pupil *ResolvedPupil `yaml:"-"`
+	// Profile selects how a trace of this system measures it. The zero value is
+	// the document's own behaviour (every aperture clips, the field's angle is
+	// solved from its image height). The seed's evaluation sets the profile that
+	// reproduces the device ray kernel, so a CPU run can be configured to
+	// measure a layout exactly the way the device does.
+	Profile TraceProfile `yaml:"-"`
+	// GridWorkers bounds the goroutines one pupil-grid trace may use (0 = the
+	// machine's CPU count). A caller that already runs many samples in parallel
+	// sets it to 1: an inner pool on top of an outer one oversubscribes the
+	// scheduler, and the confirmation of a screen-accepted batch is exactly that
+	// case (the wall time there is scheduling, not rays).
+	GridWorkers int `yaml:"-"`
+}
+
+// TraceProfile is the measurement profile of one trace. Its zero value keeps
+// the document's own behaviour; the fields that differ from it exist because the
+// device's ray kernel measures a layout more simply (no diameters, one aim step,
+// a fixed polar ring layout) and a seed run has to be able to reproduce that on
+// the CPU.
+type TraceProfile struct {
+	// OpenApertures ignores every clear aperture and the stop. The kernel has no
+	// diameters, so its survival is purely geometric.
+	OpenApertures bool
+	// OuterRim puts the polar grid's outermost ring on the pupil rim (the
+	// kernel's ring/rings); false stops it inside at (i+1)/(rings+1).
+	OuterRim bool
+	// VignettingMap maps the pupil grid onto the field's vignetting ellipse
+	// instead of dropping the points outside it (the kernel's behaviour).
+	VignettingMap bool
+	// AimRescale aims an image-height field by rescaling the chief direction
+	// (the kernel's iteration) instead of solving the field angle.
+	AimRescale bool
 }
 
 type FieldDef struct {
@@ -455,6 +487,9 @@ type FieldDef struct {
 	ObjectZ     float64   `yaml:"object_z,omitempty"`
 	Direction   []float64 `yaml:"direction,omitempty"`
 	Path        []int     `yaml:"path,omitempty"`
+	// PupilFraction scales the fan's marginal-ray radius (1 = full pupil);
+	// `seed --rays fan` uses it, the grid modes ignore it.
+	PupilFraction float64 `yaml:"pupil_fraction,omitempty"`
 	// Vignetting clips the field's entrance-pupil grid to the ZEMAX-style
 	// vignetted pupil ellipse (see VignettingDef). Nil = no clipping.
 	Vignetting *VignettingDef `yaml:"vignetting,omitempty"`
@@ -532,6 +567,10 @@ type FieldItem struct {
 	ObjectZ     float64   `yaml:"object_z,omitempty"`
 	Direction   []float64 `yaml:"direction,omitempty"`
 	Weight      float64   `yaml:"weight"`
+	// PupilFraction scales the fan's marginal-ray radius (1 = the full
+	// prescribed pupil). `seed --rays fan` reads it per field; the grid modes
+	// ignore it.
+	PupilFraction float64 `yaml:"pupil_fraction,omitempty"`
 	// Vignetting clips the field's entrance-pupil grid to the ZEMAX-style
 	// vignetted pupil ellipse (see VignettingDef). Nil = no clipping.
 	Vignetting *VignettingDef `yaml:"vignetting,omitempty"`
@@ -815,11 +854,14 @@ const (
 type ConstraintMeasure string
 
 const (
-	MeasureImageHeight           ConstraintMeasure = "image_height"
-	MeasureIncidentAngle         ConstraintMeasure = "incident_angle"
-	MeasureThickness             ConstraintMeasure = "thickness"
-	MeasureEFL                   ConstraintMeasure = "efl"
-	MeasureFocalLength           ConstraintMeasure = "focal_length"
+	MeasureImageHeight   ConstraintMeasure = "image_height"
+	MeasureIncidentAngle ConstraintMeasure = "incident_angle"
+	MeasureThickness     ConstraintMeasure = "thickness"
+	MeasureEFL           ConstraintMeasure = "efl"
+	MeasureFocalLength   ConstraintMeasure = "focal_length"
+	// MeasureBackFocalLength is the paraxial back focal distance: the last
+	// surface vertex to the paraxial focus (paraxial.SecondPrincipalFocus).
+	MeasureBackFocalLength       ConstraintMeasure = "back_focal_length"
 	MeasureSystemLength          ConstraintMeasure = "system_length"
 	MeasureSurfaceRange          ConstraintMeasure = "surface_range"
 	MeasureEntrancePupilDiameter ConstraintMeasure = "entrance_pupil_diameter"
@@ -829,6 +871,10 @@ const (
 	MeasureBeamClearance         ConstraintMeasure = "beam_clearance"
 	MeasureVignettingFactor      ConstraintMeasure = "vignetting_factor"
 	MeasureBeamDiameter          ConstraintMeasure = "beam_diameter"
+	// MeasureRimGap is the axial air clearance between two adjacent surfaces at
+	// the shared clear-aperture rim (min of the two diameters), so a zoom whose
+	// positions share one element cannot put two rims through each other.
+	MeasureRimGap ConstraintMeasure = "rim_gap"
 )
 
 type ConstraintOperand struct {
@@ -980,6 +1026,7 @@ type OptimizationConfig struct {
 	GlassAttraction        *GlassAttractionConfig    `yaml:"glass_attraction,omitempty"`
 	Escape                 *EscapeConfig             `yaml:"escape,omitempty"`
 	PSO                    *PSOConfig                `yaml:"pso,omitempty"`
+	Seed                   *SeedConfig               `yaml:"seed,omitempty"`
 	MeritSchedule          *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
 	MeritNormalization     *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
 	// WavelengthNormalization selects how a wavelength_set expansion weights
@@ -1735,6 +1782,13 @@ const (
 	// the design is not feasible; recording it as a minimum is what let a
 	// 445 mm EFL point ship as `feasible_local_minimum`.
 	ReasonConstraintViolation InvalidReason = "constraint_violation"
+	// ReasonFieldHeightMismatch: a field the document declares by
+	// image_height is not the field the converged lens forms. The merit scores
+	// the spot at the angle the run froze at its start geometry, so a lens can
+	// shrink a field's image height and still look good; the chief solver (the
+	// one `chief` and `zoom` run) cannot reach the declared height at this
+	// point, so the next stage would refuse the document.
+	ReasonFieldHeightMismatch InvalidReason = "field_height_mismatch"
 )
 
 // ConfigFeatures is one config's feature set for a local minimum — a compact
@@ -2290,6 +2344,10 @@ type ParaxialResult struct {
 	Wavelengths              []ParaxialWavelength `yaml:"wavelengths,omitempty"`
 	Color                    *ParaxialColor       `yaml:"color,omitempty"`
 	ElementRoles             []ElementRole        `yaml:"element_roles,omitempty"`
+	// MarginalHeights is the paraxial marginal ray's normalised height at every
+	// surface (1.0 at the first). A sign change before the image plane is an
+	// intermediate image: a camera lens focuses once, at the detector.
+	MarginalHeights []float64 `yaml:"marginal_heights,omitempty"`
 }
 
 // ElementRole is the YAML-serializable mirror of the paraxial glass-role
@@ -2345,9 +2403,15 @@ type CamConfig struct {
 	MaxIterations  int         `yaml:"max_iterations,omitempty"`
 	Tolerance      float64     `yaml:"tolerance,omitempty"`
 	MotionWeight   float64     `yaml:"motion_weight,omitempty"`
-	// MinAirspace is the lower bound every cam airspace must stay at (mm).
-	// 0 disables it; it is global, not per surface.
+	// MinAirspace keeps every cam airspace above this floor (mm); the seed
+	// search sets it to its own min_gap so the cam cannot buy a first-order
+	// solution by collapsing an airspace.
 	MinAirspace float64 `yaml:"min_airspace,omitempty"`
+	// MaxAirspace keeps the internal cam airspaces below this ceiling (mm, 0
+	// disables it). The back focal distance is exempt. Without it the solve
+	// drifts to degenerate layouts (one huge group gap, a collapsed back
+	// focus) that meet the paraxial EFL but cannot form the field.
+	MaxAirspace float64 `yaml:"max_airspace,omitempty"`
 	// Infer asks cam and cam prune to read cam.surfaces / cam.targets out of
 	// the document's optimization declarations when they are absent or stale.
 	// The inferred values are written back and the flag itself is cleared.
@@ -2642,8 +2706,21 @@ type ZoomConfigSummary struct {
 	ImagePlaneZ float64 `yaml:"image_plane_z,omitempty"`
 	// Color is the config's paraxial colour summary (axial colour, secondary
 	// spectrum and weighted white EFL/BFL) when it declares wavelengths.
-	Color  *ParaxialColor     `yaml:"color,omitempty"`
-	Fields []ZoomFieldSummary `yaml:"fields,omitempty"`
+	Color *ParaxialColor `yaml:"color,omitempty"`
+	// MinRimGap is the tightest axial air clearance between adjacent elements at
+	// their shared clear-aperture rim (mm), and MinRimGapSurface the pair's front
+	// surface. It is the mechanical gap a barrel has to leave; a zoom whose
+	// positions share one element needs it to stay positive at every position.
+	MinRimGap        float64 `yaml:"min_rim_gap,omitempty"`
+	MinRimGapSurface int     `yaml:"min_rim_gap_surface,omitempty"`
+	// MinEdgeThickness is the tightest glass edge of the config's elements at
+	// their own clear-aperture rim (mm), and MinEdgeThicknessSurface the front
+	// surface of the element that carries it. The seed reports it on a saved lens
+	// whose glass is thin at the edge (it warns instead of rejecting), so the same
+	// number appears here for a saved start.
+	MinEdgeThickness        float64            `yaml:"min_edge_thickness,omitempty"`
+	MinEdgeThicknessSurface int                `yaml:"min_edge_thickness_surface,omitempty"`
+	Fields                  []ZoomFieldSummary `yaml:"fields,omitempty"`
 }
 
 // ZoomSummary is the report emitted by the `zoom` subcommand: one row per
@@ -3307,15 +3384,24 @@ type WavefrontShiftedLens struct {
 }
 
 type Output struct {
-	Input            `yaml:",inline"`
-	ChiefRays        []ChiefRayResult        `yaml:"chief_rays,omitempty"`
-	Results          []RayResult             `yaml:"results,omitempty"`
-	ParaxialResult   *ParaxialResult         `yaml:"paraxial_result,omitempty"`
-	OptResults       *OptimizationResult     `yaml:"opt_results,omitempty"`
-	GlobalResult     *GlobalResult           `yaml:"global_result,omitempty"`
-	Vignetting       *VignettingResult       `yaml:"vignetting_result,omitempty"`
-	ZoomSummary      *ZoomSummary            `yaml:"zoom_summary,omitempty"`
-	CamPruneResult   *CamPruneResult         `yaml:"cam_prune,omitempty"`
+	Input           `yaml:",inline"`
+	ChiefRays       []ChiefRayResult    `yaml:"chief_rays,omitempty"`
+	Results         []RayResult         `yaml:"results,omitempty"`
+	ParaxialResult  *ParaxialResult     `yaml:"paraxial_result,omitempty"`
+	OptResults      *OptimizationResult `yaml:"opt_results,omitempty"`
+	GlobalResult    *GlobalResult       `yaml:"global_result,omitempty"`
+	Vignetting      *VignettingResult   `yaml:"vignetting_result,omitempty"`
+	ZoomSummary     *ZoomSummary        `yaml:"zoom_summary,omitempty"`
+	CamPruneResult  *CamPruneResult     `yaml:"cam_prune,omitempty"`
+	SeedResult      *SeedResult         `yaml:"seed_result,omitempty"`
+	SeedSweepResult *SeedSweepResult    `yaml:"seed_sweep_result,omitempty"`
+	// SeedCandidates is the campaign's usable seeds in the compact streamed
+	// form: one record per seed, carrying its variable vector so the next stage
+	// can rebuild it from this document alone. A sweep appends to it as the
+	// chunks complete; `seed select` and `seed merge` read it.
+	SeedCandidates   []SeedRecord            `yaml:"seed_candidates,omitempty"`
+	SeedSelection    *SeedSelectionResult    `yaml:"seed_selection_result,omitempty"`
+	GPUAdapters      []GPUAdapterInfo        `yaml:"gpu_adapters,omitempty"`
 	CamResult        *CamResult              `yaml:"cam_result,omitempty"`
 	AsphereResult    *AsphereCandidateResult `yaml:"asphere_candidate_result,omitempty"`
 	PsfResults       []PSFResult             `yaml:"psf_results,omitempty"`

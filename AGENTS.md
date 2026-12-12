@@ -77,17 +77,21 @@ GOBIN=$HOME/.local/bin go install honnef.co/go/tools/cmd/staticcheck@latest
 - `internal/<domain>` — `asphere`, `chief`, `coating`, `constraint`, `dls`,
   `escape`, `exporter`, `feasibility`, `fft`, `glass`, `importer`, `mcpsrv`,
   `mesh`, `optimize`, `paraxial`, `polarization`, `psf`, `pso`, `pupil`, `ray`,
-  `raymath`, `render`, `resource`, `runctl`, `spectral`, `surface`, `types`,
-  `vignette`, `wavefront`.
+  `raymath`, `render`, `resource`, `runctl`, `seed`, `seedgpu`, `spectral`, `surface`,
+  `types`, `vignette`, `wavefront`, `cluster`.
   `runctl` is the detached-launch/SIGTERM-twice policy shared by `rwrun` and the
   MCP server; `mcpsrv` is only the protocol adapter (it must not reimplement
   YAML semantics).
 - `docs/`, `samples/`, `GLASS/` — documentation, demo scripts and inputs, glass
   data.
 
-Dependencies are `gopkg.in/yaml.v3`, `golang.org/x/image` (PNG), and the
-official `github.com/modelcontextprotocol/go-sdk` for the MCP companion (its
-transitive modules come with it). No Makefile, no lint/CI configuration.
+Dependencies are `gopkg.in/yaml.v3`, `golang.org/x/image` (PNG), the official
+`github.com/modelcontextprotocol/go-sdk` for the MCP companion (its transitive
+modules come with it), and `github.com/gogpu/wgpu` for WebGPU: pure Go, no cgo
+(`CGO_ENABLED=0`), so the GPU stack is linked into every build. `internal/seedgpu`
+holds the device selection and the seed's compute kernels (paraxial, cam,
+geometry); the seed screens each batch on the device and the CPU confirms every
+sample it lets through. No Makefile, no lint/CI configuration.
 
 Subcommands (each has a manual in [`docs/`](docs/README.md)): `chief`, `trace`,
 `paraxial`, `tmm`, `plot`, `vignette`, `optimize`, `escape`, `pso`, `import`,
@@ -161,7 +165,7 @@ everywhere, add it to the document that owns the topic, not to this file.
 | First-order analysis, cardinal points, element glass roles | [docs/paraxial.md](docs/paraxial.md), [methods/paraxial.md](docs/methods/paraxial.md) |
 | Multi-config (zoom) per-position summary | [docs/zoom.md](docs/zoom.md) |
 | First-order cam solve (zoom group airspaces, fixed image plane) | [docs/cam.md](docs/cam.md), [methods/cam.md](docs/methods/cam.md) |
-| Vignetting and `auto_aperture` sizing | [docs/vignette.md](docs/vignette.md) |
+| Vignetting and clear-aperture fitting (`diameter` / `computed_diameter`) | [docs/vignette.md](docs/vignette.md) |
 | Diagrams | [docs/plot.md](docs/plot.md) |
 | EFL scaling | [docs/scale.md](docs/scale.md), [methods/efl-scaling.md](docs/methods/efl-scaling.md) |
 | Entrance-pupil plane ⇄ physical stop | [docs/stop.md](docs/stop.md) |
@@ -170,6 +174,8 @@ everywhere, add it to the document that owns the topic, not to this file.
 | Merit terms and constraints (full catalog), contrast/MTF kinds | [docs/merit-and-constraints.md](docs/merit-and-constraints.md), [docs/contrast.md](docs/contrast.md), [methods/merit-functions.md](docs/methods/merit-functions.md) |
 | DLS internals, determinism, adaptive damping, active-set region method | [methods/dls-optimization.md](docs/methods/dls-optimization.md), [methods/region-active.md](docs/methods/region-active.md) |
 | Escape-function global optimization, save/stream/signals | [docs/escape.md](docs/escape.md), [methods/escape-function.md](docs/methods/escape-function.md) |
+| Sobol initial-solution search, element-power families, HDBSCAN | [docs/seed.md](docs/seed.md) |
+| Varifocal (zoom) seeding from one prescription | [methods/varifocal-seed.md](docs/methods/varifocal-seed.md) |
 | Particle-swarm optimization | [docs/pso.md](docs/pso.md), [methods/pso.md](docs/methods/pso.md) |
 | Feasibility continuation, total merit, node solve | [methods/feasibility-continuation.md](docs/methods/feasibility-continuation.md) |
 | Glass dispersion and the real-glass hull | [methods/glass-dispersion.md](docs/methods/glass-dispersion.md) |

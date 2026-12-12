@@ -17,8 +17,8 @@ import (
 // escapeStreamTails names the top-level Input keys the run still mutates after
 // the header has been emitted. A YAML mapping may define a key only once, so
 // those keys are deferred to the completion write instead. configs is always
-// deferred (the best solution lands there); chief only when a entrance_pupil_*
-// variable rewrites chief.pupil_model during the run. glass_catalog is never
+// deferred (the best solution lands there); chief only when an entrance_pupil_*
+// variable rewrites chief.pupil during the run. glass_catalog is never
 // deferred: the best-solution glass list is always empty (applyGlassOverrides
 // returns no glasses), so nothing appends to it after the header.
 type escapeStreamTails struct {
@@ -226,8 +226,8 @@ func bestStreamIndex(res escape.Result, st *escapeStream) int {
 }
 
 // streamTailKeys collects the deferred top-level Input keys of a finished run:
-// configs (whose surfaces now hold the best solution) and chief when a
-// entrance_pupil_* variable rewrote chief.pupil_model while the search ran.
+// configs (whose surfaces now hold the best solution) and chief when an
+// entrance_pupil_* variable rewrote chief.pupil while the search ran.
 func streamTailKeys(in types.Input, st *escapeStream) types.Input {
 	tail := types.Input{Configs: in.Configs}
 	if st.tails.chief {

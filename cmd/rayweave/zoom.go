@@ -8,6 +8,7 @@ import (
 
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/constraint"
 	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/surface"
@@ -197,6 +198,12 @@ func runZoom(data []byte) {
 			ImagePlaneZ:              referenceSurfaceZ(surfaces, refSurface),
 			Color:                    color,
 		}
+		row.MinRimGap, row.MinRimGapSurface = constraint.MinRimGap(surfaces, gc)
+		// The glass edge at the clear-aperture rim, measured the way the save
+		// does: a saved document carries its sized diameters, so this is the part
+		// a mechanic gets. The seed warns (and records) on it instead of
+		// rejecting, so a start can be reported with a thin edge here.
+		row.MinEdgeThickness, row.MinEdgeThicknessSurface = constraint.MinEdgeThickness(surfaces, gc, pupil.StopSurface, pupil.Diameter)
 		for i, r := range results {
 			field := types.ZoomFieldSummary{
 				FieldIndex:  i,

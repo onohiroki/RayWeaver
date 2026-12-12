@@ -52,7 +52,8 @@ cam:
   max_iterations: 50           # optional
   tolerance: 0.000000001       # optional
   motion_weight: 0             # optional, default 0
-  min_airspace: 0.2            # optional, global floor on every cam airspace
+  min_airspace: 0.2            # optional floor for every cam airspace (mm)
+  max_airspace: 0              # optional ceiling for the internal airspaces (mm)
   infer: false                 # optional; read surfaces/targets from the document
 ```
 
@@ -65,7 +66,8 @@ cam:
 | `hold_image_plane` | `true` (default) also drives the image-plane position to that Z. `false` leaves the plane free, so each position settles wherever its EFL and focus put it — useful to learn where the planes *want* to be. |
 | `max_iterations`, `tolerance` | solver controls, mirrored by `--max-iter` and `--tolerance`. |
 | `motion_weight` | YAML-only solver control (no flag), see below. |
-| `min_airspace` | global lower bound on every cam airspace (mm; 0 disables). A position whose geometry needs a gap below it is reported as not converged, so a mechanically impossible cam is visible instead of silently accepted. |
+| `min_airspace` | floor every cam airspace stays above (mm, default 0). A seed search sets it to its own `min_gap` so the cam cannot collapse an airspace to buy a first-order solution; a position whose geometry needs a gap below it is reported as not converged, so a mechanically impossible cam is visible instead of silently accepted. |
+| `max_airspace` | YAML-only ceiling for the internal cam airspaces (mm, default 0 = none); the back focal distance is exempt, because a position focuses by extending it. Without the ceiling the solve can drift to a degenerate layout (one huge group gap and a collapsed back focus) that meets the paraxial EFL but cannot form the field. |
 | `infer` | when true, read `surfaces` / `targets` out of `optimization` before solving, write the concrete values back and clear the flag. See *Inferring the declaration*. |
 
 Only **active** configs are solved, and `--config` narrows that further. Every
@@ -322,7 +324,10 @@ motion is a reason to keep it, not to drop it. Every candidate subset is
 re-solved from the document and scored:
 
 1. every position converges,
-2. no airspace sits at the configured floor (`cam.min_airspace`, 0 by default),
+2. no airspace sits at the configured floor (`cam.min_airspace`, 0 by default)
+   and no internal airspace needs to exceed `cam.max_airspace` (0 = no ceiling);
+   a candidate that the floor or the ceiling blocks is rejected like a
+   non-converged one,
 3. the stroke the kept airspaces need across the positions (largest, then sum),
 4. the total change from the input layout — the tie-break that decides a
    single-position run, where every stroke is zero.
