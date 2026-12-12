@@ -2011,8 +2011,8 @@ hand, then run 'rayweave seed glass sweep'.
 Options:
   --manufacturer NAME    limit catalog to this manufacturer (repeatable)
   --count N              candidates to keep per slot (default 8)
-  --include-current B    include the current model glass as a candidate
-                         (default true; true|false)
+  --include-current B    add the current model glass as a candidate too
+                         (default false; true|false)
   --metric ndvd|sensitivity
                          distance metric (default ndvd)
   --glass-dir DIR        AGF glass catalog directory

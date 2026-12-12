@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -12,9 +13,12 @@ import (
 
 const seedGlassTestYAML = `glass_catalog:
   entries:
-    - {type: model, name: G1, nd: 1.5168, vd: 64.17}
-    - {type: model, name: G2, nd: 1.62, vd: 36.0}
-    - {type: model, name: G3, nd: 1.55, vd: 50.0}
+    - {type: catalog, name: G1, dispersion_formula: sellmeier_1,
+       coefficients: [1.265385420, 0.008131040780, 0.01441910730, 0.05433032260, 1.003230280, 102.8211660]}
+    - {type: catalog, name: G2, dispersion_formula: sellmeier_1,
+       coefficients: [1.581500000, 0.008131040780, 0.01441910730, 0.05433032260, 1.003230280, 102.8211660]}
+    - {type: catalog, name: G3, dispersion_formula: sellmeier_1,
+       coefficients: [1.364900000, 0.008131040780, 0.01441910730, 0.05433032260, 1.003230280, 102.8211660]}
 chief:
   reference_wavelength: 0.00058756
   reference_surface: 3
@@ -91,8 +95,8 @@ func TestSeedGlassFileFlag(t *testing.T) {
 	if len(slots) != 1 {
 		t.Fatalf("slots = %d, want 1", len(slots))
 	}
-	if len(slots[0].Glasses) < 2 || slots[0].Glasses[1] != "AGF-TEST" {
-		t.Errorf("glasses = %v, want the AGF file's glass after the current one", slots[0].Glasses)
+	if len(slots[0].Glasses) == 0 || slots[0].Glasses[0] != "AGF-TEST" {
+		t.Errorf("glasses = %v, want the AGF file's glass first (it matches the model nd/vd exactly)", slots[0].Glasses)
 	}
 
 	// The sweep reads the recorded file list, so the same run works without
@@ -157,11 +161,25 @@ func TestSeedGlassRank(t *testing.T) {
 	if len(sl.Glasses) != 2 {
 		t.Errorf("candidates = %v, want 2", sl.Glasses)
 	}
+	for _, g := range sl.Glasses {
+		if strings.Contains(g, ":") {
+			t.Errorf("candidates = %v, want catalog glasses only (the model glass is not one)", sl.Glasses)
+		}
+	}
+	if ic := out.Optimization.Seed.Glass.IncludeCurrent; ic == nil || *ic {
+		t.Errorf("include_current = %v, want false written back", ic)
+	}
 	if sl.Diagnostics.Power == 0 || sl.Diagnostics.HMarginal == 0 {
 		t.Errorf("diagnostics = %+v, want a non-zero power and marginal height", sl.Diagnostics)
 	}
 	if out.Metadata == nil || out.Metadata.Tool.Generator != "seed" {
 		t.Errorf("metadata.generator = %v, want seed", out.Metadata)
+	}
+
+	// --include-current true keeps the model value as the first candidate.
+	withModel := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "2", "--include-current", "true")
+	if got := withModel.Optimization.Seed.Glass.Candidates[0].Glasses; len(got) == 0 || got[0] != "1.51680:64.17" {
+		t.Errorf("--include-current true candidates = %v, want the model glass first", got)
 	}
 }
 

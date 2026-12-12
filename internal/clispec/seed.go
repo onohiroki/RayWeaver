@@ -291,7 +291,7 @@ var SeedGlassRank = Spec{Command: "seed-glass-rank", Flags: []Flag{
 		Help: "candidates to keep per slot (default 8)"},
 	{Name: "include-current", Kind: BoolString, Role: RoleSetting,
 		Apply: seedGlassIncludeCurrentBool,
-		Help:  "include the current model glass as a candidate (default true; true|false)"},
+		Help:  "include the current model glass as a candidate (default false; true|false)"},
 	{Name: "metric", Kind: String, Role: RoleSetting, YAML: "optimization.seed.glass.metric",
 		Help: "distance metric: ndvd (default) | sensitivity"},
 	GlassDirFlag,

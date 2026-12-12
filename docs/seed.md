@@ -604,7 +604,6 @@ optimization:
     glass:
       count: 6
       metric: ndvd
-      include_current: true
       candidates:
         - slot: s3
           surface: 3
@@ -613,7 +612,7 @@ optimization:
             - {config: wide, surface: 3}
             - {config: tele, surface: 3}
           current: {nd: 1.63854, vd: 55.42}
-          glasses: [1.63854:55.42, SK18, E-SK18, J-SK18, E-LAK04, LAK04]
+          glasses: [SK18, E-SK18, J-SK18, E-LAK04, LAK04, N-SK16]
           diagnostics:
             power: -0.1101
             nu: 55.42
@@ -627,16 +626,19 @@ optimization:
   slot's current model glass; `metric: sensitivity` also weights the distance by
   the slot's paraxial axial/lateral colour contribution, so an insensitive slot
   is allowed to move further in glass space.
-- `include_current: true` keeps `nd:vd` as the first candidate, so the sweep can
-  say "the model glass is still the best". Delete it from a slot's list to force
-  a catalog glass.
+- **Only real catalog glasses are candidates.** The slot's current model glass
+  is recorded as `current` (and its diagnostics) but is not in `glasses`, and a
+  model entry of `glass_catalog.entries` is never offered either: a model glass
+  has nothing but nd/vd, so choosing it would leave the element without real
+  dispersion. `--include-current true` adds `nd:vd` to the list when a
+  comparison sweep is wanted.
 - `manufacturer` (repeatable `--manufacturer`) limits the catalog.
 - `diagnostics` are first-order numbers at the reference wavelength, with the
   marginal ray (entrance-pupil height `EPD/2`) and the chief ray of the widest
   field traced paraxially from the entrance pupil: `power` is the element power,
   `axial_color` and `lateral_color` its thin-element colour contributions
   (`h²φ/ν` and `h·h̄·φ/ν`).
-- The candidate names are catalog keys, or `nd:vd` for an inline model glass.
+- The candidate names are catalog keys (or `nd:vd` if you add one by hand).
   **Edit the lists freely**: reorder, delete, or add any catalog key from the
   loaded catalog (a name the catalog does not know is accepted at sweep time and
   fails only if it cannot be resolved).

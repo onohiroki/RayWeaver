@@ -65,7 +65,11 @@ func runSeedGlassRank(data []byte, args []string) {
 	if opts.Set("count") && opts.Int("count") > 0 {
 		count = opts.Int("count")
 	}
-	includeCurrent := true
+	// The model glass is not a candidate by default: rank proposes real
+	// catalog glasses only, so a kept combination always carries real
+	// dispersion. include_current: true keeps the model value in the list for
+	// a comparison sweep.
+	includeCurrent := false
 	if input.Optimization.Seed != nil && input.Optimization.Seed.Glass != nil && input.Optimization.Seed.Glass.IncludeCurrent != nil {
 		includeCurrent = *input.Optimization.Seed.Glass.IncludeCurrent
 	}
@@ -92,7 +96,7 @@ func runSeedGlassRank(data []byte, args []string) {
 
 	cands := catalogGlassCandidates(gc, manufacturers)
 	if len(cands) == 0 {
-		errExitf("Error: no catalog glasses found (check --glass-dir / manufacturer filter)")
+		errExitf("Error: no real catalog glasses found (the catalog has only model glasses; pass --glass-dir or --glass-file)")
 	}
 
 	outSlots := make([]types.SeedGlassSlot, 0, len(slots))
@@ -201,6 +205,11 @@ func catalogGlassCandidates(gc *glass.Catalog, manufacturers []string) []types.G
 	var out []types.Glass
 	for _, g := range gc.ByName {
 		if g == nil || g.Key == "" || seen[g.Key] {
+			continue
+		}
+		// A model glass has nothing but nd/vd, so substituting it would leave
+		// the element without real dispersion: rank offers catalog glasses.
+		if g.Type == types.GlassTypeModel {
 			continue
 		}
 		if len(allowed) > 0 {
