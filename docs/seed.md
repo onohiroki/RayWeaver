@@ -691,13 +691,16 @@ one `glass_chunk` event per finished chunk and a `stop` event. `--resume`
 `--append N` continues after the highest finished chunk, and
 `--node-index`/`--node-count` shard the chunks across nodes exactly as
 `seed sweep` does. `--hours H` and SIGTERM stop between chunks; the candidates
-of every finished chunk are still ranked and written. A single run
-(`--chunks 1`, the default) needs no `--out`: it evaluates one chunk in memory
-and writes only the result document (plus `--save` files, if asked).
+of every finished chunk are still ranked and written. A single run needs no
+`--out` and no `--chunks`: `--draws N` alone evaluates one chunk of `N`
+combinations in memory and writes only the result document (plus `--save`
+files, if asked).
 
 **`--save PREFIX`** writes each kept combination as a lens document
 (`PREFIX<combination-index>.yaml`) with the catalog glass in place of the model
-value. The `nd`/`vd` variables that owned the replaced elements are removed from
+value. A bare prefix lands beside the chunk files in `--out DIR`; a prefix with
+a path (`--save glass-camp/best`) is used as given. The `nd`/`vd` variables
+that owned the replaced elements are removed from
 that document: `applyVariables` drops a material's key when it sets `nd` or
 `vd`, so leaving them behind would let the next optimization undo the glass
 choice.

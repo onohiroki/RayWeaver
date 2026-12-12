@@ -2027,9 +2027,9 @@ writes the ranked result as seed_glass_result. Non-glass variables stay at
 their input values.
 
 Options:
-  --draws N              combinations to evaluate per chunk (default: all)
+  --draws N              combinations per chunk (needed when nothing bounds the run)
   --keep N               combinations to keep (default 10)
-  --chunks N             chunks to run (default 1)
+  --chunks N             chunks to run (default 1 with --draws)
   --hours H              wall-clock budget in hours (0 = no deadline)
   --out DIR              campaign output directory
   --resume B             skip a completed chunk (default true; true|false)

@@ -111,6 +111,33 @@ func TestSeedGlassFileFlag(t *testing.T) {
 	}
 }
 
+// TestSeedGlassSweepSingleRun checks that --draws alone bounds the run to one
+// chunk (no --chunks needed) and that a bare --save prefix lands beside the
+// chunk files instead of in the working directory.
+func TestSeedGlassSweepSingleRun(t *testing.T) {
+	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "3")
+	doc := ranked.Input
+	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
+	body, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	res := runSeedGlassForTest(t, string(body), "glass", "sweep",
+		"--draws", "2", "--keep", "1", "--out", dir, "--save", "best")
+	sr := res.SeedGlassResult
+	if sr == nil {
+		t.Fatal("no seed_glass_result section")
+	}
+	if sr.Chunks != 1 || sr.Evaluated != 2 || sr.Combinations != 3 {
+		t.Fatalf("chunks %d evaluated %d combinations %d, want 1/2/3", sr.Chunks, sr.Evaluated, sr.Combinations)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "best*.yaml"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("saved files = %v (err %v), want one beside the chunk", files, err)
+	}
+}
+
 func TestSeedGlassRank(t *testing.T) {
 	out := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "2")
 	if out.Optimization == nil || out.Optimization.Seed == nil || out.Optimization.Seed.Glass == nil {

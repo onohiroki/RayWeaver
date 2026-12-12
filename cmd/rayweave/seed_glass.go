@@ -625,7 +625,14 @@ func runSeedGlassSweep(data []byte, args []string) {
 		chunkStart = 1
 	}
 	if chunks <= 0 && hours <= 0 {
-		errExitf("Error: seed glass sweep needs --chunks N, --hours H or --append N")
+		// A bounded run needs no campaign shape: --draws names the range of a
+		// single chunk. Without --draws the whole product would run, which is
+		// hours of work, so it has to be asked for explicitly.
+		if per := sc.Draws; per > 0 {
+			chunks = 1
+		} else {
+			errExitf("Error: seed glass sweep needs --draws N, --chunks N, --hours H or --append N")
+		}
 	}
 	per := sc.Draws
 	if per <= 0 {
@@ -932,7 +939,10 @@ func saveSeedGlassLens(outDir, tmpl string, index int, input types.Input, slots 
 	if filepath.Ext(name) == "" {
 		name += ".yaml"
 	}
-	if !filepath.IsAbs(name) {
+	// A bare prefix lands in the campaign directory; a prefix that carries a
+	// path (relative or absolute) is used as given, so "--save DIR/best" does
+	// not nest DIR under itself.
+	if !filepath.IsAbs(name) && filepath.Dir(name) == "." {
 		name = filepath.Join(outDir, name)
 	}
 	doc := cloneInputForSave(input)
