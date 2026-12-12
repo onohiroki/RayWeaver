@@ -593,8 +593,9 @@ type SeedCandidate struct {
 	MinEdgeSurface   int     `yaml:"min_edge_surface,omitempty"`
 	// MinVignetting is the smallest prescribed-pupil survival of the saved lens,
 	// measured at save time on the written diameters with the real stop (the
-	// number zoom reports per field). The seed warns below gates.vignetting.min
-	// instead of rejecting, so a start that vignettes is visible here.
+	// number zoom reports per field). A lens below gates.vignetting.min is not
+	// usable: it is not written and not recorded, and the campaign counts it as
+	// the `vignetting` rejection.
 	MinVignetting       float64        `yaml:"min_vignetting,omitempty"`
 	MinVignettingConfig string         `yaml:"min_vignetting_config,omitempty"`
 	MinVignettingField  int            `yaml:"min_vignetting_field,omitempty"`
