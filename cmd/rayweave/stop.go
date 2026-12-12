@@ -93,7 +93,7 @@ func runStopInsert(data []byte, argv []string) {
 		wavelength = input.Chief.ReferenceWavelength
 	}
 
-	gc, _ := openGlass(input, opts.String("glass-dir"))
+	gc, _ := openGlass(input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 
 	// Resolve the reference config's entrance pupil: the declared
 	// entrance_pupil_position, or the preparation pass when chief.pupil is
@@ -310,7 +310,7 @@ func runStopRemove(data []byte, argv []string) {
 	if input.Chief.ReferenceWavelength > 0 {
 		wavelength = input.Chief.ReferenceWavelength
 	}
-	gc, _ := openGlass(input, opts.String("glass-dir"))
+	gc, _ := openGlass(input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 
 	// Resolve the pupil each inserted stop actually delivers: the declared
 	// plane and diameter are that image, so the beam survives the removal.

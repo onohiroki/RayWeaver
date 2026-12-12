@@ -40,7 +40,7 @@ func runAsphere(data []byte) {
 
 	input := parseFieldInput(data, "(for fields and stop surface)")
 
-	gc, _ := openGlass(&input, flags.String("glass-dir"))
+	gc, _ := openGlass(&input, flags.String("glass-dir"), flags.Strings("glass-file")...)
 
 	surfaces := configSurfaces(input.Configs, &configFlag)
 	if len(surfaces) == 0 {

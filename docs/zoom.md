@@ -18,6 +18,7 @@ rayweave zoom [--wl MM] [--num-rays N] [--config ID] [--glass-dir DIR] < system.
 | `--num-rays N` | pupil-grid rays per field (default: `chief.num_rays`, else 64); written back into `chief.num_rays` when given |
 | `--config ID` | summarise only this config (a selector, not a setting — nothing is written back) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 ## Input
 

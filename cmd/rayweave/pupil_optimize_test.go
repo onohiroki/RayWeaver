@@ -52,7 +52,7 @@ optimization:
 `
 
 	out := runCommand(t, []string{"rayweaver", "optimize"}, func() {
-		runOptimize([]byte(yamlData), false, "", "", "", false, "", false)
+		runOptimize([]byte(yamlData), false, "", "", nil, "", false, "", false)
 	})
 	noSignalRelayLeft(t, "optimize")
 	var doc types.Output

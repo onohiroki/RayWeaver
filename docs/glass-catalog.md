@@ -78,9 +78,11 @@ material: "N-BK7"
 
 The key is looked up in the glass catalog via `Catalog.Lookup`. The catalog is
 populated from `glass_catalog.entries` in the pipeline YAML and from AGF files
-loaded via `glass_catalog.directory` or `--glass-dir`. Both name either a
-directory (every `.agf` file in it is loaded) or a single `.agf` file, so one
-manufacturer's catalog can be pinned without a directory of its own.
+loaded via `glass_catalog.directory` (a directory: every `.agf` file in it is
+loaded) or `glass_catalog.files` (an explicit list of `.agf` files). The CLI
+counterparts are `--glass-dir DIR` and the repeatable `--glass-file FILE`; both
+sources load together, so one manufacturer's file can be pinned on top of a
+shared catalog directory. `--glass-dir` takes only a directory.
 
 ### Inline model glass (self-contained)
 

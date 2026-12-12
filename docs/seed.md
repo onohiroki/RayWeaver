@@ -587,7 +587,7 @@ swap those models for catalog glasses. `seed glass rank` proposes the swaps and
 `seed glass sweep` evaluates them:
 
 ```sh
-rayweave seed glass rank --glass-dir ~/catalogs/NIKON-HIKARI.agf --count 6 \
+rayweave seed glass rank --glass-file ~/catalogs/NIKON-HIKARI.agf --count 6 \
     < lens.yaml > ranked.yaml
 # edit optimization.seed.glass.candidates by hand (drop glasses, add others)
 rayweave seed glass sweep --draws 200 --chunks 4 --keep 10 --out glass-camp \
@@ -640,6 +640,10 @@ optimization:
   **Edit the lists freely**: reorder, delete, or add any catalog key from the
   loaded catalog (a name the catalog does not know is accepted at sweep time and
   fails only if it cannot be resolved).
+- The catalog comes from `--glass-dir DIR` (every `.agf` in the directory) plus
+  the repeatable `--glass-file FILE`, written back as
+  `glass_catalog.directory` / `glass_catalog.files`. A single-manufacturer AGF
+  file belongs in `--glass-file`; `--glass-dir` takes a directory only.
 
 **`seed glass sweep`** walks the Cartesian product of the slots' lists (6551
 combinations for eight slots × four glasses, for example). Every non-glass
@@ -755,8 +759,9 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
 - Records are ordered by `(chunk, sample_index)`, and `seed sweep` / `seed merge`
   have already resolved duplicates (the later record wins).
 - Select settings default from the input document's `optimization.seed.select`
-  and `optimization.seed.cluster` (and `glass_catalog.directory`) when present;
-  CLI options override, and only the options actually given are written back.
+  and `optimization.seed.cluster` (and `glass_catalog.directory` /
+  `glass_catalog.files`) when present; CLI options override, and only the
+  options actually given are written back.
 - `--max-score` drops the seeds above the cap before the family round-robin.
 - The **global family pass** is the seed's own rule applied once: the power
   pattern (with the stop's `S`) groups the candidates and HDBSCAN splits each

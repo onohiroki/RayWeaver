@@ -82,6 +82,18 @@ type Flag struct {
 	MCPSkip bool
 }
 
+// The catalog selection flags, shared by every document-consuming command.
+// They are the CLI counterparts of glass_catalog.directory and
+// glass_catalog.files: a directory of .agf files and/or individual .agf
+// files. openGlass loads both and writes the effective selection back into
+// the output document, so these carry no YAML path of their own.
+var (
+	GlassDirFlag = Flag{Name: "glass-dir", Kind: String, Role: RoleSetting,
+		Help: "AGF glass catalog directory"}
+	GlassFileFlag = Flag{Name: "glass-file", Kind: StringList, Role: RoleSetting, Repeat: true,
+		Help: "AGF glass catalog file (repeatable)"}
+)
+
 // Spec is one command's flag surface.
 type Spec struct {
 	Command string

@@ -44,7 +44,7 @@ configs:
 
 func TestOptimizeSnapCLI(t *testing.T) {
 	out := runCommand(t, []string{"rayweave", "optimize", "snap"}, func() {
-		runOptimizeSnap([]byte(snapYAML), "")
+		runOptimizeSnap([]byte(snapYAML), "", nil)
 	})
 
 	var output types.Output

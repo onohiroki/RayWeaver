@@ -115,13 +115,42 @@ func writeBackGlassDir(input *types.Input, dir string) {
 	input.GlassCatalog.Directory = dir
 }
 
-// openGlass loads the AGF catalogs and records the effective --glass-dir in
-// the document (CLI wins, principle 3). Every document-consuming command needs
-// both, in this order; keeping them together means the write-back cannot be
-// forgotten when a command is added.
-func openGlass(input *types.Input, glassDir string) (*glass.Catalog, *coating.Catalog) {
-	gc, cc := loadCatalogs(input, glassDir)
+// writeBackGlassFiles records the --glass-file values into the output YAML's
+// glass_catalog.files (principle 3). The flag adds files to the document's
+// list: an unset flag leaves it untouched, and files already listed are not
+// duplicated.
+func writeBackGlassFiles(input *types.Input, files []string) {
+	if len(files) == 0 {
+		return
+	}
+	if input.GlassCatalog == nil {
+		input.GlassCatalog = &types.GlassCatalog{}
+	}
+	for _, f := range files {
+		if f == "" {
+			continue
+		}
+		seen := false
+		for _, have := range input.GlassCatalog.Files {
+			if have == f {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			input.GlassCatalog.Files = append(input.GlassCatalog.Files, f)
+		}
+	}
+}
+
+// openGlass loads the AGF catalogs and records the effective --glass-dir and
+// --glass-file values in the document (CLI wins, principle 3). Every
+// document-consuming command needs both, in this order; keeping them together
+// means the write-back cannot be forgotten when a command is added.
+func openGlass(input *types.Input, glassDir string, glassFiles ...string) (*glass.Catalog, *coating.Catalog) {
 	writeBackGlassDir(input, glassDir)
+	writeBackGlassFiles(input, glassFiles)
+	gc, cc := loadCatalogs(input, glassDir)
 	return gc, cc
 }
 

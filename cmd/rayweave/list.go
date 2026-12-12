@@ -128,7 +128,7 @@ func runList(data []byte) {
 		case "rays":
 			listRays(output, opts.Bool("summary"), opts.String("format"))
 		case "fields":
-			listFields(input, opts.String("format"), opts.String("glass-dir"), configFlag)
+			listFields(input, opts.String("format"), opts.String("glass-dir"), opts.Strings("glass-file"), configFlag)
 		case "wavelengths":
 			listWavelengths(input, opts.String("format"), configFlag)
 		case "merit":

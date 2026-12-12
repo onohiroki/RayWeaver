@@ -43,7 +43,7 @@ func runCamPrune(data []byte) {
 		camSnapshot = &cp
 	}
 
-	gc, _ := openGlass(&input, flags.String("glass-dir"))
+	gc, _ := openGlass(&input, flags.String("glass-dir"), flags.Strings("glass-file")...)
 	setup := resolveCamSetup(&input, flags, gc)
 
 	mode, count := resolvePruneMode(flags)

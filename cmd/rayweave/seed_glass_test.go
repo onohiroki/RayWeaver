@@ -72,6 +72,45 @@ func runSeedGlassForTest(t *testing.T, input string, args ...string) types.Outpu
 	return parsed
 }
 
+// TestSeedGlassFileFlag ranks from an explicit AGF file: the file joins the
+// catalog without a directory of its own and is recorded in
+// glass_catalog.files, which the sweep then reads back.
+func TestSeedGlassFileFlag(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.agf")
+	agf := "CC TEST\nNM AGF-TEST 2 520636.252 1.51680 64.17 0 1\n" +
+		"CD 1.265385420E+00 8.131040780E-03 1.441910730E-02 5.433032260E-02 1.003230280E+00 1.028211660E+02\nED\n"
+	if err := os.WriteFile(path, []byte(agf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "2", "--glass-file", path)
+	if out.GlassCatalog == nil || len(out.GlassCatalog.Files) != 1 || out.GlassCatalog.Files[0] != path {
+		t.Fatalf("glass_catalog.files = %+v, want [%s]", out.GlassCatalog, path)
+	}
+	slots := out.Optimization.Seed.Glass.Candidates
+	if len(slots) != 1 {
+		t.Fatalf("slots = %d, want 1", len(slots))
+	}
+	if len(slots[0].Glasses) < 2 || slots[0].Glasses[1] != "AGF-TEST" {
+		t.Errorf("glasses = %v, want the AGF file's glass after the current one", slots[0].Glasses)
+	}
+
+	// The sweep reads the recorded file list, so the same run works without
+	// repeating --glass-file.
+	out.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"AGF-TEST"}
+	body, err := yaml.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := runSeedGlassForTest(t, string(body), "glass", "sweep", "--draws", "1", "--keep", "1")
+	if res.SeedGlassResult == nil || len(res.SeedGlassResult.Candidates) != 1 {
+		t.Fatalf("sweep result = %+v, want one candidate", res.SeedGlassResult)
+	}
+	if got := res.SeedGlassResult.Candidates[0].Glasses["s1"]; got != "AGF-TEST" {
+		t.Errorf("swept glass = %q, want AGF-TEST", got)
+	}
+}
+
 func TestSeedGlassRank(t *testing.T) {
 	out := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "2")
 	if out.Optimization == nil || out.Optimization.Seed == nil || out.Optimization.Seed.Glass == nil {

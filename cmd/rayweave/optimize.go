@@ -209,7 +209,7 @@ func resolveDLSTuning(oc *types.OptimizationConfig, warnMargin bool) dlsTuning {
 // merit terms are fatal (snap only needs the input for its existing surfaces,
 // but shares the same validation for consistency). Returns ok=false when the
 // caller should stop (an error has already been reported).
-func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bool, powerSolveSurfaces string, glassVariables, requireMerit bool) (optimizeRun, bool) {
+func buildOptimizeRun(data []byte, glassDir string, glassFiles []string, excludeParams string, powerSolve bool, powerSolveSurfaces string, glassVariables, requireMerit bool) (optimizeRun, bool) {
 	var run optimizeRun
 	input := parseYAML[types.Input](data)
 	setReferenceWavelength(input.Chief)
@@ -248,7 +248,7 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 		input.Optimization.Variables = kept
 	}
 
-	gc, _ := openGlass(&input, glassDir)
+	gc, _ := openGlass(&input, glassDir, glassFiles...)
 
 	// --glass-variables auto-generates nd/vd variables for every refractive
 	// element (one representative surface each). The merit is left untouched:
@@ -359,8 +359,8 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 	return run, true
 }
 
-func runOptimize(data []byte, verbose bool, logFile string, glassDir string, excludeParams string, powerSolve bool, powerSolveSurfaces string, glassVariables bool) {
-	run, ok := buildOptimizeRun(data, glassDir, excludeParams, powerSolve, powerSolveSurfaces, glassVariables, true)
+func runOptimize(data []byte, verbose bool, logFile string, glassDir string, glassFiles []string, excludeParams string, powerSolve bool, powerSolveSurfaces string, glassVariables bool) {
+	run, ok := buildOptimizeRun(data, glassDir, glassFiles, excludeParams, powerSolve, powerSolveSurfaces, glassVariables, true)
 	if !ok {
 		return
 	}
@@ -732,8 +732,8 @@ func warnApertureTargetConflicts(input types.Input) {
 // document (typically the output of `optimize` or `escape extract`), replaces
 // every declared nd/vd glass variable with the nearest real catalog glass, and
 // reports the change in the (glass-attraction/hull-excluded) optical merit.
-func runOptimizeSnap(data []byte, glassDir string) {
-	run, ok := buildOptimizeRun(data, glassDir, "", false, "", false, true)
+func runOptimizeSnap(data []byte, glassDir string, glassFiles []string) {
+	run, ok := buildOptimizeRun(data, glassDir, glassFiles, "", false, "", false, true)
 	if !ok {
 		return
 	}

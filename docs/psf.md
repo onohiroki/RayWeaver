@@ -65,6 +65,7 @@ single flat exit pupil would break down.
 | `--csv FILE` | write a gnuplot `x,y,intensity` pm3d map to FILE, one index-suffixed file per result |
 | `--config ID` | select config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 `--wavelength-set design` makes the PSF polychromatic with the config table's
 weights (the result's `spectral_curve` is `DESIGN`); `--spectral` keeps the

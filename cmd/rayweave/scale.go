@@ -39,7 +39,7 @@ func runScale(data []byte) {
 	// Principle 3: the table echoes the given --efl into scale.efl.
 	opts.WriteBack(&input)
 
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 
 	refSurfaces := configSurfaces(input.Configs, &configFlag)
 	if len(refSurfaces) == 0 {

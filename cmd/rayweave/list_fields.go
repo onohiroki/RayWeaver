@@ -14,7 +14,7 @@ import (
 // listFields renders the field-of-view definitions with both input (YAML) and
 // computed (real-ray chief trace) values. The chief trace is run internally
 // so computed image heights and recovered angles are always available.
-func listFields(input types.Input, format string, glassDir, configFlag string) {
+func listFields(input types.Input, format string, glassDir string, glassFiles []string, configFlag string) {
 	if input.Chief == nil {
 		switch format {
 		case "yaml", "json":
@@ -43,7 +43,7 @@ func listFields(input types.Input, format string, glassDir, configFlag string) {
 
 	// Run chief trace to get computed values against the same configuration
 	// and glass catalog the other targets use.
-	gc, _ := openGlass(&input, glassDir)
+	gc, _ := openGlass(&input, glassDir, glassFiles...)
 	wavelength := setReferenceWavelength(input.Chief)
 	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, wavelength, gc)
 	surface.Precompute(surfaces)

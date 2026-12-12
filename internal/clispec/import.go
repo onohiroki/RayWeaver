@@ -11,6 +11,6 @@ var Import = Spec{Command: "import", Flags: []Flag{
 		Help: "display name of the created config"},
 	{Name: "no-chief", Kind: Bool, Role: RoleAction,
 		Help: "skip chief ray computation"},
-	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory or .agf file"},
+	GlassDirFlag,
+	GlassFileFlag,
 }}

@@ -38,6 +38,7 @@ It reads standard system YAML, writes pipeline-compatible YAML with an
 | `--focus-fans L` | comma-separated fans for the `focus` diagnostic: `tangential,sagittal` (default both; YAML `focus_fans`) |
 | `--config ID` | select config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 Flags override the corresponding `asphere_candidate:` YAML values; the
 effective (flag-won) values are written back into the output's

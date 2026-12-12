@@ -15,6 +15,7 @@ rayweave paraxial [--wl MM] [--config ID] [--glass-dir DIR] < system.yaml
 | `--wl MM` | reference wavelength in mm for the trace (default: the document's `chief.reference_wavelength`, else `0.00058756`); written back into `chief.reference_wavelength` |
 | `--config ID` | select a config by id (multi-config mode); defaults to `configs[0]` |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 | `--wavelengths W1,...` | explicit colour sweep (mm); overrides `paraxial.wavelengths` |
 | `--wavelength-set S` | colour sweep set: `design` (config wavelengths with weights), `spectral` (document `spectrum`) or `custom` |
 

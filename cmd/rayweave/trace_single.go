@@ -37,6 +37,7 @@ func runTraceSingle(data []byte) {
 	verboseFlag := fs.Bool("verbose", false, "print per-surface info to stderr")
 	configFlag := fs.String("config", "", "config ID (multi-config mode)")
 	glassDir := fs.String("glass-dir", "", "AGF glass catalog directory")
+	glassFile := fs.String("glass-file", "", "AGF glass catalog file (optional)")
 	fs.Parse(args)
 
 	input := parseYAML[types.Input](data)
@@ -146,7 +147,7 @@ func runTraceSingle(data []byte) {
 		}
 	}
 	// --- Trace ---
-	gc, cc := openGlass(&input, *glassDir)
+	gc, cc := openGlass(&input, *glassDir, *glassFile)
 	surfaces := configSurfaces(input.Configs, configFlag)
 	surface.Precompute(surfaces)
 

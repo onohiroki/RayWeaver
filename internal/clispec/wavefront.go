@@ -4,8 +4,8 @@ package clispec
 var Wavefront = Spec{Command: "wavefront", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "select config by id (multi-config mode)"},
-	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory or .agf file"},
+	GlassDirFlag,
+	GlassFileFlag,
 	{Name: "ref-surface", Kind: Int, Role: RoleSetting,
 		Help: "reference surface ID for wavefront sampling (default: last optical surface)"},
 	{Name: "num-rays", Kind: Int, Role: RoleSetting,

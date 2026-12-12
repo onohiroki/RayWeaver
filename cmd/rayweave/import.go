@@ -49,12 +49,25 @@ func runImport(data []byte) {
 	}
 
 	var mfrOrder []string
-	if opts.String("glass-dir") != "" {
-		agfGlasses, err := glass.LoadAGFPath(opts.String("glass-dir"))
-		if err != nil {
-			errExitf("Error loading AGF files: %v", err)
+	glassDir := opts.String("glass-dir")
+	glassFiles := opts.Strings("glass-file")
+	if glassDir != "" || len(glassFiles) > 0 {
+		var agfGlasses []types.Glass
+		if glassDir != "" {
+			glasses, err := glass.LoadAGFDir(glassDir)
+			if err != nil {
+				errExitf("Error loading AGF directory: %v", err)
+			}
+			agfGlasses = append(agfGlasses, glasses...)
 		}
-		mfrOrder = glass.BuildManufacturerOrder(opts.String("glass-dir"))
+		for _, path := range glassFiles {
+			glasses, err := glass.LoadAGFPath(path)
+			if err != nil {
+				errExitf("Error loading AGF file: %v", err)
+			}
+			agfGlasses = append(agfGlasses, glasses...)
+		}
+		mfrOrder = glass.BuildManufacturerOrder(append([]string{glassDir}, glassFiles...)...)
 		if len(mfrOrder) == 0 {
 			mfrOrder = glass.DefaultManufacturerOrder
 		}

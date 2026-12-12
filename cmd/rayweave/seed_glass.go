@@ -50,7 +50,7 @@ func runSeedGlassRank(data []byte, args []string) {
 		input.Chief = &types.ChiefInput{}
 	}
 	opts.WriteBack(&input)
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	if gc == nil {
 		gc = glass.NewCatalog()
 	}
@@ -513,7 +513,7 @@ func runSeedGlassSweep(data []byte, args []string) {
 			errOut("note: seed glass sweep evaluates on the CPU; --device %s does not change the glass evaluation yet", mode)
 		}
 	}
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	if gc == nil {
 		gc = glass.NewCatalog()
 	}

@@ -58,7 +58,7 @@ func runPSF(data []byte) {
 
 	input := parseFieldInput(data, "(for fields)")
 
-	gc, _ := openGlass(&input, flags.String("glass-dir"))
+	gc, _ := openGlass(&input, flags.String("glass-dir"), flags.Strings("glass-file")...)
 
 	// Field definitions: the --config-selected position supplies its own
 	// fields, then configs[0], then the top-level chief section — the same

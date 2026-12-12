@@ -680,7 +680,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	deviceInfo := seedDeviceInfoFrom(dev, requestedDevice)
 	opts.WriteBack(&input)
 
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	configs := seedConfigInputs(input, gc)
 	if len(configs) == 0 {
 		errExitf("Error: no active config found")

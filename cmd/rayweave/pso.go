@@ -13,7 +13,7 @@ import (
 // identical to escape; only the exploration engine differs, and the run keeps
 // its settings in optimization.pso throughout — it never borrows
 // optimization.escape.
-func runPSO(data []byte, glassDir string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, swarmSize int, psoIterations int, constraintPenalty float64, gbest string, seedLimit int, noSeeds bool) {
+func runPSO(data []byte, glassDir string, glassFiles []string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, swarmSize int, psoIterations int, constraintPenalty float64, gbest string, seedLimit int, noSeeds bool) {
 	input := parseYAML[types.Input](data)
 	setReferenceWavelength(input.Chief)
 	if input.Optimization == nil {
@@ -57,7 +57,7 @@ func runPSO(data []byte, glassDir string, verbose bool, logFile string, saveBase
 	progress, finishProgress := newEscapeProgress(verbose, logFile)
 	defer finishProgress()
 
-	gc, _ := openGlass(&input, glassDir)
+	gc, _ := openGlass(&input, glassDir, glassFiles...)
 	if glassVariables {
 		applyGlassVariables(&input, gc)
 	}

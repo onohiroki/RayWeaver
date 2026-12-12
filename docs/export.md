@@ -23,6 +23,7 @@ the text output.
 | `--config ID` | export a single config; otherwise ZEMAX/CODE V export every config, OSLO exports config 0 |
 | `--nd-vd` | CODE V: write every glass as its inline `nd:vd` model form instead of the catalog name |
 | `--glass-dir dir` | load an AGF glass catalog from a directory (resolves glass names / OSLO model-glass indices) |
+| `--glass-file FILE` | load an extra AGF glass catalog file (repeatable) |
 
 With `-o FILE` the pipeline keeps flowing, and `--format` may be omitted when
 the extension determines it:

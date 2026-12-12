@@ -21,6 +21,7 @@ rayweave scale --efl TARGET [--config ID] < system.yaml > scaled.yaml
 | `--efl TARGET` | target effective focal length in mm (required unless `scale.efl` is set) |
 | `--config ID` | select a config by id (multi-config mode); its EFL sets the scale factor applied to every config |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 ## Input YAML — `scale` section (optional)
 

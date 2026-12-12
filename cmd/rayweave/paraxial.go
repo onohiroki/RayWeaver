@@ -26,7 +26,7 @@ func runParaxial(data []byte) {
 
 	input := parseYAML[types.Input](data)
 
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 
 	wavelength := types.DefaultWavelength
 	if input.Chief != nil && input.Chief.ReferenceWavelength > 0 {

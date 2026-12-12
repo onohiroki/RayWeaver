@@ -54,6 +54,7 @@ Options shared with `focus psf`:
 | `--converge-check BOOL` | re-evaluate at 1.5× rays to label convergence (default: **off** for `focus`) |
 | `--config ID` | select config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 `focus mtf` only:
 

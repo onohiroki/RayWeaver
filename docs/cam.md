@@ -25,6 +25,7 @@ rayweave cam [--config ID] [--wl MM] [--max-iter N] [--tolerance MM]
 | `--infer` | infer `cam.surfaces` / `cam.targets` from the document's optimization declarations when they are absent or stale; the concrete values are written back and `infer` is cleared |
 | `--verbose` | print one line per accepted iteration to stderr |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 ## Input
 
@@ -307,6 +308,7 @@ rayweave cam prune [--count N | --min-count] [--keep IDS] [--freeze IDS]
 | `--wl`, `--max-iter`, `--tolerance` | the cam solver settings, as for `cam` |
 | `--verbose` | rank analysis and every candidate on stderr |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 The candidate pool is `cam.surfaces`. `--infer-airspaces` is a CLI action that
 replaces it with every airspace (air after the surface, present in every solved

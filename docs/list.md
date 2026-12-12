@@ -118,6 +118,7 @@ rayweave optimize < lens.yaml | rayweave list optimization  # + optimization res
 | `--format table\|yaml\|json\|csv` | Output format (default: `table`). |
 | `--config ID` | Select one config by id. Without it, all configs are considered. |
 | `--glass-dir DIR` | Load an AGF glass catalog directory (resolves glass names). |
+| `--glass-file FILE` | Load an AGF glass catalog file (repeatable). |
 | `--curvature` | Show curvature [1/mm] instead of radius [mm]. |
 | `--computed-aperture` | For `surfaces`: show the per-surface `computed_diameter` column (the last fit result). Also applies to the `default` set, which includes `surfaces`. |
 | `--all-glasses` | For `glasses`: show all glasses, including the `glass_catalog` entries not used by any surface. |

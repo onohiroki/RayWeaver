@@ -20,6 +20,7 @@ that does not run DLS.
 | `--verbose` | print per-iteration progress to stderr (JSONL) |
 | `--log FILE` | write per-iteration progress to FILE (JSONL) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 | `--exclude-param LIST` | comma-separated target param names to drop from the optimization variables (e.g. `conic,a4,a6`) |
 | `--device MODE` | merit ray-trace device: `auto`, `gpu`, `cpu` (default), `software` — see [webgpu.md](webgpu.md) |
 | `--gpu-adapter S` | GPU adapter index or name/vendor substring |

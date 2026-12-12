@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"sort"
 	"strings"
 
@@ -53,11 +52,27 @@ func loadCatalogs(input *types.Input, glassDir ...string) (*glass.Catalog, *coat
 	// (aliases, manufacturer suffixes, moulding grades) resolve identically.
 	referenced := referencedGlassKeys(input)
 
+	// Both catalog sources load together: a directory of .agf files
+	// (glass_catalog.directory) and explicit files (glass_catalog.files, the
+	// --glass-file flag). A run that pins one manufacturer's file can still
+	// see the directory's other glasses.
+	var agfGlasses []types.Glass
 	if agfPath != "" {
-		agfGlasses, err := glass.LoadAGFPath(agfPath)
+		glasses, err := glass.LoadAGFDir(agfPath)
 		if err != nil {
-			errOut("Warning: cannot load AGF path %s: %v", agfPath, err)
+			errOut("Warning: cannot load AGF directory %s: %v (a single .agf file belongs in --glass-file)", agfPath, err)
 		}
+		agfGlasses = append(agfGlasses, glasses...)
+	}
+	for _, path := range input.GlassCatalog.Files {
+		glasses, err := glass.LoadAGFPath(path)
+		if err != nil {
+			errOut("Warning: cannot load AGF file %s: %v", path, err)
+			continue
+		}
+		agfGlasses = append(agfGlasses, glasses...)
+	}
+	if len(agfGlasses) > 0 {
 		needed := neededAGFKeys(referenced, agfGlasses)
 
 		// When manufacturer_order is set (or default applies), add AGF glasses
@@ -67,45 +82,19 @@ func loadCatalogs(input *types.Input, glassDir ...string) (*glass.Catalog, *coat
 		if len(mfrOrder) == 0 {
 			mfrOrder = glass.DefaultManufacturerOrder
 		}
-		{
-			ordered := orderAGFGlassesByManufacturer(agfGlasses, mfrOrder)
-			for _, g := range ordered {
-				key := types.ResolveGlassKey(g)
-				// AGF catalog-type glasses always enter the catalog,
-				// overwriting YAML tabulated entries with the same key
-				// so that ray-trace commands get the full formula data.
-				// The YAML tabulated entry stays in GlassCatalog.Entries
-				// for display by 'list glasses'.
-				if existing, ok := gc.Lookup(key); ok && existing.Type == g.Type {
-					continue
-				}
-				gc.Add(g)
-				if needed[key] && !containsGlass(input.GlassCatalog.Entries, g) {
-					input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, g)
-				}
-			}
-		}
-	}
-
-	if agfPath == "" {
-		var allGlasses []types.Glass
-		for _, path := range input.GlassCatalog.Files {
-			agfData, err := os.ReadFile(path)
-			if err != nil {
-				errOut("Warning: cannot read AGF file %s: %v", path, err)
+		ordered := orderAGFGlassesByManufacturer(agfGlasses, mfrOrder)
+		for _, g := range ordered {
+			key := types.ResolveGlassKey(g)
+			// AGF catalog-type glasses always enter the catalog,
+			// overwriting YAML tabulated entries with the same key
+			// so that ray-trace commands get the full formula data.
+			// The YAML tabulated entry stays in GlassCatalog.Entries
+			// for display by 'list glasses'.
+			if existing, ok := gc.Lookup(key); ok && existing.Type == g.Type {
 				continue
 			}
-			glasses, err := glass.ParseAGF(agfData)
-			if err != nil {
-				errOut("Warning: cannot parse AGF file %s: %v", path, err)
-				continue
-			}
-			allGlasses = append(allGlasses, glasses...)
-		}
-		needed := neededAGFKeys(referenced, allGlasses)
-		for _, g := range allGlasses {
 			gc.Add(g)
-			if needed[types.ResolveGlassKey(g)] && !containsGlass(input.GlassCatalog.Entries, g) {
+			if needed[key] && !containsGlass(input.GlassCatalog.Entries, g) {
 				input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, g)
 			}
 		}

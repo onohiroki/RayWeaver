@@ -134,6 +134,11 @@ func helpTopic(words []string) string {
 	if len(clean) > 1 && helpSubcommands[topic][clean[1]] {
 		topic += " " + clean[1]
 	}
+	// `seed glass` has two documented sub-commands below it, so it needs a
+	// third word even though `glass` is not a help sub-command of `seed`.
+	if topic == "seed" && len(clean) > 2 && clean[1] == "glass" && (clean[2] == "rank" || clean[2] == "sweep") {
+		return "seed glass " + clean[2]
+	}
 	return topic
 }
 
@@ -170,6 +175,7 @@ func main() {
 	optVerbose := false
 	optLogFile := ""
 	optGlassDir := ""
+	var optGlassFiles []string
 	optExcludeParams := ""
 	optPowerSolve := false
 	optPowerSolveSurfaces := ""
@@ -227,6 +233,7 @@ func main() {
 			o := clispec.Bind(clispec.OptimizeSnap, fs)
 			_ = o.Parse(args[2:])
 			optGlassDir = o.String("glass-dir")
+			optGlassFiles = o.Strings("glass-file")
 			args = append([]string{"optimize"}, fs.Args()...)
 		} else {
 			fs := flag.NewFlagSet("optimize", flag.ContinueOnError)
@@ -258,6 +265,7 @@ func main() {
 	escapeExtractMode := false
 	escapeExtractIndex := 0
 	optEscapeGlassDir := ""
+	var optEscapeGlassFiles []string
 	optEscapeVerbose := false
 	optEscapeLogFile := ""
 	optEscapeSaveFile := ""
@@ -282,6 +290,7 @@ func main() {
 			_ = o.Parse(args[1:])
 			optEscapeVerbose = o.Bool("verbose")
 			optEscapeGlassDir = o.String("glass-dir")
+			optEscapeGlassFiles = o.Strings("glass-file")
 			optEscapeLogFile = o.String("log")
 			optEscapeSaveFile = o.String("save")
 			optEscapePowerSolve = o.Bool("power-solve")
@@ -315,6 +324,7 @@ func main() {
 	psoExtractMode := false
 	psoExtractIndex := 0
 	optPSOGlassDir := ""
+	var optPSOGlassFiles []string
 	optPSOVerbose := false
 	optPSOLogFile := ""
 	optPSOSaveFile := ""
@@ -342,6 +352,7 @@ func main() {
 			_ = o.Parse(args[1:])
 			optPSOVerbose = o.Bool("verbose")
 			optPSOGlassDir = o.String("glass-dir")
+			optPSOGlassFiles = o.Strings("glass-file")
 			optPSOLogFile = o.String("log")
 			optPSOSaveFile = o.String("save")
 			optPSOPowerSolve = o.Bool("power-solve")
@@ -434,11 +445,11 @@ func main() {
 		runVignette(data)
 	case "optimize":
 		if optSnapMode {
-			runOptimizeSnap(data, optGlassDir)
+			runOptimizeSnap(data, optGlassDir, optGlassFiles)
 		} else {
 			applyGCPercent(optOptimizeGOGC)
 			stop := startCPUProfile(optOptimizeCPUProfile)
-			runOptimize(data, optVerbose, optLogFile, optGlassDir, optExcludeParams, optPowerSolve, optPowerSolveSurfaces, optGlassVariables)
+			runOptimize(data, optVerbose, optLogFile, optGlassDir, optGlassFiles, optExcludeParams, optPowerSolve, optPowerSolveSurfaces, optGlassVariables)
 			stop()
 			writeMemGorProfiles(optOptimizeMemProfile, optOptimizeGorProfile)
 		}
@@ -448,7 +459,7 @@ func main() {
 		} else {
 			applyGCPercent(optEscapeGOGC)
 			stop := startCPUProfile(optEscapeCPUProfile)
-			runEscape(data, optEscapeGlassDir, optEscapeVerbose, optEscapeLogFile, optEscapeSaveFile, optEscapePowerSolve, optEscapePowerSolveSurfaces, optEscapeGlassVariables, optEscapeKeepInfeasible, optEscapeDebug, optEscapeSeedLimit, optEscapeNoSeeds, nil)
+			runEscape(data, optEscapeGlassDir, optEscapeGlassFiles, optEscapeVerbose, optEscapeLogFile, optEscapeSaveFile, optEscapePowerSolve, optEscapePowerSolveSurfaces, optEscapeGlassVariables, optEscapeKeepInfeasible, optEscapeDebug, optEscapeSeedLimit, optEscapeNoSeeds, nil)
 			stop()
 			writeMemGorProfiles(optEscapeMemProfile, optEscapeGorProfile)
 		}
@@ -458,7 +469,7 @@ func main() {
 		} else {
 			applyGCPercent(optPSOGOGC)
 			stop := startCPUProfile(optPSOCPUProfile)
-			runPSO(data, optPSOGlassDir, optPSOVerbose, optPSOLogFile, optPSOSaveFile, optPSOPowerSolve, optPSOPowerSolveSurfaces, optPSOGlassVariables, optPSOKeepInfeasible, optPSOSwarmSize, optPSOIterations, optPSOConstraintPenalty, optPSOGbest, optPSOSeedLimit, optPSONoSeeds)
+			runPSO(data, optPSOGlassDir, optPSOGlassFiles, optPSOVerbose, optPSOLogFile, optPSOSaveFile, optPSOPowerSolve, optPSOPowerSolveSurfaces, optPSOGlassVariables, optPSOKeepInfeasible, optPSOSwarmSize, optPSOIterations, optPSOConstraintPenalty, optPSOGbest, optPSOSeedLimit, optPSONoSeeds)
 			stop()
 			writeMemGorProfiles(optPSOMemProfile, optPSOGorProfile)
 		}
