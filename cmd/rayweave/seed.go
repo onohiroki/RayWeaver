@@ -306,7 +306,16 @@ var seedKeyTree = map[string]any{
 	},
 	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil, "confirm_band": nil, "screen_rings": nil, "screen_spokes": nil, "confirm_field": nil, "screen_margin": nil},
 	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
-	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil},
+	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil, "save": nil},
+	"glass": map[string]any{
+		"manufacturer":    nil,
+		"count":           nil,
+		"include_current": nil,
+		"metric":          nil,
+		"wavelengths":     nil,
+		"candidates":      nil,
+		"sweep":           map[string]any{"chunks": nil, "hours": nil, "out": nil, "save": nil, "resume": nil, "chunk_start": nil},
+	},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
 }
 
@@ -443,6 +452,8 @@ func runSeedCommand(data []byte) {
 		runSeedSelect(data, args[1:])
 	case "merge":
 		runSeedMerge(data, args[1:])
+	case "glass":
+		runSeedGlassCommand(data, args[1:])
 	default:
 		stderrJSONL = false
 		seedUsage()
@@ -451,15 +462,45 @@ func runSeedCommand(data []byte) {
 }
 
 func seedUsage() {
-	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|select [options] < system.yaml
+	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|select|glass [options] < system.yaml
 
   run     draw once, repair and gate the samples, and write the augmented
           document to stdout
   sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml (or
           cN-sM.svg with --save ...svg) and campaign.log under --out
   select  cluster a sweep's seeds globally and write the handover document
+  glass   rank or sweep real-glass replacements for model-glass variables
 
-Run 'rayweave help seed run|sweep|select' for the detailed options.
+Run 'rayweave help seed run|sweep|select|glass' for the detailed options.
+`)
+}
+
+func runSeedGlassCommand(data []byte, args []string) {
+	if len(args) == 0 {
+		seedGlassUsage()
+		os.Exit(2)
+	}
+	switch args[0] {
+	case "rank":
+		runSeedGlassRank(data, args[1:])
+	case "sweep":
+		runSeedGlassSweep(data, args[1:])
+	default:
+		stderrJSONL = false
+		seedGlassUsage()
+		os.Exit(2)
+	}
+}
+
+func seedGlassUsage() {
+	fmt.Fprint(os.Stderr, `usage: rayweave seed glass rank|sweep [options] < system.yaml
+
+  rank    rank catalog glasses for each model-glass slot and write the
+          candidate list into the document
+  sweep   evaluate real-glass combinations as a campaign and write the
+          augmented document to stdout
+
+Run 'rayweave help seed glass rank|sweep' for the detailed options.
 `)
 }
 

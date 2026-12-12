@@ -1822,8 +1822,9 @@ Sub-commands:
   sweep    repeat run over a chunk campaign (--chunks/--hours, --out DIR)
   select   cluster a campaign's seeds and write the handover document
 
-Run 'rayweave help seed run', 'rayweave help seed sweep' or
-'rayweave help seed select' for the options of each task.
+Run 'rayweave help seed run', 'rayweave help seed sweep',
+'rayweave help seed select' or 'rayweave help seed glass rank|sweep' for the
+options of each task.
 
 Common settings live in optimization.seed; CLI flags override them, and only
 the flags actually given are written back. Old flat keys are an error that
@@ -1978,6 +1979,48 @@ sample the same point twice.
                          chunk number) and a .svg suffix writes embedded SVG
                          documents with rays instead of YAML
   --device MODE --workers N --verbose --log FILE --glass-dir DIR
+`)
+	case "seed glass rank":
+		fmt.Print(`Usage: rayweave seed glass rank [options] < lens.yaml
+
+Ranks catalog glasses for each model-glass nd/vd variable slot and writes the
+candidate list into optimization.seed.glass.candidates. Edit the glasses list by
+hand, then run 'rayweave seed glass sweep'.
+
+Options:
+  --manufacturer NAME    limit catalog to this manufacturer (repeatable)
+  --count N              candidates to keep per slot (default 8)
+  --include-current B    include the current model glass as a candidate
+                         (default true; true|false)
+  --metric ndvd|sensitivity
+                         distance metric (default ndvd)
+  --glass-dir DIR        AGF glass catalog directory
+  --verbose              print the per-slot ranking to stderr
+`)
+	case "seed glass sweep":
+		fmt.Print(`Usage: rayweave seed glass sweep [options] < lens.yaml
+
+Evaluates real-glass combinations from optimization.seed.glass.candidates and
+writes the ranked result as seed_glass_result. Non-glass variables stay at
+their input values.
+
+Options:
+  --draws N              combinations to evaluate per chunk (default: all)
+  --keep N               combinations to keep (default 10)
+  --chunks N             chunks to run (default 1)
+  --hours H              wall-clock budget in hours (0 = no deadline)
+  --out DIR              campaign output directory
+  --resume B             skip a completed chunk (default true; true|false)
+  --chunk-start N        first global chunk number (default 1)
+  --append N             run N additional chunks after the last completed one
+  --node-index I         shard index (0-based)
+  --node-count N         number of shards
+  --device MODE          evaluation device: auto | gpu | cpu | software
+  --workers N            evaluation workers (default GOMAXPROCS)
+  --save PREFIX          save kept combinations to PREFIX files
+  --verbose              print a summary to stderr
+  --log FILE             campaign log file
+  --glass-dir DIR        AGF glass catalog directory
 `)
 	case "seed select":
 		fmt.Print(`Usage: rayweave seed sweep ... | rayweave seed select [options]

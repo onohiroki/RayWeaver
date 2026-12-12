@@ -3395,6 +3395,7 @@ type Output struct {
 	CamPruneResult  *CamPruneResult     `yaml:"cam_prune,omitempty"`
 	SeedResult      *SeedResult         `yaml:"seed_result,omitempty"`
 	SeedSweepResult *SeedSweepResult    `yaml:"seed_sweep_result,omitempty"`
+	SeedGlassResult *SeedGlassResult    `yaml:"seed_glass_result,omitempty"`
 	// SeedCandidates is the campaign's usable seeds in the compact streamed
 	// form: one record per seed, carrying its variable vector so the next stage
 	// can rebuild it from this document alone. A sweep appends to it as the

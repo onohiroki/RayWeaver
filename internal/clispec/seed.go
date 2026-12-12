@@ -282,3 +282,84 @@ var SeedMerge = Spec{Command: "seed-merge", Flags: []Flag{
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print the record counts per input to stderr"},
 }}
+
+// SeedGlassRank ranks catalog glasses for model-glass nd/vd slots.
+var SeedGlassRank = Spec{Command: "seed-glass-rank", Flags: []Flag{
+	{Name: "manufacturer", Kind: StringList, Role: RoleSetting, Repeat: true,
+		Help: "limit catalog to these manufacturers (repeatable)"},
+	{Name: "count", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.glass.count",
+		Help: "candidates to keep per slot (default 8)"},
+	{Name: "include-current", Kind: BoolString, Role: RoleSetting,
+		Apply: seedGlassIncludeCurrentBool,
+		Help:  "include the current model glass as a candidate (default true; true|false)"},
+	{Name: "metric", Kind: String, Role: RoleSetting, YAML: "optimization.seed.glass.metric",
+		Help: "distance metric: ndvd (default) | sensitivity"},
+	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
+		Help: "AGF glass catalog directory"},
+	{Name: "verbose", Kind: Bool, Role: RoleAction,
+		Help: "print the per-slot ranking to stderr"},
+}}
+
+func seedGlassIncludeCurrentBool(input *types.Input, o *Options) {
+	v, given, err := o.BoolString("include-current")
+	if err != nil || !given {
+		return
+	}
+	sc := seedConfig(input)
+	if sc.Glass == nil {
+		sc.Glass = &types.SeedGlassConfig{}
+	}
+	sc.Glass.IncludeCurrent = &v
+}
+
+// SeedGlassSweep evaluates real-glass combinations as a campaign.
+var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
+	{Name: "draws", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.draws",
+		Help: "combinations to evaluate per chunk (default: all combinations)"},
+	{Name: "keep", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.keep",
+		Help: "combinations to keep (default 10)"},
+	{Name: "chunks", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.chunks",
+		Help: "chunks to run (default 1; 0 = until --hours)"},
+	{Name: "hours", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.hours",
+		Help: "wall-clock budget in hours (0 = no deadline)"},
+	{Name: "out", Kind: String, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.out",
+		Help: "directory for campaign files"},
+	{Name: "resume", Kind: BoolString, Role: RoleSetting,
+		Apply: seedGlassResumeBool,
+		Help:  "skip a completed chunk (default true; true|false)"},
+	{Name: "chunk-start", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.chunk_start",
+		Help: "first global chunk number (default 1)"},
+	{Name: "append", Kind: Int, Role: RoleAction,
+		Help: "run N additional chunks after the last completed chunk in --out"},
+	{Name: "node-index", Kind: Int, Role: RoleAction,
+		Help: "shard index (0-based)"},
+	{Name: "node-count", Kind: Int, Role: RoleAction,
+		Help: "number of shards"},
+	{Name: "device", Kind: String, Role: RoleSetting, YAML: "optimization.seed.device.mode",
+		Help: "evaluation device: auto | gpu | cpu | software"},
+	{Name: "workers", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.workers",
+		Help: "evaluation workers (default GOMAXPROCS)"},
+	{Name: "save", Kind: String, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.save",
+		Help: "save kept combinations to PREFIX files"},
+	{Name: "verbose", Kind: Bool, Role: RoleAction,
+		Help: "print a summary to stderr"},
+	{Name: "log", Kind: String, Role: RoleOutput,
+		Help: "campaign log file (default OUT/campaign.jsonl)"},
+	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
+		Help: "AGF glass catalog directory"},
+}}
+
+func seedGlassResumeBool(input *types.Input, o *Options) {
+	v, given, err := o.BoolString("resume")
+	if err != nil || !given {
+		return
+	}
+	sc := seedConfig(input)
+	if sc.Glass == nil {
+		sc.Glass = &types.SeedGlassConfig{}
+	}
+	if sc.Glass.Sweep == nil {
+		sc.Glass.Sweep = &types.SeedGlassSweepConfig{}
+	}
+	sc.Glass.Sweep.Resume = &v
+}

@@ -51,6 +51,8 @@ type SeedConfig struct {
 	Sweep *SeedSweepConfig `yaml:"sweep,omitempty"`
 	// Select configures `seed select`.
 	Select *SeedSelectConfig `yaml:"select,omitempty"`
+	// Glass configures `seed glass rank` and `seed glass sweep`.
+	Glass *SeedGlassConfig `yaml:"glass,omitempty"`
 	// Output names the files a run writes.
 	Output *SeedOutputConfig `yaml:"output,omitempty"`
 }
@@ -373,6 +375,91 @@ type SeedOutputConfig struct {
 	// and the clustering.
 	CPUProfile string `yaml:"cpuprofile,omitempty"`
 	MemProfile string `yaml:"memprofile,omitempty"`
+}
+
+// SeedGlassConfig configures `rayweave seed glass rank` and `sweep`. It owns the
+// candidate list that rank writes and sweep reads.
+type SeedGlassConfig struct {
+	// Manufacturer filters the catalog to these names (empty = all).
+	Manufacturer []string `yaml:"manufacturer,omitempty"`
+	// Count is the number of candidates to keep per slot.
+	Count int `yaml:"count,omitempty"`
+	// IncludeCurrent keeps the slot's current model glass as a candidate.
+	IncludeCurrent *bool `yaml:"include_current,omitempty"`
+	// Metric selects the distance: "ndvd" (default) or "sensitivity".
+	Metric string `yaml:"metric,omitempty"`
+	// Wavelengths overrides the design wavelengths (mm). Empty = drawing
+	// config design wavelengths, max 5.
+	Wavelengths []WavelengthSample `yaml:"wavelengths,omitempty"`
+	// Candidates is the editable ranked list per glass slot.
+	Candidates []SeedGlassSlot `yaml:"candidates,omitempty"`
+	// Sweep configures the glass combination campaign.
+	Sweep *SeedGlassSweepConfig `yaml:"sweep,omitempty"`
+}
+
+// SeedGlassSweepConfig configures `rayweave seed glass sweep`.
+type SeedGlassSweepConfig struct {
+	Chunks     int     `yaml:"chunks,omitempty"`
+	Hours      float64 `yaml:"hours,omitempty"`
+	Out        string  `yaml:"out,omitempty"`
+	Save       string  `yaml:"save,omitempty"`
+	Resume     *bool   `yaml:"resume,omitempty"`
+	ChunkStart int     `yaml:"chunk_start,omitempty"`
+}
+
+// SeedGlassSlot is one replaceable glass element (one nd/vd variable pair).
+type SeedGlassSlot struct {
+	// Slot names the slot (e.g. s3).
+	Slot string `yaml:"slot"`
+	// Surface is the representative surface ID.
+	Surface int `yaml:"surface"`
+	// Config is the config the representative surface belongs to.
+	Config string `yaml:"config,omitempty"`
+	// Current is the model glass at rank time.
+	Current SeedGlassValue `yaml:"current,omitempty"`
+	// Glasses is the editable candidate list (catalog keys or inline nd:vd).
+	Glasses []string `yaml:"glasses,omitempty"`
+	// Diagnostics carries per-slot paraxial sensitivity numbers.
+	Diagnostics SeedGlassDiagnostics `yaml:"diagnostics,omitempty"`
+}
+
+// SeedGlassValue is a glass point in (nd, vd) space.
+type SeedGlassValue struct {
+	ND float64 `yaml:"nd"`
+	VD float64 `yaml:"vd"`
+}
+
+// SeedGlassDiagnostics reports first-order sensitivity of one slot.
+type SeedGlassDiagnostics struct {
+	Power      float64 `yaml:"power,omitempty"`
+	Nu         float64 `yaml:"nu,omitempty"`
+	HMarginal  float64 `yaml:"h_marginal,omitempty"`
+	HChief     float64 `yaml:"h_chief,omitempty"`
+	AxialColor float64 `yaml:"axial_color,omitempty"`
+	Lateral    float64 `yaml:"lateral_color,omitempty"`
+}
+
+// SeedGlassResult is the `seed_glass_result` section.
+type SeedGlassResult struct {
+	Sampled      int                  `yaml:"sampled"`
+	Evaluated    int                  `yaml:"evaluated"`
+	Feasible     int                  `yaml:"feasible"`
+	Kept         int                  `yaml:"kept"`
+	BestIndex    int                  `yaml:"best_index"`
+	Combinations int                  `yaml:"combinations"`
+	Wavelengths  []WavelengthSample   `yaml:"wavelengths,omitempty"`
+	Candidates   []SeedGlassCandidate `yaml:"candidates,omitempty"`
+}
+
+// SeedGlassCandidate is one evaluated glass combination.
+type SeedGlassCandidate struct {
+	Index        int               `yaml:"index"`
+	Score        float64           `yaml:"score"`
+	Glasses      map[string]string `yaml:"glasses,omitempty"`
+	MaxSpotRMS   float64           `yaml:"max_spot_rms,omitempty"`
+	AxialColor   float64           `yaml:"axial_color,omitempty"`
+	LateralColor float64           `yaml:"lateral_color,omitempty"`
+	File         string            `yaml:"file,omitempty"`
 }
 
 // SeedSweepResult summarises a `rayweave seed sweep`: how many chunks ran or
