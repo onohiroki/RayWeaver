@@ -114,7 +114,7 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 	{Name: "log", Kind: String, Role: RoleOutput, YAML: "optimization.seed.output.log",
 		Help: "write the progress stream to FILE"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "cpuprofile", Kind: String, Role: RoleOutput, YAML: "optimization.seed.output.cpuprofile",
 		Help: "write a CPU profile to FILE (pprof), for the GPU-investment measurement"},
 	{Name: "memprofile", Kind: String, Role: RoleOutput, YAML: "optimization.seed.output.memprofile",
@@ -235,7 +235,7 @@ var SeedSweep = Spec{Command: "seed-sweep", Flags: []Flag{
 	{Name: "log", Kind: String, Role: RoleOutput,
 		Help: "campaign log file (default OUT/campaign.log)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 }}
 
 // seedResumeBool writes --resume into optimization.seed.sweep.resume.
@@ -271,7 +271,7 @@ var SeedSelect = Spec{Command: "seed-select", Flags: []Flag{
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print the family and selection summary to stderr"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 }}
 
 // SeedMerge is the flag surface of `rayweave seed merge`, which unions the
@@ -295,7 +295,7 @@ var SeedGlassRank = Spec{Command: "seed-glass-rank", Flags: []Flag{
 	{Name: "metric", Kind: String, Role: RoleSetting, YAML: "optimization.seed.glass.metric",
 		Help: "distance metric: ndvd (default) | sensitivity"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print the per-slot ranking to stderr"},
 }}
@@ -346,7 +346,7 @@ var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
 	{Name: "log", Kind: String, Role: RoleOutput,
 		Help: "campaign log file (default OUT/campaign.jsonl)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting, YAML: "glass_catalog.directory",
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 }}
 
 func seedGlassResumeBool(input *types.Input, o *Options) {

@@ -10,7 +10,7 @@ var Trace = Spec{Command: "trace", Flags: []Flag{
 	{Name: "configs", Kind: String, Role: RoleSelector,
 		Help: "trace only these configs, comma-separated ids or 0-based indexes"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print per-ray trace info to stderr"},
 	{Name: "details", Kind: Bool, Role: RoleAction,

@@ -135,9 +135,9 @@ func main() {
 	// Preload the AGF catalog once (shared read-only across workers).
 	agfGlasses := []types.Glass(nil)
 	if *glassDir != "" {
-		agf, err := glass.LoadAGFDir(*glassDir)
+		agf, err := glass.LoadAGFPath(*glassDir)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: cannot load AGF dir %s: %v\n", *glassDir, err)
+			fmt.Fprintf(os.Stderr, "warning: cannot load AGF path %s: %v\n", *glassDir, err)
 		} else {
 			agfGlasses = agf
 		}

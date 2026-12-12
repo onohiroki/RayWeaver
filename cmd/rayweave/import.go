@@ -50,7 +50,7 @@ func runImport(data []byte) {
 
 	var mfrOrder []string
 	if opts.String("glass-dir") != "" {
-		agfGlasses, err := glass.LoadAGFDir(opts.String("glass-dir"))
+		agfGlasses, err := glass.LoadAGFPath(opts.String("glass-dir"))
 		if err != nil {
 			errExitf("Error loading AGF files: %v", err)
 		}

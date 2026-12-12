@@ -54,9 +54,9 @@ func loadCatalogs(input *types.Input, glassDir ...string) (*glass.Catalog, *coat
 	referenced := referencedGlassKeys(input)
 
 	if agfPath != "" {
-		agfGlasses, err := glass.LoadAGFDir(agfPath)
+		agfGlasses, err := glass.LoadAGFPath(agfPath)
 		if err != nil {
-			errOut("Warning: cannot load AGF directory %s: %v", agfPath, err)
+			errOut("Warning: cannot load AGF path %s: %v", agfPath, err)
 		}
 		needed := neededAGFKeys(referenced, agfGlasses)
 

@@ -54,5 +54,5 @@ var Chief = Spec{Command: "chief", Flags: []Flag{
 	{Name: "wavelength-set", Kind: String, Role: RoleSetting,
 		Help: "per-wavelength stats set: design | spectral | custom"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 }}

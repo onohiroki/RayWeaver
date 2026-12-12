@@ -10,7 +10,7 @@ func runCommonFlags() []Flag {
 		{Name: "log", Kind: String, Role: RoleOutput,
 			Help: "write the full JSONL progress stream to FILE"},
 		{Name: "glass-dir", Kind: String, Role: RoleSetting,
-			Help: "AGF glass catalog directory"},
+			Help: "AGF glass catalog directory or .agf file"},
 		{Name: "power-solve", Kind: Bool, Role: RoleAction,
 			Help: "insert the power-preserving glass phase between each global phase and clean DLS"},
 		{Name: "power-solve-surfaces", Kind: String, Role: RoleAction,
@@ -70,7 +70,7 @@ var Optimize = Spec{Command: "optimize", Flags: append(runCommonFlags(),
 // OptimizeSnap is the flag surface of `rayweave optimize snap`.
 var OptimizeSnap = Spec{Command: "optimize snap", Flags: []Flag{
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 }}
 
 // Escape is the flag surface of `rayweave escape`.

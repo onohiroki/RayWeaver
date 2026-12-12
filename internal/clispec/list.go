@@ -9,7 +9,7 @@ var List = Spec{Command: "list", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "select config by id (multi-config mode)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "curvature", Kind: Bool, Role: RoleOutput,
 		Help: "show curvature instead of radius"},
 	{Name: "computed-aperture", Kind: Bool, Role: RoleOutput,

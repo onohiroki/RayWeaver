@@ -13,7 +13,7 @@ var Plot = Spec{Command: "plot", Flags: []Flag{
 	{Name: "configs", Kind: String, Role: RoleSelector,
 		Help: "configs to draw in multi-config mode, comma-separated ids or 0-based indexes (implies --multi-config)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "lens-width", Kind: Float, Default: 1.5, Role: RoleOutput,
 		Help: "lens body stroke width in pixels"},
 	{Name: "ray-width", Kind: Float, Default: 1.5, Role: RoleOutput,

@@ -10,7 +10,7 @@ var Vignette = Spec{Command: "vignette", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "select config by id (multi-config mode)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "iterations", Kind: Int, Role: RoleSetting, YAML: "vignette.iterations",
 		Help: "number of diameter/pupil passes (default 3, else vignette.iterations)"},
 	{Name: "min-glass-path", Kind: Float, Default: vignette.DefaultMinGlassPath, Role: RoleSetting, YAML: "vignette.min_glass_path",

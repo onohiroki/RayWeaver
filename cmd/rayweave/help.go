@@ -50,7 +50,7 @@ Common options:
   --config ID      reference config by id (default: the first config)
   --wl MM          reference wavelength for the paraxial pupil solve (written
                      back only when given)
-  --glass-dir DIR  AGF glass catalog directory
+  --glass-dir DIR  AGF glass catalog directory or .agf file
   --no-verify      skip the chief-ray spot-RMS comparison before/after
   --dry-run        report the planned conversion without modifying the document
 
@@ -95,7 +95,7 @@ Options:
   --id N           surface ID to insert (0 = one above the largest ID)
   --wl MM          reference wavelength for the paraxial pupil solve (written
                      back only when given)
-  --glass-dir DIR  AGF glass catalog directory
+  --glass-dir DIR  AGF glass catalog directory or .agf file
   --no-verify      skip the chief-ray spot-RMS comparison before/after
   --dry-run        report the planned stop without modifying the document
 
@@ -154,7 +154,7 @@ Options:
   --config ID      reference config by id (default: the first config)
   --wl MM          reference wavelength for the paraxial pupil solve (written
                      back only when given)
-  --glass-dir DIR  AGF glass catalog directory
+  --glass-dir DIR  AGF glass catalog directory or .agf file
   --no-verify      skip the chief-ray spot-RMS comparison before/after
   --dry-run        report the planned removal without modifying the document
 
@@ -223,7 +223,7 @@ Options:
   --tolerance T        convergence tolerance on the residuals in mm (default:
                        cam.tolerance, else 1e-9)
   --verbose            print the rank analysis and every candidate to stderr
-  --glass-dir DIR      AGF glass catalog directory
+  --glass-dir DIR      AGF glass catalog directory or .agf file
 
 Output:
   The document with cam.surfaces reduced and each dropped airspace fixed at one
@@ -407,7 +407,7 @@ Common options:
                           (comma-separated). Without a selector, every config
                           that carries its own rays (chief --all-configs) is
                           traced and written to configs[].results
-  --glass-dir DIR       AGF glass catalog directory
+  --glass-dir DIR       AGF glass catalog directory or .agf file
   --lenient             skip aperture/glass-path checks
   --details             add per-surface detail (AOI, n1/n2, Fresnel) to output YAML
 
@@ -454,7 +454,7 @@ Options:
                        chief.reference_wavelength, else 0.00058756); written
                        back into chief.reference_wavelength
   --config ID          select config by id (multi-config mode)
-  --glass-dir DIR      AGF glass catalog directory
+  --glass-dir DIR      AGF glass catalog directory or .agf file
   --wavelengths W1,... colour sweep: wavelengths in mm (default: reference only)
   --wavelength-set S   colour sweep set: design | spectral | custom
 
@@ -513,7 +513,7 @@ Options:
   --show-invalid-rays          draw rays with error codes in full (boolean)
   --clip-invalid-rays          draw error-coded rays up to first error (boolean)
   --embed-document             embed input document in SVG metadata (default: on for stdout SVG, off for -o)
-  --glass-dir DIR              AGF glass catalog directory
+  --glass-dir DIR              AGF glass catalog directory or .agf file
   --element-color "1=#ff0000"  element fill colors by 1-based index (repeatable;
 	1 = first glass element; ignored if index out of range)
   --asphere-color "#ff0000"    aspheric surface edge colors: single or per-surface-ID
@@ -590,7 +590,7 @@ Options:
                           (computed_diameter -> diameter)
   --wl 0.00058756       reference wavelength (mm)
   --config ID           select config by id (default: every config, union diameters)
-  --glass-dir DIR       AGF glass catalog directory
+  --glass-dir DIR       AGF glass catalog directory or .agf file
 
 Input: standard system YAML. The chief section supplies fields / grid. A
 surface without a fixed diameter is fitted (computed_diameter); a surface with
@@ -634,7 +634,7 @@ Sub-subcommand:
 Options:
   --verbose        print per-iteration progress to stderr (JSONL)
   --log FILE       write per-iteration progress to FILE (JSONL)
-  --glass-dir DIR  AGF glass catalog directory
+  --glass-dir DIR  AGF glass catalog directory or .agf file
   --exclude-param LIST  comma-separated target param names to drop from the
                    optimization variables (e.g. conic,a4,a6)
   --device MODE    merit ray-trace device: auto | gpu | cpu | software
@@ -794,7 +794,7 @@ Options:
                    also enables the glass phase)
   --glass-variables auto-generate nd/vd optimization variables for every
                    refractive lens element (the merit is left unchanged)
-  --glass-dir DIR    AGF glass catalog directory
+  --glass-dir DIR    AGF glass catalog directory or .agf file
   --cpuprofile FILE  write a CPU profile (pprof) to FILE
   --memprofile FILE  write a heap profile (pprof) to FILE at exit
   --gorprofile FILE  write a goroutine profile to FILE at exit
@@ -916,7 +916,7 @@ Options:
                    comma-separated surface IDs for the power-preserving solve
   --glass-variables auto-generate nd/vd optimization variables for every
                    refractive lens element
-  --glass-dir DIR    AGF glass catalog directory
+  --glass-dir DIR    AGF glass catalog directory or .agf file
   --swarm-size N     number of particles per worker (overrides optimization.pso.swarm_size)
   --pso-iterations N PSO iterations per cycle (overrides optimization.pso.pso_iterations)
   --constraint-penalty W constraint penalty weight (overrides optimization.pso.constraint_penalty)
@@ -984,7 +984,7 @@ Options:
   --config-id name   config id (default: "config1")
   --config-name name config display name (default: "Config1")
   --no-chief         skip automatic chief ray computation
-  --glass-dir dir    load AGF glass catalog from directory
+  --glass-dir dir    load AGF glass catalog from a directory or a .agf file
 
 Supported surface types:
   ZEMAX: STANDARD → sphere, EVENASPH → asphere_polynomial
@@ -1018,7 +1018,7 @@ Options:
                         OSLO exports config 0
   --nd-vd             CODE V: write every glass as its inline nd:vd model form
                         instead of the NAME_MANUFACTURER catalog name
-  --glass-dir DIR     AGF glass catalog directory (for resolving glass
+  --glass-dir DIR     AGF glass catalog directory or .agf file (for resolving glass
                         names / OSLO model-glass indices)
 
 Config / format mapping:
@@ -1121,7 +1121,7 @@ Options:
                        the flag. An inferred field wins over a declared one with
                        a warning.
   --verbose            print one line per accepted iteration to stderr
-  --glass-dir DIR      AGF glass catalog directory
+  --glass-dir DIR      AGF glass catalog directory or .agf file
 
 Inference (--infer / cam.infer):
   cam.surfaces  <- active thickness variables on airspaces (variables,
@@ -1198,7 +1198,7 @@ Options:
   --focus-samples N       rays per T/S fan for the focus channel (default 17)
   --focus-fans LIST       focus channel fans: tangential,sagittal (default both)
   --config ID             select config by id (multi-config mode)
-  --glass-dir DIR         AGF glass catalog directory
+  --glass-dir DIR         AGF glass catalog directory or .agf file
 
 Input: standard system YAML with a chief section (fields + optional
 stop_surface). Candidate surfaces default to every non-mirror surface; restrict
@@ -1305,7 +1305,7 @@ Options:
   --csv FILE          write a gnuplot x,y,intensity map to FILE, one
                          index-suffixed file per result
   --config ID         select config by id (multi-config mode)
-  --glass-dir DIR     AGF glass catalog directory
+  --glass-dir DIR     AGF glass catalog directory or .agf file
 
 Input YAML — psf section (optional; flags override):
   psf:
@@ -1403,7 +1403,7 @@ Options (all sub-subcommands):
   --polarization S      RCP (default) | LCP | X | Y | RCP+LCP
   --converge-check BOOL label sampling convergence (mtf/psf; default: off)
   --config ID           select config by id (multi-config mode)
-  --glass-dir DIR       AGF glass catalog directory
+  --glass-dir DIR       AGF glass catalog directory or .agf file
   focus mtf only:
   --frequencies F1,...  spatial frequencies in cycles/mm (default: 50)
 
@@ -1462,7 +1462,7 @@ Options:
   --csv FILE           write a gnuplot x,y,opd wavefront map to FILE, one
                          index-suffixed file per result
   --config ID          select config by id (multi-config mode)
-  --glass-dir DIR      AGF glass catalog directory
+  --glass-dir DIR      AGF glass catalog directory or .agf file
 
 Input YAML — wavefront section (optional; flags override):
   wavefront:
@@ -1614,7 +1614,7 @@ Options:
   --num-rays N         pupil-grid rays per field (default: chief.num_rays, else
                        64); written back into chief.num_rays when given
   --config ID          summarise only this config (a selector, not a setting)
-  --glass-dir DIR      AGF glass catalog directory
+  --glass-dir DIR      AGF glass catalog directory or .agf file
 
 Output: augmented YAML with a zoom_summary: section:
 
@@ -1744,7 +1744,7 @@ and implies --computed-aperture, --all-glasses, and --roles):
 Options:
   --format table|yaml|json|csv   output format (default table)
   --config ID                    select config by id (multi-config mode)
-  --glass-dir DIR                AGF glass catalog directory
+  --glass-dir DIR                AGF glass catalog directory or .agf file
   --curvature                    show curvature instead of radius
   --computed-aperture            for surfaces: show the computed_diameter
                                  column (the last fit result)
@@ -1933,7 +1933,7 @@ Options:
                          ...); a .svg PREFIX embeds the document and the rays
   --verbose              print a search summary to stderr
   --log FILE             write the progress stream to FILE
-  --glass-dir DIR        AGF glass catalog directory
+  --glass-dir DIR        AGF glass catalog directory or .agf file
   --cpuprofile FILE      write a CPU profile (pprof) for the sampling loop
                          and the clustering
   --memprofile FILE      write a heap profile (pprof)
@@ -1994,7 +1994,7 @@ Options:
                          (default true; true|false)
   --metric ndvd|sensitivity
                          distance metric (default ndvd)
-  --glass-dir DIR        AGF glass catalog directory
+  --glass-dir DIR        AGF glass catalog directory or .agf file
   --verbose              print the per-slot ranking to stderr
 `)
 	case "seed glass sweep":
@@ -2020,7 +2020,7 @@ Options:
   --save PREFIX          save kept combinations to PREFIX files
   --verbose              print a summary to stderr
   --log FILE             campaign log file
-  --glass-dir DIR        AGF glass catalog directory
+  --glass-dir DIR        AGF glass catalog directory or .agf file
 `)
 	case "seed select":
 		fmt.Print(`Usage: rayweave seed sweep ... | rayweave seed select [options]
@@ -2049,7 +2049,7 @@ written back when given).
                          skipped when the handover does not materialize the stop
   --min-cluster N        smallest family (default: max(5, 2% of candidates))
   --verbose              print the family and selection summary to stderr
-  --glass-dir DIR        AGF glass catalog directory
+  --glass-dir DIR        AGF glass catalog directory or .agf file
 `)
 	case "seed merge":
 		fmt.Print(`Usage: rayweave seed merge --in FILE [--in FILE ...] > campaign.yaml
@@ -2084,7 +2084,7 @@ Options:
   --details             add per-surface detail to output YAML
   --verbose             print per-surface info to stderr
   --config ID           select config by id (multi-config mode)
-  --glass-dir DIR       AGF glass catalog directory
+  --glass-dir DIR       AGF glass catalog directory or .agf file
   --lenient             skip aperture/glass-path checks
 
 Input YAML — trace_single section (CLI flags win, effective values are
@@ -2106,7 +2106,7 @@ glass (no DLS) and reports the optical-merit cost. Intended for an already
 optimized document.
 
 Options:
-  --glass-dir DIR  AGF glass catalog directory
+  --glass-dir DIR  AGF glass catalog directory or .agf file
 `)
 	case "escape extract":
 		fmt.Print(`Usage: rayweave escape extract --index N < escape-output.yaml

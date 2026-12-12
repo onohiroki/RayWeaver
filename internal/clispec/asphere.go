@@ -5,7 +5,7 @@ var Asphere = Spec{Command: "asphere", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "select config by id (multi-config mode)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "rings", Kind: Int, Role: RoleSetting,
 		Help: "polar cell radial rings (default 8)"},
 	{Name: "angles", Kind: Int, Role: RoleSetting,

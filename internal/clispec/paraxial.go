@@ -5,7 +5,7 @@ var Paraxial = Spec{Command: "paraxial", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "select config by id (multi-config mode)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	// The effective reference wavelength (flag > chief.reference_wavelength >
 	// built-in default) is resolved and written back by the command, which also
 	// needs it for the paraxial trace.

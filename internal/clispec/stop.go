@@ -17,7 +17,7 @@ var Stop = Spec{Command: "stop", Flags: []Flag{
 		YAML: "chief.reference_wavelength",
 		Help: "reference wavelength in mm for the paraxial pupil solve (written back only when given)"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "no-verify", Kind: Bool, Role: RoleAction,
 		Help: "skip the chief-ray spot-RMS comparison of the entrance-pupil and materialized systems"},
 	{Name: "dry-run", Kind: Bool, Role: RoleAction,

@@ -12,5 +12,5 @@ var Import = Spec{Command: "import", Flags: []Flag{
 	{Name: "no-chief", Kind: Bool, Role: RoleAction,
 		Help: "skip chief ray computation"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 }}

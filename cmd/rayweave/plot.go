@@ -166,9 +166,9 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 	}
 
 	if opts.String("glass-dir") != "" {
-		agfGlasses, err := glass.LoadAGFDir(opts.String("glass-dir"))
+		agfGlasses, err := glass.LoadAGFPath(opts.String("glass-dir"))
 		if err != nil {
-			errOut("Warning: cannot load AGF directory %s: %v", opts.String("glass-dir"), err)
+			errOut("Warning: cannot load AGF path %s: %v", opts.String("glass-dir"), err)
 		} else {
 			if output.GlassCatalog == nil {
 				output.GlassCatalog = &types.GlassCatalog{}

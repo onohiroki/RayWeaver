@@ -10,7 +10,7 @@ var Export = Spec{Command: "export", Flags: []Flag{
 	{Name: "nd-vd", Kind: Bool, Role: RoleSetting,
 		Help: "CODE V: write every glass as its inline nd:vd model form"},
 	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+		Help: "AGF glass catalog directory or .agf file"},
 	{Name: "output", Short: "o", Kind: String, Role: RoleOutput, MCPSkip: true,
 		Help: "output file path (default: stdout); with -o the foreign format is written to FILE and the YAML passes through to stdout"},
 }}
