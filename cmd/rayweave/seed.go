@@ -306,7 +306,7 @@ var seedKeyTree = map[string]any{
 	},
 	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil, "confirm_band": nil, "screen_rings": nil, "screen_spokes": nil, "confirm_field": nil, "screen_margin": nil},
 	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
-	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil},
+	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "save": nil, "resume": nil, "chunk_start": nil},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
 }
 
@@ -3707,11 +3707,17 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	gap.Min = seedFloat(o, "min-gap", gap.Min, 0.05)
 	gap.Max = seedFloat(o, "max-gap", gap.Max, 0)
 	gates.Gap = &gap
-	edge := types.SeedMinGate{}
-	if gates.Edge != nil {
+	// The floor is off when the group is present with min: 0, and defaults to
+	// 0.1 when the group is absent -- the same distinction gates.rim makes.
+	// seedFloat cannot express it: it reads an explicit 0 as "unset".
+	edge := types.SeedMinGate{Min: 0.1}
+	haveEdge := gates.Edge != nil
+	if haveEdge {
 		edge = *gates.Edge
 	}
-	edge.Min = seedFloat(o, "min-edge", edge.Min, 0.1)
+	if o.Set("min-edge") {
+		edge.Min = o.Float("min-edge")
+	}
 	gates.Edge = &edge
 	rim := types.SeedMinGate{Min: 0.2}
 	if gates.Rim != nil {
@@ -4286,7 +4292,8 @@ func runSeedSweep(data []byte, args []string) {
 	hours := opts.Float("hours")
 	chunkStart := opts.Int("chunk-start")
 	saveTemplate := opts.String("save")
-	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Sweep != nil && input.Optimization.Seed.Sweep.Save != "" {
+	if !opts.Set("save") && input.Optimization != nil && input.Optimization.Seed != nil &&
+		input.Optimization.Seed.Sweep != nil && input.Optimization.Seed.Sweep.Save != "" {
 		saveTemplate = input.Optimization.Seed.Sweep.Save
 	}
 	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Sweep != nil {
@@ -4302,6 +4309,9 @@ func runSeedSweep(data []byte, args []string) {
 		}
 		if !opts.Set("chunk-start") {
 			chunkStart = sweep.ChunkStart
+		}
+		if !opts.Set("resume") && sweep.Resume != nil {
+			resume = *sweep.Resume
 		}
 	}
 	if appendN < 0 {

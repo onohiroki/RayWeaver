@@ -685,3 +685,29 @@ func TestSeedZoomHandover(t *testing.T) {
 		t.Fatalf("tele gap %v is outside its variable box %v..%v", teleThickness, tele.Min, tele.Max)
 	}
 }
+
+// TestSeedEdgeGateDisablesFromYAML pins the manual's "0 = no gate" for the
+// glass-edge floor: the group's presence carries the explicit 0, while an
+// absent group keeps the 0.1 mm default (seedFloat alone would read 0 as unset
+// and silently restore the floor).
+func TestSeedEdgeGateDisablesFromYAML(t *testing.T) {
+	bind := func() *clispec.Options {
+		o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
+		if err := o.Parse(nil); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+
+	off := types.Input{Optimization: &types.OptimizationConfig{Seed: &types.SeedConfig{
+		Gates: &types.SeedGatesConfig{Edge: &types.SeedMinGate{Min: 0}},
+	}}}
+	if sc := resolveSeedConfig(&off, bind()); sc.Gates.Edge == nil || sc.Gates.Edge.Min != 0 {
+		t.Fatalf("gates.edge.min: 0 resolved to %+v, want 0 (no gate)", sc.Gates.Edge)
+	}
+
+	absent := types.Input{Optimization: &types.OptimizationConfig{Seed: &types.SeedConfig{}}}
+	if sc := resolveSeedConfig(&absent, bind()); sc.Gates.Edge == nil || sc.Gates.Edge.Min != 0.1 {
+		t.Fatalf("absent gates.edge resolved to %+v, want the 0.1 default", sc.Gates.Edge)
+	}
+}
