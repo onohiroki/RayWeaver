@@ -607,14 +607,34 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	if input.Chief == nil {
 		input.Chief = &types.ChiefInput{}
 	}
+	sc := resolveSeedConfig(&input, opts)
+	if err := validateSeedConfig(sc); err != nil {
+		errExitf("Error: %v", err)
+	}
+	// The output paths are document settings as well
+	// (optimization.seed.output); a flag that was given wins over the document,
+	// as everywhere else. They are not written back: they name files of this
+	// run, not an optimisation setting.
+	outPaths := types.SeedOutputConfig{}
+	if sc.Output != nil {
+		outPaths = *sc.Output
+	}
+	pick := func(flag, doc string) string {
+		if flag != "" {
+			return flag
+		}
+		return doc
+	}
+	cpuProfile := pick(opts.String("cpuprofile"), outPaths.CPUProfile)
+	memProfile := pick(opts.String("memprofile"), outPaths.MemProfile)
 	// Profiles are opt-in measurement tools: they cover the sampling loop and
 	// the clustering, which is what a GPU decision needs.
-	stopCPU := startCPUProfile(opts.String("cpuprofile"))
-	defer writeMemGorProfiles(opts.String("memprofile"), "")
+	stopCPU := startCPUProfile(cpuProfile)
+	defer writeMemGorProfiles(memProfile, "")
 	defer stopCPU()
 	// --log keeps a copy of the progress stream beside the stderr one, so a
 	// campaign chunk's log does not depend on how its stderr was captured.
-	if logPath := opts.String("log"); logPath != "" {
+	if logPath := pick(opts.String("log"), outPaths.Log); logPath != "" {
 		lf, err := os.Create(logPath)
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -622,10 +642,6 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		defer lf.Close()
 		errLogWriter = lf
 		defer func() { errLogWriter = nil }()
-	}
-	sc := resolveSeedConfig(&input, opts)
-	if err := validateSeedConfig(sc); err != nil {
-		errExitf("Error: %v", err)
 	}
 	// Resolve the execution device once, before the draw. A named device that
 	// cannot be honoured is an error; `auto` reports what it found. The
@@ -1915,7 +1931,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 
 	// Save every kept seed (the best is also written into the document below).
 	saveStem, saveExt := "", ""
-	if stem := opts.String("save"); stem != "" {
+	if stem := pick(opts.String("save"), outPaths.Save); stem != "" {
 		saveExt = path.Ext(stem)
 		if saveExt == "" {
 			saveExt = ".yaml"
@@ -4332,7 +4348,13 @@ func runSeedSweep(data []byte, args []string) {
 	if out == "" {
 		errExitf("Error: seed sweep needs --out DIR")
 	}
+	// --log, then the document's optimization.seed.output.log, then the
+	// campaign's own file. The sweep's own save prefix lives in
+	// optimization.seed.sweep.save, not in the output group.
 	logPath := opts.String("log")
+	if logPath == "" && input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Output != nil {
+		logPath = input.Optimization.Seed.Output.Log
+	}
 	if logPath == "" {
 		logPath = filepath.Join(out, "campaign.jsonl")
 	}

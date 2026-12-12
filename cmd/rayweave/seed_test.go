@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -709,5 +710,45 @@ func TestSeedEdgeGateDisablesFromYAML(t *testing.T) {
 	absent := types.Input{Optimization: &types.OptimizationConfig{Seed: &types.SeedConfig{}}}
 	if sc := resolveSeedConfig(&absent, bind()); sc.Gates.Edge == nil || sc.Gates.Edge.Min != 0.1 {
 		t.Fatalf("absent gates.edge resolved to %+v, want the 0.1 default", sc.Gates.Edge)
+	}
+}
+
+// seedDocWithSettings inserts keys under optimization.seed of the smoke
+// document, which carries none.
+func seedDocWithSettings(settings string) string {
+	return strings.Replace(seedSmokeYAML, "\noptimization:\n", "\noptimization:\n  seed:\n"+settings, 1)
+}
+
+// TestSeedOutputSettingsFromDocument pins optimization.seed.output: save, log
+// and the two profiles are document settings, and a flag that was given wins
+// over them.
+func TestSeedOutputSettingsFromDocument(t *testing.T) {
+	dir := t.TempDir()
+	save := filepath.Join(dir, "seed")
+	log := filepath.Join(dir, "run.jsonl")
+	cpu := filepath.Join(dir, "cpu.pprof")
+	mem := filepath.Join(dir, "mem.pprof")
+	doc := seedDocWithSettings("    output:\n" +
+		"      save: " + save + "\n" +
+		"      log: " + log + "\n" +
+		"      cpuprofile: " + cpu + "\n" +
+		"      memprofile: " + mem + "\n")
+
+	out := runSeedForTest(t, doc, "--draws", "16", "--keep", "2", "--device", "cpu")
+	if out.SeedResult == nil || len(out.SeedResult.Candidates) == 0 {
+		t.Fatal("the run kept no candidates")
+	}
+	for _, path := range []string{save + "0.yaml", log, cpu, mem} {
+		if fi, err := os.Stat(path); err != nil || fi.Size() == 0 {
+			t.Fatalf("%s was not written from the document (err %v)", path, err)
+		}
+	}
+
+	// A flag beats the document: --save names the prefix, the document's file
+	// set stays untouched.
+	cli := filepath.Join(dir, "cli")
+	runSeedForTest(t, doc, "--draws", "16", "--keep", "2", "--device", "cpu", "--save", cli)
+	if _, err := os.Stat(cli + "0.yaml"); err != nil {
+		t.Fatalf("--save did not win over the document: %v", err)
 	}
 }
