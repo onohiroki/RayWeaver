@@ -19,8 +19,8 @@ reference — product behaviour lives in [`docs/`](docs/README.md) and
 - **Stay on the working branch.** Do not switch to or modify `main`. `origin` is
   GitHub and is not a push target; the gitea remote `private` is. Re-timestamping
   commits and force-pushing need explicit approval.
-- **Long `escape` / `pso` runs: launch detached, then wait once.** See
-  `cmd/rwrun` below. Print the optimisation conditions (merit, variable count,
+- **Long `escape` / `pso` / `seed sweep` runs: launch detached, then wait once.**
+  See `cmd/rwrun` below. Print the optimisation conditions (merit, variable count,
   cycle budget, timeout), the PID, the save directory and the log path — then
   **`rwrun -wait`** (one blocking call, one turn) instead of polling: polling
   costs a turn per check and each turn re-sends the conversation. `-wait` prints
@@ -74,11 +74,11 @@ GOBIN=$HOME/.local/bin go install honnef.co/go/tools/cmd/staticcheck@latest
 - `cmd/importsweep` — batch sweep of a lens directory through
   `import | trace | paraxial`, CSV status report (manual:
   [docs/importsweep.md](docs/importsweep.md)).
-- `internal/<domain>` — `asphere`, `chief`, `coating`, `constraint`, `dls`,
-  `escape`, `exporter`, `feasibility`, `fft`, `glass`, `importer`, `mcpsrv`,
-  `mesh`, `optimize`, `paraxial`, `polarization`, `psf`, `pso`, `pupil`, `ray`,
-  `raymath`, `render`, `resource`, `runctl`, `seed`, `seedgpu`, `spectral`, `surface`,
-  `types`, `vignette`, `wavefront`, `cluster`.
+- `internal/<domain>` — `asphere`, `chief`, `coating`, `cluster`, `constraint`,
+  `dls`, `escape`, `exporter`, `feasibility`, `fft`, `glass`, `importer`,
+  `mcpsrv`, `mesh`, `optimize`, `paraxial`, `polarization`, `psf`, `pso`,
+  `pupil`, `ray`, `raymath`, `render`, `resource`, `runctl`, `seed`, `seedgpu`,
+  `spectral`, `surface`, `types`, `vignette`, `wavefront`.
   `runctl` is the detached-launch/SIGTERM-twice policy shared by `rwrun` and the
   MCP server; `mcpsrv` is only the protocol adapter (it must not reimplement
   YAML semantics).
@@ -96,14 +96,15 @@ sample it lets through. No Makefile, no lint/CI configuration.
 Subcommands (each has a manual in [`docs/`](docs/README.md)): `chief`, `trace`,
 `paraxial`, `tmm`, `plot`, `vignette`, `optimize`, `escape`, `pso`, `import`,
 `export`, `scale`, `stop`, `asphere`, `psf`, `focus`, `wavefront`, `query`, `clean`,
-`list`, `zoom`, `cam`. `--config ID` selects a configuration on the commands
-that support multi-config documents.
+`list`, `zoom`, `cam`, `seed`. `--config ID` selects a configuration on the
+commands that support multi-config documents.
 
 ### Long runs: `cmd/rwrun`
 
-A long subcommand (`escape`, `pso`, a heavy `focus psf`) routinely outlasts the
-shell that launched it, and an agent harness periodically releases the workspace,
-deletes the background task it registered and signals the process group — so
+A long subcommand (`escape`, `pso`, `seed sweep`, a heavy `focus psf`) routinely
+outlasts the shell that launched it, and an agent harness periodically releases
+the workspace, deletes the background task it registered and signals the process
+group — so
 **every process in that group gets SIGTERM and the run dies mid-cycle**. This is
 routine, not a crash (the OpenCode server logged 157 workspace "location services
 evicted" events between 27 minutes and 8.5 hours, including while the agent was
