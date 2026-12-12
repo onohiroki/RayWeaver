@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
 
+	"github.com/hiroki/rayweaver/internal/chief"
+	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -88,7 +91,7 @@ func seedHandover(input *types.Input, ctx *seedContext, geo map[string][]types.S
 	seedWidenSplitGaps(opt, geo)
 	seedKeepDrawnEPD(input)
 	if ctx != nil && ctx.stopEnabled {
-		seedHandoverStop(input)
+		seedHandoverStop(input, ctx.gc)
 	}
 
 	// The cam has delivered its answer; re-solving it would overwrite the
@@ -139,15 +142,52 @@ func seedKeepDrawnEPD(input *types.Input) {
 	}
 }
 
+// seedHandoverEPD resolves the entrance-pupil diameter a document states: an
+// entrance_pupil_diameter as given, and an f_number or numerical_aperture
+// through the drawn config's paraxial EFL (the conversion chief, paraxial and
+// the optimiser share). A document that states none of the three has no
+// aperture to hand over, and the caller says so instead of inventing one.
+func seedHandoverEPD(input *types.Input, gc *glass.Catalog) (float64, error) {
+	if input == nil || len(input.Configs) == 0 {
+		return 0, fmt.Errorf("the handover needs a config to resolve the entrance pupil")
+	}
+	cfg := input.Configs[0]
+	a := cfg.Aperture
+	if a == nil || a.IsZero() {
+		a = nil
+		if input.Chief != nil {
+			a = input.Chief.Aperture
+		}
+	}
+	if a == nil || a.IsZero() {
+		return 0, fmt.Errorf("no entrance pupil stated: set chief.aperture to entrance_pupil_diameter, f_number or numerical_aperture")
+	}
+	wl := types.DefaultWavelength
+	if input.Chief != nil && input.Chief.ReferenceWavelength > 0 {
+		wl = input.Chief.ReferenceWavelength
+	}
+	epd, err := chief.ApertureDiameter(a, cfg.Surfaces, wl, gc)
+	if err != nil {
+		return 0, err
+	}
+	if epd <= 0 {
+		return 0, fmt.Errorf("the document's aperture resolves to no entrance-pupil diameter")
+	}
+	return epd, nil
+}
+
 // seedHandoverStop keeps the seed's physical stop for the next stage. The stop
 // is one rigid plane: its rear offset (its own thickness) stays constant in
 // every config, the front air gap is the degree of freedom, and the diameter
 // is one shared variable bound across all configs (a real iris). The pupil
 // position is a geometry consequence, never a free ep variable.
-func seedHandoverStop(input *types.Input) {
+func seedHandoverStop(input *types.Input, gc *glass.Catalog) {
 	if input == nil || declaredStopSurface(input) <= 0 || input.Optimization == nil {
 		return
 	}
+	// Resolve the stated pupil before the aperture is dropped below: a stop
+	// surface without a diameter falls back to it.
+	epd, epdErr := seedHandoverEPD(input, gc)
 	stopID := declaredStopSurface(input)
 	opt := input.Optimization
 	// The stop is the iris: chief.pupil says so, and no entrance-pupil
@@ -231,7 +271,10 @@ func seedHandoverStop(input *types.Input) {
 			}
 			d := cfg.Surfaces[si].Diameter
 			if d <= 0 {
-				d = 8.75
+				if epdErr != nil {
+					errExitf("Error: %v", epdErr)
+				}
+				d = epd
 			}
 			if d < minD {
 				minD = d

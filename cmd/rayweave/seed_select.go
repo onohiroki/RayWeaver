@@ -338,7 +338,7 @@ func runSeedSelect(data []byte, args []string) {
 	prepare := func(doc *types.Input) *types.Input {
 		cp := cloneSeedDocument(doc)
 		if materializeStop {
-			seedHandoverStop(cp)
+			seedHandoverStop(cp, gc)
 		}
 		return cp
 	}
@@ -470,7 +470,15 @@ func runSeedSelect(data []byte, args []string) {
 	// The handover document is the rank-1 prescription with what the next
 	// stage needs and without what would fight it.
 	doc := base
-	seedHandoverConstraints(doc, 0.2)
+	// The handover states the drawn position's entrance pupil as a constraint,
+	// so the document has to state one: EPD, or an f-number / NA resolved
+	// through the paraxial EFL. A document with none of them cannot hand over a
+	// pupil, and the campaign's own input is where it belongs.
+	epd, epdErr := seedHandoverEPD(&stdinDoc.Input, gc)
+	if epdErr != nil {
+		errExitf("Error: %v", epdErr)
+	}
+	seedHandoverConstraints(doc, 0.2, epd)
 	seedHandoverMeritGuard(doc)
 	if opts.Set("n") || opts.Set("max-score") || opts.Set("confirm") {
 		if doc.Optimization == nil {
@@ -809,7 +817,7 @@ func writeSeedSelectionCSV(path string, starts []types.SeedStart, failures map[i
 // at every position. It is idempotent, and it writes the constraint into each
 // position's own list: a config that declares its own constraints replaces the
 // document-wide ones, so a global rim list would never reach it.
-func seedHandoverConstraints(input *types.Input, floor float64) {
+func seedHandoverConstraints(input *types.Input, floor, epd float64) {
 	if input.Optimization == nil || len(input.Configs) == 0 {
 		return
 	}
@@ -867,12 +875,13 @@ func seedHandoverConstraints(input *types.Input, floor float64) {
 			})
 		}
 		// The wide position's entrance pupil is the spec; tele's F-number is
-		// free (a brighter tele is welcome), so no tele EPD constraint.
+		// free (a brighter tele is welcome), so no tele EPD constraint. The
+		// target is the document's own aperture, resolved once by the caller.
 		if ci == 0 && !hasEPD {
 			list = append(list, types.ConstraintOperand{
 				Kind:    types.ConstraintEquality,
 				Measure: types.MeasureEntrancePupilDiameter,
-				Target:  8.75,
+				Target:  epd,
 				Weight:  1000,
 				Active:  true,
 			})

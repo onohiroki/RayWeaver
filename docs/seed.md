@@ -667,8 +667,12 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
 stdout is the **handover document**: the rank-1 seed's prescription with
 
 - the physical stop kept rigid, a shared `stop_diameter` variable and a wide
-  `entrance_pupil_diameter` equality constraint at the document's own wide EPD
-  (8.75 mm in the r6 campaign, 12.5 mm at f/2.8; tele F-number free);
+  `entrance_pupil_diameter` equality constraint at the **document's own**
+  aperture: an `entrance_pupil_diameter` as given, or an `f_number` /
+  `numerical_aperture` resolved through the wide config's paraxial EFL. A
+  document that states none of the three cannot hand over a pupil, and
+  `seed select` stops with an error instead of inventing one (the tele
+  F-number stays free);
 - a `rim_gap >= 0.2` constraint (`inequality_lower`) on every internal air gap
   (the stop plane is excluded — it has no rim), applied to every position;
 - a `field_alive` guardrail per off-axis field (`target: 0.3`, `weight: 5000`,
