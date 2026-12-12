@@ -1,9 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"io"
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -14,26 +11,7 @@ import (
 // captureHelp runs fn and returns the text it wrote to stdout.
 func captureHelp(t *testing.T, fn func()) string {
 	t.Helper()
-	old := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("os.Pipe: %v", err)
-	}
-	os.Stdout = w
-	var out bytes.Buffer
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		io.Copy(&out, r)
-	}()
-	func() {
-		defer func() { os.Stdout = old }()
-		fn()
-	}()
-	w.Close()
-	<-done
-	r.Close()
-	return out.String()
+	return string(captureStdout(t, fn))
 }
 
 // TestHelpEndsWithNewline pins the last byte of every help text. A help string

@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -160,31 +158,15 @@ configs:
 			t.Fatalf("yaml.Unmarshal: %v", err)
 		}
 		gc, _ := loadCatalogs(&input, "")
-		var out bytes.Buffer
-		old := os.Stdout
-		r, w, _ := os.Pipe()
-		os.Stdout = w
-		// swallow stderr
-		oldErr := os.Stderr
-		_, ew, _ := os.Pipe()
-		os.Stderr = ew
-		func() {
-			defer func() {
-				os.Stdout = old
-				os.Stderr = oldErr
-				w.Close()
-				ew.Close()
-			}()
-			outYAML, err := yaml.Marshal(&input)
-			if err != nil {
-				t.Fatalf("yaml.Marshal: %v", err)
-			}
+		outYAML, err := yaml.Marshal(&input)
+		if err != nil {
+			t.Fatalf("yaml.Marshal: %v", err)
+		}
+		out := captureStdout(t, func() {
 			runOptimize(outYAML, false, "", "", "", false, "", false)
-		}()
-		io.Copy(&out, r)
-		r.Close()
+		})
 		var outInput types.Input
-		if err := yaml.Unmarshal(out.Bytes(), &outInput); err != nil {
+		if err := yaml.Unmarshal(out, &outInput); err != nil {
 			t.Fatalf("output yaml.Unmarshal: %v", err)
 		}
 		sys := types.System{Surfaces: outInput.Configs[0].Surfaces}
@@ -202,25 +184,10 @@ configs:
 // runChiefWithArgs calls runChief with the given flag arguments and returns the
 // YAML written to stdout.
 func runChiefWithArgs(t *testing.T, args []string, data []byte) []byte {
-	oldArgs := os.Args
-	os.Args = append([]string{"rayweave", "chief"}, args...)
-	defer func() { os.Args = oldArgs }()
-
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-	var out bytes.Buffer
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		io.Copy(&out, r)
-	}()
-	runChief(data)
-	w.Close()
-	os.Stdout = old
-	<-done
-	r.Close()
-	return out.Bytes()
+	t.Helper()
+	return runCommand(t, append([]string{"rayweave", "chief"}, args...), func() {
+		runChief(data)
+	})
 }
 
 // TestClearApertureFitSurfaces pins the clear-aperture model: a surface
@@ -439,25 +406,10 @@ func surfaceComputedOf(surfaces []types.Surface, id int) float64 {
 // runScaleWithArgs calls runScale with the given flag arguments and returns
 // the YAML written to stdout.
 func runScaleWithArgs(t *testing.T, args []string, data []byte) []byte {
-	oldArgs := os.Args
-	os.Args = append([]string{"rayweave", "scale"}, args...)
-	defer func() { os.Args = oldArgs }()
-
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-	var out bytes.Buffer
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		io.Copy(&out, r)
-	}()
-	runScale(data)
-	w.Close()
-	os.Stdout = old
-	<-done
-	r.Close()
-	return out.Bytes()
+	t.Helper()
+	return runCommand(t, append([]string{"rayweave", "scale"}, args...), func() {
+		runScale(data)
+	})
 }
 
 // TestScaleToEFL is a regression test for the improvement report (3.8): the
@@ -598,29 +550,11 @@ func itoaTest(v int) string {
 }
 
 func TestExportOutput(t *testing.T) {
-	captureStdout := func(fn func()) []byte {
-		t.Helper()
-		old := os.Stdout
-		r, w, err := os.Pipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-		os.Stdout = w
-		fn()
-		w.Close()
-		os.Stdout = old
-		out, err := io.ReadAll(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-
 	foreign := []byte("SURF 1\n")
 	yaml := []byte("metadata:\n  tool:\n    name: RayWeaver\n")
 
 	// Without -o the foreign format goes to stdout.
-	got := captureStdout(func() { exportOutput("", foreign, yaml) })
+	got := captureStdout(t, func() { exportOutput("", foreign, yaml) })
 	if string(got) != string(foreign) {
 		t.Errorf("no -o: stdout = %q, want foreign %q", got, foreign)
 	}
@@ -628,7 +562,7 @@ func TestExportOutput(t *testing.T) {
 	// With -o the foreign format goes to the file and the YAML passes through.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out.zmx")
-	got = captureStdout(func() { exportOutput(path, foreign, yaml) })
+	got = captureStdout(t, func() { exportOutput(path, foreign, yaml) })
 	if string(got) != string(yaml) {
 		t.Errorf("with -o: stdout = %q, want input YAML %q", got, yaml)
 	}

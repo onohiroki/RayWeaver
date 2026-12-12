@@ -1,9 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"io"
-	"os"
 	"strconv"
 	"testing"
 
@@ -71,34 +68,19 @@ configs:
 // output.
 func captureOptimize(t *testing.T, inputYAML string, powerSolve, glassVariables bool, solveSurfaces string) types.Input {
 	t.Helper()
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-	oldErr := os.Stderr
-	_, ew, _ := os.Pipe()
-	os.Stderr = ew
-	func() {
-		defer func() {
-			os.Stdout = old
-			os.Stderr = oldErr
-			w.Close()
-			ew.Close()
-		}()
-		var input types.Input
-		if err := yaml.Unmarshal([]byte(inputYAML), &input); err != nil {
-			t.Fatalf("yaml.Unmarshal: %v", err)
-		}
-		outYAML, err := yaml.Marshal(&input)
-		if err != nil {
-			t.Fatalf("yaml.Marshal: %v", err)
-		}
+	var input types.Input
+	if err := yaml.Unmarshal([]byte(inputYAML), &input); err != nil {
+		t.Fatalf("yaml.Unmarshal: %v", err)
+	}
+	outYAML, err := yaml.Marshal(&input)
+	if err != nil {
+		t.Fatalf("yaml.Marshal: %v", err)
+	}
+	out := captureStdout(t, func() {
 		runOptimize(outYAML, false, "", "", "", powerSolve, solveSurfaces, glassVariables)
-	}()
-	var out bytes.Buffer
-	io.Copy(&out, r)
-	r.Close()
+	})
 	var outInput types.Input
-	if err := yaml.Unmarshal(out.Bytes(), &outInput); err != nil {
+	if err := yaml.Unmarshal(out, &outInput); err != nil {
 		t.Fatalf("output yaml.Unmarshal: %v", err)
 	}
 	return outInput
