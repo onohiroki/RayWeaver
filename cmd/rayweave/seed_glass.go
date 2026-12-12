@@ -398,24 +398,53 @@ func lookupFloat(m map[int]float64, id int) float64 {
 	return m[id]
 }
 
+// seedGlassRayHeights traces the paraxial marginal ray (entrance-pupil height
+// EPD/2, slope 0) and the chief ray of the widest field (entrance-pupil centre,
+// slope tan(angle)) and returns their heights at every surface. The heights
+// feed the per-slot axial/lateral colour diagnostics: a slot with a large
+// marginal height and a weak power barely matters, a strongly powered one at
+// the stop does.
 func seedGlassRayHeights(cfg optimize.ConfigInput, gc *glass.Catalog, wl float64) (map[int]float64, map[int]float64) {
-	marg := map[int]float64{}
-	chiefH := map[int]float64{}
+	if len(cfg.Surfaces) == 0 {
+		return nil, nil
+	}
 	pr := paraxial.Compute(types.System{Surfaces: cfg.Surfaces, StopSurface: cfg.StopSurface}, wl, gc, 0, nil)
 	epd := pr.EntrancePupilDiameter
 	if epd <= 0 {
 		epd = 10
 	}
-	trace := func(y0, u0 float64) map[int]float64 {
-		out := map[int]float64{}
-		y, u := y0, u0
+	epZ := pr.EntrancePupilLocation
+
+	// Vertex positions along the axis: z0 = 0, z[i] follows the thickness of
+	// the surface before it.
+	z := make([]float64, len(cfg.Surfaces))
+	for i := 1; i < len(cfg.Surfaces); i++ {
+		z[i] = z[i-1] + cfg.Surfaces[i-1].Thickness
+	}
+
+	// The widest field carries the largest chief-ray angle; an image-height
+	// field is converted through the paraxial EFL.
+	angle := 0.0
+	for _, f := range cfg.Fields {
+		deg := f.AngleDeg
+		if deg == 0 && f.ImageHeight != 0 && pr.FocalLength != 0 {
+			deg = math.Atan(f.ImageHeight/math.Abs(pr.FocalLength)) * 180.0 / math.Pi
+		}
+		if math.Abs(deg) > math.Abs(angle) {
+			angle = deg
+		}
+	}
+
+	trace := func(y, u float64) map[int]float64 {
+		out := make(map[int]float64, len(cfg.Surfaces))
+		y += u * (z[0] - epZ)
 		nBefore := 1.0
 		for i := range cfg.Surfaces {
 			s := cfg.Surfaces[i]
 			if i > 0 {
-				y = y + cfg.Surfaces[i-1].Thickness*u
+				y += (z[i] - z[i-1]) * u
 			}
-			out[s.ID] = math.Abs(y)
+			out[s.ID] = y
 			nAfter := 1.0
 			if !s.Material.IsAir() {
 				if idx, err := gc.RefractiveIndex(s.Material, wl); err == nil && idx > 0 {
@@ -427,8 +456,7 @@ func seedGlassRayHeights(cfg optimize.ConfigInput, gc *glass.Catalog, wl float64
 			if s.Reflects() {
 				nAfter = -nBefore
 			}
-			c := s.Curvature
-			phi := c * (nAfter - nBefore)
+			phi := s.Curvature * (nAfter - nBefore)
 			if nAfter != 0 {
 				u = u - phi*y/nAfter
 			}
@@ -436,12 +464,8 @@ func seedGlassRayHeights(cfg optimize.ConfigInput, gc *glass.Catalog, wl float64
 		}
 		return out
 	}
-	marg = trace(epd/2, 0)
-	angle := 0.0
-	if len(cfg.Fields) > 0 {
-		angle = cfg.Fields[0].AngleDeg * math.Pi / 180.0
-	}
-	chiefH = trace(0, math.Tan(angle))
+	marg := trace(epd/2, 0)
+	chiefH := trace(0, math.Tan(angle*math.Pi/180.0))
 	return marg, chiefH
 }
 
