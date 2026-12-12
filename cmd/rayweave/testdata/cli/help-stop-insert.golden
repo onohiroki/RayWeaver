@@ -34,7 +34,7 @@ Options:
   --id N           surface ID to insert (0 = one above the largest ID)
   --wl MM          reference wavelength for the paraxial pupil solve (written
                      back only when given)
-  --glass-dir DIR  AGF glass catalog directory
+  --glass-dir DIR  AGF glass catalog directory or .agf file
   --no-verify      skip the chief-ray spot-RMS comparison before/after
   --dry-run        report the planned stop without modifying the document
 
