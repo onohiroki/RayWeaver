@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,4 +102,56 @@ func TestWatchStopFile(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("a file that starts at stage 2 was not read")
 	}
+}
+
+// goroutineStacks renders every live goroutine so a test can tell whether a
+// helper left one behind. The stack names are the compiler's closure names,
+// which is what makes the check precise: a leaked relay appears verbatim as
+// relaySignals.func1.
+func goroutineStacks() string {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			return string(buf[:n])
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+}
+
+func TestRelaySignalsReleasesItsGoroutine(t *testing.T) {
+	if strings.Contains(goroutineStacks(), "relaySignals.func1") {
+		t.Fatal("a signal relay from an earlier test is still running")
+	}
+	stop := relaySignals(func(int, os.Signal) {})
+	if !strings.Contains(goroutineStacks(), "relaySignals.func1") {
+		t.Fatal("relaySignals started no reader")
+	}
+	stop()
+	// The release waits for the reader, so a surviving frame here is the leak
+	// that grew one goroutine and one signal registration per in-process run.
+	if strings.Contains(goroutineStacks(), "relaySignals.func1") {
+		t.Fatal("the reader outlived its release")
+	}
+}
+
+// noSignalRelayLeft fails when a signal relay outlived the command it served.
+func noSignalRelayLeft(t *testing.T, what string) {
+	t.Helper()
+	if strings.Contains(goroutineStacks(), "relaySignals.func1") {
+		t.Fatalf("%s left its signal relay running", what)
+	}
+}
+
+// TestSeedSweepReleasesSignalRelay pins the call site: the sweep's staged stop
+// relay belongs to the run, not to the process.
+func TestSeedSweepReleasesSignalRelay(t *testing.T) {
+	data, err := os.ReadFile("testdata/seed_zoom_smoke.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	runSeedSweepForTest(t, string(data),
+		"--chunks", "1", "--draws", "16", "--keep", "2", "--device", "cpu", "--out", dir)
+	noSignalRelayLeft(t, "seed sweep")
 }

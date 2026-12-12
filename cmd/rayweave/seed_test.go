@@ -105,9 +105,13 @@ func runSeedDocumentForTest(t *testing.T, args []string, run func()) []byte {
 	}
 	rOut.Close()
 	rErr.Close()
-	if errOut.Len() > 0 {
-		t.Logf("stderr: %s", errOut.String())
-	}
+	// The captured stderr is logged only when the test fails, so a verbose run
+	// stays readable while a failure still carries the command's own warnings.
+	t.Cleanup(func() {
+		if t.Failed() && errOut.Len() > 0 {
+			t.Logf("stderr:\n%s", errOut.String())
+		}
+	})
 	return out.Bytes()
 }
 

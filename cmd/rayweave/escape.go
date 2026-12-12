@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -215,22 +213,18 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 			os.Exit(1)
 		},
 	)
-	sigCh := make(chan os.Signal, 3)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		for n := 1; ; n++ {
-			sig := <-sigCh
-			from, to := stages.request(n)
-			for stage := from + 1; stage <= to; stage++ {
-				switch stage {
-				case 1:
-					progress.Event("interrupt", map[string]any{"signal": sig.String()})
-				case 2:
-					progress.Event("interrupt_dls", map[string]any{"signal": sig.String()})
-				}
+	stopSignals := relaySignals(func(n int, sig os.Signal) {
+		from, to := stages.request(n)
+		for stage := from + 1; stage <= to; stage++ {
+			switch stage {
+			case 1:
+				progress.Event("interrupt", map[string]any{"signal": sig.String()})
+			case 2:
+				progress.Event("interrupt_dls", map[string]any{"signal": sig.String()})
 			}
 		}
-	}()
+	})
+	defer stopSignals()
 	// Windows has no SIGTERM, so a detached launcher writes the same stages to
 	// a file. On Unix the variable is unset and this starts nothing.
 	stopWatch := watchStopFile(os.Getenv(stopFileEnv), func(n int) {

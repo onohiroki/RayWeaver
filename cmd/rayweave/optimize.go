@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/hiroki/rayweaver/internal/cam"
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -505,17 +503,13 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, exc
 			os.Exit(1)
 		},
 	)
-	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		for n := 1; ; n++ {
-			sig := <-sigCh
-			from, to := stages.request(n)
-			if from < 1 && to >= 1 {
-				fmt.Fprintf(os.Stderr, "optimize: %v received — stopping at the current DLS iteration and writing the best result found so far (press Ctrl-C again to force quit)\n", sig)
-			}
+	stopSignals := relaySignals(func(n int, sig os.Signal) {
+		from, to := stages.request(n)
+		if from < 1 && to >= 1 {
+			fmt.Fprintf(os.Stderr, "optimize: %v received — stopping at the current DLS iteration and writing the best result found so far (press Ctrl-C again to force quit)\n", sig)
 		}
-	}()
+	})
+	defer stopSignals()
 	// Windows has no SIGTERM, so a detached launcher writes the same stages to
 	// a file. On Unix the variable is unset and this starts nothing.
 	stopWatch := watchStopFile(os.Getenv(stopFileEnv), func(n int) {

@@ -54,6 +54,7 @@ optimization:
 	out := runCommand(t, []string{"rayweaver", "optimize"}, func() {
 		runOptimize([]byte(yamlData), false, "", "", "", false, "", false)
 	})
+	noSignalRelayLeft(t, "optimize")
 	var doc types.Output
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("yaml.Unmarshal: %v", err)

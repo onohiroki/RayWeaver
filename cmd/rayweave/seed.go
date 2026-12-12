@@ -11,7 +11,6 @@ import (
 	"math"
 	"math/rand"
 	"os"
-	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -22,7 +21,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/hiroki/rayweaver/internal/cam"
@@ -4373,14 +4371,9 @@ func runSeedSweep(data []byte, args []string) {
 		scramble = int64(opts.Int("scramble"))
 	}
 
-	stop := make(chan os.Signal, 2)
-	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	var stopped atomic.Bool
-	go func() {
-		for range stop {
-			stopped.Store(true)
-		}
-	}()
+	stopSignals := relaySignals(func(int, os.Signal) { stopped.Store(true) })
+	defer stopSignals()
 	deadline := time.Time{}
 	if hours > 0 {
 		deadline = time.Now().Add(time.Duration(hours * float64(time.Hour)))

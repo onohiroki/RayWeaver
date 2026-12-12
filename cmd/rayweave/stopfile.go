@@ -2,9 +2,11 @@ package main
 
 import (
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -47,6 +49,41 @@ func (r *stageRunner) request(n int) (from, to int) {
 		}
 	}
 	return from, r.applied
+}
+
+// relaySignals forwards SIGINT/SIGTERM to request, numbering them from 1 the
+// way the stop file numbers its stages, and returns a function that releases
+// the relay: it unregisters the signal channel and waits for the reader to
+// exit.
+//
+// The wait is not cosmetic. A goroutine parked on a signal.Notify channel never
+// returns on its own, and the registration outlives the channel, so a process
+// that runs a command in-process — the tests do, hundreds of times — keeps one
+// goroutine and one runtime registration per run. signal.Stop alone does not
+// wake a blocked receive, so the reader also watches done; the signal channel
+// itself is never closed, because the runtime's non-blocking send would panic
+// on a channel that is torn down while a signal is in flight.
+func relaySignals(request func(n int, sig os.Signal)) (stop func()) {
+	sigCh := make(chan os.Signal, 3)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		for n := 1; ; n++ {
+			select {
+			case sig := <-sigCh:
+				request(n, sig)
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() {
+		signal.Stop(sigCh)
+		close(done)
+		<-exited
+	}
 }
 
 // watchStopFile polls path for stage numbers, one per line, and calls request
