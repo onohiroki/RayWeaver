@@ -405,6 +405,16 @@ type SeedGlassSweepConfig struct {
 	Save       string  `yaml:"save,omitempty"`
 	Resume     *bool   `yaml:"resume,omitempty"`
 	ChunkStart int     `yaml:"chunk_start,omitempty"`
+	// AdjustEFL restores the design's paraxial EFL after the glass swap by
+	// moving the declared curvature/thickness variables (default true).
+	AdjustEFL *bool `yaml:"adjust_efl,omitempty"`
+	// Refocus puts the image plane on the paraxial focus after the repair
+	// (default false: the design image plane is part of the design, and the
+	// paraxial focus ignores spherical aberration).
+	Refocus *bool `yaml:"refocus,omitempty"`
+	// Prefilter keeps only the N best combinations of a chunk by the paraxial
+	// chromatic metric before the real-ray spot (0 = off).
+	Prefilter int `yaml:"prefilter,omitempty"`
 }
 
 // SeedGlassSlot is one replaceable glass element (one nd/vd variable pair).
@@ -452,6 +462,7 @@ type SeedGlassDiagnostics struct {
 // SeedGlassResult is the `seed_glass_result` section.
 type SeedGlassResult struct {
 	Sampled      int                  `yaml:"sampled"`
+	Prefiltered  int                  `yaml:"prefiltered,omitempty"`
 	Evaluated    int                  `yaml:"evaluated"`
 	Feasible     int                  `yaml:"feasible"`
 	Kept         int                  `yaml:"kept"`
@@ -466,14 +477,20 @@ type SeedGlassResult struct {
 
 // SeedGlassCandidate is one evaluated glass combination.
 type SeedGlassCandidate struct {
-	Index        int               `yaml:"index"`
-	Score        float64           `yaml:"score"`
-	Glasses      map[string]string `yaml:"glasses,omitempty"`
-	MaxSpotRMS   float64           `yaml:"max_spot_rms,omitempty"`
-	FocalLength  float64           `yaml:"focal_length,omitempty"`
-	AxialColor   float64           `yaml:"axial_color,omitempty"`
-	LateralColor float64           `yaml:"lateral_color,omitempty"`
-	File         string            `yaml:"file,omitempty"`
+	Index      int               `yaml:"index"`
+	Score      float64           `yaml:"score"`
+	Glasses    map[string]string `yaml:"glasses,omitempty"`
+	MaxSpotRMS float64           `yaml:"max_spot_rms,omitempty"`
+	// FocalLength is the drawn config's EFL after the repair; EFLBefore is the
+	// shifted value the glass swap produced, so the absorbed shift is visible.
+	FocalLength  float64 `yaml:"focal_length,omitempty"`
+	EFLBefore    float64 `yaml:"efl_before,omitempty"`
+	EFLError     float64 `yaml:"efl_error,omitempty"`
+	LayoutChange float64 `yaml:"layout_change,omitempty"`
+	AxialColor   float64 `yaml:"axial_color,omitempty"`
+	LateralColor float64 `yaml:"lateral_color,omitempty"`
+	ColorMetric  float64 `yaml:"color_metric,omitempty"`
+	File         string  `yaml:"file,omitempty"`
 }
 
 // SeedSweepResult summarises a `rayweave seed sweep`: how many chunks ran or

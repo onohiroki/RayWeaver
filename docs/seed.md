@@ -648,26 +648,46 @@ optimization:
   file belongs in `--glass-file`; `--glass-dir` takes a directory only.
 
 **`seed glass sweep`** walks the Cartesian product of the slots' lists (6551
-combinations for eight slots × four glasses, for example). Every non-glass
-variable stays at its input value: only the glass is substituted, so this is a
-glass exploration of the current geometry, not another geometry search. A
-combination is scored by the field-, config- and wavelength-weighted spot RMS
-squared over the drawn config's design wavelengths (the first five, with their
-weights; `optimization.seed.glass.wavelengths` overrides them):
+combinations for eight slots × four glasses, for example). A combination is
+scored by the field-, config- and wavelength-weighted spot RMS squared over the
+drawn config's design wavelengths (the first five, with their weights;
+`optimization.seed.glass.wavelengths` overrides them):
 
 ```
 score = Σ_configs Σ_fields Σ_λ  w_config · w_field · w_λ · (RMSλ / 1 mm)²
 ```
 
-Each candidate also records the drawn config's paraxial `focal_length` and its
-`axial_color` span (the BFL drift across the design wavelengths), so a
-combination that wins the spot score with a shifted EFL or a large colour error
-is visible instead of silently ranked first. The result section ranks the
-combinations:
+**EFL repair (default on).** Swapping glasses shifts the focal length, so each
+combination first restores every config's design EFL — the paraxial EFL the
+document has with its own model glasses. The repair moves only the **declared
+curvature and thickness variables**: shared variables stay shared across their
+surfaces and configs, local and single-config `optimization.variables` entries
+count too, and `active: false` still counts because that flag is the DLS switch,
+not a freeze. Each step is the least-norm change in *relative* units (1 % of a
+curvature costs the same as 1 % of a thickness), clamped to the variable's
+min/max, so the layout stays as close to the design as the target allows:
+`layout_change` reports the RMS relative change, `efl_error` the relative
+residual (zero when the variables can reach the target). `--adjust-efl false`
+skips the repair and records the shifted EFL.
+
+`--refocus` (default **false**) moves each config's image plane to the paraxial
+focus by setting the thickness of the last lens surface. It is off because the
+image plane is part of the design and because the paraxial focus ignores
+spherical aberration: on the f28 varifocal the paraxial focus sits 2.3 mm behind
+the best RMS focus, and refocusing there raised the best spot RMS from 0.233 mm
+(repair only) to 0.425 mm, worse than leaving the design plane (0.280 mm). Use
+`--refocus true` only when the document's image distance is a free refocus and
+the paraxial focus is the intended one; a best-focus refocus belongs after the
+sweep, on the saved candidates.
+
+Each candidate records the drawn config's `focal_length` **after** the repair,
+the `efl_before` value the swap produced, the two colour spans and the color
+metric used by the prefilter:
 
 ```yaml
 seed_glass_result:
   sampled: 800
+  prefiltered: 800
   evaluated: 800
   feasible: 800
   kept: 10
@@ -681,9 +701,25 @@ seed_glass_result:
       score: 0.6619
       glasses: {s1: E-PKH1, s3: J-K3, …}
       max_spot_rms: 0.3066
-      focal_length: 35.43
-      axial_color: 0.7307
+      focal_length: 35.0002
+      efl_before: 36.0436
+      efl_error: 0.0000073
+      layout_change: 0.0097
+      axial_color: 0.7741
+      lateral_color: 0.0
+      color_metric: 15.48
 ```
+
+**Paraxial colour prefilter.** Phase one of a chunk also measures the design
+wavelengths' axial colour (BFL drift) and lateral colour (chief-ray height drift
+at the widest field), and turns them into
+`color_metric = hypot(axial/0.05 mm, lateral/0.02 mm)`. `--prefilter N` keeps
+only the `N` best combinations of a chunk by that metric before the real-ray
+spot. It is **off by default** while the metric is calibrated: the run records
+`color_metric` (and `prefiltered`, the number of phase-one survivors) so a
+campaign can be analysed without rejecting anything. Turning it on trades
+coverage for speed: one phase-one combination costs about 1 ms, a spot
+evaluation about 60 ms on the f28 budget.
 
 **Campaign files.** A chunk covers the fixed combination range
 `[(n−1)·draws, n·draws)`. With `--out DIR` each completed chunk is written to
@@ -700,17 +736,21 @@ files, if asked).
 
 **`--save PREFIX`** writes each kept combination as a lens document
 (`PREFIX<combination-index>.yaml`) with the catalog glass in place of the model
-value. A bare prefix lands beside the chunk files in `--out DIR`; a prefix with
+value and the repaired curvature/thickness values written into the surfaces. A bare prefix lands beside the chunk files in `--out DIR`; a prefix with
 a path (`--save glass-camp/best`) is used as given. The `nd`/`vd` variables
 that owned the replaced elements are removed from
 that document: `applyVariables` drops a material's key when it sets `nd` or
 `vd`, so leaving them behind would let the next optimization undo the glass
 choice.
 
-**Limits.** The sweep evaluates glasses on the current geometry: it does not run
-the seed's geometry repair, first-order gates or cascade, and it does not
-re-optimize curvatures afterwards. Compare the top combinations with `paraxial`
-and `psf` on the saved lens, then start the next optimization from the saved
+**Limits.** The sweep's repair is first-order only: it restores the EFL and
+focus from the declared variables, but it does not run the seed's geometry
+repair, first-order gates or cascade, does not check edge thickness or
+vignetting, and does not re-optimize curvatures for the spot afterwards. When a
+document declares no curvature/thickness variable the EFL stays shifted and
+`efl_error` says by how much; `optimization.variable_links` are not
+re-evaluated (a linked parameter keeps the value the document declares). Compare the top combinations with `paraxial` and
+`psf` on the saved lens, then start the next optimization from the saved
 document. The evaluation is CPU-only for now; `--device` and `--workers` are
 accepted (`--workers` parallelizes the combinations) but no GPU kernel is
 selected yet.
@@ -732,10 +772,14 @@ element multiplies the total by `k`:
 | 9 | 1,953,125 (≈31 h) | 19,683 (≈19 min) |
 | 10 | 9,765,625 (≈6.4 days) | 59,049 (≈56 min) |
 
-(Times use the f28 per-combination price of 57 ms.) Chunking and node shards
-make a long campaign resumable and allow it to be split across machines; they do
-not reduce the total work. Prune each list to the candidates the diagnostics
-leave plausible before starting a large sweep.
+(Times use the f28 per-combination price of 57 ms.) The phase-one repair and
+colour measurement add about 1–2 ms per combination, so a prefiltered sweep pays
+that for the whole product and the spot only for the survivors: the 10-candidate
+product above (100,000,000 combinations) scans paraxially in about 3 h on ten
+workers and then evaluates only the per-chunk survivors. Chunking and node
+shards make a long campaign resumable and allow it to be split across machines;
+they do not reduce the total work. Prune each list to the candidates the
+diagnostics leave plausible before starting a large sweep.
 
 
 

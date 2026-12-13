@@ -18,7 +18,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/psf"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -474,26 +473,63 @@ func seedGlassRayHeights(cfg optimize.ConfigInput, gc *glass.Catalog, wl float64
 // combination twice (and a resumed campaign reads the finished chunks back
 // instead of re-tracing them).
 type seedGlassChunk struct {
-	Chunk      int                        `yaml:"chunk"`
-	Per        int                        `yaml:"per"`
-	Draws      int                        `yaml:"draws"`
-	Start      int                        `yaml:"start"`
-	End        int                        `yaml:"end"`
-	Sampled    int                        `yaml:"sampled"`
-	Evaluated  int                        `yaml:"evaluated"`
-	Feasible   int                        `yaml:"feasible"`
-	Complete   bool                       `yaml:"complete"`
-	Candidates []types.SeedGlassCandidate `yaml:"candidates,omitempty"`
+	Chunk       int  `yaml:"chunk"`
+	Per         int  `yaml:"per"`
+	Draws       int  `yaml:"draws"`
+	Start       int  `yaml:"start"`
+	End         int  `yaml:"end"`
+	Sampled     int  `yaml:"sampled"`
+	Prefiltered int  `yaml:"prefiltered,omitempty"`
+	Evaluated   int  `yaml:"evaluated"`
+	Feasible    int  `yaml:"feasible"`
+	Complete    bool `yaml:"complete"`
+	// The evaluation policy is recorded so a resumed campaign cannot mix
+	// combinations scored under different repair or prefilter settings.
+	AdjustEFL   *bool                      `yaml:"adjust_efl,omitempty"`
+	Refocus     *bool                      `yaml:"refocus,omitempty"`
+	Prefilter   int                        `yaml:"prefilter,omitempty"`
+	Wavelengths []types.WavelengthSample   `yaml:"wavelengths,omitempty"`
+	Candidates  []types.SeedGlassCandidate `yaml:"candidates,omitempty"`
 }
 
 // seedGlassEval is one combination's evaluation.
 type seedGlassEval struct {
-	index   int
-	score   float64
-	maxSpot float64
-	efl     float64
-	axial   float64
-	reason  string
+	index    int
+	score    float64
+	maxSpot  float64
+	efl      float64
+	eflStart float64
+	eflErr   float64
+	change   float64
+	axial    float64
+	lateral  float64
+	color    float64
+}
+
+// seedGlassCandidate converts an evaluation record for the chunk/result YAML.
+func seedGlassCandidateFromEval(idx int, ev seedGlassEval, slots []types.SeedGlassSlot, names [][]string) types.SeedGlassCandidate {
+	combo := comboAt(names, idx)
+	assign := make(map[string]string, len(slots))
+	for i := range slots {
+		assign[slots[i].Slot] = combo[i]
+	}
+	return types.SeedGlassCandidate{
+		Index: idx, Score: ev.score, Glasses: assign, MaxSpotRMS: ev.maxSpot,
+		FocalLength: ev.efl, EFLBefore: ev.eflStart, EFLError: ev.eflErr,
+		LayoutChange: ev.change, AxialColor: ev.axial, LateralColor: ev.lateral,
+		ColorMetric: ev.color,
+	}
+}
+
+// seedGlassEvalFromCandidate restores an evaluation from a chunk record so a
+// resumed campaign ranks the loaded candidates with the running ones.
+func seedGlassEvalFromCandidate(c types.SeedGlassCandidate) seedGlassEval {
+	return seedGlassEval{
+		index: c.Index, score: c.Score, maxSpot: c.MaxSpotRMS,
+		efl: c.FocalLength, eflStart: c.EFLBefore, eflErr: c.EFLError,
+		change: c.LayoutChange, axial: c.AxialColor, lateral: c.LateralColor,
+		color: c.ColorMetric,
+	}
 }
 
 func runSeedGlassSweep(data []byte, args []string) {
@@ -567,6 +603,8 @@ func runSeedGlassSweep(data []byte, args []string) {
 	}
 	chunks, hours, outDir, saveTemplate, chunkStart, appendN := 0, 0.0, "", "", 0, 0
 	resume := true
+	adj := seedGlassAdjust{adjust: true, refocus: false}
+	prefilter := 0
 	if sc.Glass.Sweep != nil {
 		sw := sc.Glass.Sweep
 		chunks = sw.Chunks
@@ -576,7 +614,17 @@ func runSeedGlassSweep(data []byte, args []string) {
 		if sw.Resume != nil {
 			resume = *sw.Resume
 		}
+		if sw.AdjustEFL != nil {
+			adj.adjust = *sw.AdjustEFL
+		}
+		if sw.Refocus != nil {
+			adj.refocus = *sw.Refocus
+		}
+		prefilter = sw.Prefilter
 		chunkStart = sw.ChunkStart
+	}
+	if prefilter < 0 {
+		errExitf("Error: --prefilter must not be negative (got %d)", prefilter)
 	}
 	appendN = opts.Int("append")
 	nodeIndex, nodeCount := opts.Int("node-index"), opts.Int("node-count")
@@ -618,12 +666,16 @@ func runSeedGlassSweep(data []byte, args []string) {
 		}
 	}
 
+	// Wavelengths: the design set of the drawn config (weighted, max 5). The
+	// chunk policy check needs them, so resolve them before the campaign shape.
+	wls := seedGlassWavelengths(input, sc)
+
 	// Chunk ranges are fixed by the number of combinations per chunk. A
 	// campaign whose --draws changed cannot be resumed: the chunk numbers would
 	// no longer name the same range, so the mismatch is an error, not a
 	// silently different result.
 	if appendN > 0 {
-		last := lastSeedGlassChunk(outDir)
+		last := lastSeedGlassChunk(outDir, adj, prefilter, wls)
 		chunkStart = last + 1
 		chunks = appendN
 	}
@@ -657,8 +709,6 @@ func runSeedGlassSweep(data []byte, args []string) {
 		per = totalComb
 	}
 
-	// Wavelengths: the design set of the drawn config (weighted, max 5).
-	wls := seedGlassWavelengths(input, sc)
 	ctxBase, err := buildSeedGlassContext(input, sc, gc, wls)
 	if err != nil {
 		errExitf("Error: %v", err)
@@ -689,6 +739,7 @@ func runSeedGlassSweep(data []byte, args []string) {
 		"event": "glass_sweep_start", "level": "info",
 		"combinations": totalComb, "draws": per, "keep": keep, "chunks": chunks,
 		"hours": hours, "out": absOut, "workers": workers,
+		"adjust_efl": adj.adjust, "refocus": adj.refocus, "prefilter": prefilter,
 	})
 
 	// Load finished chunks first: their candidates join the ranking and their
@@ -696,7 +747,7 @@ func runSeedGlassSweep(data []byte, args []string) {
 	byIndex := map[int]seedGlassEval{}
 	var loaded []seedGlassChunk
 	if resume {
-		loaded = readSeedGlassChunks(outDir, per)
+		loaded = readSeedGlassChunks(outDir, per, adj, prefilter, wls)
 	}
 	sum := types.SeedGlassResult{}
 	skipped := 0
@@ -704,9 +755,10 @@ func runSeedGlassSweep(data []byte, args []string) {
 	for _, ch := range loaded {
 		done[ch.Chunk] = true
 		sum.Sampled += ch.Sampled
+		sum.Prefiltered += ch.Prefiltered
 		sum.Evaluated += ch.Evaluated
 		for _, c := range ch.Candidates {
-			byIndex[c.Index] = seedGlassEval{index: c.Index, score: c.Score, maxSpot: c.MaxSpotRMS, efl: c.FocalLength, axial: c.AxialColor}
+			byIndex[c.Index] = seedGlassEvalFromCandidate(c)
 		}
 	}
 	runChunks := 0
@@ -734,12 +786,13 @@ func runSeedGlassSweep(data []byte, args []string) {
 				"msg": fmt.Sprintf("stopping before chunk %d (hours budget)", global)})
 			break
 		}
-		ch, combos := evaluateSeedGlassChunk(input, ctxBase, gc, slots, names, wls, global, per, start, end, workers, keep, stage.Load() >= 2, verbose)
+		ch, combos := evaluateSeedGlassChunk(input, ctxBase, gc, slots, names, wls, global, per, start, end, workers, keep, prefilter, adj, stage.Load() >= 2, verbose)
 		runChunks++
 		for _, c := range ch.Candidates {
-			byIndex[c.Index] = seedGlassEval{index: c.Index, score: c.Score, maxSpot: c.MaxSpotRMS, efl: c.FocalLength, axial: c.AxialColor}
+			byIndex[c.Index] = seedGlassEvalFromCandidate(c)
 		}
 		sum.Sampled += ch.Sampled
+		sum.Prefiltered += ch.Prefiltered
 		sum.Evaluated += ch.Evaluated
 		path := seedGlassChunkPath(outDir, global)
 		if outDir != "" {
@@ -779,16 +832,9 @@ func runSeedGlassSweep(data []byte, args []string) {
 	outCands := make([]types.SeedGlassCandidate, 0, len(ranked))
 	for _, e := range ranked {
 		combo := comboAt(names, e.index)
-		assign := make(map[string]string, len(slots))
-		for i := range slots {
-			assign[slots[i].Slot] = combo[i]
-		}
-		rec := types.SeedGlassCandidate{
-			Index: e.index, Score: e.score, Glasses: assign,
-			MaxSpotRMS: e.maxSpot, FocalLength: e.efl, AxialColor: e.axial,
-		}
+		rec := seedGlassCandidateFromEval(e.index, e, slots, names)
 		if saveTemplate != "" {
-			path, err := saveSeedGlassLens(outDir, saveTemplate, e.index, input, slots, combo, gc)
+			path, err := saveSeedGlassLens(outDir, saveTemplate, e.index, input, ctxBase, gc, slots, combo, wls, adj)
 			if err != nil {
 				errOut("warning: save combination %d: %v", e.index, err)
 			} else {
@@ -801,6 +847,7 @@ func runSeedGlassSweep(data []byte, args []string) {
 	outDoc := types.Output{Input: input}
 	outDoc.SeedGlassResult = &types.SeedGlassResult{
 		Sampled:      sum.Sampled,
+		Prefiltered:  sum.Prefiltered,
 		Evaluated:    sum.Evaluated,
 		Feasible:     sum.Evaluated,
 		Kept:         len(outCands),
@@ -823,44 +870,89 @@ func runSeedGlassSweep(data []byte, args []string) {
 
 // evaluateSeedGlassChunk evaluates the combinations in [start, end) on up to
 // workers goroutines and returns the chunk's best keep evaluations plus the
-// number of combinations it tried. At most one chunk runs at a time, so the
-// chunk file is the campaign's atomic unit.
-func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, names [][]string, wls []types.WavelengthSample, global, per, start, end, workers, keep int, abort bool, verbose bool) (seedGlassChunk, int) {
-	ch := seedGlassChunk{Chunk: global, Per: per, Draws: end - start, Start: start, End: end, Complete: !abort}
+// number of combinations it tried. Phase one swaps the glasses, restores the
+// EFL and measures the paraxial colour of every combination; phase two runs the
+// real-ray spot only on the prefilter survivors (or on all of them when the
+// prefilter is off, the default while the metric is being calibrated). At most
+// one chunk runs at a time, so the chunk file is the campaign's atomic unit.
+func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, names [][]string, wls []types.WavelengthSample, global, per, start, end, workers, keep, prefilter int, adj seedGlassAdjust, abort bool, verbose bool) (seedGlassChunk, int) {
+	ch := seedGlassChunk{
+		Chunk: global, Per: per, Draws: end - start, Start: start, End: end, Complete: !abort,
+		AdjustEFL: &adj.adjust, Refocus: &adj.refocus, Prefilter: prefilter,
+		Wavelengths: append([]types.WavelengthSample(nil), wls...),
+	}
 	if abort {
 		return ch, 0
 	}
-	type slot struct {
+	budget := end - start
+	type prepared struct {
 		idx int
-		ev  seedGlassEval
+		lay seedGlassLayout
 	}
-	results := make([]slot, 0, end-start)
+	lays := make([]prepared, 0, budget)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
-	budget := end - start
 	for idx := start; idx < end; idx++ {
 		sem <- struct{}{}
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			combo := comboAt(names, idx)
-			ev := evaluateGlassCombination(input, base, gc, slots, combo, wls)
-			ev.index = idx
-			if ev.reason != "" && verbose {
-				errOut("glass %d rejected: %s", idx, ev.reason)
-			}
-			if ev.reason != "" {
+			lay := prepareGlassCombination(base, gc, slots, comboAt(names, idx), wls, adj)
+			if lay.reason != "" {
+				if verbose {
+					errOut("glass %d rejected: %s", idx, lay.reason)
+				}
 				return
 			}
 			mu.Lock()
-			results = append(results, slot{idx: idx, ev: ev})
+			lays = append(lays, prepared{idx: idx, lay: lay})
 			mu.Unlock()
 		}(idx)
 	}
 	wg.Wait()
 	ch.Sampled = budget
+	ch.Prefiltered = len(lays)
+	sort.Slice(lays, func(i, j int) bool {
+		if lays[i].lay.color != lays[j].lay.color {
+			return lays[i].lay.color < lays[j].lay.color
+		}
+		return lays[i].idx < lays[j].idx
+	})
+	if prefilter > 0 && len(lays) > prefilter {
+		lays = lays[:prefilter]
+	}
+
+	type scored struct {
+		idx int
+		ev  seedGlassEval
+	}
+	results := make([]scored, 0, len(lays))
+	for _, p := range lays {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(p prepared) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			score, maxSpot, reason := scoreGlassLayout(input, p.lay.configs, gc, wls)
+			if reason != "" {
+				if verbose {
+					errOut("glass %d rejected: %s", p.idx, reason)
+				}
+				return
+			}
+			ev := seedGlassEval{
+				index: p.idx, score: score, maxSpot: maxSpot,
+				efl: p.lay.efls[0], eflStart: p.lay.eflBefore, eflErr: p.lay.eflErr,
+				change: p.lay.change, axial: p.lay.axial, lateral: p.lay.lateral, color: p.lay.color,
+			}
+			mu.Lock()
+			results = append(results, scored{idx: p.idx, ev: ev})
+			mu.Unlock()
+		}(p)
+	}
+	wg.Wait()
 	ch.Evaluated = len(results)
 	ch.Feasible = len(results)
 	sort.Slice(results, func(i, j int) bool {
@@ -873,15 +965,7 @@ func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass
 		results = results[:keep]
 	}
 	for _, r := range results {
-		combo := comboAt(names, r.idx)
-		assign := make(map[string]string, len(slots))
-		for i := range slots {
-			assign[slots[i].Slot] = combo[i]
-		}
-		ch.Candidates = append(ch.Candidates, types.SeedGlassCandidate{
-			Index: r.idx, Score: r.ev.score, Glasses: assign, MaxSpotRMS: r.ev.maxSpot,
-			FocalLength: r.ev.efl, AxialColor: r.ev.axial,
-		})
+		ch.Candidates = append(ch.Candidates, seedGlassCandidateFromEval(r.idx, r.ev, slots, names))
 	}
 	return ch, budget
 }
@@ -893,7 +977,7 @@ func seedGlassChunkPath(outDir string, chunk int) string {
 // readSeedGlassChunks loads the finished chunk files of a campaign. A chunk
 // whose recorded --draws differs from the current run cannot be reused: its
 // number would name a different range.
-func readSeedGlassChunks(outDir string, draws int) []seedGlassChunk {
+func readSeedGlassChunks(outDir string, draws int, adj seedGlassAdjust, prefilter int, wls []types.WavelengthSample) []seedGlassChunk {
 	entries, err := os.ReadDir(outDir)
 	if err != nil {
 		return nil
@@ -915,15 +999,19 @@ func readSeedGlassChunks(outDir string, draws int) []seedGlassChunk {
 		if draws > 0 && ch.Per != draws {
 			errExitf("Error: %s was produced with --draws %d but this run uses %d; rerun with the same chunk size or start a new --out", name, ch.Per, draws)
 		}
+		if ch.AdjustEFL == nil || ch.Refocus == nil || *ch.AdjustEFL != adj.adjust || *ch.Refocus != adj.refocus ||
+			ch.Prefilter != prefilter || !sameSeedGlassWavelengths(ch.Wavelengths, wls) {
+			errExitf("Error: %s was produced under a different evaluation policy (adjust_efl/refocus/prefilter/wavelengths); start a new --out", name)
+		}
 		out = append(out, ch)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Chunk < out[j].Chunk })
 	return out
 }
 
-func lastSeedGlassChunk(outDir string) int {
+func lastSeedGlassChunk(outDir string, adj seedGlassAdjust, prefilter int, wls []types.WavelengthSample) int {
 	last := 0
-	for _, ch := range readSeedGlassChunks(outDir, 0) {
+	for _, ch := range readSeedGlassChunks(outDir, 0, adj, prefilter, wls) {
 		if ch.Chunk > last {
 			last = ch.Chunk
 		}
@@ -932,10 +1020,12 @@ func lastSeedGlassChunk(outDir string) int {
 }
 
 // saveSeedGlassLens writes one kept combination as a lens document with its
-// catalog glasses substituted. The nd/vd variables that owned the replaced
-// slots are removed: applyVariables drops a material's key when it sets nd or
-// vd, so leaving them would let a later optimization undo the choice.
-func saveSeedGlassLens(outDir, tmpl string, index int, input types.Input, slots []types.SeedGlassSlot, combo []string, gc *glass.Catalog) (string, error) {
+// catalog glasses substituted and the repaired layout. The nd/vd variables that
+// owned the replaced slots are removed: applyVariables drops a material's key
+// when it sets nd or vd, so leaving them would let a later optimization undo
+// the choice. The curvature/thickness variables stay, carrying the repaired
+// values, so the saved lens starts where the sweep evaluated it.
+func saveSeedGlassLens(outDir, tmpl string, index int, input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, combo []string, wls []types.WavelengthSample, adj seedGlassAdjust) (string, error) {
 	name := tmpl
 	if name == "" {
 		name = "glass-%d"
@@ -958,6 +1048,11 @@ func saveSeedGlassLens(outDir, tmpl string, index int, input types.Input, slots 
 	if err := applyGlassMaterials(&doc, slots, combo, gc); err != nil {
 		return "", err
 	}
+	lay := prepareGlassCombination(base, gc, slots, combo, wls, adj)
+	if lay.reason != "" {
+		return "", fmt.Errorf("combine %d: %s", index, lay.reason)
+	}
+	copyAdjustedGeometry(&doc, lay.configs)
 	stripGlassVariables(&doc, slots)
 	withOutputMetadata(&doc, "seed", subcmdArgs())
 	b, err := yaml.Marshal(doc)
@@ -1120,9 +1215,15 @@ func seedGlassWavelengths(input types.Input, sc types.SeedConfig) []types.Wavele
 	return []types.WavelengthSample{{Value: ref, Weight: 1}}
 }
 
+// seedGlassContext is the campaign-wide evaluation base: the configs as the
+// document declares them, the design EFL each config must keep, and the
+// declared curvature/thickness variables the repair may move.
 type seedGlassContext struct {
-	configs []optimize.ConfigInput
-	input   types.Input
+	configs   []optimize.ConfigInput
+	input     types.Input
+	ref       float64
+	eflTarget []float64
+	vars      []seedGlassVar
 }
 
 func buildSeedGlassContext(input types.Input, sc types.SeedConfig, gc *glass.Catalog, wls []types.WavelengthSample) (*seedGlassContext, error) {
@@ -1130,144 +1231,29 @@ func buildSeedGlassContext(input types.Input, sc types.SeedConfig, gc *glass.Cat
 	if len(configs) == 0 {
 		return nil, fmt.Errorf("no active config found")
 	}
-	_ = sc
-	_ = wls
-	return &seedGlassContext{configs: configs, input: input}, nil
-}
-
-// evaluateGlassCombination replaces the slots' glasses, then scores the result
-// by the wavelength- and field-weighted spot RMS squared over every config. The
-// drawn config's first-order focal length and axial colour span are recorded
-// alongside: a glass swap moves both, so a low spot score with a shifted EFL is
-// visible instead of silently ranked first.
-func evaluateGlassCombination(input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, combo []string, wls []types.WavelengthSample) seedGlassEval {
-	ev := seedGlassEval{}
-	configs := make([]optimize.ConfigInput, len(base.configs))
-	for i := range base.configs {
-		configs[i] = base.configs[i]
-		configs[i].Surfaces = append([]types.Surface(nil), base.configs[i].Surfaces...)
-	}
-	for si, slot := range slots {
-		mat, err := resolveGlassMaterial(combo[si], gc)
-		if err != nil {
-			ev.reason = fmt.Sprintf("slot %s: %v", slot.Slot, err)
-			return ev
-		}
-		bindings := slot.Bindings
-		if len(bindings) == 0 {
-			bindings = []types.SeedGlassBinding{{Config: slot.Config, Surface: slot.Surface}}
-		}
-		for _, b := range bindings {
-			for ci := range configs {
-				if b.Config != "" && configs[ci].ID != b.Config {
-					continue
-				}
-				for k := range configs[ci].Surfaces {
-					if configs[ci].Surfaces[k].ID == b.Surface {
-						configs[ci].Surfaces[k].Material = mat
-					}
-				}
-			}
-		}
-	}
-
-	// First order of the drawn config: the EFL the layout was designed around
-	// and the axial colour span (BFL drift across the design wavelengths).
 	ref := effectiveReferenceWavelength(input.Chief)
 	if ref <= 0 {
 		ref = types.DefaultWavelength
 	}
-	if len(configs) > 0 {
-		sys := types.System{Surfaces: configs[0].Surfaces, StopSurface: configs[0].StopSurface}
-		ev.efl = paraxial.Compute(sys, ref, gc, 0, nil).FocalLength
-		if len(wls) > 1 {
-			if _, color := paraxialSweep(sys, gc, 0, nil, ref, wls); color != nil && len(color.AxialColor) > 0 {
-				lo, hi := color.AxialColor[0], color.AxialColor[0]
-				for _, c := range color.AxialColor[1:] {
-					if c.Value < lo.Value {
-						lo = c
-					}
-					if c.Value > hi.Value {
-						hi = c
-					}
-				}
-				ev.axial = hi.ShiftMM - lo.ShiftMM
-			}
+	// The design EFL is measured on the document's own glasses, before any
+	// swap: that is the focal length the glass sweep restores.
+	target := make([]float64, len(configs))
+	for i := range configs {
+		wl := seedGlassConfigWavelength(&configs[i], ref)
+		nIdx := paraxial.Indices(configs[i].Surfaces, wl, gc)
+		if efl, ok := firstOrderEFL(configs[i].Surfaces, nIdx); ok {
+			target[i] = efl
 		}
 	}
-
-	score := 0.0
-	maxSpot := 0.0
-	for ci := range configs {
-		cfg := configs[ci]
-		sys := types.System{Surfaces: append([]types.Surface(nil), cfg.Surfaces...), StopSurface: cfg.StopSurface}
-		fields := fieldDefsFromItems(cfg.Fields)
-		if len(fields) == 0 {
-			fields = []types.FieldDef{{Angle: 0}}
-		}
-		wavelengths := make([]float64, 0, len(wls))
-		weights := make([]float64, 0, len(wls))
-		for _, w := range wls {
-			if w.Value > 0 {
-				wavelengths = append(wavelengths, w.Value)
-				wt := w.Weight
-				if wt <= 0 {
-					wt = 1
-				}
-				weights = append(weights, wt)
-			}
-		}
-		if len(wavelengths) == 0 {
-			wavelengths = []float64{effectiveReferenceWavelength(input.Chief)}
-			weights = []float64{1}
-		}
-		opts := psf.Options{NumRays: 32, GridType: types.GridPolar, Pupil: cfg.Pupil}
-		opts.ReferenceSurface = cfg.RefSurface
-		if opts.ReferenceSurface <= 0 {
-			opts.ReferenceSurface = len(sys.Surfaces) - 1
-		}
-		spots, err := psf.ComputeSpot(sys, gc, fields, wavelengths, opts)
-		if err != nil {
-			ev.reason = err.Error()
-			return ev
-		}
-		if len(spots) == 0 {
-			ev.reason = "no spot results"
-			return ev
-		}
-		wConfig := cfg.Weight
-		if wConfig <= 0 {
-			wConfig = 1
-		}
-		for _, sp := range spots {
-			wField := 1.0
-			if sp.FieldIndex >= 0 && sp.FieldIndex < len(cfg.Fields) {
-				wField = cfg.Fields[sp.FieldIndex].Weight
-				if wField <= 0 {
-					wField = 1
-				}
-			}
-			wWl := 1.0
-			for wi, wl := range wavelengths {
-				if math.Abs(wl-sp.Wavelength) < 1e-12 && wi < len(weights) {
-					wWl = weights[wi]
-					break
-				}
-			}
-			rms := sp.SpotRMS
-			if math.IsNaN(rms) || math.IsInf(rms, 0) {
-				ev.reason = "non-finite spot"
-				return ev
-			}
-			score += wConfig * wField * wWl * rms * rms
-			if rms > maxSpot {
-				maxSpot = rms
-			}
-		}
-	}
-	ev.score = score
-	ev.maxSpot = maxSpot
-	return ev
+	_ = sc
+	_ = wls
+	return &seedGlassContext{
+		configs:   configs,
+		input:     input,
+		ref:       ref,
+		eflTarget: target,
+		vars:      discoverSeedGlassVars(input, configs),
+	}, nil
 }
 
 func resolveGlassMaterial(name string, gc *glass.Catalog) (types.Material, error) {
@@ -1299,4 +1285,18 @@ func resolveGlassMaterial(name string, gc *glass.Catalog) (types.Material, error
 		}
 	}
 	return types.Material{Key: name}, nil
+}
+
+// sameSeedGlassWavelengths compares the design wavelength sets a chunk was
+// produced with against this run's.
+func sameSeedGlassWavelengths(a, b []types.WavelengthSample) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Value != b[i].Value || a[i].Weight != b[i].Weight {
+			return false
+		}
+	}
+	return true
 }

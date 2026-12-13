@@ -361,3 +361,38 @@ func TestEntrancePupilAtPlaneMatchesInsertedPlane(t *testing.T) {
 		t.Errorf("object-space plane = (%v, %v, %v), want the plane itself", loc, r, ok)
 	}
 }
+
+// TestChiefImageHeight pins the exported chief trace: the image height is zero
+// on axis, linear in the field slope and identical to the internal chief trace
+// the Seidel pass uses.
+func TestChiefImageHeight(t *testing.T) {
+	sys, gc := singletSystem()
+	surfaces := append([]types.Surface(nil), sys.Surfaces...)
+	surfaces = append(surfaces, types.Surface{ID: 3, Type: types.Sphere, Thickness: 0})
+	surface.Precompute(surfaces)
+	wl := 0.00058756
+	fo := FirstOrderWithIndices(surfaces, Indices(surfaces, wl, gc))
+	if !fo.OK {
+		t.Fatal("first order failed")
+	}
+	// Put the image plane on the paraxial focus.
+	surfaces[1].Thickness = fo.BackFocalDistance
+	surface.Precompute(surfaces)
+
+	slope := math.Tan(3 * math.Pi / 180)
+	h, ok := ChiefImageHeight(surfaces, wl, gc, slope)
+	if !ok || h == 0 {
+		t.Fatalf("chief height = %v (ok %v), want a non-zero value", h, ok)
+	}
+	if h0, ok := ChiefImageHeight(surfaces, wl, gc, 0); !ok || math.Abs(h0) > 1e-12 {
+		t.Errorf("axial chief height = %v, want 0", h0)
+	}
+	h2, _ := ChiefImageHeight(surfaces, wl, gc, 2*slope)
+	if math.Abs(h2-2*h) > 1e-9*math.Abs(h) {
+		t.Errorf("chief height 2x slope = %v, want %v (linear)", h2, 2*h)
+	}
+	verts := traceChiefForward(surfaces, Indices(surfaces, wl, gc), slope)
+	if want := verts[len(verts)-1].Y; math.Abs(h-want) > 1e-12 {
+		t.Errorf("chief height = %v, want %v from the internal trace", h, want)
+	}
+}

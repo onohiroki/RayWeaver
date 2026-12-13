@@ -341,6 +341,14 @@ var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
 		Help: "evaluation workers (default GOMAXPROCS)"},
 	{Name: "save", Kind: String, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.save",
 		Help: "save kept combinations to PREFIX files"},
+	{Name: "adjust-efl", Kind: BoolString, Role: RoleSetting,
+		Apply: seedGlassSweepAdjustEFL,
+		Help:  "restore the design EFL after the glass swap (default true; true|false)"},
+	{Name: "refocus", Kind: BoolString, Role: RoleSetting,
+		Apply: seedGlassSweepRefocus,
+		Help:  "put the image plane on the paraxial focus (default false; true|false)"},
+	{Name: "prefilter", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.prefilter",
+		Help: "keep the N best paraxial-colour combinations per chunk (0 = off)"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print a summary to stderr"},
 	{Name: "log", Kind: String, Role: RoleOutput,
@@ -348,6 +356,35 @@ var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
 	GlassDirFlag,
 	GlassFileFlag,
 }}
+
+// seedGlassSweepConfig returns the document's glass sweep section, creating it
+// when a flag writes a setting into it.
+func seedGlassSweepConfig(input *types.Input) *types.SeedGlassSweepConfig {
+	sc := seedConfig(input)
+	if sc.Glass == nil {
+		sc.Glass = &types.SeedGlassConfig{}
+	}
+	if sc.Glass.Sweep == nil {
+		sc.Glass.Sweep = &types.SeedGlassSweepConfig{}
+	}
+	return sc.Glass.Sweep
+}
+
+func seedGlassSweepAdjustEFL(input *types.Input, o *Options) {
+	v, given, err := o.BoolString("adjust-efl")
+	if err != nil || !given {
+		return
+	}
+	seedGlassSweepConfig(input).AdjustEFL = &v
+}
+
+func seedGlassSweepRefocus(input *types.Input, o *Options) {
+	v, given, err := o.BoolString("refocus")
+	if err != nil || !given {
+		return
+	}
+	seedGlassSweepConfig(input).Refocus = &v
+}
 
 func seedGlassResumeBool(input *types.Input, o *Options) {
 	v, given, err := o.BoolString("resume")

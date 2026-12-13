@@ -2040,6 +2040,12 @@ Options:
   --device MODE          evaluation device: auto | gpu | cpu | software
   --workers N            evaluation workers (default GOMAXPROCS)
   --save PREFIX          save kept combinations to PREFIX files
+  --adjust-efl B         restore the design EFL after the glass swap
+                         (default true; true|false)
+  --refocus B            put the image plane on the paraxial focus
+                         (default false; the design image plane is kept)
+  --prefilter N          keep the N best paraxial-colour combinations per
+                         chunk before the real-ray spot (0 = off)
   --verbose              print a summary to stderr
   --log FILE             campaign log file
   --glass-dir DIR        AGF glass catalog directory

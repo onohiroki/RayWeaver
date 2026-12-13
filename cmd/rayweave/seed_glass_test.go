@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -55,6 +58,12 @@ optimization:
       active: true
       bindings:
         - {config: wide, id: 1, param: vd}
+    - name: s1_curvature
+      min: 0.005
+      max: 0.02
+      active: true
+      bindings:
+        - {config: wide, id: 1, param: curvature}
 `
 
 // runSeedGlassForTest runs one of the seed glass sub-commands with the given
@@ -251,5 +260,129 @@ func TestSeedGlassSweep(t *testing.T) {
 				t.Errorf("saved lens still frees %s on surface 1 (%s)", b.Param, v.Name)
 			}
 		}
+	}
+}
+
+// seedGlassDesignEFL is the paraxial EFL of the test document with its own
+// model glass: the value the sweep's repair must restore.
+func seedGlassDesignEFL(t *testing.T, doc types.Input) float64 {
+	t.Helper()
+	gc, _ := openGlass(&doc, "")
+	wl := effectiveReferenceWavelength(doc.Chief)
+	surfaces := doc.Configs[0].Surfaces
+	surface.Precompute(surfaces)
+	res := paraxial.Compute(types.System{Surfaces: surfaces}, wl, gc, 0, nil)
+	return res.FocalLength
+}
+
+// TestSeedGlassSweepRestoresEFL swaps to glasses that shift the focal length,
+// then checks that the repair puts it back on the design value, that the saved
+// lens carries the repaired layout, and that the image plane sits on the
+// paraxial focus.
+func TestSeedGlassSweepRestoresEFL(t *testing.T) {
+	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "3")
+	doc := ranked.Input
+	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G2", "G3"}
+	body, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var design types.Input
+	if err := yaml.Unmarshal([]byte(seedGlassTestYAML), &design); err != nil {
+		t.Fatal(err)
+	}
+	target := seedGlassDesignEFL(t, design)
+	if target <= 0 {
+		t.Fatalf("design EFL = %v", target)
+	}
+
+	dir := t.TempDir()
+	out := runSeedGlassForTest(t, string(body), "glass", "sweep",
+		"--draws", "2", "--keep", "1", "--refocus", "true",
+		"--save", filepath.Join(dir, "best"))
+	sr := out.SeedGlassResult
+	if sr == nil || len(sr.Candidates) != 1 {
+		t.Fatalf("result = %+v, want one candidate", sr)
+	}
+	c := sr.Candidates[0]
+	if rel := math.Abs(c.FocalLength-target) / target; rel > 1e-4 {
+		t.Errorf("focal_length = %v, want the design %v (relative error %v)", c.FocalLength, target, rel)
+	}
+	if c.EFLError > 1e-4 {
+		t.Errorf("efl_error = %v, want < 1e-4", c.EFLError)
+	}
+	if c.EFLBefore == 0 || math.Abs(c.EFLBefore-target)/target < 1e-3 {
+		t.Errorf("efl_before = %v, want a visible shift from %v (the repair must have work to do)", c.EFLBefore, target)
+	}
+	if c.LayoutChange == 0 {
+		t.Errorf("layout_change = 0, want the moved curvature recorded")
+	}
+
+	savedBytes, err := os.ReadFile(c.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved types.Input
+	if err := yaml.Unmarshal(savedBytes, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if got := seedGlassDesignEFL(t, saved); math.Abs(got-target)/target > 1e-4 {
+		t.Errorf("saved EFL = %v, want %v", got, target)
+	}
+	gc, _ := openGlass(&saved, "")
+	wl := effectiveReferenceWavelength(saved.Chief)
+	res := paraxial.Compute(types.System{Surfaces: saved.Configs[0].Surfaces}, wl, gc, 0, nil)
+	last := len(saved.Configs[0].Surfaces) - 1
+	for last > 0 && saved.Configs[0].Surfaces[last].Radius() == 0 && saved.Configs[0].Surfaces[last].Thickness == 0 {
+		last--
+	}
+	if math.Abs(res.SecondPrincipalFocus-saved.Configs[0].Surfaces[last].Thickness) > 1e-6 {
+		t.Errorf("image distance = %v, want the paraxial BFD %v (refocus)",
+			saved.Configs[0].Surfaces[last].Thickness, res.SecondPrincipalFocus)
+	}
+}
+
+// TestSeedGlassSweepAdjustOff checks that --adjust-efl false leaves the glass
+// shift in place and records the residual instead of repairing it.
+func TestSeedGlassSweepAdjustOff(t *testing.T) {
+	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "3")
+	doc := ranked.Input
+	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G2", "G3"}
+	body, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runSeedGlassForTest(t, string(body), "glass", "sweep",
+		"--draws", "2", "--keep", "1", "--adjust-efl", "false", "--refocus", "false")
+	sr := out.SeedGlassResult
+	if sr == nil || len(sr.Candidates) != 1 {
+		t.Fatalf("result = %+v, want one candidate", sr)
+	}
+	if sr.Candidates[0].EFLError < 1e-3 {
+		t.Errorf("efl_error = %v without repair, want the visible shift", sr.Candidates[0].EFLError)
+	}
+}
+
+// TestSeedGlassSweepPrefilter checks that the prefilter ranks by the paraxial
+// colour metric and only the survivors reach the real-ray spot.
+func TestSeedGlassSweepPrefilter(t *testing.T) {
+	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "3")
+	doc := ranked.Input
+	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
+	body, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runSeedGlassForTest(t, string(body), "glass", "sweep",
+		"--draws", "3", "--keep", "1", "--prefilter", "1")
+	sr := out.SeedGlassResult
+	if sr == nil {
+		t.Fatal("no seed_glass_result")
+	}
+	if sr.Sampled != 3 || sr.Prefiltered != 3 || sr.Evaluated != 1 {
+		t.Errorf("sampled %d prefiltered %d evaluated %d, want 3/3/1", sr.Sampled, sr.Prefiltered, sr.Evaluated)
+	}
+	if len(sr.Candidates) != 1 || sr.Candidates[0].ColorMetric == 0 {
+		t.Errorf("candidates = %+v, want one with a colour metric", sr.Candidates)
 	}
 }
