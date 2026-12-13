@@ -110,8 +110,8 @@ func listGlasses(surfaces []types.Surface, input types.Input, gc *glass.Catalog,
 			fmt.Print(renderTable(cols))
 		}
 		if len(seedRows) > 0 {
-			fmt.Printf("Seed glass candidates (%s):\n", seedGlassSummary(input))
-			writeSeedGlassSlots(os.Stdout, input.Optimization.Seed.Glass.Candidates, gc, seedGlassMetric(input))
+			fmt.Printf("\nSeed glass candidates (%s):\n", seedGlassSummary(input))
+			writeSeedGlassTable(os.Stdout, input.Optimization.Seed.Glass.Candidates, gc, seedGlassMetric(input))
 		}
 	}
 }

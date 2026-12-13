@@ -250,17 +250,25 @@ independent of `--all-glasses` and `--config`: the section is shown whenever the
 document has candidates, and a document without them keeps the old output in
 every format.
 
-The table format prints one block per slot:
+The table format prints a blank line, the section title, and one aligned table
+for all slots:
 
 ```
 Seed glass candidates (metric ndvd, count 3, include_current false):
-  s1  surface 1 (wide)  current nd 1.52138 vd 73.2734
-      power -0.00354095  nu 73.2734  h 6.24999  h_chief -37.2266  axial -0.0018877  lateral 0.0112436
-      bindings wide/1, tele/1
-      glasses:
-        E-PKH1  nd 1.5186  vd 69.9732  distance 0.0390026
-        ...
+slot  surface  bindings          glass         nd       vd    distance
+s1          1  wide/1, tele/1    current  1.52138  73.2734           -
+                                 E-PKH1    1.5186  69.9732   0.0390026
+                                 J-PKH1    1.5186  69.8908   0.0399678
+                                 E-FK5    1.48749  70.4064   0.0563847
+s3          3  wide/3, tele/3    current  1.52107  58.1117           -
+                                 J-K3     1.51823  58.8168  0.00912192
 ```
+
+The slot, surface and bindings cells are filled on the group's first row and
+left empty on the rows below; `current` is the model glass the slot has now and
+has no distance. The paraxial diagnostics are not in the table (they remain in
+the structured outputs). Column widths span the whole section, so `nd`, `vd`
+and `distance` line up across every slot.
 
 `--format yaml|json` adds `seed_glass_candidates[]` next to `glasses[]`, with
 one row per slot (`slot`, `surface`, `config`, `metric`, `current`, `bindings`,

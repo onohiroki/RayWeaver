@@ -26,14 +26,19 @@ func TestListGlassesSeedCandidates(t *testing.T) {
 	text := string(runCommand(t, []string{"rayweave", "list", "glasses"},
 		func() { runList(body) }))
 	for _, want := range []string{
-		"Seed glass candidates (metric ndvd, count 2, include_current false)",
-		"s1  surface 1 (wide)",
-		"current nd",
-		"bindings wide/1",
+		"\n\nSeed glass candidates (metric ndvd, count 2, include_current false):",
+		"slot  surface  bindings",
+		"current",
+		"wide/1",
 		"distance",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("list table missing %q:\n%s", want, text)
+		}
+	}
+	for _, dropped := range []string{"power", "h_chief", "axial"} {
+		if strings.Contains(text, dropped) {
+			t.Errorf("list table should not carry diagnostics (%q):\n%s", dropped, text)
 		}
 	}
 	for _, g := range ranked.Optimization.Seed.Glass.Candidates[0].Glasses {

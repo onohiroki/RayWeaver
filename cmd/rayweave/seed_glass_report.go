@@ -158,3 +158,51 @@ func seedGlassNumber(v float64) string {
 	}
 	return strconv.FormatFloat(v, 'g', 6, 64)
 }
+
+// writeSeedGlassTable renders the candidates as one table: the first row of a
+// slot carries the slot, its representative surface and every binding, and the
+// rows below it are the slot's glasses (the current model glass first, then
+// the ranked candidates). Column widths span the whole section. The document
+// stores the candidate names only, so nd/vd and the metric distance are
+// recomputed from the catalog; an unresolvable name keeps "-" there.
+func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Catalog, metric string) {
+	if len(slots) == 0 {
+		return
+	}
+	cols := []tableColumn{
+		{header: "slot"},
+		{header: "surface", right: true},
+		{header: "bindings"},
+		{header: "glass"},
+		{header: "nd", right: true},
+		{header: "vd", right: true},
+		{header: "distance", right: true},
+	}
+	add := func(cells [7]string) {
+		for i, cell := range cells {
+			cols[i].cells = append(cols[i].cells, cell)
+		}
+	}
+	for _, slot := range slots {
+		add([7]string{
+			slot.Slot,
+			strconv.Itoa(slot.Surface),
+			seedGlassBindingsText(slot.Bindings),
+			"current",
+			seedGlassNumber(slot.Current.ND),
+			seedGlassNumber(slot.Current.VD),
+			"-",
+		})
+		for _, r := range seedGlassRanking(slot, gc, metric) {
+			nd, vd, distance := "-", "-", "-"
+			if r.OK {
+				nd, vd = seedGlassNumber(r.ND), seedGlassNumber(r.VD)
+			}
+			if r.DistOK {
+				distance = seedGlassNumber(r.Dist)
+			}
+			add([7]string{"", "", "", r.Name, nd, vd, distance})
+		}
+	}
+	fmt.Fprint(w, renderTable(cols))
+}
