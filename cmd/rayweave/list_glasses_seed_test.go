@@ -188,3 +188,94 @@ func TestListGlassesSeedCandidateUnresolved(t *testing.T) {
 		t.Errorf("inline nd:vd candidate = %+v, want nd 1.5 / vd 60 with a distance", cands[1])
 	}
 }
+
+// TestListGlassesSeedSelected marks the glass the surfaces now carry: from the
+// selection result on a select document and from the surface materials on a
+// sweep-saved lens.
+func TestListGlassesSeedSelected(t *testing.T) {
+	dir := t.TempDir()
+	resultBody, _ := seedGlassSweepForSelect(t, dir, 3)
+	selected := runSeedGlassForTest(t, string(resultBody), "glass", "select", "--rank", "2")
+	selectedBody, err := yaml.Marshal(selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := selected.SeedGlassSelection.Selected[0].Glasses["s1"]
+
+	out := runCommand(t, []string{"rayweave", "list", "glasses", "--format", "yaml"},
+		func() { runList(selectedBody) })
+	var doc glassesListOutput
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.SeedGlassCandidates) != 1 {
+		t.Fatalf("seed_glass_candidates = %d rows, want 1", len(doc.SeedGlassCandidates))
+	}
+	slot := doc.SeedGlassCandidates[0]
+	if slot.Selected != want {
+		t.Errorf("slot selected = %q, want %q", slot.Selected, want)
+	}
+	marked := 0
+	for _, cand := range slot.Glasses {
+		if cand.Selected {
+			marked++
+			if cand.Name != want {
+				t.Errorf("marked candidate = %q, want %q", cand.Name, want)
+			}
+		}
+	}
+	if marked != 1 {
+		t.Errorf("marked candidates = %d, want 1", marked)
+	}
+
+	text := string(runCommand(t, []string{"rayweave", "list", "glasses"},
+		func() { runList(selectedBody) }))
+	if !strings.Contains(text, "selected") {
+		t.Errorf("list table does not show the selected marker:\n%s", text)
+	}
+
+	// A rank-only document has no selection yet.
+	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+	rankBody, err := yaml.Marshal(ranked.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = runCommand(t, []string{"rayweave", "list", "glasses", "--format", "yaml"},
+		func() { runList(rankBody) })
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.SeedGlassCandidates) != 1 || doc.SeedGlassCandidates[0].Selected != "" {
+		t.Errorf("rank document got a selection: %+v", doc.SeedGlassCandidates)
+	}
+	for _, cand := range doc.SeedGlassCandidates[0].Glasses {
+		if cand.Selected {
+			t.Errorf("rank document marked %q", cand.Name)
+		}
+	}
+}
+
+// TestSeedGlassSurfaceLabelMixed checks the binding comparison: differing
+// catalog glasses are "mixed", a model-only surface is still unselected.
+func TestSeedGlassSurfaceLabelMixed(t *testing.T) {
+	input := types.Input{Configs: []types.Config{
+		{ID: "wide", Surfaces: []types.Surface{{ID: 1, Material: types.Material{Key: "G1"}}}},
+		{ID: "tele", Surfaces: []types.Surface{{ID: 1, Material: types.Material{Key: "G2"}}}},
+	}}
+	slot := types.SeedGlassSlot{Bindings: []types.SeedGlassBinding{
+		{Config: "wide", Surface: 1}, {Config: "tele", Surface: 1},
+	}}
+	if got := seedGlassSurfaceLabel(input, slot); got != mixedSeedGlassSelection {
+		t.Errorf("mixed bindings = %q, want %q", got, mixedSeedGlassSelection)
+	}
+	input.Configs[1].Surfaces[0].Material = types.Material{ND: 1.5, VD: 60}
+	if got := seedGlassSurfaceLabel(input, slot); got != mixedSeedGlassSelection {
+		t.Errorf("catalog/model mix = %q, want %q", got, mixedSeedGlassSelection)
+	}
+	modelOnly := types.Input{Configs: []types.Config{
+		{ID: "wide", Surfaces: []types.Surface{{ID: 1, Material: types.Material{ND: 1.5, VD: 60}}}},
+	}}
+	if got := seedGlassSurfaceLabel(modelOnly, types.SeedGlassSlot{Config: "wide", Surface: 1}); got != "" {
+		t.Errorf("model-only surface = %q, want empty (unselected rank state)", got)
+	}
+}

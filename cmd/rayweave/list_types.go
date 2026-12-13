@@ -153,6 +153,7 @@ type SeedGlassCandidateRow struct {
 	ND       float64  `json:"nd,omitempty" yaml:"nd,omitempty"`
 	VD       float64  `json:"vd,omitempty" yaml:"vd,omitempty"`
 	Distance *float64 `json:"distance,omitempty" yaml:"distance,omitempty"`
+	Selected bool     `json:"selected,omitempty" yaml:"selected,omitempty"`
 }
 
 // SeedGlassBindingRow is one (config, surface) a slot's nd/vd variable drives.
@@ -184,6 +185,10 @@ type SeedGlassSlotRow struct {
 	Glasses     []SeedGlassCandidateRow `json:"glasses,omitempty" yaml:"glasses,omitempty"`
 	Bindings    []SeedGlassBindingRow   `json:"bindings,omitempty" yaml:"bindings,omitempty"`
 	Diagnostics SeedGlassDiagnosticsRow `json:"diagnostics" yaml:"diagnostics"`
+	// Selected is the glass the surface carries now (a selection result's
+	// primary or the material found through the slot's bindings); "mixed" when
+	// the bindings disagree. Empty when the slot is still unselected.
+	Selected string `json:"selected,omitempty" yaml:"selected,omitempty"`
 }
 
 // glassesListOutput is the structured (yaml/json) shape of `list glasses`.

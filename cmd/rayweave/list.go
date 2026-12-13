@@ -90,7 +90,7 @@ func runList(data []byte) {
 
 	needsOutput := false
 	for _, t := range targets {
-		if t == "rays" || t == "merit" || t == "optimization" || t == "seed" || t == "global" || t == "focus" || t == "cam" {
+		if t == "rays" || t == "merit" || t == "optimization" || t == "seed" || t == "glasses" || t == "global" || t == "focus" || t == "cam" {
 			needsOutput = true
 		}
 	}
@@ -125,7 +125,7 @@ func runList(data []byte) {
 		case "surfaces":
 			listSurfaces(surfaces, gc, opts.Bool("curvature"), opts.Bool("computed-aperture"), opts.String("format"), input.Configs, configFlag != "")
 		case "glasses":
-			listGlasses(surfaces, input, gc, opts.String("format"), opts.Bool("all-glasses"))
+			listGlasses(surfaces, input, gc, opts.String("format"), opts.Bool("all-glasses"), output.SeedGlassSelection)
 		case "paraxial":
 			listParaxial(data, input, gc, opts.String("format"), configFlag, opts.Bool("roles"))
 		case "rays":

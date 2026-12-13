@@ -196,7 +196,7 @@ func runSeedGlassRank(data []byte, args []string) {
 				}
 				fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_model %t\n\n",
 					len(outSlots), noun, metric, count, includeModel)
-				writeSeedGlassTable(os.Stderr, outSlots, gc, metric)
+				writeSeedGlassTable(os.Stderr, outSlots, gc, metric, nil)
 			} else {
 				for _, ev := range events {
 					emitLogEvent(ev)

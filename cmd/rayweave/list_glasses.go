@@ -17,10 +17,16 @@ import (
 // keys, then the remaining glass_catalog entries (declaration order). The n
 // columns cover every wavelength collected from chief.reference_wavelength
 // and all configs' wavelengths (deduplicated, longest first).
-func listGlasses(surfaces []types.Surface, input types.Input, gc *glass.Catalog, format string, showCatalog bool) {
+func listGlasses(surfaces []types.Surface, input types.Input, gc *glass.Catalog, format string, showCatalog bool, selection *types.SeedGlassSelectionResult) {
 	rows := buildGlassRows(surfaces, input, gc, showCatalog)
 	wavelengths := collectWavelengths(input)
-	seedRows := buildSeedGlassSlotRows(input, gc)
+	seedRows := buildSeedGlassSlotRows(input, gc, selection)
+	selected := make(map[string]string, len(seedRows))
+	for _, row := range seedRows {
+		if row.Selected != "" {
+			selected[row.Slot] = row.Selected
+		}
+	}
 
 	switch format {
 	case "yaml", "json":
@@ -111,7 +117,7 @@ func listGlasses(surfaces []types.Surface, input types.Input, gc *glass.Catalog,
 		}
 		if len(seedRows) > 0 {
 			fmt.Printf("\nSeed glass candidates (%s):\n", seedGlassSummary(input))
-			writeSeedGlassTable(os.Stdout, input.Optimization.Seed.Glass.Candidates, gc, seedGlassMetric(input))
+			writeSeedGlassTable(os.Stdout, input.Optimization.Seed.Glass.Candidates, gc, seedGlassMetric(input), selected)
 		}
 	}
 }
@@ -144,7 +150,7 @@ func seedGlassSummary(input types.Input) string {
 // list-local structured rows. Candidate distances are recomputed (the document
 // stores names only) and stay nil for a name the loaded catalog cannot
 // resolve.
-func buildSeedGlassSlotRows(input types.Input, gc *glass.Catalog) []SeedGlassSlotRow {
+func buildSeedGlassSlotRows(input types.Input, gc *glass.Catalog, selection *types.SeedGlassSelectionResult) []SeedGlassSlotRow {
 	if input.Optimization == nil || input.Optimization.Seed == nil || input.Optimization.Seed.Glass == nil {
 		return nil
 	}
@@ -156,10 +162,11 @@ func buildSeedGlassSlotRows(input types.Input, gc *glass.Catalog) []SeedGlassSlo
 	rows := make([]SeedGlassSlotRow, 0, len(slots))
 	for _, slot := range slots {
 		row := SeedGlassSlotRow{
-			Slot:    slot.Slot,
-			Surface: slot.Surface,
-			Config:  slot.Config,
-			Metric:  metric,
+			Slot:     slot.Slot,
+			Surface:  slot.Surface,
+			Config:   slot.Config,
+			Metric:   metric,
+			Selected: seedGlassSlotSelection(input, slot, selection),
 			Diagnostics: SeedGlassDiagnosticsRow{
 				Power:        slot.Diagnostics.Power,
 				Nu:           slot.Diagnostics.Nu,
@@ -185,6 +192,10 @@ func buildSeedGlassSlotRows(input types.Input, gc *glass.Catalog) []SeedGlassSlo
 				dist := cand.Dist
 				cr.Distance = &dist
 			}
+			if row.Selected != "" && row.Selected != mixedSeedGlassSelection &&
+				seedGlassSameName(gc, cand.Name, row.Selected) {
+				cr.Selected = true
+			}
 			row.Glasses = append(row.Glasses, cr)
 		}
 		rows = append(rows, row)
@@ -192,13 +203,96 @@ func buildSeedGlassSlotRows(input types.Input, gc *glass.Catalog) []SeedGlassSlo
 	return rows
 }
 
+// seedGlassSlotSelection is the glass the slot's surface carries now: the
+// primary of a selection result when the document has one, otherwise the
+// material found through the slot's bindings. "mixed" means the bindings
+// disagree, and "" means the document is still on the unselected rank state.
+func seedGlassSlotSelection(input types.Input, slot types.SeedGlassSlot, selection *types.SeedGlassSelectionResult) string {
+	if primary := seedGlassSelectedPrimary(selection); primary != nil {
+		if g := primary.Glasses[slot.Slot]; g != "" {
+			return g
+		}
+	}
+	return seedGlassSurfaceLabel(input, slot)
+}
+
+func seedGlassSelectedPrimary(selection *types.SeedGlassSelectionResult) *types.SeedGlassSelected {
+	if selection == nil || len(selection.Selected) == 0 {
+		return nil
+	}
+	for i := range selection.Selected {
+		if selection.Selected[i].Primary {
+			return &selection.Selected[i]
+		}
+	}
+	for i := range selection.Selected {
+		if selection.Selected[i].Index == selection.PrimaryIndex {
+			return &selection.Selected[i]
+		}
+	}
+	return &selection.Selected[0]
+}
+
+// seedGlassSurfaceLabel reads the glasses of every binding. A shared nd/vd
+// variable should place the same material in all of them; "mixed" reports a
+// document where that is no longer true. A model material alone means the
+// document is still on the rank state, so it returns "" rather than marking the
+// model row as selected.
+func seedGlassSurfaceLabel(input types.Input, slot types.SeedGlassSlot) string {
+	bindings := slot.Bindings
+	if len(bindings) == 0 {
+		bindings = []types.SeedGlassBinding{{Config: slot.Config, Surface: slot.Surface}}
+	}
+	seen := map[string]bool{}
+	modelSeen := false
+	for _, b := range bindings {
+		mat, ok := seedGlassSurfaceMaterial(input, b.Config, b.Surface)
+		if !ok || mat.IsAir() {
+			continue
+		}
+		switch {
+		case mat.HasKey():
+			seen[mat.Key] = true
+		case mat.HasModel():
+			modelSeen = true
+		}
+	}
+	if len(seen) == 0 {
+		return ""
+	}
+	if modelSeen || len(seen) > 1 {
+		return mixedSeedGlassSelection
+	}
+	for name := range seen {
+		return name
+	}
+	return ""
+}
+
+func seedGlassSurfaceMaterial(input types.Input, config string, surfaceID int) (types.Material, bool) {
+	for ci := range input.Configs {
+		cfg := &input.Configs[ci]
+		if config != "" && cfg.ID != config {
+			continue
+		}
+		for si := range cfg.Surfaces {
+			if cfg.Surfaces[si].ID == surfaceID {
+				return cfg.Surfaces[si].Material, true
+			}
+		}
+	}
+	return types.Material{}, false
+}
+
 // printSeedGlassCSV writes the candidate block as a second csv table. The
 // first table is slot-independent, so the candidate list follows it after a
 // blank line. Candidate nd/vd/distance live in the table, YAML and JSON
-// renderings; the csv cell keeps the plain names (semicolon-separated).
+// renderings; the csv cell keeps the plain names (semicolon-separated), and
+// selected names the glass the surface now carries ("mixed" when its bindings
+// disagree).
 func printSeedGlassCSV(rows []SeedGlassSlotRow) {
 	fmt.Println("Seed glass candidates:")
-	fmt.Println("slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses")
+	fmt.Println("slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses,selected")
 	for _, r := range rows {
 		names := make([]string, 0, len(r.Glasses))
 		for _, cand := range r.Glasses {
@@ -222,6 +316,7 @@ func printSeedGlassCSV(rows []SeedGlassSlotRow) {
 			formatListCSVFloat(r.Diagnostics.AxialColor),
 			formatListCSVFloat(r.Diagnostics.LateralColor),
 			strings.Join(names, ";"),
+			r.Selected,
 		}
 		fmt.Println(strings.Join(quoteCSV(cells), ","))
 	}

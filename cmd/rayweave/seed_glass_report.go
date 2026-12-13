@@ -99,11 +99,13 @@ func seedGlassDistance(slot types.SeedGlassSlot, nd, vd float64, metric string) 
 
 // writeSeedGlassTable renders the candidates as one table: the first row of a
 // slot carries the slot, its representative surface and every binding, and the
-// rows below it are the slot's glasses (the model glass first, then
-// the ranked candidates). Column widths span the whole section. The document
-// stores the candidate names only, so nd/vd and the metric distance are
-// recomputed from the catalog; an unresolvable name keeps "-" there.
-func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Catalog, metric string) {
+// rows below it are the slot's glasses (the model glass first, then the ranked
+// candidates). Column widths span the whole section. The document stores the
+// candidate names only, so nd/vd and the metric distance are recomputed from
+// the catalog; an unresolvable name keeps "-" there. selected maps a slot to
+// the glass its surface currently carries ("mixed" when the bindings disagree)
+// and marks the matching candidate at the end of the row.
+func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Catalog, metric string, selected map[string]string) {
 	if len(slots) == 0 {
 		return
 	}
@@ -115,8 +117,9 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 		{header: "nd", right: true},
 		{header: "vd", right: true},
 		{header: "distance", right: true},
+		{header: "selected"},
 	}
-	add := func(cells [7]string) {
+	add := func(cells [8]string) {
 		for i, cell := range cells {
 			cols[i].cells = append(cols[i].cells, cell)
 		}
@@ -128,7 +131,15 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 			// no model point; do not print a misleading 0/0.
 			modelND, modelVD = "-", "-"
 		}
-		add([7]string{
+		sel := selected[slot.Slot]
+		modelSelected := ""
+		switch {
+		case sel == mixedSeedGlassSelection:
+			modelSelected = mixedSeedGlassSelection
+		case sel != "" && seedGlassSameName(gc, seedGlassModelName(slot.Model.ND, slot.Model.VD), sel):
+			modelSelected = "selected"
+		}
+		add([8]string{
 			slot.Slot,
 			strconv.Itoa(slot.Surface),
 			seedGlassBindingsText(slot.Bindings),
@@ -136,6 +147,7 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 			modelND,
 			modelVD,
 			"-",
+			modelSelected,
 		})
 		for _, r := range seedGlassRanking(slot, gc, metric) {
 			nd, vd, distance := "-", "-", "-"
@@ -145,10 +157,38 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 			if r.DistOK {
 				distance = seedGlassNumber(r.Dist)
 			}
-			add([7]string{"", "", "", r.Name, nd, vd, distance})
+			rowSelected := ""
+			if sel != "" && sel != mixedSeedGlassSelection && seedGlassSameName(gc, r.Name, sel) {
+				rowSelected = "selected"
+			}
+			add([8]string{"", "", "", r.Name, nd, vd, distance, rowSelected})
 		}
 	}
 	fmt.Fprint(w, renderTable(cols))
+}
+
+// mixedSeedGlassSelection marks a slot whose bindings carry different glasses.
+const mixedSeedGlassSelection = "mixed"
+
+// seedGlassSameName compares a candidate name with a surface material. Catalog
+// names and keys can differ, so both sides resolve through the catalog; an
+// exact string match also covers "nd:vd" model labels.
+func seedGlassSameName(gc *glass.Catalog, a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if gc == nil {
+		return false
+	}
+	ga, oka := gc.Lookup(a)
+	gb, okb := gc.Lookup(b)
+	if !oka || !okb {
+		return false
+	}
+	return types.ResolveGlassKey(*ga) == types.ResolveGlassKey(*gb)
 }
 
 // writeSeedGlassSweepReport renders a sweep's kept combinations as one compact

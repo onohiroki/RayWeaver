@@ -257,14 +257,22 @@ for all slots:
 
 ```
 Seed glass candidates (metric ndvd, count 3, include_model false):
-slot  surface  bindings          glass         nd       vd    distance
+slot  surface  bindings          glass         nd       vd    distance  selected
 s1          1  wide/1, tele/1    model    1.52138  73.2734           -
                                  E-PKH1    1.5186  69.9732   0.0390026
                                  J-PKH1    1.5186  69.8908   0.0399678
-                                 E-FK5    1.48749  70.4064   0.0563847
+                                 E-FK5    1.48749  70.4064   0.0563847  selected
 s3          3  wide/3, tele/3    model    1.52107  58.1117           -
                                  J-K3     1.51823  58.8168  0.00912192
 ```
+
+The `selected` column marks the glass the surface now carries. It comes from
+`seed_glass_selection_result` (the primary entry) when the document is a
+`seed glass select` result, or from the surface material reached through the
+slot's bindings when it is a sweep-saved lens. A rank-only document has no
+marker; a document whose bindings carry different glasses shows `mixed` on the
+model row. If the selected glass is not in the ranked list, nothing is marked
+(the structured `selected` field still names it).
 
 The slot, surface and bindings cells are filled on the group's first row and
 left empty on the rows below; `model` is the glass the rank measured from and
@@ -276,12 +284,14 @@ the whole section, so `nd`, `vd` and `distance` line up across every slot.
 
 `--format yaml|json` adds `seed_glass_candidates[]` next to `glasses[]`, with
 one row per slot (`slot`, `surface`, `config`, `metric`, `model`, `bindings`,
-`diagnostics`) and one entry per candidate (`name`, `nd`, `vd`, `distance`).
+`diagnostics`, `selected`) and one entry per candidate (`name`, `nd`, `vd`,
+`distance`, `selected`). The slot-level `selected` names the applied glass (or
+`mixed`); the candidate flag marks the matching row.
 `--format csv` keeps the glass table first, then a blank line and a second
 table:
 
 ```
-slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses
+slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses,selected
 ```
 
 The document stores the candidate names only, so each candidate's `nd`/`vd` and
