@@ -137,9 +137,9 @@ type GlassListRow struct {
 	Indices      []GlassIndex `json:"indices,omitempty" yaml:"indices,omitempty"`
 }
 
-// SeedGlassValueRow is the nd/vd point of a seed-glass slot's current model
-// glass in the `list glasses` candidates section.
-type SeedGlassValueRow struct {
+// SeedGlassModelRow is the nd/vd point of a seed-glass slot's model glass in
+// the `list glasses` candidates section.
+type SeedGlassModelRow struct {
 	ND float64 `json:"nd" yaml:"nd"`
 	VD float64 `json:"vd" yaml:"vd"`
 }
@@ -180,7 +180,7 @@ type SeedGlassSlotRow struct {
 	Surface     int                     `json:"surface" yaml:"surface"`
 	Config      string                  `json:"config,omitempty" yaml:"config,omitempty"`
 	Metric      string                  `json:"metric" yaml:"metric"`
-	Current     SeedGlassValueRow       `json:"current" yaml:"current"`
+	Model       *SeedGlassModelRow      `json:"model,omitempty" yaml:"model,omitempty"`
 	Glasses     []SeedGlassCandidateRow `json:"glasses,omitempty" yaml:"glasses,omitempty"`
 	Bindings    []SeedGlassBindingRow   `json:"bindings,omitempty" yaml:"bindings,omitempty"`
 	Diagnostics SeedGlassDiagnosticsRow `json:"diagnostics" yaml:"diagnostics"`

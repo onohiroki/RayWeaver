@@ -26,9 +26,9 @@ func TestListGlassesSeedCandidates(t *testing.T) {
 	text := string(runCommand(t, []string{"rayweave", "list", "glasses"},
 		func() { runList(body) }))
 	for _, want := range []string{
-		"\n\nSeed glass candidates (metric ndvd, count 2, include_current false):",
+		"\n\nSeed glass candidates (metric ndvd, count 2, include_model false):",
 		"slot  surface  bindings",
-		"current",
+		"model",
 		"wide/1",
 		"distance",
 	} {
@@ -66,8 +66,8 @@ func TestListGlassesSeedCandidates(t *testing.T) {
 			if slot.Slot != "s1" || slot.Surface != 1 || slot.Config != "wide" || slot.Metric != "ndvd" {
 				t.Errorf("slot = %+v, want s1/1/wide/ndvd", slot)
 			}
-			if slot.Current.ND <= 0 || slot.Current.VD <= 0 {
-				t.Errorf("current = %+v, want the model glass nd/vd", slot.Current)
+			if slot.Model == nil || slot.Model.ND <= 0 || slot.Model.VD <= 0 {
+				t.Errorf("model = %+v, want the model glass nd/vd", slot.Model)
 			}
 			if len(slot.Bindings) != 1 || slot.Bindings[0].Config != "wide" || slot.Bindings[0].Surface != 1 {
 				t.Errorf("bindings = %+v, want wide/1", slot.Bindings)
@@ -123,7 +123,7 @@ func TestListGlassesGlassFileFlag(t *testing.T) {
 			Slot:    "s1",
 			Surface: 1,
 			Config:  "wide",
-			Current: types.SeedGlassValue{ND: 1.5168, VD: 64.17},
+			Model:   types.SeedGlassValue{ND: 1.5168, VD: 64.17},
 			Glasses: []string{"AGF-TEST"},
 		}},
 	}}
@@ -159,7 +159,7 @@ func TestListGlassesSeedCandidateUnresolved(t *testing.T) {
 			Slot:    "s1",
 			Surface: 1,
 			Config:  "wide",
-			Current: types.SeedGlassValue{ND: 1.5168, VD: 64.17},
+			Model:   types.SeedGlassValue{ND: 1.5168, VD: 64.17},
 			Glasses: []string{"NOT-IN-CATALOG", "1.50000:60.00"},
 		}},
 	}}

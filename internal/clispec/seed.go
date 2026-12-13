@@ -289,9 +289,9 @@ var SeedGlassRank = Spec{Command: "seed-glass-rank", Flags: []Flag{
 		Help: "limit catalog to these manufacturers (repeatable)"},
 	{Name: "count", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.glass.count",
 		Help: "candidates to keep per slot (default 8)"},
-	{Name: "include-current", Kind: BoolString, Role: RoleSetting,
-		Apply: seedGlassIncludeCurrentBool,
-		Help:  "include the current model glass as a candidate (default false; true|false)"},
+	{Name: "include-model", Kind: BoolString, Role: RoleSetting,
+		Apply: seedGlassIncludeModelBool,
+		Help:  "include the slot's model glass as a candidate (default false; true|false)"},
 	{Name: "metric", Kind: String, Role: RoleSetting, YAML: "optimization.seed.glass.metric",
 		Help: "distance metric: ndvd (default) | sensitivity"},
 	GlassDirFlag,
@@ -304,8 +304,8 @@ var SeedGlassRank = Spec{Command: "seed-glass-rank", Flags: []Flag{
 		Help: "write the per-slot ranking to FILE as JSONL (independent of --verbose-format)"},
 }}
 
-func seedGlassIncludeCurrentBool(input *types.Input, o *Options) {
-	v, given, err := o.BoolString("include-current")
+func seedGlassIncludeModelBool(input *types.Input, o *Options) {
+	v, given, err := o.BoolString("include-model")
 	if err != nil || !given {
 		return
 	}
@@ -313,7 +313,7 @@ func seedGlassIncludeCurrentBool(input *types.Input, o *Options) {
 	if sc.Glass == nil {
 		sc.Glass = &types.SeedGlassConfig{}
 	}
-	sc.Glass.IncludeCurrent = &v
+	sc.Glass.IncludeModel = &v
 }
 
 // SeedGlassSweep evaluates real-glass combinations as a campaign.

@@ -50,9 +50,9 @@ func TestSeedGlassRankVerboseText(t *testing.T) {
 		"glass rank: 1 slot",
 		"metric ndvd",
 		"count 2",
-		"include_current false",
+		"include_model false",
 		"slot  surface  bindings",
-		"current",
+		"model",
 		"distance",
 		"wide/1",
 	} {

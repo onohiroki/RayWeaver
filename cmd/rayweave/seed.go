@@ -308,12 +308,12 @@ var seedKeyTree = map[string]any{
 	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
 	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil, "save": nil},
 	"glass": map[string]any{
-		"manufacturer":    nil,
-		"count":           nil,
-		"include_current": nil,
-		"metric":          nil,
-		"wavelengths":     nil,
-		"candidates":      nil,
+		"manufacturer":  nil,
+		"count":         nil,
+		"include_model": nil,
+		"metric":        nil,
+		"wavelengths":   nil,
+		"candidates":    nil,
 		"sweep": map[string]any{"chunks": nil, "hours": nil, "out": nil, "save": nil, "resume": nil,
 			"chunk_start": nil, "adjust_efl": nil, "refocus": nil, "prefilter": nil},
 	},
@@ -365,6 +365,9 @@ var seedLegacyNestedKeys = map[string]map[string]string{
 	},
 	"gates": {
 		"throughput": "removed: the seed no longer gates the prescribed-pupil survival (the save measures it and reports min_vignetting)",
+	},
+	"glass": {
+		"include_current": "use optimization.seed.glass.include_model",
 	},
 }
 

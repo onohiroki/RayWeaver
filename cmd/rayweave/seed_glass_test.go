@@ -175,8 +175,8 @@ func TestSeedGlassRank(t *testing.T) {
 			t.Errorf("candidates = %v, want catalog glasses only (the model glass is not one)", sl.Glasses)
 		}
 	}
-	if ic := out.Optimization.Seed.Glass.IncludeCurrent; ic == nil || *ic {
-		t.Errorf("include_current = %v, want false written back", ic)
+	if ic := out.Optimization.Seed.Glass.IncludeModel; ic == nil || *ic {
+		t.Errorf("include_model = %v, want false written back", ic)
 	}
 	if sl.Diagnostics.Power == 0 || sl.Diagnostics.HMarginal == 0 {
 		t.Errorf("diagnostics = %+v, want a non-zero power and marginal height", sl.Diagnostics)
@@ -185,10 +185,10 @@ func TestSeedGlassRank(t *testing.T) {
 		t.Errorf("metadata.generator = %v, want seed", out.Metadata)
 	}
 
-	// --include-current true keeps the model value as the first candidate.
-	withModel := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "2", "--include-current", "true")
+	// --include-model true keeps the model value as the first candidate.
+	withModel := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "2", "--include-model", "true")
 	if got := withModel.Optimization.Seed.Glass.Candidates[0].Glasses; len(got) == 0 || got[0] != "1.51680:64.17" {
-		t.Errorf("--include-current true candidates = %v, want the model glass first", got)
+		t.Errorf("--include-model true candidates = %v, want the model glass first", got)
 	}
 }
 

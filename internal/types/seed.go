@@ -384,8 +384,8 @@ type SeedGlassConfig struct {
 	Manufacturer []string `yaml:"manufacturer,omitempty"`
 	// Count is the number of candidates to keep per slot.
 	Count int `yaml:"count,omitempty"`
-	// IncludeCurrent keeps the slot's current model glass as a candidate.
-	IncludeCurrent *bool `yaml:"include_current,omitempty"`
+	// IncludeModel keeps the slot's model glass as a candidate.
+	IncludeModel *bool `yaml:"include_model,omitempty"`
 	// Metric selects the distance: "ndvd" (default) or "sensitivity".
 	Metric string `yaml:"metric,omitempty"`
 	// Wavelengths overrides the design wavelengths (mm). Empty = drawing
@@ -425,8 +425,8 @@ type SeedGlassSlot struct {
 	Surface int `yaml:"surface"`
 	// Config is the config the representative surface belongs to.
 	Config string `yaml:"config,omitempty"`
-	// Current is the model glass at rank time.
-	Current SeedGlassValue `yaml:"current,omitempty"`
+	// Model is the model glass the rank measured the candidates from.
+	Model SeedGlassValue `yaml:"model,omitempty"`
 	// Glasses is the editable candidate list (catalog keys or inline nd:vd).
 	Glasses []string `yaml:"glasses,omitempty"`
 	// Bindings locates the slot in every config it occupies: a shared nd/vd

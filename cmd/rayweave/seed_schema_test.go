@@ -28,6 +28,7 @@ func TestSeedLegacyKeysRejected(t *testing.T) {
 		{"optimization:\n  seed:\n    cluster:\n      min_cluster_size: 5\n", "use optimization.seed.cluster.min_size"},
 		{"optimization:\n  seed:\n    cluster:\n      config: wide\n", "optimization.seed.cluster.config is gone"},
 		{"optimization:\n  seed:\n    cascade:\n      polish_top: 4\n", "use optimization.seed.cascade.polish.top"},
+		{"optimization:\n  seed:\n    glass:\n      include_current: true\n", "optimization.seed.glass.include_current is gone: use optimization.seed.glass.include_model"},
 		{"optimization:\n  seed:\n    what_is_this: 1\n", "optimization.seed.what_is_this is not a seed setting"},
 	}
 	for _, c := range cases {
@@ -72,6 +73,7 @@ func TestSeedCurrentKeysAccepted(t *testing.T) {
     confirm: keep
     device: {mode: auto, allow_software: false, adapter: ""}
     workers: 10
+    glass: {manufacturer: [NIKON], count: 3, include_model: false, metric: ndvd}
     sweep: {chunks: 2, hours: 0, out: run, resume: true}
     select: {n: 300, max_score: 5000, confirm: keep}
     output: {save: seed, log: run.jsonl, cpuprofile: "", memprofile: ""}

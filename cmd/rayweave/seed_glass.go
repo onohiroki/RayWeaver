@@ -87,11 +87,11 @@ func runSeedGlassRank(data []byte, args []string) {
 	}
 	// The model glass is not a candidate by default: rank proposes real
 	// catalog glasses only, so a kept combination always carries real
-	// dispersion. include_current: true keeps the model value in the list for
+	// dispersion. include_model: true keeps the model value in the list for
 	// a comparison sweep.
-	includeCurrent := false
-	if input.Optimization.Seed != nil && input.Optimization.Seed.Glass != nil && input.Optimization.Seed.Glass.IncludeCurrent != nil {
-		includeCurrent = *input.Optimization.Seed.Glass.IncludeCurrent
+	includeModel := false
+	if input.Optimization.Seed != nil && input.Optimization.Seed.Glass != nil && input.Optimization.Seed.Glass.IncludeModel != nil {
+		includeModel = *input.Optimization.Seed.Glass.IncludeModel
 	}
 	metric := "ndvd"
 	if input.Optimization.Seed != nil && input.Optimization.Seed.Glass != nil && input.Optimization.Seed.Glass.Metric != "" {
@@ -163,7 +163,7 @@ func runSeedGlassRank(data []byte, args []string) {
 			seen[name] = true
 			names = append(names, name)
 		}
-		if includeCurrent {
+		if includeModel {
 			add(seedGlassModelName(sl.nd, sl.vd))
 		}
 		for _, r := range rs {
@@ -177,7 +177,7 @@ func runSeedGlassRank(data []byte, args []string) {
 			Surface:     sl.surface,
 			Config:      sl.config,
 			Bindings:    sl.bindings,
-			Current:     types.SeedGlassValue{ND: sl.nd, VD: sl.vd},
+			Model:       types.SeedGlassValue{ND: sl.nd, VD: sl.vd},
 			Glasses:     names,
 			Diagnostics: sl.diag,
 		})
@@ -194,8 +194,8 @@ func runSeedGlassRank(data []byte, args []string) {
 				if len(outSlots) == 1 {
 					noun = "slot"
 				}
-				fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_current %t\n\n",
-					len(outSlots), noun, metric, count, includeCurrent)
+				fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_model %t\n\n",
+					len(outSlots), noun, metric, count, includeModel)
 				writeSeedGlassTable(os.Stderr, outSlots, gc, metric)
 			} else {
 				for _, ev := range events {
@@ -222,7 +222,7 @@ func runSeedGlassRank(data []byte, args []string) {
 	}
 	input.Optimization.Seed.Glass.Count = count
 	input.Optimization.Seed.Glass.Metric = metric
-	input.Optimization.Seed.Glass.IncludeCurrent = &includeCurrent
+	input.Optimization.Seed.Glass.IncludeModel = &includeModel
 
 	withOutputMetadata(&input, "seed", subcmdArgs())
 	out, err := yaml.Marshal(input)

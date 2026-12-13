@@ -611,7 +611,7 @@ optimization:
           bindings:                 # the same glass in every position
             - {config: wide, surface: 3}
             - {config: tele, surface: 3}
-          current: {nd: 1.63854, vd: 55.42}
+          model: {nd: 1.63854, vd: 55.42}
           glasses: [SK18, E-SK18, J-SK18, E-LAK04, LAK04, N-SK16]
           diagnostics:
             power: -0.1101
@@ -623,15 +623,16 @@ optimization:
 ```
 
 - `metric: ndvd` (default) ranks by the normalized `(nd, vd)` distance to the
-  slot's current model glass; `metric: sensitivity` also weights the distance by
+  slot's model glass; `metric: sensitivity` also weights the distance by
   the slot's paraxial axial/lateral colour contribution, so an insensitive slot
   is allowed to move further in glass space.
-- **Only real catalog glasses are candidates.** The slot's current model glass
-  is recorded as `current` (and its diagnostics) but is not in `glasses`, and a
+- **Only real catalog glasses are candidates.** The slot's model glass
+  is recorded as `model` (and its diagnostics) but is not in `glasses`, and a
   model entry of `glass_catalog.entries` is never offered either: a model glass
   has nothing but nd/vd, so choosing it would leave the element without real
-  dispersion. `--include-current true` adds `nd:vd` to the list when a
-  comparison sweep is wanted.
+  dispersion. `--include-model true` adds `nd:vd` to the list when a
+  comparison sweep is wanted. The key is `include_model` in the document;
+  `include_current` is rejected with a message naming the replacement.
 - `manufacturer` (repeatable `--manufacturer`) limits the catalog.
 - `diagnostics` are first-order numbers at the reference wavelength, with the
   marginal ray (entrance-pupil height `EPD/2`) and the chief ray of the widest
@@ -640,11 +641,11 @@ optimization:
   (`h²φ/ν` and `h·h̄·φ/ν`).
 - `--verbose` prints the per-slot ranking to stderr. Seed commands route stderr
   through JSONL, so the default is one structured `glass_rank` event per slot
-  (`slot`, `surface`, `config`, `metric`, `bindings`, the current `nd`/`vd`,
+  (`slot`, `surface`, `config`, `metric`, `bindings`, the model `nd`/`vd`,
   the diagnostics and the full candidate list in `top`); the rank is not
   squeezed into a `msg` string. `--verbose-format text` prints a compact table
   instead (the same table `list glasses` shows): slot, surface, bindings, and
-  the current glass followed by each candidate's recomputed `nd`/`vd` and
+  the model glass followed by each candidate's recomputed `nd`/`vd` and
   distance. `--log FILE` always records the structured JSONL events, even when
   stderr is the text table, so a log stays machine-readable. The document
   stores the candidate names only, so the distance and each candidate's

@@ -134,8 +134,8 @@ func seedGlassSummary(input types.Input) string {
 		if cfg.Count > 0 {
 			summary += fmt.Sprintf(", count %d", cfg.Count)
 		}
-		includeCurrent := cfg.IncludeCurrent != nil && *cfg.IncludeCurrent
-		summary += fmt.Sprintf(", include_current %t", includeCurrent)
+		includeModel := cfg.IncludeModel != nil && *cfg.IncludeModel
+		summary += fmt.Sprintf(", include_model %t", includeModel)
 	}
 	return summary
 }
@@ -160,7 +160,6 @@ func buildSeedGlassSlotRows(input types.Input, gc *glass.Catalog) []SeedGlassSlo
 			Surface: slot.Surface,
 			Config:  slot.Config,
 			Metric:  metric,
-			Current: SeedGlassValueRow{ND: slot.Current.ND, VD: slot.Current.VD},
 			Diagnostics: SeedGlassDiagnosticsRow{
 				Power:        slot.Diagnostics.Power,
 				Nu:           slot.Diagnostics.Nu,
@@ -169,6 +168,9 @@ func buildSeedGlassSlotRows(input types.Input, gc *glass.Catalog) []SeedGlassSlo
 				AxialColor:   slot.Diagnostics.AxialColor,
 				LateralColor: slot.Diagnostics.Lateral,
 			},
+		}
+		if slot.Model.ND > 0 && slot.Model.VD > 0 {
+			row.Model = &SeedGlassModelRow{ND: slot.Model.ND, VD: slot.Model.VD}
 		}
 		for _, b := range slot.Bindings {
 			row.Bindings = append(row.Bindings, SeedGlassBindingRow{Config: b.Config, Surface: b.Surface})
@@ -202,12 +204,17 @@ func printSeedGlassCSV(rows []SeedGlassSlotRow) {
 		for _, cand := range r.Glasses {
 			names = append(names, cand.Name)
 		}
+		modelND, modelVD := "", ""
+		if r.Model != nil {
+			modelND = strconv.FormatFloat(r.Model.ND, 'g', -1, 64)
+			modelVD = strconv.FormatFloat(r.Model.VD, 'g', -1, 64)
+		}
 		cells := []string{
 			r.Slot,
 			strconv.Itoa(r.Surface),
 			r.Config,
-			strconv.FormatFloat(r.Current.ND, 'g', -1, 64),
-			strconv.FormatFloat(r.Current.VD, 'g', -1, 64),
+			modelND,
+			modelVD,
 			formatListCSVFloat(r.Diagnostics.Power),
 			formatListCSVFloat(r.Diagnostics.Nu),
 			formatListCSVFloat(r.Diagnostics.HMarginal),
