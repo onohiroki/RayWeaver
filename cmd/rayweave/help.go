@@ -1847,7 +1847,7 @@ Sub-commands:
   select   cluster a campaign's seeds and write the handover document
 
 Run 'rayweave help seed run', 'rayweave help seed sweep',
-'rayweave help seed select' or 'rayweave help seed glass rank|sweep|select' for the
+'rayweave help seed select' or 'rayweave help seed glass rank|sweep|select|merge' for the
 options of each task.
 
 Common settings live in optimization.seed; CLI flags override them, and only
@@ -2064,24 +2064,40 @@ Options:
 	case "seed glass select":
 		fmt.Print(`Usage: rayweave seed glass sweep ... | rayweave seed glass select [options]
 
-Reads a sweep result document and applies one selected combination to stdout:
-the catalog glass replaces the model material, the sweep's EFL repair and
-refocus policy are replayed, and the nd/vd variables of the replaced elements
-are removed. seed_glass_result and seed_glass_selection_result stay in the
-document. --save is optional and writes the same lens to PREFIX<index>.yaml.
+Reads one or more sweep result documents (stdin and/or --in) and applies one
+selected combination to stdout: the catalog glass replaces the model material,
+the sweep's EFL repair and refocus policy are replayed, and the nd/vd variables
+of the replaced elements are removed. seed_glass_result and
+seed_glass_selection_result stay in the document. --save is optional and writes
+the same lens to PREFIX<index>.yaml.
 
 Options:
+  --in FILE              sweep result document to merge in memory (repeatable;
+                         stdin is also read when present)
   --rank N               ranking to apply to stdout (1 = best; default 1)
   --index N              combination index to apply to stdout (mutually
                          exclusive with --rank; 0 is a valid index)
   --save-top N           also save the top N combinations (requires --save)
   --save PREFIX          write each selected lens to PREFIX<index>.yaml (a
                          format directive in PREFIX is expanded with the index)
+  --verbose              print the merged candidate counts to stderr
   --glass-dir DIR        AGF glass catalog directory (when the document has none)
   --glass-file FILE      AGF glass catalog file (repeatable)
 
 The primary (the combination applied to stdout) is always part of the saved
 set; --rank 12 --save-top 10 saves ranks 1..10 and 12.
+`)
+	case "seed glass merge":
+		fmt.Print(`Usage: rayweave seed glass merge --in FILE [--in FILE ...] [options]
+
+Unions the kept combinations of several glass-sweep result documents (shards or
+resumed campaigns) and writes one result document. Candidates are re-ranked by
+score; duplicate combination indices keep the better score. The documents must
+share the prescription, rank slots, wavelengths and adjust_efl/refocus policy.
+
+Options:
+  --in FILE              sweep result document to merge (repeatable)
+  --verbose              print the candidate counts per input to stderr
 `)
 	case "seed select":
 		fmt.Print(`Usage: rayweave seed sweep ... | rayweave seed select [options]

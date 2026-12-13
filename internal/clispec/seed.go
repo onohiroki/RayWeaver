@@ -316,9 +316,20 @@ func seedGlassIncludeModelBool(input *types.Input, o *Options) {
 	sc.Glass.IncludeModel = &v
 }
 
+// SeedGlassMerge unions the kept combinations of several glass-sweep
+// documents (shards or resumed campaigns) into one result.
+var SeedGlassMerge = Spec{Command: "seed-glass-merge", Flags: []Flag{
+	{Name: "in", Kind: StringList, Role: RoleSelector, Repeat: true,
+		Help: "glass sweep result document to merge (repeatable; a file, not a directory)"},
+	{Name: "verbose", Kind: Bool, Role: RoleAction,
+		Help: "print the candidate counts per input to stderr"},
+}}
+
 // SeedGlassSelect turns selected glass combinations from a sweep result into
 // lens documents with the glass and the repaired geometry applied.
 var SeedGlassSelect = Spec{Command: "seed-glass-select", Flags: []Flag{
+	{Name: "in", Kind: StringList, Role: RoleSelector, Repeat: true,
+		Help: "glass sweep result document to select from (repeatable; merged in memory)"},
 	{Name: "rank", Kind: Int, Role: RoleSelector,
 		Help: "rank to apply to stdout (1 = best; default 1)"},
 	{Name: "index", Kind: Int, Role: RoleSelector,
@@ -327,6 +338,8 @@ var SeedGlassSelect = Spec{Command: "seed-glass-select", Flags: []Flag{
 		Help: "also save the top N combinations (requires --save)"},
 	{Name: "save", Kind: String, Role: RoleOutput,
 		Help: "write each selected lens to PREFIX<index>.yaml (the index is appended or replaces a format directive)"},
+	{Name: "verbose", Kind: Bool, Role: RoleAction,
+		Help: "print the merged candidate counts to stderr"},
 	GlassDirFlag,
 	GlassFileFlag,
 }}

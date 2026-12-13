@@ -141,9 +141,10 @@ func helpTopic(words []string) string {
 	if len(clean) > 1 && helpSubcommands[topic][clean[1]] {
 		topic += " " + clean[1]
 	}
-	// `seed glass` has three documented sub-commands below it, so it needs a
+	// `seed glass` has four documented sub-commands below it, so it needs a
 	// third word even though `glass` is not a help sub-command of `seed`.
-	if topic == "seed" && len(clean) > 2 && clean[1] == "glass" && (clean[2] == "rank" || clean[2] == "sweep" || clean[2] == "select") {
+	if topic == "seed" && len(clean) > 2 && clean[1] == "glass" &&
+		(clean[2] == "rank" || clean[2] == "sweep" || clean[2] == "select" || clean[2] == "merge") {
 		return "seed glass " + clean[2]
 	}
 	return topic
@@ -412,6 +413,11 @@ func main() {
 			// merge also takes every source through --in.
 			data = nil
 		} else if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select" && err.Error() == "no input data (pipe YAML into stdin)" {
+			data = nil
+		} else if subcommand == "seed" && len(os.Args) > 3 && os.Args[2] == "glass" &&
+			(os.Args[3] == "merge" || os.Args[3] == "select") &&
+			err.Error() == "no input data (pipe YAML into stdin)" {
+			// glass merge/select also take every source through --in.
 			data = nil
 		} else if !noStdin {
 			errExitf("Error reading stdin: %v", err)

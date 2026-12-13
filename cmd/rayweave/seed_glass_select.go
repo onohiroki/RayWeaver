@@ -33,7 +33,20 @@ func runSeedGlassSelect(data []byte, args []string) {
 		errExitf("Error: %v", err)
 	}
 
-	out := parseYAML[types.Output](data)
+	sources := readSeedGlassSources(data, opts.Strings("in"))
+	if len(sources) == 0 {
+		errExitf("Error: seed glass select needs a sweep result (stdin or --in FILE)")
+	}
+	var out types.Output
+	if len(sources) == 1 {
+		out = sources[0].doc
+	} else {
+		var err error
+		out, err = mergeSeedGlassDocuments(sources, opts.Bool("verbose"))
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+	}
 	res := out.SeedGlassResult
 	if res == nil || len(res.Candidates) == 0 {
 		errExitf("Error: seed_glass_result.candidates is required (run 'rayweave seed glass sweep' first)")
