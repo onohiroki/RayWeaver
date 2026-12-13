@@ -2018,9 +2018,10 @@ Options:
   --glass-dir DIR        AGF glass catalog directory
   --glass-file FILE      AGF glass catalog file (repeatable)
   --verbose              print the per-slot ranking to stderr
-  --verbose-format FMT   verbose output format: jsonl (default) or text; text
-                         writes readable blocks straight to stderr, jsonl keeps
-                         the seed log stream machine-readable
+  --verbose-format FMT   stderr format: jsonl (default) or text; text prints a
+                         compact table, jsonl keeps the seed log stream
+  --log FILE             write the per-slot ranking to FILE as JSONL (also
+                         when --verbose-format text changes stderr)
 `)
 	case "seed glass sweep":
 		fmt.Print(`Usage: rayweave seed glass sweep [options] < lens.yaml

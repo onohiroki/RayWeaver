@@ -96,69 +96,6 @@ func seedGlassDistance(slot types.SeedGlassSlot, nd, vd float64, metric string) 
 	return math.Hypot(n1-n0, v1-v0)
 }
 
-// writeSeedGlassSlots prints one indented block per slot: the current glass,
-// the paraxial diagnostics, the bindings and the ranked candidates with their
-// distance. Both the rank text report and `list glasses` use it, so the two
-// views cannot drift apart.
-func writeSeedGlassSlots(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Catalog, metric string) {
-	for _, slot := range slots {
-		head := fmt.Sprintf("  %s  surface %d", slot.Slot, slot.Surface)
-		if slot.Config != "" {
-			head += " (" + slot.Config + ")"
-		}
-		head += fmt.Sprintf("  current nd %s vd %s",
-			seedGlassNumber(slot.Current.ND), seedGlassNumber(slot.Current.VD))
-		fmt.Fprintln(w, head)
-
-		d := slot.Diagnostics
-		fmt.Fprintf(w, "      power %s  nu %s  h %s  h_chief %s  axial %s  lateral %s\n",
-			seedGlassNumber(d.Power), seedGlassNumber(d.Nu), seedGlassNumber(d.HMarginal),
-			seedGlassNumber(d.HChief), seedGlassNumber(d.AxialColor), seedGlassNumber(d.Lateral))
-
-		if b := seedGlassBindingsText(slot.Bindings); b != "" {
-			fmt.Fprintf(w, "      bindings %s\n", b)
-		}
-		if len(slot.Glasses) > 0 {
-			fmt.Fprintln(w, "      glasses:")
-			for _, r := range seedGlassRanking(slot, gc, metric) {
-				switch {
-				case !r.OK:
-					fmt.Fprintf(w, "        %s  (not in the loaded catalog)\n", r.Name)
-				case !r.DistOK:
-					fmt.Fprintf(w, "        %s  nd %s  vd %s  distance -\n",
-						r.Name, seedGlassNumber(r.ND), seedGlassNumber(r.VD))
-				default:
-					fmt.Fprintf(w, "        %s  nd %s  vd %s  distance %s\n",
-						r.Name, seedGlassNumber(r.ND), seedGlassNumber(r.VD), seedGlassNumber(r.Dist))
-				}
-			}
-		}
-	}
-}
-
-// seedGlassBindingsText renders a slot's (config, surface) bindings as
-// "wide/1, tele/1".
-func seedGlassBindingsText(bindings []types.SeedGlassBinding) string {
-	parts := make([]string, 0, len(bindings))
-	for _, b := range bindings {
-		if b.Config == "" {
-			parts = append(parts, strconv.Itoa(b.Surface))
-			continue
-		}
-		parts = append(parts, fmt.Sprintf("%s/%d", b.Config, b.Surface))
-	}
-	return strings.Join(parts, ", ")
-}
-
-// seedGlassNumber formats a report value with six significant digits, keeping
-// exact zeros readable instead of 0.00000e+00.
-func seedGlassNumber(v float64) string {
-	if math.Abs(v) < 1e-12 {
-		return "0"
-	}
-	return strconv.FormatFloat(v, 'g', 6, 64)
-}
-
 // writeSeedGlassTable renders the candidates as one table: the first row of a
 // slot carries the slot, its representative surface and every binding, and the
 // rows below it are the slot's glasses (the current model glass first, then
@@ -205,4 +142,60 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 		}
 	}
 	fmt.Fprint(w, renderTable(cols))
+}
+
+// seedGlassRankEvent is the structured JSONL record of one slot. It carries
+// the text table's values plus the diagnostics and the full candidate list, so
+// a --log file alone identifies the ranking.
+func seedGlassRankEvent(slot types.SeedGlassSlot, metric string) map[string]any {
+	ev := map[string]any{
+		"event":         "glass_rank",
+		"level":         "info",
+		"slot":          slot.Slot,
+		"surface":       slot.Surface,
+		"metric":        metric,
+		"nd":            slot.Current.ND,
+		"vd":            slot.Current.VD,
+		"power":         slot.Diagnostics.Power,
+		"nu":            slot.Diagnostics.Nu,
+		"h_marginal":    slot.Diagnostics.HMarginal,
+		"h_chief":       slot.Diagnostics.HChief,
+		"axial_color":   slot.Diagnostics.AxialColor,
+		"lateral_color": slot.Diagnostics.Lateral,
+		"top":           slot.Glasses,
+	}
+	if slot.Config != "" {
+		ev["config"] = slot.Config
+	}
+	if len(slot.Bindings) > 0 {
+		bindings := make([]map[string]any, 0, len(slot.Bindings))
+		for _, b := range slot.Bindings {
+			bindings = append(bindings, map[string]any{"config": b.Config, "surface": b.Surface})
+		}
+		ev["bindings"] = bindings
+	}
+	return ev
+}
+
+// seedGlassBindingsText renders a slot's (config, surface) bindings as
+// "wide/1, tele/1".
+func seedGlassBindingsText(bindings []types.SeedGlassBinding) string {
+	parts := make([]string, 0, len(bindings))
+	for _, b := range bindings {
+		if b.Config == "" {
+			parts = append(parts, strconv.Itoa(b.Surface))
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s/%d", b.Config, b.Surface))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// seedGlassNumber formats a report value with six significant digits, keeping
+// exact zeros readable instead of 0.00000e+00.
+func seedGlassNumber(v float64) string {
+	if math.Abs(v) < 1e-12 {
+		return "0"
+	}
+	return strconv.FormatFloat(v, 'g', 6, 64)
 }

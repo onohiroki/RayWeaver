@@ -58,6 +58,18 @@ func runSeedGlassRank(data []byte, args []string) {
 		input.Chief = &types.ChiefInput{}
 	}
 	opts.WriteBack(&input)
+	// --log is the machine-readable record: it always receives JSONL, even when
+	// --verbose-format text changes what stderr shows.
+	logPath := opts.String("log")
+	var logFile *os.File
+	if logPath != "" {
+		f, err := os.Create(logPath)
+		if err != nil {
+			errExitf("Error creating log file: %v", err)
+		}
+		defer f.Close()
+		logFile = f
+	}
 	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	if gc == nil {
 		gc = glass.NewCatalog()
@@ -171,23 +183,29 @@ func runSeedGlassRank(data []byte, args []string) {
 		})
 	}
 
-	if opts.Bool("verbose") {
-		if verboseFormat == "text" {
-			noun := "slots"
-			if len(outSlots) == 1 {
-				noun = "slot"
-			}
-			fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_current %t\n",
-				len(outSlots), noun, metric, count, includeCurrent)
-			writeSeedGlassSlots(os.Stderr, outSlots, gc, metric)
-		} else {
-			for _, sl := range outSlots {
-				top := sl.Glasses
-				if len(top) > 5 {
-					top = top[:5]
+	if opts.Bool("verbose") || logFile != nil {
+		events := make([]map[string]any, 0, len(outSlots))
+		for _, sl := range outSlots {
+			events = append(events, seedGlassRankEvent(sl, metric))
+		}
+		if opts.Bool("verbose") {
+			if verboseFormat == "text" {
+				noun := "slots"
+				if len(outSlots) == 1 {
+					noun = "slot"
 				}
-				errOut("glass rank %s surf=%d nd=%.5f vd=%.2f phi=%.4g Ca=%.4g Cl=%.4g top=%s",
-					sl.Slot, sl.Surface, sl.Current.ND, sl.Current.VD, sl.Diagnostics.Power, sl.Diagnostics.AxialColor, sl.Diagnostics.Lateral, strings.Join(top, ","))
+				fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_current %t\n\n",
+					len(outSlots), noun, metric, count, includeCurrent)
+				writeSeedGlassTable(os.Stderr, outSlots, gc, metric)
+			} else {
+				for _, ev := range events {
+					emitLogEvent(ev)
+				}
+			}
+		}
+		if logFile != nil {
+			for _, ev := range events {
+				writeLogEvent(logFile, ev)
 			}
 		}
 	}

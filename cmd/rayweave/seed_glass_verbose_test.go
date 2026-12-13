@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,15 +35,15 @@ func runSeedGlassRankWithStderr(t *testing.T, input string, args ...string) (str
 	return stderr, parsed
 }
 
-// TestSeedGlassRankVerboseText pins --verbose-format text: a readable block per
-// slot with the current glass, the diagnostics, the bindings and every
-// candidate with its recomputed distance. The seed command routes stderr
-// through JSONL, so the text must not look like a JSONL event.
+// TestSeedGlassRankVerboseText pins --verbose-format text: a compact table per
+// slot with the current glass, the bindings and every candidate's recomputed
+// distance. The seed command routes stderr through JSONL, so the text must not
+// look like a JSONL event; the diagnostics stay in the JSONL/log record.
 func TestSeedGlassRankVerboseText(t *testing.T) {
 	stderr, out := runSeedGlassRankWithStderr(t, seedGlassTestYAML,
 		"--count", "2", "--verbose", "--verbose-format", "text")
 
-	if strings.Contains(stderr, `"level"`) {
+	if strings.Contains(stderr, `"event"`) || strings.Contains(stderr, `"level"`) {
 		t.Fatalf("text verbose format emitted JSONL:\n%s", stderr)
 	}
 	for _, want := range []string{
@@ -49,15 +51,18 @@ func TestSeedGlassRankVerboseText(t *testing.T) {
 		"metric ndvd",
 		"count 2",
 		"include_current false",
-		"surface 1 (wide)",
-		"current nd",
-		"power",
-		"bindings wide/1",
-		"glasses:",
+		"slot  surface  bindings",
+		"current",
 		"distance",
+		"wide/1",
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("verbose text missing %q:\n%s", want, stderr)
+		}
+	}
+	for _, dropped := range []string{"power", "h_chief", "axial"} {
+		if strings.Contains(stderr, dropped) {
+			t.Errorf("verbose text should not carry diagnostics (%q):\n%s", dropped, stderr)
 		}
 	}
 	for _, g := range out.Optimization.Seed.Glass.Candidates[0].Glasses {
@@ -67,8 +72,8 @@ func TestSeedGlassRankVerboseText(t *testing.T) {
 	}
 }
 
-// TestSeedGlassRankVerboseJSONL keeps the default format compatible: one JSONL
-// event per slot on stderr.
+// TestSeedGlassRankVerboseJSONL keeps the default format structured: one event
+// per slot with named fields instead of a formatted msg string.
 func TestSeedGlassRankVerboseJSONL(t *testing.T) {
 	stderr, _ := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2", "--verbose")
 
@@ -77,14 +82,60 @@ func TestSeedGlassRankVerboseJSONL(t *testing.T) {
 		t.Fatalf("stderr = %d lines, want 1 JSONL event:\n%s", len(lines), stderr)
 	}
 	var ev struct {
-		Cmd   string `json:"cmd"`
-		Level string `json:"level"`
-		Msg   string `json:"msg"`
+		Event   string   `json:"event"`
+		Cmd     string   `json:"cmd"`
+		Level   string   `json:"level"`
+		Slot    string   `json:"slot"`
+		Surface int      `json:"surface"`
+		Metric  string   `json:"metric"`
+		ND      float64  `json:"nd"`
+		Top     []string `json:"top"`
+		Msg     string   `json:"msg"`
 	}
 	if err := json.Unmarshal([]byte(lines[0]), &ev); err != nil {
 		t.Fatalf("stderr is not JSONL: %v\n%s", err, lines[0])
 	}
-	if ev.Level != "info" || !strings.Contains(ev.Msg, "glass rank s1 surf=1") {
-		t.Errorf("event = %+v, want an info line for slot s1", ev)
+	if ev.Event != "glass_rank" || ev.Slot != "s1" || ev.Surface != 1 || ev.Metric != "ndvd" {
+		t.Errorf("event = %+v, want glass_rank/s1/1/ndvd", ev)
+	}
+	if ev.Level != "info" || ev.ND <= 0 || len(ev.Top) != 2 {
+		t.Errorf("event = %+v, want info with nd and both candidates", ev)
+	}
+	if ev.Msg != "" {
+		t.Errorf("event still carries a formatted msg: %q", ev.Msg)
+	}
+}
+
+// TestSeedGlassRankTextLogIsJSONL checks the split agreed for display and
+// logging: stderr is the readable table, while --log always records the
+// structured JSONL event.
+func TestSeedGlassRankTextLogIsJSONL(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rank.jsonl")
+	stderr, out := runSeedGlassRankWithStderr(t, seedGlassTestYAML,
+		"--count", "2", "--verbose", "--verbose-format", "text", "--log", path)
+
+	if strings.Contains(stderr, `"event"`) {
+		t.Fatalf("stderr mixed a JSONL event into the text table:\n%s", stderr)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != len(out.Optimization.Seed.Glass.Candidates) {
+		t.Fatalf("log = %d events, want %d:\n%s", len(lines), len(out.Optimization.Seed.Glass.Candidates), data)
+	}
+	for _, line := range lines {
+		var ev struct {
+			Event string `json:"event"`
+			Slot  string `json:"slot"`
+		}
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("log is not JSONL: %v\n%s", err, line)
+		}
+		if ev.Event != "glass_rank" || ev.Slot == "" {
+			t.Errorf("log event = %+v, want glass_rank with a slot", ev)
+		}
 	}
 }

@@ -299,7 +299,9 @@ var SeedGlassRank = Spec{Command: "seed-glass-rank", Flags: []Flag{
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print the per-slot ranking to stderr"},
 	{Name: "verbose-format", Kind: String, Role: RoleAction,
-		Help: "verbose output format: jsonl (default) | text"},
+		Help: "stderr format: jsonl (default) | text"},
+	{Name: "log", Kind: String, Role: RoleOutput, YAML: "optimization.seed.output.log",
+		Help: "write the per-slot ranking to FILE as JSONL (independent of --verbose-format)"},
 }}
 
 func seedGlassIncludeCurrentBool(input *types.Input, o *Options) {

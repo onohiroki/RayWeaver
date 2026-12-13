@@ -46,6 +46,16 @@ func logNow() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 // emitLogEvent writes one JSONL event to stderr and, if --log is open, to the
 // log file. It is the structured form seed uses for chunk/run/sweep records.
 func emitLogEvent(ev map[string]any) {
+	writeLogEvent(os.Stderr, ev)
+	if errLogWriter != nil {
+		writeLogEvent(errLogWriter, ev)
+	}
+}
+
+// writeLogEvent writes one JSONL event to w, stamping ts and cmd on the map.
+// The stamp lives on the event, so writing the same event to stderr and a log
+// file produces identical records.
+func writeLogEvent(w io.Writer, ev map[string]any) {
 	if _, ok := ev["ts"]; !ok {
 		ev["ts"] = logNow()
 	}
@@ -59,10 +69,7 @@ func emitLogEvent(ev map[string]any) {
 	b = append(b, '\n')
 	logMu.Lock()
 	defer logMu.Unlock()
-	os.Stderr.Write(b)
-	if errLogWriter != nil {
-		errLogWriter.Write(b)
-	}
+	w.Write(b)
 }
 
 // errOut writes a tagged line to stderr. The tag identifies the subcommand
