@@ -42,19 +42,31 @@ func TestHelpTopic(t *testing.T) {
 
 func TestRemoveComputedResultsStripsSeedSections(t *testing.T) {
 	out := types.Output{
-		SeedResult:      &types.SeedResult{},
-		SeedSweepResult: &types.SeedSweepResult{},
-		SeedSelection:   &types.SeedSelectionResult{},
+		SeedResult:         &types.SeedResult{},
+		SeedSweepResult:    &types.SeedSweepResult{},
+		SeedSelection:      &types.SeedSelectionResult{},
+		SeedGlassResult:    &types.SeedGlassResult{},
+		SeedGlassSelection: &types.SeedGlassSelectionResult{},
 	}
+	out.Optimization = &types.OptimizationConfig{Seed: &types.SeedConfig{
+		Glass: &types.SeedGlassConfig{Candidates: []types.SeedGlassSlot{{Slot: "s1"}}},
+	}}
 	removed := removeComputedResults(&out)
-	if out.SeedResult != nil || out.SeedSweepResult != nil || out.SeedSelection != nil {
+	if out.SeedResult != nil || out.SeedSweepResult != nil || out.SeedSelection != nil ||
+		out.SeedGlassResult != nil || out.SeedGlassSelection != nil {
 		t.Fatalf("seed result sections survived clean: %+v", out)
+	}
+	if len(out.Optimization.Seed.Glass.Candidates) != 0 {
+		t.Errorf("rank candidates survived clean: %+v", out.Optimization.Seed.Glass.Candidates)
 	}
 	got := map[string]bool{}
 	for _, r := range removed {
 		got[r.Field] = true
 	}
-	for _, field := range []string{"seed_result", "seed_sweep_result", "seed_selection_result"} {
+	for _, field := range []string{
+		"seed_result", "seed_sweep_result", "seed_selection_result",
+		"seed_glass_result", "seed_glass_selection_result", "optimization.seed.glass.candidates",
+	} {
 		if !got[field] {
 			t.Errorf("clean did not report %q: %+v", field, removed)
 		}
