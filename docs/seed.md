@@ -746,6 +746,14 @@ of every finished chunk are still ranked and written. A single run needs no
 combinations in memory and writes only the result document (plus `--save`
 files, if asked).
 
+`--verbose` reports the campaign as JSONL: one `glass_chunk` event per finished
+chunk and a final `glass_sweep_result` event whose `candidates` array carries
+every kept combination. `--verbose-format text` prints a compact `chunk N …`
+line per chunk and the final table instead (two lines per candidate: the
+numbers, then the slot/glass combination and saved file); `list seed` renders
+the same table from the result document. `--log` always records JSONL, even
+when stderr is the text table.
+
 **`--save PREFIX`** writes each kept combination as a lens document
 (`PREFIX<combination-index>.yaml`) with the catalog glass in place of the model
 value and the repaired curvature/thickness values written into the surfaces. A bare prefix lands beside the chunk files in `--out DIR`; a prefix with

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -148,6 +149,118 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 		}
 	}
 	fmt.Fprint(w, renderTable(cols))
+}
+
+// writeSeedGlassSweepReport renders a sweep's kept combinations as one compact
+// block: a numeric row per candidate followed by its glass combination. The
+// sweep's text stderr and `list seed` share it, so both views stay identical.
+func writeSeedGlassSweepReport(w io.Writer, r *types.SeedGlassResult) {
+	if r == nil {
+		return
+	}
+	fmt.Fprintf(w, "Seed glass sweep (%s combinations, %s evaluated, %s kept, best %d):\n",
+		formatCount(r.Combinations), formatCount(r.Evaluated), formatCount(r.Kept), r.BestIndex)
+	if len(r.Candidates) == 0 {
+		return
+	}
+	headers := []string{"index", "score", "max RMS", "EFL", "axial"}
+	widths := []int{len(headers[0]), len(headers[1]), len(headers[2]), len(headers[3]), len(headers[4])}
+	rows := make([][5]string, 0, len(r.Candidates))
+	for _, c := range r.Candidates {
+		row := [5]string{
+			strconv.Itoa(c.Index),
+			seedGlassNumber(c.Score),
+			seedGlassNumber(c.MaxSpotRMS),
+			seedGlassNumber(c.FocalLength),
+			seedGlassNumber(c.AxialColor),
+		}
+		rows = append(rows, row)
+		for i, cell := range row {
+			if len(cell) > widths[i] {
+				widths[i] = len(cell)
+			}
+		}
+	}
+	for i, h := range headers {
+		if i > 0 {
+			fmt.Fprint(w, "  ")
+		}
+		fmt.Fprint(w, padCell(h, widths[i], true))
+	}
+	fmt.Fprintln(w)
+	for i, row := range rows {
+		for j, cell := range row {
+			if j > 0 {
+				fmt.Fprint(w, "  ")
+			}
+			fmt.Fprint(w, padCell(cell, widths[j], true))
+		}
+		fmt.Fprintln(w)
+		combo := seedGlassComboText(r.Candidates[i].Glasses)
+		if r.Candidates[i].File != "" {
+			combo += "  file " + seedFileLabel(r.Candidates[i].File)
+		}
+		fmt.Fprintf(w, "%s%s\n", strings.Repeat(" ", widths[0]+2), combo)
+	}
+}
+
+// seedGlassComboText renders one combination as "s1 E-FK5  s3 E-K3".
+func seedGlassComboText(glasses map[string]string) string {
+	slots := make([]string, 0, len(glasses))
+	for slot := range glasses {
+		slots = append(slots, slot)
+	}
+	sort.Slice(slots, func(i, j int) bool {
+		ai, aok := seedGlassSlotNumber(slots[i])
+		bi, bok := seedGlassSlotNumber(slots[j])
+		if aok && bok && ai != bi {
+			return ai < bi
+		}
+		return slots[i] < slots[j]
+	})
+	parts := make([]string, 0, len(slots))
+	for _, slot := range slots {
+		parts = append(parts, slot+" "+glasses[slot])
+	}
+	return strings.Join(parts, "  ")
+}
+
+// seedGlassSlotNumber returns the numeric tail of a slot name (s11 -> 11).
+func seedGlassSlotNumber(slot string) (int, bool) {
+	i := len(slot)
+	for i > 0 && slot[i-1] >= '0' && slot[i-1] <= '9' {
+		i--
+	}
+	if i == len(slot) {
+		return 0, false
+	}
+	n, err := strconv.Atoi(slot[i:])
+	return n, err == nil
+}
+
+// seedGlassSweepResultEvent is the final JSONL record of a glass sweep: the
+// aggregate counts and every kept candidate with its measurements, so a --log
+// file carries the same result as stdout without being parsed as YAML.
+func seedGlassSweepResultEvent(r *types.SeedGlassResult) map[string]any {
+	ev := map[string]any{
+		"event":        "glass_sweep_result",
+		"level":        "info",
+		"sampled":      r.Sampled,
+		"prefiltered":  r.Prefiltered,
+		"evaluated":    r.Evaluated,
+		"feasible":     r.Feasible,
+		"kept":         r.Kept,
+		"best_index":   r.BestIndex,
+		"combinations": r.Combinations,
+		"chunks":       r.Chunks,
+		"skipped":      r.Skipped,
+		"wavelengths":  yamlValue(r.Wavelengths),
+		"candidates":   yamlValue(r.Candidates),
+	}
+	if r.OutDir != "" {
+		ev["out_dir"] = r.OutDir
+	}
+	return ev
 }
 
 // seedGlassRankEvent is the structured JSONL record of one slot. It carries

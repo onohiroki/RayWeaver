@@ -1261,6 +1261,7 @@ cam_prune:
 | `seed_result` | `seed run` | funnel, rejected/save-rejected tallies, effective params, family table, kept-candidate table |
 | `seed_sweep_result` | `seed sweep` | campaign totals and one row per chunk, rebuilt from the document's `seed_candidates` |
 | `seed_selection_result` | `seed select` | the selected starts, in selection order |
+| `seed_glass_result` | `seed glass sweep` | totals and the kept glass combinations, two lines each (numeric row + slot/glass row) |
 
 A document with none of them prints `Seed results: (none)`; YAML/JSON print an
 empty object and csv prints nothing. The section is in `list all`, not in the
@@ -1281,6 +1282,11 @@ chunk  seeds  best score
 Seed selection (1 seeds, fingerprint -, max score 0.4):
 rank  score  family  max spot  edge  vig  rim  pattern  file
 1     0.4    0      0.1       0.5   0.9  0.3  +-+      start1.yaml
+
+Seed glass sweep (10 combinations, 10 evaluated, 1 kept, best 3):
+index  score  max RMS  EFL  axial
+    3    0.3      0.2   50    0.1
+       s1 G1  s3 G2  file best3.yaml
 ```
 
 Text tables show file base names; YAML/JSON keep the full paths. The structured
@@ -1289,6 +1295,7 @@ same yaml-tagged values, so its keys match the pipeline document (`params`,
 `funnel`, `clusters`, `candidates`, …). CSV is block-based: `Seed result:`,
 `Seed families:`, `Seed candidates:`, `Seed sweep:`, `Seed sweep chunks:`,
 `Seed selection:` and `Seed starts:`, separated by blank lines.
+`seed_glass_result` adds `Seed glass sweep:` and `Seed glass candidates:`.
 
 ---
 

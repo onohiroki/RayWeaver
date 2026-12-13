@@ -355,6 +355,8 @@ var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
 		Help: "keep the N best paraxial-colour combinations per chunk (0 = off)"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print a summary to stderr"},
+	{Name: "verbose-format", Kind: String, Role: RoleAction,
+		Help: "stderr format: jsonl (default) | text"},
 	{Name: "log", Kind: String, Role: RoleOutput,
 		Help: "campaign log file (default OUT/campaign.jsonl)"},
 	GlassDirFlag,

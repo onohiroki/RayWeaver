@@ -139,3 +139,107 @@ func TestSeedGlassRankTextLogIsJSONL(t *testing.T) {
 		}
 	}
 }
+
+// runSeedGlassSweepWithStderr runs `seed glass sweep` with the seed JSONL
+// routing enabled and returns stderr plus stdout.
+func runSeedGlassSweepWithStderr(t *testing.T, input string, args ...string) (string, []byte) {
+	t.Helper()
+	prev := stderrJSONL
+	stderrJSONL = true
+	t.Cleanup(func() { stderrJSONL = prev })
+
+	var stderr string
+	argv := append([]string{"rayweave", "seed", "glass", "sweep"}, args...)
+	stdout := runSeedDocumentForTest(t, argv, func() {
+		stderr = captureStderr(t, func() {
+			runSeedGlassSweep([]byte(input), args)
+		})
+	})
+	return stderr, stdout
+}
+
+// TestSeedGlassSweepVerboseText pins the compact text format: one line per
+// chunk and a final table with each combination on two lines.
+func TestSeedGlassSweepVerboseText(t *testing.T) {
+	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+	body, err := yaml.Marshal(ranked.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, _ := runSeedGlassSweepWithStderr(t, string(body),
+		"--draws", "2", "--keep", "2", "--verbose", "--verbose-format", "text")
+
+	if strings.Contains(stderr, `"event"`) {
+		t.Fatalf("text sweep emitted JSONL on stderr:\n%s", stderr)
+	}
+	for _, want := range []string{"chunk 1", "Seed glass sweep", "s1"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("sweep text missing %q:\n%s", want, stderr)
+		}
+	}
+}
+
+// TestSeedGlassSweepVerboseJSONL keeps the default structured: the final event
+// carries the candidate records, not a formatted msg.
+func TestSeedGlassSweepVerboseJSONL(t *testing.T) {
+	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+	body, err := yaml.Marshal(ranked.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, _ := runSeedGlassSweepWithStderr(t, string(body),
+		"--draws", "2", "--keep", "2", "--verbose")
+
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("stderr = %d lines, want start/chunk/result events:\n%s", len(lines), stderr)
+	}
+	var ev struct {
+		Event      string `json:"event"`
+		BestIndex  int    `json:"best_index"`
+		Candidates []struct {
+			Index   int               `json:"index"`
+			Glasses map[string]string `json:"glasses"`
+		} `json:"candidates"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &ev); err != nil {
+		t.Fatalf("last line is not JSONL: %v\n%s", err, lines[len(lines)-1])
+	}
+	if ev.Event != "glass_sweep_result" || len(ev.Candidates) == 0 {
+		t.Errorf("result event = %+v, want glass_sweep_result with candidates", ev)
+	}
+	if len(ev.Candidates) > 0 && len(ev.Candidates[0].Glasses) == 0 {
+		t.Errorf("candidate carries no glasses: %+v", ev.Candidates[0])
+	}
+}
+
+// TestSeedGlassSweepTextLogIsJSONL keeps the log structured even when stderr
+// is the text table.
+func TestSeedGlassSweepTextLogIsJSONL(t *testing.T) {
+	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+	body, err := yaml.Marshal(ranked.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sweep.jsonl")
+	stderr, _ := runSeedGlassSweepWithStderr(t, string(body),
+		"--draws", "2", "--keep", "2", "--verbose", "--verbose-format", "text", "--log", path)
+	if strings.Contains(stderr, `"event"`) {
+		t.Fatalf("stderr mixed JSONL into the text output:\n%s", stderr)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var ev struct {
+		Event string `json:"event"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &ev); err != nil {
+		t.Fatalf("log is not JSONL: %v\n%s", err, lines[len(lines)-1])
+	}
+	if ev.Event != "glass_sweep_result" {
+		t.Errorf("log last event = %q, want glass_sweep_result", ev.Event)
+	}
+}

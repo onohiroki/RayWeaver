@@ -578,6 +578,15 @@ func runSeedGlassSweep(data []byte, args []string) {
 	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
 	}
+	verboseFormat := opts.String("verbose-format")
+	if verboseFormat == "" {
+		verboseFormat = "jsonl"
+	}
+	switch verboseFormat {
+	case "jsonl", "text":
+	default:
+		errExitf("Error: unknown --verbose-format %q (supported: jsonl, text)", verboseFormat)
+	}
 	if err := validateSeedKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
@@ -771,16 +780,32 @@ func runSeedGlassSweep(data []byte, args []string) {
 		}
 		lf = f
 		defer lf.Close()
-		oldLog := errLogWriter
-		errLogWriter = lf
-		defer func() { errLogWriter = oldLog }()
+		// In text mode the log is written explicitly (and stays pure JSONL);
+		// errLogWriter would also route tagged warnings into it.
+		if verboseFormat == "jsonl" {
+			oldLog := errLogWriter
+			errLogWriter = lf
+			defer func() { errLogWriter = oldLog }()
+		}
 	}
-	emitLogEvent(map[string]any{
+	emit := func(ev map[string]any, text string) {
+		if verboseFormat == "jsonl" {
+			emitLogEvent(ev)
+			return
+		}
+		if verbose && text != "" {
+			fmt.Fprintln(os.Stderr, text)
+		}
+		if lf != nil {
+			writeLogEvent(lf, ev)
+		}
+	}
+	emit(map[string]any{
 		"event": "glass_sweep_start", "level": "info",
 		"combinations": totalComb, "draws": per, "keep": keep, "chunks": chunks,
 		"hours": hours, "out": absOut, "workers": workers,
 		"adjust_efl": adj.adjust, "refocus": adj.refocus, "prefilter": prefilter,
-	})
+	}, "")
 
 	// Load finished chunks first: their candidates join the ranking and their
 	// ranges are not evaluated again.
@@ -817,13 +842,15 @@ func runSeedGlassSweep(data []byte, args []string) {
 			continue
 		}
 		if stage.Load() >= 1 {
-			emitLogEvent(map[string]any{"event": "glass_sweep_stop", "level": "info",
-				"msg": fmt.Sprintf("stopping before chunk %d (signal)", global)})
+			emit(map[string]any{"event": "glass_sweep_stop", "level": "info",
+				"msg": fmt.Sprintf("stopping before chunk %d (signal)", global)},
+				fmt.Sprintf("stopping before chunk %d (signal)", global))
 			break
 		}
 		if !deadline.IsZero() && time.Now().After(deadline) {
-			emitLogEvent(map[string]any{"event": "glass_sweep_stop", "level": "info",
-				"msg": fmt.Sprintf("stopping before chunk %d (hours budget)", global)})
+			emit(map[string]any{"event": "glass_sweep_stop", "level": "info",
+				"msg": fmt.Sprintf("stopping before chunk %d (hours budget)", global)},
+				fmt.Sprintf("stopping before chunk %d (hours budget)", global))
 			break
 		}
 		ch, combos := evaluateSeedGlassChunk(input, ctxBase, gc, slots, names, wls, global, per, start, end, workers, keep, prefilter, adj, stage.Load() >= 2, verbose)
@@ -844,11 +871,16 @@ func runSeedGlassSweep(data []byte, args []string) {
 		}
 		ev := map[string]any{"event": "glass_chunk", "level": "info", "chunk": global,
 			"start": ch.Start, "end": ch.End, "evaluated": ch.Evaluated, "feasible": ch.Feasible,
-			"complete": ch.Complete}
+			"kept": len(ch.Candidates), "complete": ch.Complete}
 		if outDir != "" {
 			ev["file"] = path
 		}
-		emitLogEvent(ev)
+		best := "-"
+		if len(ch.Candidates) > 0 {
+			best = seedGlassNumber(ch.Candidates[0].Score)
+		}
+		emit(ev, fmt.Sprintf("chunk %d  %s/%s evaluated  %s feasible  best %s",
+			global, formatCount(ch.Evaluated), formatCount(ch.Sampled), formatCount(ch.Feasible), best))
 		_ = combos
 	}
 
@@ -900,6 +932,16 @@ func runSeedGlassSweep(data []byte, args []string) {
 	}
 	if len(outCands) > 0 {
 		outDoc.SeedGlassResult.BestIndex = outCands[0].Index
+	}
+	if verboseFormat == "text" {
+		if verbose {
+			writeSeedGlassSweepReport(os.Stderr, outDoc.SeedGlassResult)
+		}
+		if lf != nil {
+			writeLogEvent(lf, seedGlassSweepResultEvent(outDoc.SeedGlassResult))
+		}
+	} else {
+		emitLogEvent(seedGlassSweepResultEvent(outDoc.SeedGlassResult))
 	}
 	b, err := yaml.Marshal(outDoc)
 	if err != nil {

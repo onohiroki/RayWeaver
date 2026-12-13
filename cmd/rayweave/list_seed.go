@@ -22,6 +22,7 @@ type seedListOutput struct {
 	SeedResult      *types.SeedResult          `yaml:"seed_result,omitempty"`
 	SeedSweepResult *types.SeedSweepResult     `yaml:"seed_sweep_result,omitempty"`
 	SeedSelection   *types.SeedSelectionResult `yaml:"seed_selection_result,omitempty"`
+	SeedGlassResult *types.SeedGlassResult     `yaml:"seed_glass_result,omitempty"`
 }
 
 // listSeed renders the seed result sections a pipeline document carries. A
@@ -32,6 +33,7 @@ func listSeed(output types.Output, format string) {
 		SeedResult:      output.SeedResult,
 		SeedSweepResult: output.SeedSweepResult,
 		SeedSelection:   output.SeedSelection,
+		SeedGlassResult: output.SeedGlassResult,
 	}
 	switch format {
 	case "yaml", "json":
@@ -64,6 +66,9 @@ func emitSeedListOutput(format string, out seedListOutput) {
 	}
 	if out.SeedSelection != nil {
 		doc["seed_selection_result"] = yamlValue(out.SeedSelection)
+	}
+	if out.SeedGlassResult != nil {
+		doc["seed_glass_result"] = yamlValue(out.SeedGlassResult)
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -133,7 +138,7 @@ func yamlScalar(n *yaml.Node) any {
 // printSeedText writes the compact form: one summary line per section, then
 // only the columns a reader needs to judge the run.
 func printSeedText(out seedListOutput, records []types.SeedRecord) {
-	if out.SeedResult == nil && out.SeedSweepResult == nil && out.SeedSelection == nil {
+	if out.SeedResult == nil && out.SeedSweepResult == nil && out.SeedSelection == nil && out.SeedGlassResult == nil {
 		fmt.Println("Seed results: (none)")
 		return
 	}
@@ -145,6 +150,9 @@ func printSeedText(out seedListOutput, records []types.SeedRecord) {
 	}
 	if out.SeedSelection != nil {
 		printSeedSelectionText(out.SeedSelection)
+	}
+	if out.SeedGlassResult != nil {
+		writeSeedGlassSweepReport(os.Stdout, out.SeedGlassResult)
 	}
 }
 
@@ -370,6 +378,56 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 			printSeedCSVBlock("Seed starts", []string{"rank", "score", "family", "max_spot", "edge", "vig", "rim", "pattern", "file"}, rows)
 		}
 	}
+	if out.SeedGlassResult != nil {
+		r := out.SeedGlassResult
+		printSeedCSVBlock("Seed glass sweep", []string{"key", "value"}, [][]string{
+			{"sampled", strconv.Itoa(r.Sampled)},
+			{"prefiltered", strconv.Itoa(r.Prefiltered)},
+			{"evaluated", strconv.Itoa(r.Evaluated)},
+			{"feasible", strconv.Itoa(r.Feasible)},
+			{"kept", strconv.Itoa(r.Kept)},
+			{"best_index", strconv.Itoa(r.BestIndex)},
+			{"combinations", strconv.Itoa(r.Combinations)},
+			{"chunks", strconv.Itoa(r.Chunks)},
+			{"skipped", strconv.Itoa(r.Skipped)},
+			{"out_dir", r.OutDir},
+		})
+		if len(r.Candidates) > 0 {
+			rows := make([][]string, 0, len(r.Candidates))
+			for _, c := range r.Candidates {
+				rows = append(rows, []string{
+					strconv.Itoa(c.Index), seedNumber(c.Score), seedNumber(c.MaxSpotRMS),
+					seedNumber(c.FocalLength), seedNumber(c.EFLBefore), seedNumber(c.EFLError),
+					seedNumber(c.LayoutChange), seedNumber(c.AxialColor), seedNumber(c.LateralColor),
+					seedNumber(c.ColorMetric), seedGlassComboCSV(c.Glasses), c.File,
+				})
+			}
+			printSeedCSVBlock("Seed glass candidates",
+				[]string{"index", "score", "max_rms", "focal_length", "efl_before", "efl_error",
+					"layout_change", "axial_color", "lateral_color", "color_metric", "glasses", "file"}, rows)
+		}
+	}
+}
+
+// seedGlassComboCSV renders a combination as slot=glass pairs for one csv cell.
+func seedGlassComboCSV(glasses map[string]string) string {
+	slots := make([]string, 0, len(glasses))
+	for slot := range glasses {
+		slots = append(slots, slot)
+	}
+	sort.Slice(slots, func(i, j int) bool {
+		ai, aok := seedGlassSlotNumber(slots[i])
+		bi, bok := seedGlassSlotNumber(slots[j])
+		if aok && bok && ai != bi {
+			return ai < bi
+		}
+		return slots[i] < slots[j]
+	})
+	parts := make([]string, 0, len(slots))
+	for _, slot := range slots {
+		parts = append(parts, slot+"="+glasses[slot])
+	}
+	return strings.Join(parts, ";")
 }
 
 func printSeedCSVBlock(title string, header []string, rows [][]string) {

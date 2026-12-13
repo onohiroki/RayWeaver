@@ -2055,7 +2055,9 @@ Options:
   --prefilter N          keep the N best paraxial-colour combinations per
                          chunk before the real-ray spot (0 = off)
   --verbose              print a summary to stderr
-  --log FILE             campaign log file
+  --verbose-format FMT   stderr format: jsonl (default) or text; text prints
+                         one compact line per chunk and a final table
+  --log FILE             campaign log file (always JSONL, whatever stderr shows)
   --glass-dir DIR        AGF glass catalog directory
   --glass-file FILE      AGF glass catalog file (repeatable)
 `)

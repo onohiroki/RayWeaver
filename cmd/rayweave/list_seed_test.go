@@ -64,6 +64,17 @@ seed_selection_result:
   count: 1
   seeds:
     - {file: /tmp/selected/start1.yaml, score: 0.4, family: 0, pattern: "+-+", variables: []}
+seed_glass_result:
+  sampled: 10
+  evaluated: 10
+  feasible: 10
+  kept: 1
+  best_index: 3
+  combinations: 10
+  chunks: 1
+  candidates:
+    - {index: 3, score: 0.3, glasses: {s1: G1, s3: G2}, max_spot_rms: 0.2,
+       focal_length: 50, axial_color: 0.1, file: /tmp/glass/best3.yaml}
 `
 
 // TestListSeedText pins the compact table of the seed target: one summary per
@@ -80,6 +91,9 @@ func TestListSeedText(t *testing.T) {
 		"Seed sweep (2 chunks, 0 skipped, 200 samples, 4 feasible, 2 families, best score 0.4):",
 		"chunk  seeds  best score",
 		"Seed selection (1 seeds",
+		"Seed glass sweep (10 combinations, 10 evaluated, 1 kept, best 3):",
+		"s1 G1",
+		"best3.yaml",
 		"seed7.yaml",
 		"start1.yaml",
 	} {
@@ -104,7 +118,7 @@ func TestListSeedStructured(t *testing.T) {
 			} else if err := yaml.Unmarshal(out, &doc); err != nil {
 				t.Fatalf("yaml.Unmarshal: %v\n%s", err, out)
 			}
-			for _, key := range []string{"seed_result", "seed_sweep_result", "seed_selection_result"} {
+			for _, key := range []string{"seed_result", "seed_sweep_result", "seed_selection_result", "seed_glass_result"} {
 				if _, ok := doc[key]; !ok {
 					t.Errorf("%s missing %q:\n%s", format, key, out)
 				}
@@ -130,6 +144,8 @@ func TestListSeedCSV(t *testing.T) {
 		"Seed sweep chunks:",
 		"Seed selection:",
 		"Seed starts:",
+		"Seed glass sweep:",
+		"Seed glass candidates:",
 		"chunk,seeds,best_score",
 	} {
 		if !strings.Contains(out, want) {
