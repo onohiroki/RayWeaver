@@ -715,13 +715,27 @@ document. The evaluation is CPU-only for now; `--device` and `--workers` are
 accepted (`--workers` parallelizes the combinations) but no GPU kernel is
 selected yet.
 
-**Cost.** One combination costs about 60–70 ms of wall clock on ten CPU workers
-(Apple M4, three design wavelengths), so keep the lists short: eight slots × 3
-candidates is 6,561 combinations (≈6.5 min), × 4 is 65,536 (≈1 h), × 10 is
-100,000,000 (≈80 days). Chunking and node shards make a long campaign resumable
-and allow it to be split across machines; they do not reduce the total work.
-Prune each list to the candidates the diagnostics leave plausible before
-starting a large sweep.
+**Cost.** One combination costs whatever one spot evaluation costs, so the
+evaluation budget (configs × fields × wavelengths) sets the per-combination
+price and the number of elements sets the exponent: `k^n` combinations for `k`
+candidates in `n` slots. Measured on ten CPU workers (Apple M4): about 2 ms per
+combination for a single-config 6-element lens with 4 fields and 3 wavelengths,
+and about 57 ms for the 8-element f28 varifocal (two configs × 13 fields × 3
+wavelengths). The element count itself only adds two surfaces, so each added
+element multiplies the total by `k`:
+
+| slots `n` | 5 candidates | 3 candidates |
+|---|---|---|
+| 4 | 625 (≈36 s) | 81 (≈5 s) |
+| 6 | 15,625 (≈15 min) | 729 (≈42 s) |
+| 8 | 390,625 (≈6.2 h) | 6,561 (≈6.5 min) |
+| 9 | 1,953,125 (≈31 h) | 19,683 (≈19 min) |
+| 10 | 9,765,625 (≈6.4 days) | 59,049 (≈56 min) |
+
+(Times use the f28 per-combination price of 57 ms.) Chunking and node shards
+make a long campaign resumable and allow it to be split across machines; they do
+not reduce the total work. Prune each list to the candidates the diagnostics
+leave plausible before starting a large sweep.
 
 
 
