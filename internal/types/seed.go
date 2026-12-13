@@ -471,6 +471,13 @@ type SeedGlassResult struct {
 	Chunks       int    `yaml:"chunks,omitempty"`
 	Skipped      int    `yaml:"skipped,omitempty"`
 	OutDir       string `yaml:"out_dir,omitempty"`
+	// Phase timings and device counters for the benchmark and for comparing a
+	// CPU campaign with a GPU one.
+	PrepareSeconds float64 `yaml:"prepare_seconds,omitempty"`
+	ScoreSeconds   float64 `yaml:"score_seconds,omitempty"`
+	ConfirmSeconds float64 `yaml:"confirm_seconds,omitempty"`
+	GPUSystems     int     `yaml:"gpu_systems,omitempty"`
+	CPUFallbacks   int     `yaml:"cpu_fallbacks,omitempty"`
 	// AdjustEFL and Refocus record the evaluation policy the sweep used, so
 	// `seed glass select` can rebuild a selected lens with the same geometry.
 	AdjustEFL   *bool                `yaml:"adjust_efl,omitempty"`

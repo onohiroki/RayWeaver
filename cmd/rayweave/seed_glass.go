@@ -523,6 +523,14 @@ type seedGlassChunk struct {
 	Evaluated   int  `yaml:"evaluated"`
 	Feasible    int  `yaml:"feasible"`
 	Complete    bool `yaml:"complete"`
+	// Phase timings and device counters. They are measurements, not policy:
+	// the chunk file records them so a resumed campaign can aggregate the
+	// benchmark over every chunk it did not run again.
+	PrepareSeconds float64 `yaml:"prepare_seconds,omitempty"`
+	ScoreSeconds   float64 `yaml:"score_seconds,omitempty"`
+	ConfirmSeconds float64 `yaml:"confirm_seconds,omitempty"`
+	GPUSystems     int     `yaml:"gpu_systems,omitempty"`
+	CPUFallbacks   int     `yaml:"cpu_fallbacks,omitempty"`
 	// The evaluation policy is recorded so a resumed campaign cannot mix
 	// combinations scored under different repair or prefilter settings.
 	AdjustEFL   *bool                      `yaml:"adjust_efl,omitempty"`
@@ -822,6 +830,11 @@ func runSeedGlassSweep(data []byte, args []string) {
 		sum.Sampled += ch.Sampled
 		sum.Prefiltered += ch.Prefiltered
 		sum.Evaluated += ch.Evaluated
+		sum.PrepareSeconds += ch.PrepareSeconds
+		sum.ScoreSeconds += ch.ScoreSeconds
+		sum.ConfirmSeconds += ch.ConfirmSeconds
+		sum.GPUSystems += ch.GPUSystems
+		sum.CPUFallbacks += ch.CPUFallbacks
 		for _, c := range ch.Candidates {
 			byIndex[c.Index] = seedGlassEvalFromCandidate(c)
 		}
@@ -861,6 +874,11 @@ func runSeedGlassSweep(data []byte, args []string) {
 		sum.Sampled += ch.Sampled
 		sum.Prefiltered += ch.Prefiltered
 		sum.Evaluated += ch.Evaluated
+		sum.PrepareSeconds += ch.PrepareSeconds
+		sum.ScoreSeconds += ch.ScoreSeconds
+		sum.ConfirmSeconds += ch.ConfirmSeconds
+		sum.GPUSystems += ch.GPUSystems
+		sum.CPUFallbacks += ch.CPUFallbacks
 		path := seedGlassChunkPath(outDir, global)
 		if outDir != "" {
 			if b, err := yaml.Marshal(ch); err == nil {
@@ -871,7 +889,8 @@ func runSeedGlassSweep(data []byte, args []string) {
 		}
 		ev := map[string]any{"event": "glass_chunk", "level": "info", "chunk": global,
 			"start": ch.Start, "end": ch.End, "evaluated": ch.Evaluated, "feasible": ch.Feasible,
-			"kept": len(ch.Candidates), "complete": ch.Complete}
+			"kept": len(ch.Candidates), "complete": ch.Complete,
+			"prepare_seconds": ch.PrepareSeconds, "score_seconds": ch.ScoreSeconds}
 		if outDir != "" {
 			ev["file"] = path
 		}
@@ -879,8 +898,12 @@ func runSeedGlassSweep(data []byte, args []string) {
 		if len(ch.Candidates) > 0 {
 			best = seedGlassNumber(ch.Candidates[0].Score)
 		}
-		emit(ev, fmt.Sprintf("chunk %d  %s/%s evaluated  %s feasible  best %s",
-			global, formatCount(ch.Evaluated), formatCount(ch.Sampled), formatCount(ch.Feasible), best))
+		line := fmt.Sprintf("chunk %d  %s/%s evaluated  %s feasible  best %s",
+			global, formatCount(ch.Evaluated), formatCount(ch.Sampled), formatCount(ch.Feasible), best)
+		if ch.PrepareSeconds > 0 || ch.ScoreSeconds > 0 {
+			line += fmt.Sprintf("  prepare %.2fs score %.2fs", ch.PrepareSeconds, ch.ScoreSeconds)
+		}
+		emit(ev, line)
 		_ = combos
 	}
 
@@ -918,19 +941,24 @@ func runSeedGlassSweep(data []byte, args []string) {
 
 	outDoc := types.Output{Input: input}
 	outDoc.SeedGlassResult = &types.SeedGlassResult{
-		Sampled:      sum.Sampled,
-		Prefiltered:  sum.Prefiltered,
-		Evaluated:    sum.Evaluated,
-		Feasible:     sum.Evaluated,
-		Kept:         len(outCands),
-		Combinations: totalComb,
-		Chunks:       runChunks,
-		Skipped:      skipped,
-		OutDir:       absOut,
-		AdjustEFL:    &adj.adjust,
-		Refocus:      &adj.refocus,
-		Wavelengths:  wls,
-		Candidates:   outCands,
+		Sampled:        sum.Sampled,
+		Prefiltered:    sum.Prefiltered,
+		Evaluated:      sum.Evaluated,
+		Feasible:       sum.Evaluated,
+		Kept:           len(outCands),
+		Combinations:   totalComb,
+		Chunks:         runChunks,
+		Skipped:        skipped,
+		OutDir:         absOut,
+		AdjustEFL:      &adj.adjust,
+		Refocus:        &adj.refocus,
+		PrepareSeconds: sum.PrepareSeconds,
+		ScoreSeconds:   sum.ScoreSeconds,
+		ConfirmSeconds: sum.ConfirmSeconds,
+		GPUSystems:     sum.GPUSystems,
+		CPUFallbacks:   sum.CPUFallbacks,
+		Wavelengths:    wls,
+		Candidates:     outCands,
 	}
 	if len(outCands) > 0 {
 		outDoc.SeedGlassResult.BestIndex = outCands[0].Index
@@ -977,6 +1005,7 @@ func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
+	prepareStart := time.Now()
 	for idx := start; idx < end; idx++ {
 		sem <- struct{}{}
 		wg.Add(1)
@@ -996,6 +1025,7 @@ func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass
 		}(idx)
 	}
 	wg.Wait()
+	ch.PrepareSeconds = time.Since(prepareStart).Seconds()
 	ch.Sampled = budget
 	ch.Prefiltered = len(lays)
 	sort.Slice(lays, func(i, j int) bool {
@@ -1013,6 +1043,7 @@ func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass
 		ev  seedGlassEval
 	}
 	results := make([]scored, 0, len(lays))
+	scoreStart := time.Now()
 	for _, p := range lays {
 		sem <- struct{}{}
 		wg.Add(1)
@@ -1037,6 +1068,7 @@ func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass
 		}(p)
 	}
 	wg.Wait()
+	ch.ScoreSeconds = time.Since(scoreStart).Seconds()
 	ch.Evaluated = len(results)
 	ch.Feasible = len(results)
 	sort.Slice(results, func(i, j int) bool {

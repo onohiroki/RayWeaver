@@ -694,7 +694,10 @@ sweep, on the saved candidates.
 
 Each candidate records the drawn config's `focal_length` **after** the repair,
 the `efl_before` value the swap produced, the two colour spans and the color
-metric used by the prefilter:
+metric used by the prefilter. The result also records the phase timings
+(`prepare_seconds`, `score_seconds`, `confirm_seconds`) and the device counters
+(`gpu_systems`, `cpu_fallbacks`), so a CPU run and a GPU run of the same range
+can be compared without external timing.
 
 ```yaml
 seed_glass_result:
@@ -707,6 +710,8 @@ seed_glass_result:
   combinations: 6551
   chunks: 4
   out_dir: /abs/path/glass-camp
+  prepare_seconds: 0.2
+  score_seconds: 51.0
   wavelengths: [{value: 0.00048613, weight: 1}, …]
   candidates:
     - index: 217

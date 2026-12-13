@@ -216,6 +216,21 @@ func writeSeedGlassSweepReport(w io.Writer, r *types.SeedGlassResult) {
 	}
 	fmt.Fprintf(w, "Seed glass sweep (%s combinations, %s evaluated, %s kept, best %d):\n",
 		formatCount(r.Combinations), formatCount(r.Evaluated), formatCount(r.Kept), r.BestIndex)
+	if r.PrepareSeconds > 0 || r.ScoreSeconds > 0 || r.ConfirmSeconds > 0 {
+		per := 0.0
+		if r.Evaluated > 0 {
+			per = (r.PrepareSeconds + r.ScoreSeconds + r.ConfirmSeconds) / float64(r.Evaluated) * 1000
+		}
+		fmt.Fprintf(w, "  timing: prepare %.2fs, score %.2fs", r.PrepareSeconds, r.ScoreSeconds)
+		if r.ConfirmSeconds > 0 {
+			fmt.Fprintf(w, ", confirm %.2fs", r.ConfirmSeconds)
+		}
+		fmt.Fprintf(w, " (%.1f ms/combination)\n", per)
+	}
+	if r.GPUSystems > 0 || r.CPUFallbacks > 0 {
+		fmt.Fprintf(w, "  device: %s GPU systems, %s CPU fallbacks\n",
+			formatCount(r.GPUSystems), formatCount(r.CPUFallbacks))
+	}
 	if len(r.Candidates) == 0 {
 		return
 	}
@@ -299,19 +314,24 @@ func seedGlassSlotNumber(slot string) (int, bool) {
 // file carries the same result as stdout without being parsed as YAML.
 func seedGlassSweepResultEvent(r *types.SeedGlassResult) map[string]any {
 	ev := map[string]any{
-		"event":        "glass_sweep_result",
-		"level":        "info",
-		"sampled":      r.Sampled,
-		"prefiltered":  r.Prefiltered,
-		"evaluated":    r.Evaluated,
-		"feasible":     r.Feasible,
-		"kept":         r.Kept,
-		"best_index":   r.BestIndex,
-		"combinations": r.Combinations,
-		"chunks":       r.Chunks,
-		"skipped":      r.Skipped,
-		"wavelengths":  yamlValue(r.Wavelengths),
-		"candidates":   yamlValue(r.Candidates),
+		"event":           "glass_sweep_result",
+		"level":           "info",
+		"sampled":         r.Sampled,
+		"prefiltered":     r.Prefiltered,
+		"evaluated":       r.Evaluated,
+		"feasible":        r.Feasible,
+		"kept":            r.Kept,
+		"best_index":      r.BestIndex,
+		"combinations":    r.Combinations,
+		"chunks":          r.Chunks,
+		"skipped":         r.Skipped,
+		"prepare_seconds": r.PrepareSeconds,
+		"score_seconds":   r.ScoreSeconds,
+		"confirm_seconds": r.ConfirmSeconds,
+		"gpu_systems":     r.GPUSystems,
+		"cpu_fallbacks":   r.CPUFallbacks,
+		"wavelengths":     yamlValue(r.Wavelengths),
+		"candidates":      yamlValue(r.Candidates),
 	}
 	if r.OutDir != "" {
 		ev["out_dir"] = r.OutDir

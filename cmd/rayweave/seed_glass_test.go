@@ -154,6 +154,9 @@ func TestSeedGlassSweepSingleRun(t *testing.T) {
 	if sr.Chunks != 1 || sr.Evaluated != 2 || sr.Combinations != 3 {
 		t.Fatalf("chunks %d evaluated %d combinations %d, want 1/2/3", sr.Chunks, sr.Evaluated, sr.Combinations)
 	}
+	if sr.PrepareSeconds <= 0 || sr.ScoreSeconds <= 0 {
+		t.Errorf("timings = prepare %.4f score %.4f, want both > 0", sr.PrepareSeconds, sr.ScoreSeconds)
+	}
 	files, err := filepath.Glob(filepath.Join(dir, "best*.yaml"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("saved files = %v (err %v), want one beside the chunk", files, err)
