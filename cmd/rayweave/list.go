@@ -104,7 +104,10 @@ func runList(data []byte) {
 		input = parseYAML[types.Input](data)
 	}
 
-	gc, _ := loadCatalogs(&input, opts.String("glass-dir"))
+	// The same catalog sources as every other command: list targets must honour
+	// --glass-file/--glass-dir as well as the document's own directory/files,
+	// otherwise a glass the flag supplies cannot resolve.
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	surfaces := configSurfaces(input.Configs, &configFlag)
 
 	printed := map[string]bool{}
@@ -160,6 +163,7 @@ func splitFlagsAndPositional(args []string) flagAndPositional {
 		"-format": true, "--format": true,
 		"-config": true, "--config": true,
 		"-glass-dir": true, "--glass-dir": true,
+		"-glass-file": true, "--glass-file": true,
 	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
