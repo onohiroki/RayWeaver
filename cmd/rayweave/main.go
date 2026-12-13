@@ -141,10 +141,10 @@ func helpTopic(words []string) string {
 	if len(clean) > 1 && helpSubcommands[topic][clean[1]] {
 		topic += " " + clean[1]
 	}
-	// `seed glass` has four documented sub-commands below it, so it needs a
+	// `seed glass` has five documented sub-commands below it, so it needs a
 	// third word even though `glass` is not a help sub-command of `seed`.
 	if topic == "seed" && len(clean) > 2 && clean[1] == "glass" &&
-		(clean[2] == "rank" || clean[2] == "sweep" || clean[2] == "select" || clean[2] == "merge") {
+		(clean[2] == "rank" || clean[2] == "sweep" || clean[2] == "select" || clean[2] == "assign" || clean[2] == "merge") {
 		return "seed glass " + clean[2]
 	}
 	return topic

@@ -500,6 +500,23 @@ type SeedGlassRankResult struct {
 	MeritCost *SnapResult `yaml:"merit_cost,omitempty"`
 }
 
+// SeedGlassAssignResult is the `seed_glass_assign_result` section
+// `seed glass assign` writes: the explicit slot->catalog-glass assignments
+// applied to the lens and the slots left as model glass.
+type SeedGlassAssignResult struct {
+	Applied    []SeedGlassAssignment `yaml:"applied"`
+	ModelSlots []string              `yaml:"model_slots,omitempty"`
+}
+
+// SeedGlassAssignment is one slot replaced by a chosen catalog glass.
+type SeedGlassAssignment struct {
+	Slot     string             `yaml:"slot"`
+	Surface  int                `yaml:"surface"`
+	Config   string             `yaml:"config,omitempty"`
+	Bindings []SeedGlassBinding `yaml:"bindings,omitempty"`
+	Glass    string             `yaml:"glass"`
+}
+
 // SeedGlassSelectionResult is the `seed_glass_selection_result` section
 // `seed glass select` writes: the chosen combinations and the lens files. The
 // primary entry is the combination applied to the stdout document.

@@ -3397,6 +3397,7 @@ type Output struct {
 	SeedSweepResult     *SeedSweepResult          `yaml:"seed_sweep_result,omitempty"`
 	SeedGlassResult     *SeedGlassResult          `yaml:"seed_glass_result,omitempty"`
 	SeedGlassRankResult *SeedGlassRankResult      `yaml:"seed_glass_rank_result,omitempty"`
+	SeedGlassAssign     *SeedGlassAssignResult    `yaml:"seed_glass_assign_result,omitempty"`
 	SeedGlassSelection  *SeedGlassSelectionResult `yaml:"seed_glass_selection_result,omitempty"`
 	// SeedCandidates is the campaign's usable seeds in the compact streamed
 	// form: one record per seed, carrying its variable vector so the next stage

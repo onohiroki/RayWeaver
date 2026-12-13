@@ -1847,7 +1847,7 @@ Sub-commands:
   select   cluster a campaign's seeds and write the handover document
 
 Run 'rayweave help seed run', 'rayweave help seed sweep',
-'rayweave help seed select' or 'rayweave help seed glass rank|sweep|select|merge' for the
+'rayweave help seed select' or 'rayweave help seed glass rank|sweep|select|assign|merge' for the
 options of each task.
 
 Common settings live in optimization.seed; CLI flags override them, and only
@@ -2092,6 +2092,29 @@ Options:
 
 The primary (the combination applied to stdout) is always part of the saved
 set; --rank 12 --save-top 10 saves ranks 1..10 and 12.
+`)
+	case "seed glass assign":
+		fmt.Print(`Usage: rayweave seed glass rank ... | rayweave seed glass assign --set SLOT=GLASS [...] [options]
+
+Replaces the named model-glass slots with the catalog glasses given by --set and
+leaves every other slot as model glass (with its nd/vd variables intact). The
+design EFL is repaired by moving the declared curvature/thickness variables, and
+the nd/vd variables of the replaced slots are removed. The slots come from
+optimization.seed.glass.candidates when present, otherwise from the nd/vd
+variables. GLASS must be a catalog key, not an inline nd:vd.
+
+Options:
+  --set SLOT=GLASS       assign GLASS to SLOT (repeatable; e.g. --set s1=E-FK5)
+  --save FILE            also write the assigned lens to FILE (.yaml is added)
+  --adjust-efl B         restore the design EFL after the glass swap
+                         (default true; true|false)
+  --refocus B            put the image plane on the paraxial focus
+                         (default false; the design image plane is kept)
+  --glass-dir DIR        AGF glass catalog directory
+  --glass-file FILE      AGF glass catalog file (repeatable)
+
+The result is written as seed_glass_assign_result.applied (slot, surface,
+bindings, glass) plus the slots left as model_slots.
 `)
 	case "seed glass merge":
 		fmt.Print(`Usage: rayweave seed glass merge --in FILE [--in FILE ...] [options]

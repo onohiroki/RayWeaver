@@ -24,6 +24,7 @@ type seedListOutput struct {
 	SeedSelection       *types.SeedSelectionResult      `yaml:"seed_selection_result,omitempty"`
 	SeedGlassResult     *types.SeedGlassResult          `yaml:"seed_glass_result,omitempty"`
 	SeedGlassRankResult *types.SeedGlassRankResult      `yaml:"seed_glass_rank_result,omitempty"`
+	SeedGlassAssign     *types.SeedGlassAssignResult    `yaml:"seed_glass_assign_result,omitempty"`
 	SeedGlassSelection  *types.SeedGlassSelectionResult `yaml:"seed_glass_selection_result,omitempty"`
 }
 
@@ -37,6 +38,7 @@ func listSeed(output types.Output, format string) {
 		SeedSelection:       output.SeedSelection,
 		SeedGlassResult:     output.SeedGlassResult,
 		SeedGlassRankResult: output.SeedGlassRankResult,
+		SeedGlassAssign:     output.SeedGlassAssign,
 		SeedGlassSelection:  output.SeedGlassSelection,
 	}
 	switch format {
@@ -76,6 +78,9 @@ func emitSeedListOutput(format string, out seedListOutput) {
 	}
 	if out.SeedGlassRankResult != nil {
 		doc["seed_glass_rank_result"] = yamlValue(out.SeedGlassRankResult)
+	}
+	if out.SeedGlassAssign != nil {
+		doc["seed_glass_assign_result"] = yamlValue(out.SeedGlassAssign)
 	}
 	if out.SeedGlassSelection != nil {
 		doc["seed_glass_selection_result"] = yamlValue(out.SeedGlassSelection)
@@ -149,7 +154,8 @@ func yamlScalar(n *yaml.Node) any {
 // only the columns a reader needs to judge the run.
 func printSeedText(out seedListOutput, records []types.SeedRecord) {
 	if out.SeedResult == nil && out.SeedSweepResult == nil && out.SeedSelection == nil &&
-		out.SeedGlassResult == nil && out.SeedGlassRankResult == nil && out.SeedGlassSelection == nil {
+		out.SeedGlassResult == nil && out.SeedGlassRankResult == nil && out.SeedGlassAssign == nil &&
+		out.SeedGlassSelection == nil {
 		fmt.Println("Seed results: (none)")
 		return
 	}
@@ -167,6 +173,9 @@ func printSeedText(out seedListOutput, records []types.SeedRecord) {
 	}
 	if out.SeedGlassRankResult != nil {
 		printSeedGlassRankText(out.SeedGlassRankResult)
+	}
+	if out.SeedGlassAssign != nil {
+		printSeedGlassAssignText(out.SeedGlassAssign)
 	}
 	if out.SeedGlassSelection != nil {
 		printSeedGlassSelectionText(out.SeedGlassSelection)
@@ -202,6 +211,29 @@ func printSeedGlassRankText(r *types.SeedGlassRankResult) {
 		cols[6].cells = append(cols[6].cells, seedNumber(p.Distance))
 	}
 	fmt.Print(renderTable(cols))
+}
+
+// printSeedGlassAssignText renders the explicit assignments `seed glass assign`
+// applied and the slots it deliberately left as model glass.
+func printSeedGlassAssignText(r *types.SeedGlassAssignResult) {
+	fmt.Printf("Seed glass assignment (%s applied, %s model):\n",
+		formatCount(len(r.Applied)), formatCount(len(r.ModelSlots)))
+	if len(r.Applied) > 0 {
+		cols := []tableColumn{
+			{header: "slot"},
+			{header: "surface", right: true},
+			{header: "glass"},
+		}
+		for _, a := range r.Applied {
+			cols[0].cells = append(cols[0].cells, a.Slot)
+			cols[1].cells = append(cols[1].cells, strconv.Itoa(a.Surface))
+			cols[2].cells = append(cols[2].cells, a.Glass)
+		}
+		fmt.Print(renderTable(cols))
+	}
+	if len(r.ModelSlots) > 0 {
+		fmt.Printf("  model slots: %s\n", strings.Join(r.ModelSlots, ", "))
+	}
 }
 
 func printSeedResultText(r *types.SeedResult) {
@@ -504,6 +536,20 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 		}
 		printSeedCSVBlock("Seed glass rank pairs",
 			[]string{"surface", "glass", "from_nd", "from_vd", "to_nd", "to_vd", "distance"}, rows)
+	}
+	if out.SeedGlassAssign != nil {
+		rows := make([][]string, 0, len(out.SeedGlassAssign.Applied))
+		for _, a := range out.SeedGlassAssign.Applied {
+			rows = append(rows, []string{a.Slot, strconv.Itoa(a.Surface), a.Glass})
+		}
+		printSeedCSVBlock("Seed glass assignments", []string{"slot", "surface", "glass"}, rows)
+		if len(out.SeedGlassAssign.ModelSlots) > 0 {
+			rows := make([][]string, 0, len(out.SeedGlassAssign.ModelSlots))
+			for _, slot := range out.SeedGlassAssign.ModelSlots {
+				rows = append(rows, []string{slot})
+			}
+			printSeedCSVBlock("Seed glass model slots", []string{"slot"}, rows)
+		}
 	}
 	if out.SeedGlassSelection != nil {
 		rows := make([][]string, 0, len(out.SeedGlassSelection.Selected))

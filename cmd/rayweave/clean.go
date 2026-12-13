@@ -123,6 +123,10 @@ func removeComputedResults(output *types.Output) []removedField {
 		removed = append(removed, removedField{Field: "seed_glass_rank_result", Count: 1})
 		output.SeedGlassRankResult = nil
 	}
+	if output.SeedGlassAssign != nil {
+		removed = append(removed, removedField{Field: "seed_glass_assign_result", Count: 1})
+		output.SeedGlassAssign = nil
+	}
 	if output.SeedGlassSelection != nil {
 		removed = append(removed, removedField{Field: "seed_glass_selection_result", Count: 1})
 		output.SeedGlassSelection = nil

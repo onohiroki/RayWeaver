@@ -583,8 +583,9 @@ filter on.
 
 A lens whose elements carry model glasses (`material: {nd: …, vd: …}` with `nd`
 and `vd` optimization variables) has no real dispersion, so a final design must
-swap those models for catalog glasses. `seed glass rank` proposes the swaps and
-`seed glass sweep` evaluates them:
+swap those models for catalog glasses. `seed glass rank` proposes the swaps,
+`seed glass sweep` evaluates them, and `seed glass select` / `seed glass assign`
+apply a chosen set:
 
 ```sh
 rayweave seed glass rank --glass-file ~/catalogs/NIKON-HIKARI.agf --count 6 \
@@ -681,6 +682,43 @@ optimization:
   rank candidates but not the cost (a note is printed). The input needs merit
   terms; without them the command exits with the usual "no merit terms defined"
   error. `clean` removes the section with the other seed results.
+
+**`seed glass assign`** applies an explicit choice without a sweep:
+
+```sh
+rayweave seed glass rank --count 6 --glass-file ~/catalogs/NIKON-HIKARI.agf \
+    < lens.yaml | rayweave seed glass assign --set s3=E-FK5 --set s1=N-KZFS5 \
+    > assigned.yaml
+```
+
+Only the named slots change: each gets the catalog glass's real dispersion and
+loses its own `nd`/`vd` variables, while every other slot keeps its model glass
+and its variables (so a later `optimize` can still move them). `GLASS` must be a
+catalog key; an inline `nd:vd` and a `model` catalog entry are rejected because
+they would leave the element without real dispersion. The slots come from
+`optimization.seed.glass.candidates` when the document has a rank result, and
+are discovered from the `nd`/`vd` variables otherwise.
+
+The design EFL is restored by the same repair the sweep uses (only the declared
+curvature/thickness variables move); `--adjust-efl false` keeps the shifted EFL
+and `--refocus true` puts the image plane on the paraxial focus. Both read and
+write `optimization.seed.glass.sweep.adjust_efl` / `.refocus`, the section a
+sweep uses; a document that also carries `seed_glass_result` falls back to the
+policy the campaign recorded. `--save FILE` also writes the assigned document
+(`.yaml` is added when the name has no extension); stdout always carries it.
+The result records what was applied and what stayed model:
+
+```yaml
+seed_glass_assign_result:
+  applied:
+    - slot: s3
+      surface: 3
+      config: wide
+      bindings: [{config: wide, surface: 3}, {config: tele, surface: 3}]
+      glass: E-FK5
+    - {slot: s1, surface: 1, glass: N-KZFS5}
+  model_slots: [s5]
+```
 
 **`seed glass sweep`** walks the Cartesian product of the slots' lists (6551
 combinations for eight slots × four glasses, for example). A combination is

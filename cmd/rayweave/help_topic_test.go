@@ -23,6 +23,7 @@ func TestHelpTopic(t *testing.T) {
 		{[]string{"seed", "glass", "rank"}, "seed glass rank"},
 		{[]string{"seed", "glass", "sweep", "--help"}, "seed glass sweep"},
 		{[]string{"seed", "glass", "select"}, "seed glass select"},
+		{[]string{"seed", "glass", "assign"}, "seed glass assign"},
 		{[]string{"seed", "glass", "merge", "--help"}, "seed glass merge"},
 		{[]string{"seed", "glass", "bogus"}, "seed"},
 		{[]string{"trace", "single"}, "trace single"},
@@ -48,6 +49,7 @@ func TestRemoveComputedResultsStripsSeedSections(t *testing.T) {
 		SeedSelection:       &types.SeedSelectionResult{},
 		SeedGlassResult:     &types.SeedGlassResult{},
 		SeedGlassRankResult: &types.SeedGlassRankResult{},
+		SeedGlassAssign:     &types.SeedGlassAssignResult{},
 		SeedGlassSelection:  &types.SeedGlassSelectionResult{},
 	}
 	out.Optimization = &types.OptimizationConfig{Seed: &types.SeedConfig{
@@ -55,7 +57,8 @@ func TestRemoveComputedResultsStripsSeedSections(t *testing.T) {
 	}}
 	removed := removeComputedResults(&out)
 	if out.SeedResult != nil || out.SeedSweepResult != nil || out.SeedSelection != nil ||
-		out.SeedGlassResult != nil || out.SeedGlassRankResult != nil || out.SeedGlassSelection != nil {
+		out.SeedGlassResult != nil || out.SeedGlassRankResult != nil || out.SeedGlassAssign != nil ||
+		out.SeedGlassSelection != nil {
 		t.Fatalf("seed result sections survived clean: %+v", out)
 	}
 	if len(out.Optimization.Seed.Glass.Candidates) != 0 {
@@ -67,8 +70,8 @@ func TestRemoveComputedResultsStripsSeedSections(t *testing.T) {
 	}
 	for _, field := range []string{
 		"seed_result", "seed_sweep_result", "seed_selection_result",
-		"seed_glass_result", "seed_glass_rank_result", "seed_glass_selection_result",
-		"optimization.seed.glass.candidates",
+		"seed_glass_result", "seed_glass_rank_result", "seed_glass_assign_result",
+		"seed_glass_selection_result", "optimization.seed.glass.candidates",
 	} {
 		if !got[field] {
 			t.Errorf("clean did not report %q: %+v", field, removed)

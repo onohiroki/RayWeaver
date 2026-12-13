@@ -1212,6 +1212,14 @@ func lastSeedGlassChunk(outDir string, adj seedGlassAdjust, prefilter int, wls [
 // the choice. The curvature/thickness variables stay, carrying the repaired
 // values, so the lens starts where the sweep evaluated it.
 func buildSeedGlassLens(input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, combo []string, wls []types.WavelengthSample, adj seedGlassAdjust) (types.Input, error) {
+	return buildSeedGlassLensStrip(input, base, gc, slots, combo, wls, adj, slots)
+}
+
+// buildSeedGlassLensStrip is buildSeedGlassLens with an explicit set of slots
+// whose nd/vd variables are removed. `seed glass assign` applies only the slots
+// the caller named; the others must keep their glass variables so a later
+// optimization can still move them.
+func buildSeedGlassLensStrip(input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, combo []string, wls []types.WavelengthSample, adj seedGlassAdjust, strip []types.SeedGlassSlot) (types.Input, error) {
 	doc := cloneInputForSave(input)
 	if err := applyGlassMaterials(&doc, slots, combo, gc); err != nil {
 		return types.Input{}, err
@@ -1221,7 +1229,7 @@ func buildSeedGlassLens(input types.Input, base *seedGlassContext, gc *glass.Cat
 		return types.Input{}, fmt.Errorf("%s", lay.reason)
 	}
 	copyAdjustedGeometry(&doc, lay.configs)
-	stripGlassVariables(&doc, slots)
+	stripGlassVariables(&doc, strip)
 	withOutputMetadata(&doc, "seed", subcmdArgs())
 	return doc, nil
 }

@@ -346,6 +346,23 @@ var SeedGlassSelect = Spec{Command: "seed-glass-select", Flags: []Flag{
 	GlassFileFlag,
 }}
 
+// SeedGlassAssign applies explicit slot->catalog-glass assignments to a lens
+// document, leaving any slot the caller does not name as model glass.
+var SeedGlassAssign = Spec{Command: "seed-glass-assign", Flags: []Flag{
+	{Name: "set", Kind: StringList, Role: RoleAction, Repeat: true,
+		Help: "assign SLOT=GLASS (repeatable; GLASS must be a catalog key)"},
+	{Name: "save", Kind: String, Role: RoleOutput,
+		Help: "also write the assigned lens to FILE"},
+	{Name: "adjust-efl", Kind: BoolString, Role: RoleSetting,
+		Apply: seedGlassSweepAdjustEFL,
+		Help:  "restore the design EFL after the glass swap (default true; true|false)"},
+	{Name: "refocus", Kind: BoolString, Role: RoleSetting,
+		Apply: seedGlassSweepRefocus,
+		Help:  "put the image plane on the paraxial focus (default false; true|false)"},
+	GlassDirFlag,
+	GlassFileFlag,
+}}
+
 // SeedGlassSweep evaluates real-glass combinations as a campaign.
 var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
 	{Name: "draws", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.draws",

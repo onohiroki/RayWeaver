@@ -80,6 +80,8 @@ func runSeedGlassForTest(t *testing.T, input string, args ...string) types.Outpu
 				runSeedGlassSweep([]byte(input), args[2:])
 			case "select":
 				runSeedGlassSelect([]byte(input), args[2:])
+			case "assign":
+				runSeedGlassAssign([]byte(input), args[2:])
 			case "merge":
 				runSeedGlassMerge([]byte(input), args[2:])
 			}

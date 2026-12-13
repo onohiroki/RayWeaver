@@ -492,6 +492,8 @@ func runSeedGlassCommand(data []byte, args []string) {
 		runSeedGlassSweep(data, args[1:])
 	case "select":
 		runSeedGlassSelect(data, args[1:])
+	case "assign":
+		runSeedGlassAssign(data, args[1:])
 	case "merge":
 		runSeedGlassMerge(data, args[1:])
 	default:
@@ -502,16 +504,17 @@ func runSeedGlassCommand(data []byte, args []string) {
 }
 
 func seedGlassUsage() {
-	fmt.Fprint(os.Stderr, `usage: rayweave seed glass rank|sweep|select|merge [options] < system.yaml
+	fmt.Fprint(os.Stderr, `usage: rayweave seed glass rank|sweep|select|assign|merge [options] < system.yaml
 
   rank    rank catalog glasses for each model-glass slot and write the
           candidate list into the document
   sweep   evaluate real-glass combinations as a campaign and write the
           augmented document to stdout
   select  apply one selected sweep combination to stdout (and --save lenses)
+  assign  apply explicit SLOT=GLASS assignments, leaving other slots as model
   merge   union the candidates of several sweep result documents
 
-Run 'rayweave help seed glass rank|sweep|select|merge' for the detailed options.
+Run 'rayweave help seed glass rank|sweep|select|assign|merge' for the detailed options.
 `)
 }
 

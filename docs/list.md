@@ -1273,6 +1273,7 @@ cam_prune:
 | `seed_selection_result` | `seed select` | the selected starts, in selection order |
 | `seed_glass_result` | `seed glass sweep` | totals and the kept glass combinations, two lines each (numeric row + slot/glass row) |
 | `seed_glass_rank_result` | `seed glass rank --merit-cost` | the snap-cost summary and one row per snapped pair |
+| `seed_glass_assign_result` | `seed glass assign` | the applied slot/glass rows and the slots left as model glass |
 | `seed_glass_selection_result` | `seed glass select` | the primary combination (applied to the document) and any top-N batch, with ranks and files |
 
 A document with none of them prints `Seed results: (none)`; YAML/JSON print an
