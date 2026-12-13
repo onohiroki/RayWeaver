@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,10 +20,11 @@ import (
 func listGlasses(surfaces []types.Surface, input types.Input, gc *glass.Catalog, format string, showCatalog bool) {
 	rows := buildGlassRows(surfaces, input, gc, showCatalog)
 	wavelengths := collectWavelengths(input)
+	seedRows := buildSeedGlassSlotRows(input, gc)
 
 	switch format {
 	case "yaml", "json":
-		emitListOutput(format, glassesListOutput{Glasses: rows})
+		emitListOutput(format, glassesListOutput{Glasses: rows, SeedGlassCandidates: seedRows})
 	case "csv":
 		fmt.Println("Glasses:")
 		header := glassCSVHeader(rows, wavelengths)
@@ -47,63 +49,185 @@ func listGlasses(surfaces []types.Surface, input types.Input, gc *glass.Catalog,
 			}
 			fmt.Println(strings.Join(quoteCSV(cells), ","))
 		}
+		if len(seedRows) > 0 {
+			fmt.Println()
+			printSeedGlassCSV(seedRows)
+		}
 	default:
 		fmt.Println("Glasses:")
 		if len(rows) == 0 {
 			fmt.Println("(no glasses)")
-			return
-		}
-		hasMfr := false
-		for _, r := range rows {
-			if r.Manufacturer != "" {
-				hasMfr = true
-				break
-			}
-		}
-		cols := []tableColumn{
-			{header: "Name"},
-		}
-		if hasMfr {
-			cols = append(cols, tableColumn{header: "Mfr"})
-		}
-		cols = append(cols, tableColumn{header: "Type"})
-		cols = append(cols, tableColumn{header: "nd", right: true})
-		cols = append(cols, tableColumn{header: "vd", right: true})
-		for _, wl := range wavelengths {
-			cols = append(cols, tableColumn{header: fmt.Sprintf("%.2fnm", wl*1e6), right: true})
-		}
-		for _, r := range rows {
-			cols[0].cells = append(cols[0].cells, r.Name)
-			i := 1
-			if hasMfr {
-				cols[i].cells = append(cols[i].cells, r.Manufacturer)
-				i++
-			}
-			typeCell := r.Type
-			if typeCell == "" {
-				typeCell = "-"
-			}
-			cols[i].cells = append(cols[i].cells, typeCell)
-			ndCell := "-"
-			if r.ND > 0 {
-				ndCell = formatTableFloat(r.ND)
-			}
-			vdCell := "-"
-			if r.VD > 0 {
-				vdCell = formatTableFloat(r.VD)
-			}
-			cols[i+1].cells = append(cols[i+1].cells, ndCell)
-			cols[i+2].cells = append(cols[i+2].cells, vdCell)
-			for k := range wavelengths {
-				nCell := "-"
-				if k < len(r.Indices) && r.Indices[k].Index > 0 {
-					nCell = formatTableFloat(r.Indices[k].Index)
+		} else {
+			hasMfr := false
+			for _, r := range rows {
+				if r.Manufacturer != "" {
+					hasMfr = true
+					break
 				}
-				cols[i+3+k].cells = append(cols[i+3+k].cells, nCell)
 			}
+			cols := []tableColumn{
+				{header: "Name"},
+			}
+			if hasMfr {
+				cols = append(cols, tableColumn{header: "Mfr"})
+			}
+			cols = append(cols, tableColumn{header: "Type"})
+			cols = append(cols, tableColumn{header: "nd", right: true})
+			cols = append(cols, tableColumn{header: "vd", right: true})
+			for _, wl := range wavelengths {
+				cols = append(cols, tableColumn{header: fmt.Sprintf("%.2fnm", wl*1e6), right: true})
+			}
+			for _, r := range rows {
+				cols[0].cells = append(cols[0].cells, r.Name)
+				i := 1
+				if hasMfr {
+					cols[i].cells = append(cols[i].cells, r.Manufacturer)
+					i++
+				}
+				typeCell := r.Type
+				if typeCell == "" {
+					typeCell = "-"
+				}
+				cols[i].cells = append(cols[i].cells, typeCell)
+				ndCell := "-"
+				if r.ND > 0 {
+					ndCell = formatTableFloat(r.ND)
+				}
+				vdCell := "-"
+				if r.VD > 0 {
+					vdCell = formatTableFloat(r.VD)
+				}
+				cols[i+1].cells = append(cols[i+1].cells, ndCell)
+				cols[i+2].cells = append(cols[i+2].cells, vdCell)
+				for k := range wavelengths {
+					nCell := "-"
+					if k < len(r.Indices) && r.Indices[k].Index > 0 {
+						nCell = formatTableFloat(r.Indices[k].Index)
+					}
+					cols[i+3+k].cells = append(cols[i+3+k].cells, nCell)
+				}
+			}
+			fmt.Print(renderTable(cols))
 		}
-		fmt.Print(renderTable(cols))
+		if len(seedRows) > 0 {
+			fmt.Printf("Seed glass candidates (%s):\n", seedGlassSummary(input))
+			writeSeedGlassSlots(os.Stdout, input.Optimization.Seed.Glass.Candidates, gc, seedGlassMetric(input))
+		}
 	}
+}
+
+// seedGlassMetric returns the effective rank metric. A hand-written candidate
+// list may omit it; ndvd is the rank default.
+func seedGlassMetric(input types.Input) string {
+	if input.Optimization != nil && input.Optimization.Seed != nil &&
+		input.Optimization.Seed.Glass != nil && input.Optimization.Seed.Glass.Metric != "" {
+		return input.Optimization.Seed.Glass.Metric
+	}
+	return "ndvd"
+}
+
+// seedGlassSummary formats the rank settings shown above the candidate list.
+func seedGlassSummary(input types.Input) string {
+	summary := "metric " + seedGlassMetric(input)
+	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Glass != nil {
+		cfg := input.Optimization.Seed.Glass
+		if cfg.Count > 0 {
+			summary += fmt.Sprintf(", count %d", cfg.Count)
+		}
+		includeCurrent := cfg.IncludeCurrent != nil && *cfg.IncludeCurrent
+		summary += fmt.Sprintf(", include_current %t", includeCurrent)
+	}
+	return summary
+}
+
+// buildSeedGlassSlotRows converts optimization.seed.glass.candidates into the
+// list-local structured rows. Candidate distances are recomputed (the document
+// stores names only) and stay nil for a name the loaded catalog cannot
+// resolve.
+func buildSeedGlassSlotRows(input types.Input, gc *glass.Catalog) []SeedGlassSlotRow {
+	if input.Optimization == nil || input.Optimization.Seed == nil || input.Optimization.Seed.Glass == nil {
+		return nil
+	}
+	slots := input.Optimization.Seed.Glass.Candidates
+	if len(slots) == 0 {
+		return nil
+	}
+	metric := seedGlassMetric(input)
+	rows := make([]SeedGlassSlotRow, 0, len(slots))
+	for _, slot := range slots {
+		row := SeedGlassSlotRow{
+			Slot:    slot.Slot,
+			Surface: slot.Surface,
+			Config:  slot.Config,
+			Metric:  metric,
+			Current: SeedGlassValueRow{ND: slot.Current.ND, VD: slot.Current.VD},
+			Diagnostics: SeedGlassDiagnosticsRow{
+				Power:        slot.Diagnostics.Power,
+				Nu:           slot.Diagnostics.Nu,
+				HMarginal:    slot.Diagnostics.HMarginal,
+				HChief:       slot.Diagnostics.HChief,
+				AxialColor:   slot.Diagnostics.AxialColor,
+				LateralColor: slot.Diagnostics.Lateral,
+			},
+		}
+		for _, b := range slot.Bindings {
+			row.Bindings = append(row.Bindings, SeedGlassBindingRow{Config: b.Config, Surface: b.Surface})
+		}
+		for _, cand := range seedGlassRanking(slot, gc, metric) {
+			cr := SeedGlassCandidateRow{Name: cand.Name}
+			if cand.OK {
+				cr.ND = cand.ND
+				cr.VD = cand.VD
+			}
+			if cand.DistOK {
+				dist := cand.Dist
+				cr.Distance = &dist
+			}
+			row.Glasses = append(row.Glasses, cr)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// printSeedGlassCSV writes the candidate block as a second csv table. The
+// first table is slot-independent, so the candidate list follows it after a
+// blank line. Candidate nd/vd/distance live in the table, YAML and JSON
+// renderings; the csv cell keeps the plain names (semicolon-separated).
+func printSeedGlassCSV(rows []SeedGlassSlotRow) {
+	fmt.Println("Seed glass candidates:")
+	fmt.Println("slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses")
+	for _, r := range rows {
+		names := make([]string, 0, len(r.Glasses))
+		for _, cand := range r.Glasses {
+			names = append(names, cand.Name)
+		}
+		cells := []string{
+			r.Slot,
+			strconv.Itoa(r.Surface),
+			r.Config,
+			strconv.FormatFloat(r.Current.ND, 'g', -1, 64),
+			strconv.FormatFloat(r.Current.VD, 'g', -1, 64),
+			formatListCSVFloat(r.Diagnostics.Power),
+			formatListCSVFloat(r.Diagnostics.Nu),
+			formatListCSVFloat(r.Diagnostics.HMarginal),
+			formatListCSVFloat(r.Diagnostics.HChief),
+			formatListCSVFloat(r.Diagnostics.AxialColor),
+			formatListCSVFloat(r.Diagnostics.LateralColor),
+			strings.Join(names, ";"),
+		}
+		fmt.Println(strings.Join(quoteCSV(cells), ","))
+	}
+}
+
+// formatListCSVFloat renders a diagnostic value for the seed-glass csv block.
+// A non-zero value keeps full precision; exact zero is written as 0 so the
+// column layout does not depend on formatting.
+func formatListCSVFloat(v float64) string {
+	if math.Abs(v) < 1e-12 {
+		return "0"
+	}
+	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 
 // glassCSVHeader builds the csv header row: name,mfr,type,nd,vd plus one

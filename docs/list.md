@@ -242,6 +242,45 @@ fallback.
 
 Unresolved keys produce a stderr warning instead of aborting.
 
+### Seed glass candidates
+
+When the document carries `optimization.seed.glass.candidates` (written by
+`seed glass rank`), `list glasses` appends a candidates section. It is
+independent of `--all-glasses` and `--config`: the section is shown whenever the
+document has candidates, and a document without them keeps the old output in
+every format.
+
+The table format prints one block per slot:
+
+```
+Seed glass candidates (metric ndvd, count 3, include_current false):
+  s1  surface 1 (wide)  current nd 1.52138 vd 73.2734
+      power -0.00354095  nu 73.2734  h 6.24999  h_chief -37.2266  axial -0.0018877  lateral 0.0112436
+      bindings wide/1, tele/1
+      glasses:
+        E-PKH1  nd 1.5186  vd 69.9732  distance 0.0390026
+        ...
+```
+
+`--format yaml|json` adds `seed_glass_candidates[]` next to `glasses[]`, with
+one row per slot (`slot`, `surface`, `config`, `metric`, `current`, `bindings`,
+`diagnostics`) and one entry per candidate (`name`, `nd`, `vd`, `distance`).
+`--format csv` keeps the glass table first, then a blank line and a second
+table:
+
+```
+slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses
+```
+
+The document stores the candidate names only, so each candidate's `nd`/`vd` and
+its `distance` under the slot's `metric` are recomputed at list time from the
+loaded catalog (`--glass-dir`, `--glass-file`, and the document's
+`glass_catalog.directory` / `glass_catalog.files`, resolved through the same
+rules as the ray trace). A name the catalog cannot resolve stays in the list
+without `nd`/`vd`/`distance`; `nd:vd` names written by
+`seed glass rank --include-current true` are parsed back. The csv `glasses`
+cell keeps the plain names, semicolon-separated.
+
 ---
 
 ## 6. Fields section — field-of-view definitions
