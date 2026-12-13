@@ -715,6 +715,14 @@ document. The evaluation is CPU-only for now; `--device` and `--workers` are
 accepted (`--workers` parallelizes the combinations) but no GPU kernel is
 selected yet.
 
+**Cost.** One combination costs about 60–70 ms of wall clock on ten CPU workers
+(Apple M4, three design wavelengths), so keep the lists short: eight slots × 3
+candidates is 6,561 combinations (≈6.5 min), × 4 is 65,536 (≈1 h), × 10 is
+100,000,000 (≈80 days). Chunking and node shards make a long campaign resumable
+and allow it to be split across machines; they do not reduce the total work.
+Prune each list to the candidates the diagnostics leave plausible before
+starting a large sweep.
+
 
 
 A sharded campaign runs one sweep per node, and each node streams its own
