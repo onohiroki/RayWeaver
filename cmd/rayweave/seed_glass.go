@@ -38,6 +38,15 @@ func runSeedGlassRank(data []byte, args []string) {
 	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
 	}
+	verboseFormat := opts.String("verbose-format")
+	if verboseFormat == "" {
+		verboseFormat = "jsonl"
+	}
+	switch verboseFormat {
+	case "jsonl", "text":
+	default:
+		errExitf("Error: unknown --verbose-format %q (supported: jsonl, text)", verboseFormat)
+	}
 	if err := validateSeedKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
@@ -143,7 +152,7 @@ func runSeedGlassRank(data []byte, args []string) {
 			names = append(names, name)
 		}
 		if includeCurrent {
-			add(fmt.Sprintf("%.5f:%.2f", sl.nd, sl.vd))
+			add(seedGlassModelName(sl.nd, sl.vd))
 		}
 		for _, r := range rs {
 			if len(names) >= count {
@@ -160,13 +169,26 @@ func runSeedGlassRank(data []byte, args []string) {
 			Glasses:     names,
 			Diagnostics: sl.diag,
 		})
-		if opts.Bool("verbose") {
-			top := names
-			if len(top) > 5 {
-				top = top[:5]
+	}
+
+	if opts.Bool("verbose") {
+		if verboseFormat == "text" {
+			noun := "slots"
+			if len(outSlots) == 1 {
+				noun = "slot"
 			}
-			errOut("glass rank %s surf=%d nd=%.5f vd=%.2f phi=%.4g Ca=%.4g Cl=%.4g top=%s",
-				sl.slot, sl.surface, sl.nd, sl.vd, sl.diag.Power, sl.diag.AxialColor, sl.diag.Lateral, strings.Join(top, ","))
+			fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_current %t\n",
+				len(outSlots), noun, metric, count, includeCurrent)
+			writeSeedGlassSlots(os.Stderr, outSlots, gc, metric)
+		} else {
+			for _, sl := range outSlots {
+				top := sl.Glasses
+				if len(top) > 5 {
+					top = top[:5]
+				}
+				errOut("glass rank %s surf=%d nd=%.5f vd=%.2f phi=%.4g Ca=%.4g Cl=%.4g top=%s",
+					sl.Slot, sl.Surface, sl.Current.ND, sl.Current.VD, sl.Diagnostics.Power, sl.Diagnostics.AxialColor, sl.Diagnostics.Lateral, strings.Join(top, ","))
+			}
 		}
 	}
 

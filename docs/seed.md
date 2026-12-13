@@ -638,6 +638,13 @@ optimization:
   field traced paraxially from the entrance pupil: `power` is the element power,
   `axial_color` and `lateral_color` its thin-element colour contributions
   (`h²φ/ν` and `h·h̄·φ/ν`).
+- `--verbose` prints the per-slot ranking to stderr. Seed commands route stderr
+  through JSONL, so the default is one machine-readable event per slot;
+  `--verbose-format text` writes a readable block instead (the same block
+  `list glasses` shows): current glass, diagnostics, bindings and every
+  candidate with its `nd`/`vd` and the distance the metric assigned. The
+  document stores the candidate names only, so the distance and each
+  candidate's `nd`/`vd` are recomputed from the loaded catalog when printed.
 - The candidate names are catalog keys (or `nd:vd` if you add one by hand).
   **Edit the lists freely**: reorder, delete, or add any catalog key from the
   loaded catalog (a name the catalog does not know is accepted at sweep time and
