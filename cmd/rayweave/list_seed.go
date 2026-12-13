@@ -19,10 +19,11 @@ import (
 // yaml tags only and mirroring their nested shape would duplicate dozens of
 // structs.
 type seedListOutput struct {
-	SeedResult      *types.SeedResult          `yaml:"seed_result,omitempty"`
-	SeedSweepResult *types.SeedSweepResult     `yaml:"seed_sweep_result,omitempty"`
-	SeedSelection   *types.SeedSelectionResult `yaml:"seed_selection_result,omitempty"`
-	SeedGlassResult *types.SeedGlassResult     `yaml:"seed_glass_result,omitempty"`
+	SeedResult         *types.SeedResult               `yaml:"seed_result,omitempty"`
+	SeedSweepResult    *types.SeedSweepResult          `yaml:"seed_sweep_result,omitempty"`
+	SeedSelection      *types.SeedSelectionResult      `yaml:"seed_selection_result,omitempty"`
+	SeedGlassResult    *types.SeedGlassResult          `yaml:"seed_glass_result,omitempty"`
+	SeedGlassSelection *types.SeedGlassSelectionResult `yaml:"seed_glass_selection_result,omitempty"`
 }
 
 // listSeed renders the seed result sections a pipeline document carries. A
@@ -30,10 +31,11 @@ type seedListOutput struct {
 // a pipeline (`seed run | list seed`).
 func listSeed(output types.Output, format string) {
 	out := seedListOutput{
-		SeedResult:      output.SeedResult,
-		SeedSweepResult: output.SeedSweepResult,
-		SeedSelection:   output.SeedSelection,
-		SeedGlassResult: output.SeedGlassResult,
+		SeedResult:         output.SeedResult,
+		SeedSweepResult:    output.SeedSweepResult,
+		SeedSelection:      output.SeedSelection,
+		SeedGlassResult:    output.SeedGlassResult,
+		SeedGlassSelection: output.SeedGlassSelection,
 	}
 	switch format {
 	case "yaml", "json":
@@ -69,6 +71,9 @@ func emitSeedListOutput(format string, out seedListOutput) {
 	}
 	if out.SeedGlassResult != nil {
 		doc["seed_glass_result"] = yamlValue(out.SeedGlassResult)
+	}
+	if out.SeedGlassSelection != nil {
+		doc["seed_glass_selection_result"] = yamlValue(out.SeedGlassSelection)
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -138,7 +143,8 @@ func yamlScalar(n *yaml.Node) any {
 // printSeedText writes the compact form: one summary line per section, then
 // only the columns a reader needs to judge the run.
 func printSeedText(out seedListOutput, records []types.SeedRecord) {
-	if out.SeedResult == nil && out.SeedSweepResult == nil && out.SeedSelection == nil && out.SeedGlassResult == nil {
+	if out.SeedResult == nil && out.SeedSweepResult == nil && out.SeedSelection == nil &&
+		out.SeedGlassResult == nil && out.SeedGlassSelection == nil {
 		fmt.Println("Seed results: (none)")
 		return
 	}
@@ -153,6 +159,9 @@ func printSeedText(out seedListOutput, records []types.SeedRecord) {
 	}
 	if out.SeedGlassResult != nil {
 		writeSeedGlassSweepReport(os.Stdout, out.SeedGlassResult)
+	}
+	if out.SeedGlassSelection != nil {
+		printSeedGlassSelectionText(out.SeedGlassSelection)
 	}
 }
 
@@ -300,6 +309,29 @@ func printSeedSelectionText(r *types.SeedSelectionResult) {
 	fmt.Print(renderTable(cols))
 }
 
+// printSeedGlassSelectionText renders the combinations `seed glass select`
+// chose, with the lens file each one was written to.
+func printSeedGlassSelectionText(r *types.SeedGlassSelectionResult) {
+	fmt.Printf("Seed glass selection (%s selected):\n", formatCount(len(r.Selected)))
+	if len(r.Selected) == 0 {
+		return
+	}
+	cols := []tableColumn{
+		{header: "index", right: true},
+		{header: "score", right: true},
+		{header: "file"},
+	}
+	for _, s := range r.Selected {
+		cols[0].cells = append(cols[0].cells, strconv.Itoa(s.Index))
+		cols[1].cells = append(cols[1].cells, seedNumber(s.Score))
+		cols[2].cells = append(cols[2].cells, seedFileLabel(s.File))
+	}
+	fmt.Print(renderTable(cols))
+	for _, s := range r.Selected {
+		fmt.Printf("%s%s\n", strings.Repeat(" ", 2), seedGlassComboText(s.Glasses))
+	}
+}
+
 // printSeedCSV writes the same sections as blank-line-separated blocks: a
 // summary block and one block per table.
 func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
@@ -406,6 +438,15 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 				[]string{"index", "score", "max_rms", "focal_length", "efl_before", "efl_error",
 					"layout_change", "axial_color", "lateral_color", "color_metric", "glasses", "file"}, rows)
 		}
+	}
+	if out.SeedGlassSelection != nil {
+		rows := make([][]string, 0, len(out.SeedGlassSelection.Selected))
+		for _, s := range out.SeedGlassSelection.Selected {
+			rows = append(rows, []string{
+				strconv.Itoa(s.Index), seedNumber(s.Score), seedGlassComboCSV(s.Glasses), s.File,
+			})
+		}
+		printSeedCSVBlock("Seed glass selection", []string{"index", "score", "glasses", "file"}, rows)
 	}
 }
 

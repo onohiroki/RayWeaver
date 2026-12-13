@@ -763,6 +763,15 @@ that document: `applyVariables` drops a material's key when it sets `nd` or
 `vd`, so leaving them behind would let the next optimization undo the glass
 choice.
 
+**`seed glass select`** reads a sweep result document and writes chosen
+combinations as lens documents: `--index N` (repeatable, comma-separated
+accepted) or `--top N`, plus `--save PREFIX` (required). It replays the
+sweep's `adjust_efl` / `refocus` policy recorded in `seed_glass_result`
+through the same save path as `--save`, so the selected lens carries the same
+materials and repaired geometry as the sweep's own saved file for that index.
+stdout is the input document plus `seed_glass_selection_result` (the chosen
+`index`, `score`, `glasses` and `file`).
+
 **Limits.** The sweep's repair is first-order only: it restores the EFL and
 focus from the declared variables, but it does not run the seed's geometry
 repair, first-order gates or cascade, does not check edge thickness or

@@ -927,6 +927,8 @@ func runSeedGlassSweep(data []byte, args []string) {
 		Chunks:       runChunks,
 		Skipped:      skipped,
 		OutDir:       absOut,
+		AdjustEFL:    &adj.adjust,
+		Refocus:      &adj.refocus,
 		Wavelengths:  wls,
 		Candidates:   outCands,
 	}

@@ -22,6 +22,7 @@ func TestHelpTopic(t *testing.T) {
 		{[]string{"seed", "bogus"}, "seed"},
 		{[]string{"seed", "glass", "rank"}, "seed glass rank"},
 		{[]string{"seed", "glass", "sweep", "--help"}, "seed glass sweep"},
+		{[]string{"seed", "glass", "select"}, "seed glass select"},
 		{[]string{"seed", "glass", "bogus"}, "seed"},
 		{[]string{"trace", "single"}, "trace single"},
 		{[]string{"trace", "--help"}, "trace"},

@@ -1847,7 +1847,7 @@ Sub-commands:
   select   cluster a campaign's seeds and write the handover document
 
 Run 'rayweave help seed run', 'rayweave help seed sweep',
-'rayweave help seed select' or 'rayweave help seed glass rank|sweep' for the
+'rayweave help seed select' or 'rayweave help seed glass rank|sweep|select' for the
 options of each task.
 
 Common settings live in optimization.seed; CLI flags override them, and only
@@ -2059,6 +2059,23 @@ Options:
                          one compact line per chunk and a final table
   --log FILE             campaign log file (always JSONL, whatever stderr shows)
   --glass-dir DIR        AGF glass catalog directory
+  --glass-file FILE      AGF glass catalog file (repeatable)
+`)
+	case "seed glass select":
+		fmt.Print(`Usage: rayweave seed glass sweep ... | rayweave seed glass select --save PREFIX [options]
+
+Reads a sweep result document and writes the selected combinations as lens
+documents. The material replacement, EFL repair and nd/vd variable removal are
+the same as seed glass sweep --save; the sweep's adjust_efl/refocus policy is
+read from seed_glass_result. stdout is the input document plus
+seed_glass_selection_result (the selected index and glasses per slot).
+
+Options:
+  --index N              combination index to select (repeatable, comma-separated)
+  --top N                select the top N candidates by score
+  --save PREFIX          write each selected lens to PREFIX<index>.yaml (required;
+                         a format directive in PREFIX is expanded with the index)
+  --glass-dir DIR        AGF glass catalog directory (when the document has none)
   --glass-file FILE      AGF glass catalog file (repeatable)
 `)
 	case "seed select":

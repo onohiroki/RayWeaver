@@ -461,18 +461,36 @@ type SeedGlassDiagnostics struct {
 
 // SeedGlassResult is the `seed_glass_result` section.
 type SeedGlassResult struct {
-	Sampled      int                  `yaml:"sampled"`
-	Prefiltered  int                  `yaml:"prefiltered,omitempty"`
-	Evaluated    int                  `yaml:"evaluated"`
-	Feasible     int                  `yaml:"feasible"`
-	Kept         int                  `yaml:"kept"`
-	BestIndex    int                  `yaml:"best_index"`
-	Combinations int                  `yaml:"combinations"`
-	Chunks       int                  `yaml:"chunks,omitempty"`
-	Skipped      int                  `yaml:"skipped,omitempty"`
-	OutDir       string               `yaml:"out_dir,omitempty"`
-	Wavelengths  []WavelengthSample   `yaml:"wavelengths,omitempty"`
-	Candidates   []SeedGlassCandidate `yaml:"candidates,omitempty"`
+	Sampled      int    `yaml:"sampled"`
+	Prefiltered  int    `yaml:"prefiltered,omitempty"`
+	Evaluated    int    `yaml:"evaluated"`
+	Feasible     int    `yaml:"feasible"`
+	Kept         int    `yaml:"kept"`
+	BestIndex    int    `yaml:"best_index"`
+	Combinations int    `yaml:"combinations"`
+	Chunks       int    `yaml:"chunks,omitempty"`
+	Skipped      int    `yaml:"skipped,omitempty"`
+	OutDir       string `yaml:"out_dir,omitempty"`
+	// AdjustEFL and Refocus record the evaluation policy the sweep used, so
+	// `seed glass select` can rebuild a selected lens with the same geometry.
+	AdjustEFL   *bool                `yaml:"adjust_efl,omitempty"`
+	Refocus     *bool                `yaml:"refocus,omitempty"`
+	Wavelengths []WavelengthSample   `yaml:"wavelengths,omitempty"`
+	Candidates  []SeedGlassCandidate `yaml:"candidates,omitempty"`
+}
+
+// SeedGlassSelectionResult is the `seed_glass_selection_result` section
+// `seed glass select` writes: the chosen combinations and the lens files.
+type SeedGlassSelectionResult struct {
+	Selected []SeedGlassSelected `yaml:"selected"`
+}
+
+// SeedGlassSelected is one chosen combination.
+type SeedGlassSelected struct {
+	Index   int               `yaml:"index"`
+	Score   float64           `yaml:"score,omitempty"`
+	Glasses map[string]string `yaml:"glasses,omitempty"`
+	File    string            `yaml:"file,omitempty"`
 }
 
 // SeedGlassCandidate is one evaluated glass combination.

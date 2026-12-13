@@ -489,6 +489,8 @@ func runSeedGlassCommand(data []byte, args []string) {
 		runSeedGlassRank(data, args[1:])
 	case "sweep":
 		runSeedGlassSweep(data, args[1:])
+	case "select":
+		runSeedGlassSelect(data, args[1:])
 	default:
 		stderrJSONL = false
 		seedGlassUsage()
@@ -497,14 +499,15 @@ func runSeedGlassCommand(data []byte, args []string) {
 }
 
 func seedGlassUsage() {
-	fmt.Fprint(os.Stderr, `usage: rayweave seed glass rank|sweep [options] < system.yaml
+	fmt.Fprint(os.Stderr, `usage: rayweave seed glass rank|sweep|select [options] < system.yaml
 
   rank    rank catalog glasses for each model-glass slot and write the
           candidate list into the document
   sweep   evaluate real-glass combinations as a campaign and write the
           augmented document to stdout
+  select  turn selected sweep combinations into lens documents with --save
 
-Run 'rayweave help seed glass rank|sweep' for the detailed options.
+Run 'rayweave help seed glass rank|sweep|select' for the detailed options.
 `)
 }
 

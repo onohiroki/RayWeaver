@@ -72,8 +72,15 @@ func runSeedGlassForTest(t *testing.T, input string, args ...string) types.Outpu
 	t.Helper()
 	argv := append([]string{"rayweave", "seed"}, args...)
 	out := runSeedDocumentForTest(t, argv, func() {
-		if len(args) > 1 && args[0] == "glass" && args[1] == "rank" {
-			runSeedGlassRank([]byte(input), args[2:])
+		if len(args) > 1 && args[0] == "glass" {
+			switch args[1] {
+			case "rank":
+				runSeedGlassRank([]byte(input), args[2:])
+			case "sweep":
+				runSeedGlassSweep([]byte(input), args[2:])
+			case "select":
+				runSeedGlassSelect([]byte(input), args[2:])
+			}
 			return
 		}
 		runSeedGlassSweep([]byte(input), args[2:])

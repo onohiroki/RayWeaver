@@ -316,6 +316,19 @@ func seedGlassIncludeModelBool(input *types.Input, o *Options) {
 	sc.Glass.IncludeModel = &v
 }
 
+// SeedGlassSelect turns selected glass combinations from a sweep result into
+// lens documents with the glass and the repaired geometry applied.
+var SeedGlassSelect = Spec{Command: "seed-glass-select", Flags: []Flag{
+	{Name: "index", Kind: IntList, Role: RoleSelector, Repeat: true,
+		Help: "combination index to select (repeatable, comma-separated accepted)"},
+	{Name: "top", Kind: Int, Role: RoleSelector,
+		Help: "select the top N candidates by score"},
+	{Name: "save", Kind: String, Role: RoleOutput,
+		Help: "write each selected lens to PREFIX<index>.yaml (required; %d replaces the index)"},
+	GlassDirFlag,
+	GlassFileFlag,
+}}
+
 // SeedGlassSweep evaluates real-glass combinations as a campaign.
 var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
 	{Name: "draws", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.draws",
