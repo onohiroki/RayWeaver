@@ -1675,7 +1675,7 @@ not pipeline YAML.
 Targets (space-separated, flags may appear before or after them;
 default: surfaces, glasses, paraxial and fields — the keyword "default"
 expands to this set in place, e.g. "list default merit" shows the default
-targets followed by merit; the keyword "all" expands to all ten targets
+targets followed by merit; the keyword "all" expands to all targets
 and implies --computed-aperture, --all-glasses, and --roles):
   surfaces   surface table of the selected config (object plane 0 excluded)
               With --computed-aperture, also shows the per-surface
@@ -1717,6 +1717,10 @@ and implies --computed-aperture, --all-glasses, and --roles):
              config constraints, else inherited from optimization.constraints).
               When piped from optimize, also shows the optimization result
               (status, iterations, active mode, metric value).
+  seed       seed result sections: seed_result (funnel, families, kept
+             candidates), seed_sweep_result (campaign totals and per-chunk
+             counts from seed_candidates) and seed_selection_result (the
+             selected starts). A document with none prints an empty section.
   global     global optimisation results for either global method (escape or
              pso). Reads either the global_result section of a pipeline
              document or, when the input is detected to be an escape/pso JSONL

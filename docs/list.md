@@ -74,6 +74,7 @@ rayweave list surfaces glasses paraxial fields < lens.yaml  # all four (same as 
 | `rays` | Ray trace results from the `results[]` section (requires `trace` / `trace single` output). |
 | `merit` | Merit function definition from `configs[].merit`, `configs[].merit_modes` and `configs[].constraints`. Shows merit terms (kind, field, wavelength, `wavelength_set`, comparison_wavelength, weight, target), merit modes with term counts, the effective `wavelength_normalization` (`sum` default | `none`), and constraints (per-config first, else inherited from `optimization.constraints`). When piped from `optimize` or a global run, also shows the optimization result (status, iterations, merit). |
 | `optimization` | Optimizer configuration from `optimization[]`: solver settings, variables/shared/local variables/variable links, `merit_schedule`, and the sub-configs (`escape`, `pso`, `glass_hull`, `glass_attraction`, `degenerate`, `power_solve`, `region_active`, `adaptive_damping`). No constraints (the merit target owns the effective constraint display). When piped from `optimize`, also shows the optimization result. |
+| `seed` | Seed result sections: `seed_result` (funnel, families and kept candidates), `seed_sweep_result` (campaign totals and per-chunk counts rebuilt from `seed_candidates`) and `seed_selection_result` (the selected starts). A document with none prints an empty section. See [§13](#13-seed-results). |
 | `global` | Global-optimisation results for either global method (`escape` or `pso`). Reads either the `global_result` section of a pipeline document or, detected automatically, an escape/pso JSONL run log (`--log FILE` / a captured `--verbose` stream), showing the run parameters (escape-only ones listed for an `escape` run), the run aggregate, discovered local minima with their per-minimum element powers and variable values (both from a pipeline document; the variables only in structured output), and the per-worker completion list (run log only). See [§11](#11-global-section--escapepso-global-search-results). |
 | `focus` | Image-plane comparison results from the `focus_comparison` section (requires `focus mtf` / `focus psf` output). Auto-detects the MTF/PSF sub-section and renders the per-(field, wavelength) × plane table. |
 | `cam` | First-order cam report: the declaration from the `cam:` section (surfaces, targets, image plane, solver controls, airspace floor / ceiling), the solve from `cam_result` (image plane Z, wavelength, convergence, one row per position with its EFL, focus, residuals and iterations, the solved airspaces and the stroke table across the positions), and the `cam prune` report from `cam_prune` (kept surfaces, dropped airspaces with their fixed thickness, or the reason no reduction was possible). See [§12](#12-cam-section--cam-solve-and-cam-prune-results). |
@@ -83,9 +84,9 @@ Default (no target arguments): `surfaces glasses paraxial fields`. The
 explicit keyword `default` expands to this set **in place**, preserving the
 order of the remaining targets — `rayweave list default merit` shows the
 default targets followed by merit, and `rayweave list merit default` shows
-merit first. The explicit keyword `all` expands to all ten targets
+merit first. The explicit keyword `all` expands to all targets
 (`surfaces`, `glasses`, `paraxial`, `fields`, `wavelengths`, `rays`, `merit`,
-`optimization`, `global`, `focus`) and implies `--computed-aperture`,
+`optimization`, `seed`, `global`, `focus`) and implies `--computed-aperture`,
 `--all-glasses`, and `--roles`
 so every optional detail is shown without specifying each flag individually.
 Duplicate targets (e.g. `default surfaces`, `all merit`) are shown once.
@@ -102,6 +103,7 @@ rayweave list default < lens.yaml             # same as the bare invocation
 rayweave list default merit < lens.yaml       # default targets, then merit
 rayweave list all < lens.yaml                 # all targets, implies --computed-aperture --all-glasses --roles
 rayweave list optimization < lens.yaml        # optimizer configuration
+rayweave list seed < campaign.yaml            # seed run / sweep / selection results
 rayweave list global < run.jsonl              # escape/pso run log (auto-detected)
 rayweave list cam < solved.yaml               # cam solve + cam prune report
 rayweave chief | rayweave trace | rayweave list rays
@@ -1250,7 +1252,47 @@ cam_prune:
 
 ---
 
-## 13. Output formats
+## 13. Seed results
+
+`list seed` reads the seed result sections a pipeline document carries:
+
+| Section | Written by | Text view |
+|---|---|---|
+| `seed_result` | `seed run` | funnel, rejected/save-rejected tallies, effective params, family table, kept-candidate table |
+| `seed_sweep_result` | `seed sweep` | campaign totals and one row per chunk, rebuilt from the document's `seed_candidates` |
+| `seed_selection_result` | `seed select` | the selected starts, in selection order |
+
+A document with none of them prints `Seed results: (none)`; YAML/JSON print an
+empty object and csv prints nothing. The section is in `list all`, not in the
+default target set.
+
+```
+Seed result (100 sampled, 60 evaluated, 5 feasible, 2 selected, 1 kept, best index 7):
+  funnel: geometry 100, paraxial 60, rays 10, feasible 5
+  params: sampler sobol, draws 100, keep 10, scramble 1, score grid/16 rays, device cpu
+family  size  best index  best score  spread  pattern
+0       5     7           0.5         0.42    +-+
+
+Seed sweep (2 chunks, 0 skipped, 200 samples, 4 feasible, 2 families, best score 0.4):
+chunk  seeds  best score
+1      1      0.6
+2      1      0.4
+
+Seed selection (1 seeds, fingerprint -, max score 0.4):
+rank  score  family  max spot  edge  vig  rim  pattern  file
+1     0.4    0      0.1       0.5   0.9  0.3  +-+      start1.yaml
+```
+
+Text tables show file base names; YAML/JSON keep the full paths. The structured
+forms keep every field of the original sections; JSON is generated from the
+same yaml-tagged values, so its keys match the pipeline document (`params`,
+`funnel`, `clusters`, `candidates`, …). CSV is block-based: `Seed result:`,
+`Seed families:`, `Seed candidates:`, `Seed sweep:`, `Seed sweep chunks:`,
+`Seed selection:` and `Seed starts:`, separated by blank lines.
+
+---
+
+## 14. Output formats
 
 ### Table (default)
 
@@ -1327,7 +1369,7 @@ rayweave list --format json < lens.yaml
 
 ---
 
-## 14. Examples
+## 15. Examples
 
 ```sh
 # Full listing (surfaces + glasses + paraxial + fields)
