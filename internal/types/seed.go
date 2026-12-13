@@ -415,6 +415,13 @@ type SeedGlassSweepConfig struct {
 	// Prefilter keeps only the N best combinations of a chunk by the paraxial
 	// chromatic metric before the real-ray spot (0 = off).
 	Prefilter int `yaml:"prefilter,omitempty"`
+	// FreezeFields resolves image-height field angles once at the base design
+	// and uses them for every combination (default false: each combination
+	// re-solves its own field angle).
+	FreezeFields *bool `yaml:"freeze_fields,omitempty"`
+	// FieldScale scales the declared image heights before the frozen angle is
+	// solved (default 1.0; 0.9 evaluates 90% of the declared field).
+	FieldScale float64 `yaml:"field_scale,omitempty"`
 }
 
 // SeedGlassSlot is one replaceable glass element (one nd/vd variable pair).

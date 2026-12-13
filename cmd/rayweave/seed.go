@@ -315,7 +315,8 @@ var seedKeyTree = map[string]any{
 		"wavelengths":   nil,
 		"candidates":    nil,
 		"sweep": map[string]any{"chunks": nil, "hours": nil, "out": nil, "save": nil, "resume": nil,
-			"chunk_start": nil, "adjust_efl": nil, "refocus": nil, "prefilter": nil},
+			"chunk_start": nil, "adjust_efl": nil, "refocus": nil, "prefilter": nil,
+			"freeze_fields": nil, "field_scale": nil},
 	},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
 }

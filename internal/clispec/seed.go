@@ -381,6 +381,11 @@ var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
 		Help:  "put the image plane on the paraxial focus (default false; true|false)"},
 	{Name: "prefilter", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.prefilter",
 		Help: "keep the N best paraxial-colour combinations per chunk (0 = off)"},
+	{Name: "freeze-fields", Kind: BoolString, Role: RoleSetting,
+		Apply: seedGlassSweepFreezeFields,
+		Help:  "fix image-height field angles at the base design for every combination (default false)"},
+	{Name: "field-scale", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.glass.sweep.field_scale",
+		Help: "scale the declared image heights when freezing fields (default 1.0; 0.9 = 90%)"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "print a summary to stderr"},
 	{Name: "verbose-format", Kind: String, Role: RoleAction,
@@ -418,6 +423,14 @@ func seedGlassSweepRefocus(input *types.Input, o *Options) {
 		return
 	}
 	seedGlassSweepConfig(input).Refocus = &v
+}
+
+func seedGlassSweepFreezeFields(input *types.Input, o *Options) {
+	v, given, err := o.BoolString("freeze-fields")
+	if err != nil || !given {
+		return
+	}
+	seedGlassSweepConfig(input).FreezeFields = &v
 }
 
 func seedGlassResumeBool(input *types.Input, o *Options) {

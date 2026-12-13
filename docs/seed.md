@@ -738,6 +738,23 @@ campaign can be analysed without rejecting anything. Turning it on trades
 coverage for speed: one phase-one combination costs about 1 ms, a spot
 evaluation about 60 ms on the f28 budget.
 
+**Fixed fields and the GPU.** By default each combination re-solves an
+`image_height` field's angle against its own glass/EFL-repaired surfaces.
+`--freeze-fields true` resolves those angles once at the base design (the rank
+geometry, reference wavelength) and reuses them for every combination;
+`--field-scale 0.9` scales the declared image heights before solving, so the
+sweep evaluates 90% fields. Freezing removes the per-combination
+`ComputeFieldGrid` call — the dominant cost of the score phase — and gives the
+CPU and GPU the same launched grids. `--device gpu` is honoured only together
+with `--freeze-fields true`; the CPU path (`dls.TraceFieldGrid`) is the parity
+reference and the GPU path traces the same pupil cells with `TraceMerit`. A
+surface with `min_glass_path`/`max_glass_path` is traced with the glass-path
+check skipped on the device (`CanTraceMeritSweep`), so compare a fixed GPU run
+with `--device cpu` when that gate matters. Without `--freeze-fields` the
+sweep stays on the CPU and `--device` is ignored. Fixed fields are opt-in: they
+can change the ranking relative to the per-combination resolution, especially
+for the widest field.
+
 **Campaign files.** A chunk covers the fixed combination range
 `[(n−1)·draws, n·draws)`. With `--out DIR` each completed chunk is written to
 `DIR/glass-chunk-NNNNNN.yaml`, and `DIR/campaign.jsonl` records `sweep_start`,
@@ -807,9 +824,9 @@ document declares no curvature/thickness variable the EFL stays shifted and
 `efl_error` says by how much; `optimization.variable_links` are not
 re-evaluated (a linked parameter keeps the value the document declares). Compare the top combinations with `paraxial` and
 `psf` on the saved lens, then start the next optimization from the saved
-document. The evaluation is CPU-only for now; `--device` and `--workers` are
-accepted (`--workers` parallelizes the combinations) but no GPU kernel is
-selected yet.
+document. Without `--freeze-fields` the evaluation is CPU-only; with it,
+`--device gpu` traces the fixed grids and `--workers` parallelizes the phase-one
+and grid-building loops.
 
 **Cost.** One combination costs whatever one spot evaluation costs, so the
 evaluation budget (configs × fields × wavelengths) sets the per-combination

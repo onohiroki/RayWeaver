@@ -2054,6 +2054,10 @@ Options:
                          (default false; the design image plane is kept)
   --prefilter N          keep the N best paraxial-colour combinations per
                          chunk before the real-ray spot (0 = off)
+  --freeze-fields B      fix image-height field angles at the base design for
+                         every combination (default false; true|false)
+  --field-scale F        scale the declared image heights when freezing fields
+                         (default 1.0; 0.9 evaluates 90% of the field)
   --verbose              print a summary to stderr
   --verbose-format FMT   stderr format: jsonl (default) or text; text prints
                          one compact line per chunk and a final table

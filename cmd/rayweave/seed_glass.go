@@ -18,6 +18,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/optimize"
 	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/seedgpu"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -540,6 +541,19 @@ type seedGlassChunk struct {
 	Candidates  []types.SeedGlassCandidate `yaml:"candidates,omitempty"`
 }
 
+// seedGlassPrepared is one combination after phase one: the glass swap, EFL
+// repair and paraxial colour measurement.
+type seedGlassPrepared struct {
+	idx int
+	lay seedGlassLayout
+}
+
+// seedGlassScored is one combination's phase-two result.
+type seedGlassScored struct {
+	idx int
+	ev  seedGlassEval
+}
+
 // seedGlassEval is one combination's evaluation.
 type seedGlassEval struct {
 	index    int
@@ -609,11 +623,6 @@ func runSeedGlassSweep(data []byte, args []string) {
 	sc := resolveSeedConfig(&input, opts)
 	if err := validateSeedConfig(sc); err != nil {
 		errExitf("Error: %v", err)
-	}
-	if opts.Set("device") {
-		if mode := opts.String("device"); mode != "" && mode != "cpu" {
-			errOut("note: seed glass sweep evaluates on the CPU; --device %s does not change the glass evaluation yet", mode)
-		}
 	}
 	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	if gc == nil {
@@ -771,6 +780,45 @@ func runSeedGlassSweep(data []byte, args []string) {
 		errExitf("Error: %v", err)
 	}
 
+	freezeFields := false
+	fieldScale := 1.0
+	if sc.Glass.Sweep != nil {
+		if sc.Glass.Sweep.FreezeFields != nil {
+			freezeFields = *sc.Glass.Sweep.FreezeFields
+		}
+		if sc.Glass.Sweep.FieldScale > 0 {
+			fieldScale = sc.Glass.Sweep.FieldScale
+		}
+	}
+	var fixed *seedGlassFixedFields
+	var dev *seedgpu.Device
+	if freezeFields {
+		fixed, err = buildSeedGlassFixedFields(ctxBase, gc, wls, fieldScale)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		dev, err = seedgpu.OpenWith(seedgpu.Options{
+			Mode:          sc.Device.Mode,
+			AllowSoftware: sc.Device.AllowSoftware,
+			Adapter:       sc.Device.Adapter,
+		})
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		defer func() {
+			if dev != nil {
+				dev.Close()
+			}
+		}()
+		if dev.CPU() {
+			dev = nil
+		}
+	} else if opts.Set("device") {
+		if mode := opts.String("device"); mode != "" && mode != "cpu" {
+			errOut("note: seed glass sweep uses the GPU only with --freeze-fields true; evaluating on the CPU")
+		}
+	}
+
 	var stage atomic.Int32
 	stopSignals := relaySignals(func(int, os.Signal) { stage.Add(1) })
 	defer stopSignals()
@@ -866,7 +914,7 @@ func runSeedGlassSweep(data []byte, args []string) {
 				fmt.Sprintf("stopping before chunk %d (hours budget)", global))
 			break
 		}
-		ch, combos := evaluateSeedGlassChunk(input, ctxBase, gc, slots, names, wls, global, per, start, end, workers, keep, prefilter, adj, stage.Load() >= 2, verbose)
+		ch, combos := evaluateSeedGlassChunk(input, ctxBase, gc, slots, names, wls, global, per, start, end, workers, keep, prefilter, adj, fixed, dev, stage.Load() >= 2, verbose)
 		runChunks++
 		for _, c := range ch.Candidates {
 			byIndex[c.Index] = seedGlassEvalFromCandidate(c)
@@ -987,7 +1035,7 @@ func runSeedGlassSweep(data []byte, args []string) {
 // real-ray spot only on the prefilter survivors (or on all of them when the
 // prefilter is off, the default while the metric is being calibrated). At most
 // one chunk runs at a time, so the chunk file is the campaign's atomic unit.
-func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, names [][]string, wls []types.WavelengthSample, global, per, start, end, workers, keep, prefilter int, adj seedGlassAdjust, abort bool, verbose bool) (seedGlassChunk, int) {
+func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, names [][]string, wls []types.WavelengthSample, global, per, start, end, workers, keep, prefilter int, adj seedGlassAdjust, fixed *seedGlassFixedFields, gpu *seedgpu.Device, abort bool, verbose bool) (seedGlassChunk, int) {
 	ch := seedGlassChunk{
 		Chunk: global, Per: per, Draws: end - start, Start: start, End: end, Complete: !abort,
 		AdjustEFL: &adj.adjust, Refocus: &adj.refocus, Prefilter: prefilter,
@@ -997,11 +1045,7 @@ func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass
 		return ch, 0
 	}
 	budget := end - start
-	type prepared struct {
-		idx int
-		lay seedGlassLayout
-	}
-	lays := make([]prepared, 0, budget)
+	lays := make([]seedGlassPrepared, 0, budget)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -1020,7 +1064,7 @@ func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass
 				return
 			}
 			mu.Lock()
-			lays = append(lays, prepared{idx: idx, lay: lay})
+			lays = append(lays, seedGlassPrepared{idx: idx, lay: lay})
 			mu.Unlock()
 		}(idx)
 	}
@@ -1038,34 +1082,42 @@ func evaluateSeedGlassChunk(input types.Input, base *seedGlassContext, gc *glass
 		lays = lays[:prefilter]
 	}
 
-	type scored struct {
-		idx int
-		ev  seedGlassEval
-	}
-	results := make([]scored, 0, len(lays))
+	results := make([]seedGlassScored, 0, len(lays))
 	scoreStart := time.Now()
-	for _, p := range lays {
-		sem <- struct{}{}
-		wg.Add(1)
-		go func(p prepared) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			score, maxSpot, reason := scoreGlassLayout(input, p.lay.configs, gc, wls)
-			if reason != "" {
-				if verbose {
-					errOut("glass %d rejected: %s", p.idx, reason)
+	if fixed != nil {
+		var fixedResults []seedGlassScored
+		if gpu != nil {
+			fixedResults, ch.GPUSystems, ch.CPUFallbacks = scoreFixedLayoutsGPU(gpu, input, gc, lays, wls, fixed, workers, verbose)
+		} else {
+			fixedResults = scoreFixedLayoutsCPU(input, gc, lays, wls, fixed, workers, verbose)
+		}
+		for _, r := range fixedResults {
+			results = append(results, seedGlassScored{idx: r.idx, ev: r.ev})
+		}
+	} else {
+		for _, p := range lays {
+			sem <- struct{}{}
+			wg.Add(1)
+			go func(p seedGlassPrepared) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				score, maxSpot, reason := scoreGlassLayout(input, p.lay.configs, gc, wls)
+				if reason != "" {
+					if verbose {
+						errOut("glass %d rejected: %s", p.idx, reason)
+					}
+					return
 				}
-				return
-			}
-			ev := seedGlassEval{
-				index: p.idx, score: score, maxSpot: maxSpot,
-				efl: p.lay.efls[0], eflStart: p.lay.eflBefore, eflErr: p.lay.eflErr,
-				change: p.lay.change, axial: p.lay.axial, lateral: p.lay.lateral, color: p.lay.color,
-			}
-			mu.Lock()
-			results = append(results, scored{idx: p.idx, ev: ev})
-			mu.Unlock()
-		}(p)
+				ev := seedGlassEval{
+					index: p.idx, score: score, maxSpot: maxSpot,
+					efl: p.lay.efls[0], eflStart: p.lay.eflBefore, eflErr: p.lay.eflErr,
+					change: p.lay.change, axial: p.lay.axial, lateral: p.lay.lateral, color: p.lay.color,
+				}
+				mu.Lock()
+				results = append(results, seedGlassScored{idx: p.idx, ev: ev})
+				mu.Unlock()
+			}(p)
+		}
 	}
 	wg.Wait()
 	ch.ScoreSeconds = time.Since(scoreStart).Seconds()
