@@ -480,15 +480,19 @@ type SeedGlassResult struct {
 }
 
 // SeedGlassSelectionResult is the `seed_glass_selection_result` section
-// `seed glass select` writes: the chosen combinations and the lens files.
+// `seed glass select` writes: the chosen combinations and the lens files. The
+// primary entry is the combination applied to the stdout document.
 type SeedGlassSelectionResult struct {
-	Selected []SeedGlassSelected `yaml:"selected"`
+	PrimaryIndex int                 `yaml:"primary_index"`
+	Selected     []SeedGlassSelected `yaml:"selected"`
 }
 
 // SeedGlassSelected is one chosen combination.
 type SeedGlassSelected struct {
+	Rank    int               `yaml:"rank"`
 	Index   int               `yaml:"index"`
 	Score   float64           `yaml:"score,omitempty"`
+	Primary bool              `yaml:"primary,omitempty"`
 	Glasses map[string]string `yaml:"glasses,omitempty"`
 	File    string            `yaml:"file,omitempty"`
 }

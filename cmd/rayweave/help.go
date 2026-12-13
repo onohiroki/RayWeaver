@@ -2062,21 +2062,26 @@ Options:
   --glass-file FILE      AGF glass catalog file (repeatable)
 `)
 	case "seed glass select":
-		fmt.Print(`Usage: rayweave seed glass sweep ... | rayweave seed glass select --save PREFIX [options]
+		fmt.Print(`Usage: rayweave seed glass sweep ... | rayweave seed glass select [options]
 
-Reads a sweep result document and writes the selected combinations as lens
-documents. The material replacement, EFL repair and nd/vd variable removal are
-the same as seed glass sweep --save; the sweep's adjust_efl/refocus policy is
-read from seed_glass_result. stdout is the input document plus
-seed_glass_selection_result (the selected index and glasses per slot).
+Reads a sweep result document and applies one selected combination to stdout:
+the catalog glass replaces the model material, the sweep's EFL repair and
+refocus policy are replayed, and the nd/vd variables of the replaced elements
+are removed. seed_glass_result and seed_glass_selection_result stay in the
+document. --save is optional and writes the same lens to PREFIX<index>.yaml.
 
 Options:
-  --index N              combination index to select (repeatable, comma-separated)
-  --top N                select the top N candidates by score
-  --save PREFIX          write each selected lens to PREFIX<index>.yaml (required;
-                         a format directive in PREFIX is expanded with the index)
+  --rank N               ranking to apply to stdout (1 = best; default 1)
+  --index N              combination index to apply to stdout (mutually
+                         exclusive with --rank; 0 is a valid index)
+  --save-top N           also save the top N combinations (requires --save)
+  --save PREFIX          write each selected lens to PREFIX<index>.yaml (a
+                         format directive in PREFIX is expanded with the index)
   --glass-dir DIR        AGF glass catalog directory (when the document has none)
   --glass-file FILE      AGF glass catalog file (repeatable)
+
+The primary (the combination applied to stdout) is always part of the saved
+set; --rank 12 --save-top 10 saves ranks 1..10 and 12.
 `)
 	case "seed select":
 		fmt.Print(`Usage: rayweave seed sweep ... | rayweave seed select [options]

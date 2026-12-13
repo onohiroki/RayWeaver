@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"sort"
 
 	"gopkg.in/yaml.v3"
 
@@ -11,9 +12,17 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// runSeedGlassSelect turns selected combinations of a sweep result into lens
-// documents. It reuses the sweep's save path, so the material replacement, the
-// EFL repair and the nd/vd variable removal are identical to --save.
+// seedGlassChoice is one selected combination and its 1-based rank in
+// seed_glass_result.candidates (the score order).
+type seedGlassChoice struct {
+	Rank int
+	Cand types.SeedGlassCandidate
+}
+
+// runSeedGlassSelect applies one selected combination to the stdout document
+// and optionally saves the primary and a top-N batch. The applied lens is built
+// through the same path as sweep --save, so the material swap, EFL repair,
+// refocus policy and nd/vd removal match.
 func runSeedGlassSelect(data []byte, args []string) {
 	fs := flag.NewFlagSet("seed glass select", flag.ExitOnError)
 	opts := clispec.Bind(clispec.SeedGlassSelect, fs)
@@ -38,21 +47,16 @@ func runSeedGlassSelect(data []byte, args []string) {
 	slots := sc.Glass.Candidates
 
 	savePrefix := opts.String("save")
-	if savePrefix == "" {
-		errExitf("Error: --save PREFIX is required")
+	saveTop := opts.Int("save-top")
+	if saveTop < 0 {
+		errExitf("Error: --save-top must not be negative (got %d)", saveTop)
 	}
-	indices := opts.Ints("index")
-	top := opts.Int("top")
-	if top < 0 {
-		errExitf("Error: --top must not be negative (got %d)", top)
+	if saveTop > 0 && savePrefix == "" {
+		errExitf("Error: --save-top N needs --save PREFIX")
 	}
-	if len(indices) > 0 && top > 0 {
-		errExitf("Error: use either --index or --top, not both")
-	}
-	if len(indices) == 0 && top <= 0 {
-		errExitf("Error: select combinations with --index N (repeatable) or --top N")
-	}
-	chosen, err := chooseSeedGlassCandidates(res.Candidates, indices, top)
+
+	primary, choices, err := chooseSeedGlassSelection(
+		res.Candidates, opts.Int("rank"), opts.Set("rank"), opts.Int("index"), opts.Set("index"), saveTop)
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
@@ -76,26 +80,44 @@ func runSeedGlassSelect(data []byte, args []string) {
 		adj.refocus = *res.Refocus
 	}
 
-	selected := make([]types.SeedGlassSelected, 0, len(chosen))
-	for _, cand := range chosen {
-		combo, err := seedGlassComboForCandidate(slots, cand)
-		if err != nil {
-			errExitf("Error: %v", err)
+	selected := make([]types.SeedGlassSelected, 0, len(choices))
+	for _, choice := range choices {
+		entry := types.SeedGlassSelected{
+			Rank:    choice.Rank,
+			Index:   choice.Cand.Index,
+			Score:   choice.Cand.Score,
+			Primary: choice.Cand.Index == primary.Index,
+			Glasses: choice.Cand.Glasses,
 		}
-		path, err := saveSeedGlassLens("", savePrefix, cand.Index, input, base, gc, slots, combo, wls, adj)
-		if err != nil {
-			errExitf("Error: save combination %d: %v", cand.Index, err)
+		if savePrefix != "" {
+			combo, err := seedGlassComboForCandidate(slots, choice.Cand)
+			if err != nil {
+				errExitf("Error: %v", err)
+			}
+			path, err := saveSeedGlassLens("", savePrefix, choice.Cand.Index, input, base, gc, slots, combo, wls, adj)
+			if err != nil {
+				errExitf("Error: save combination %d: %v", choice.Cand.Index, err)
+			}
+			entry.File = path
 		}
-		selected = append(selected, types.SeedGlassSelected{
-			Index:   cand.Index,
-			Score:   cand.Score,
-			Glasses: cand.Glasses,
-			File:    path,
-		})
+		selected = append(selected, entry)
 	}
 
-	out.SeedGlassSelection = &types.SeedGlassSelectionResult{Selected: selected}
-	withOutputMetadata(&out.Input, "seed", subcmdArgs())
+	// The stdout document is the primary combination applied to the lens; the
+	// sweep result and the selection list stay beside it as provenance.
+	primaryCombo, err := seedGlassComboForCandidate(slots, primary)
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+	lens, err := buildSeedGlassLens(input, base, gc, slots, primaryCombo, wls, adj)
+	if err != nil {
+		errExitf("Error: applying combination %d: %v", primary.Index, err)
+	}
+	out.Input = lens
+	out.SeedGlassSelection = &types.SeedGlassSelectionResult{
+		PrimaryIndex: primary.Index,
+		Selected:     selected,
+	}
 	b, err := yaml.Marshal(out)
 	if err != nil {
 		errExitf("Error: marshal: %v", err)
@@ -103,33 +125,59 @@ func runSeedGlassSelect(data []byte, args []string) {
 	fmt.Print(string(b))
 }
 
-// chooseSeedGlassCandidates resolves --index/--top against the sweep's kept
-// list. --index keeps the requested order; --top follows the score order.
-func chooseSeedGlassCandidates(cands []types.SeedGlassCandidate, indices []int, top int) ([]types.SeedGlassCandidate, error) {
-	if top > 0 {
-		if top > len(cands) {
-			top = len(cands)
+// chooseSeedGlassSelection resolves --rank/--index (the primary) and
+// --save-top (the batch). The primary is always part of the returned choices,
+// even when its rank is outside the top N. With no selector the primary is
+// rank 1 (best).
+func chooseSeedGlassSelection(cands []types.SeedGlassCandidate, rank int, rankSet bool, index int, indexSet bool, top int) (types.SeedGlassCandidate, []seedGlassChoice, error) {
+	if len(cands) == 0 {
+		return types.SeedGlassCandidate{}, nil, fmt.Errorf("seed_glass_result.candidates is empty")
+	}
+	if rankSet && indexSet {
+		return types.SeedGlassCandidate{}, nil, fmt.Errorf("use either --rank or --index, not both")
+	}
+	if top < 0 {
+		return types.SeedGlassCandidate{}, nil, fmt.Errorf("--save-top must not be negative")
+	}
+	primaryPos := 0
+	switch {
+	case indexSet:
+		primaryPos = -1
+		for i := range cands {
+			if cands[i].Index == index {
+				primaryPos = i
+				break
+			}
 		}
-		return append([]types.SeedGlassCandidate(nil), cands[:top]...), nil
+		if primaryPos < 0 {
+			return types.SeedGlassCandidate{}, nil, fmt.Errorf("index %d is not in seed_glass_result.candidates (kept %d)", index, len(cands))
+		}
+	case rankSet:
+		if rank < 1 || rank > len(cands) {
+			return types.SeedGlassCandidate{}, nil, fmt.Errorf("--rank %d is outside 1..%d (the sweep kept %d combinations)", rank, len(cands), len(cands))
+		}
+		primaryPos = rank - 1
 	}
-	byIndex := make(map[int]types.SeedGlassCandidate, len(cands))
-	for _, c := range cands {
-		byIndex[c.Index] = c
-	}
+
 	seen := map[int]bool{}
-	out := make([]types.SeedGlassCandidate, 0, len(indices))
-	for _, idx := range indices {
-		if seen[idx] {
-			continue
+	choices := make([]seedGlassChoice, 0, max(top, 1)+1)
+	add := func(pos int) {
+		if pos < 0 || pos >= len(cands) || seen[pos] {
+			return
 		}
-		c, ok := byIndex[idx]
-		if !ok {
-			return nil, fmt.Errorf("index %d is not in seed_glass_result.candidates (kept %d)", idx, len(cands))
-		}
-		seen[idx] = true
-		out = append(out, c)
+		seen[pos] = true
+		choices = append(choices, seedGlassChoice{Rank: pos + 1, Cand: cands[pos]})
 	}
-	return out, nil
+	n := top
+	if n > len(cands) {
+		n = len(cands)
+	}
+	for i := 0; i < n; i++ {
+		add(i)
+	}
+	add(primaryPos)
+	sort.Slice(choices, func(i, j int) bool { return choices[i].Rank < choices[j].Rank })
+	return cands[primaryPos], choices, nil
 }
 
 // seedGlassComboForCandidate orders a candidate's glasses by the slot list the

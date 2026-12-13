@@ -76,8 +76,10 @@ seed_glass_result:
     - {index: 3, score: 0.3, glasses: {s1: G1, s3: G2}, max_spot_rms: 0.2,
        focal_length: 50, axial_color: 0.1, file: /tmp/glass/best3.yaml}
 seed_glass_selection_result:
+  primary_index: 3
   selected:
-    - {index: 3, score: 0.3, glasses: {s1: G1, s3: G2}, file: /tmp/glass/selected3.yaml}
+    - {rank: 1, index: 3, score: 0.3, primary: true, glasses: {s1: G1, s3: G2},
+       file: /tmp/glass/selected3.yaml}
 `
 
 // TestListSeedText pins the compact table of the seed target: one summary per
@@ -97,7 +99,7 @@ func TestListSeedText(t *testing.T) {
 		"Seed glass sweep (10 combinations, 10 evaluated, 1 kept, best 3):",
 		"s1 G1",
 		"best3.yaml",
-		"Seed glass selection (1 selected):",
+		"Seed glass selection (1 selected, primary 3):",
 		"selected3.yaml",
 		"seed7.yaml",
 		"start1.yaml",

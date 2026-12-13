@@ -763,14 +763,21 @@ that document: `applyVariables` drops a material's key when it sets `nd` or
 `vd`, so leaving them behind would let the next optimization undo the glass
 choice.
 
-**`seed glass select`** reads a sweep result document and writes chosen
-combinations as lens documents: `--index N` (repeatable, comma-separated
-accepted) or `--top N`, plus `--save PREFIX` (required). It replays the
-sweep's `adjust_efl` / `refocus` policy recorded in `seed_glass_result`
-through the same save path as `--save`, so the selected lens carries the same
-materials and repaired geometry as the sweep's own saved file for that index.
-stdout is the input document plus `seed_glass_selection_result` (the chosen
-`index`, `score`, `glasses` and `file`).
+**`seed glass select`** reads a sweep result document and applies one chosen
+combination to stdout: the catalog glass replaces the model material, the
+sweep's `adjust_efl` / `refocus` policy is replayed, and the nd/vd variables of
+the replaced elements are removed. `--rank N` picks the N-th candidate in score
+order (1 = best, the default) and `--index N` picks a combination by its
+`index` (mutually exclusive with `--rank`; 0 is a valid index). stdout is the
+applied lens plus the input's `seed_glass_result` and
+`seed_glass_selection_result` (the primary index, rank, score, glasses and any
+saved file).
+
+`--save PREFIX` is optional: it writes the primary lens to
+`PREFIX<index>.yaml` (a format directive in PREFIX is expanded with the index).
+`--save-top N` also saves the top N combinations and requires `--save`; the
+primary is always part of the saved set, so `--rank 12 --save-top 10 --save
+best` saves ranks 1..10 and rank 12.
 
 **Limits.** The sweep's repair is first-order only: it restores the EFL and
 focus from the declared variables, but it does not run the seed's geometry

@@ -1262,7 +1262,7 @@ cam_prune:
 | `seed_sweep_result` | `seed sweep` | campaign totals and one row per chunk, rebuilt from the document's `seed_candidates` |
 | `seed_selection_result` | `seed select` | the selected starts, in selection order |
 | `seed_glass_result` | `seed glass sweep` | totals and the kept glass combinations, two lines each (numeric row + slot/glass row) |
-| `seed_glass_selection_result` | `seed glass select` | the chosen combinations and the lens file each was written to |
+| `seed_glass_selection_result` | `seed glass select` | the primary combination (applied to the document) and any top-N batch, with ranks and files |
 
 A document with none of them prints `Seed results: (none)`; YAML/JSON print an
 empty object and csv prints nothing. The section is in `list all`, not in the
@@ -1289,20 +1289,22 @@ index  score  max RMS  EFL  axial
     3    0.3      0.2   50    0.1
        s1 G1  s3 G2  file best3.yaml
 
-Seed glass selection (1 selected):
-index  score  file
-    3    0.3  selected3.yaml
-  s1 G1  s3 G2
+Seed glass selection (1 selected, primary 3):
+rank  index  score  primary  file
+   1      3    0.3      yes  selected3.yaml
+       s1 G1  s3 G2
 ```
 
 Text tables show file base names; YAML/JSON keep the full paths. The structured
 forms keep every field of the original sections; JSON is generated from the
 same yaml-tagged values, so its keys match the pipeline document (`params`,
-`funnel`, `clusters`, `candidates`, …). CSV is block-based: `Seed result:`,
+`funnel`, `clusters`, `candidates`, …). `seed_glass_selection_result` carries
+`primary_index` (the row applied to the surfaces) and one `selected[]` entry per
+chosen combination, each with a 1-based `rank` and a `primary` flag. CSV is
+block-based: `Seed result:`,
 `Seed families:`, `Seed candidates:`, `Seed sweep:`, `Seed sweep chunks:`,
-`Seed selection:` and `Seed starts:`, separated by blank lines.
-`seed_glass_result` adds `Seed glass sweep:` and `Seed glass candidates:`;
-`seed_glass_selection_result` adds `Seed glass selection:`.
+`Seed selection:`, `Seed starts:`, `Seed glass sweep:`, `Seed glass candidates:`
+and `Seed glass selection:`, separated by blank lines.
 
 ---
 

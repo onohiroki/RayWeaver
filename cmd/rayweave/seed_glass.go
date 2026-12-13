@@ -1103,12 +1103,30 @@ func lastSeedGlassChunk(outDir string, adj seedGlassAdjust, prefilter int, wls [
 	return last
 }
 
-// saveSeedGlassLens writes one kept combination as a lens document with its
+// buildSeedGlassLens returns one combination as a lens document with its
 // catalog glasses substituted and the repaired layout. The nd/vd variables that
 // owned the replaced slots are removed: applyVariables drops a material's key
 // when it sets nd or vd, so leaving them would let a later optimization undo
 // the choice. The curvature/thickness variables stay, carrying the repaired
-// values, so the saved lens starts where the sweep evaluated it.
+// values, so the lens starts where the sweep evaluated it.
+func buildSeedGlassLens(input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, combo []string, wls []types.WavelengthSample, adj seedGlassAdjust) (types.Input, error) {
+	doc := cloneInputForSave(input)
+	if err := applyGlassMaterials(&doc, slots, combo, gc); err != nil {
+		return types.Input{}, err
+	}
+	lay := prepareGlassCombination(base, gc, slots, combo, wls, adj)
+	if lay.reason != "" {
+		return types.Input{}, fmt.Errorf("%s", lay.reason)
+	}
+	copyAdjustedGeometry(&doc, lay.configs)
+	stripGlassVariables(&doc, slots)
+	withOutputMetadata(&doc, "seed", subcmdArgs())
+	return doc, nil
+}
+
+// saveSeedGlassLens writes one kept combination as a lens document. The build
+// step is shared with `seed glass select`, which applies the same document to
+// stdout.
 func saveSeedGlassLens(outDir, tmpl string, index int, input types.Input, base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, combo []string, wls []types.WavelengthSample, adj seedGlassAdjust) (string, error) {
 	name := tmpl
 	if name == "" {
@@ -1128,17 +1146,10 @@ func saveSeedGlassLens(outDir, tmpl string, index int, input types.Input, base *
 	if !filepath.IsAbs(name) && filepath.Dir(name) == "." {
 		name = filepath.Join(outDir, name)
 	}
-	doc := cloneInputForSave(input)
-	if err := applyGlassMaterials(&doc, slots, combo, gc); err != nil {
-		return "", err
+	doc, err := buildSeedGlassLens(input, base, gc, slots, combo, wls, adj)
+	if err != nil {
+		return "", fmt.Errorf("combine %d: %w", index, err)
 	}
-	lay := prepareGlassCombination(base, gc, slots, combo, wls, adj)
-	if lay.reason != "" {
-		return "", fmt.Errorf("combine %d: %s", index, lay.reason)
-	}
-	copyAdjustedGeometry(&doc, lay.configs)
-	stripGlassVariables(&doc, slots)
-	withOutputMetadata(&doc, "seed", subcmdArgs())
 	b, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", err

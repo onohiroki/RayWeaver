@@ -310,25 +310,34 @@ func printSeedSelectionText(r *types.SeedSelectionResult) {
 }
 
 // printSeedGlassSelectionText renders the combinations `seed glass select`
-// chose, with the lens file each one was written to.
+// chose, with the lens file each one was written to. The primary row is the
+// combination applied to the document's surfaces.
 func printSeedGlassSelectionText(r *types.SeedGlassSelectionResult) {
-	fmt.Printf("Seed glass selection (%s selected):\n", formatCount(len(r.Selected)))
+	fmt.Printf("Seed glass selection (%s selected, primary %d):\n", formatCount(len(r.Selected)), r.PrimaryIndex)
 	if len(r.Selected) == 0 {
 		return
 	}
 	cols := []tableColumn{
+		{header: "rank", right: true},
 		{header: "index", right: true},
 		{header: "score", right: true},
+		{header: "primary", right: true},
 		{header: "file"},
 	}
 	for _, s := range r.Selected {
-		cols[0].cells = append(cols[0].cells, strconv.Itoa(s.Index))
-		cols[1].cells = append(cols[1].cells, seedNumber(s.Score))
-		cols[2].cells = append(cols[2].cells, seedFileLabel(s.File))
+		primary := "-"
+		if s.Primary {
+			primary = "yes"
+		}
+		cols[0].cells = append(cols[0].cells, strconv.Itoa(s.Rank))
+		cols[1].cells = append(cols[1].cells, strconv.Itoa(s.Index))
+		cols[2].cells = append(cols[2].cells, seedNumber(s.Score))
+		cols[3].cells = append(cols[3].cells, primary)
+		cols[4].cells = append(cols[4].cells, seedFileLabel(s.File))
 	}
 	fmt.Print(renderTable(cols))
 	for _, s := range r.Selected {
-		fmt.Printf("%s%s\n", strings.Repeat(" ", 2), seedGlassComboText(s.Glasses))
+		fmt.Printf("       %s\n", seedGlassComboText(s.Glasses))
 	}
 }
 
@@ -442,11 +451,17 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 	if out.SeedGlassSelection != nil {
 		rows := make([][]string, 0, len(out.SeedGlassSelection.Selected))
 		for _, s := range out.SeedGlassSelection.Selected {
+			primary := ""
+			if s.Primary {
+				primary = "yes"
+			}
 			rows = append(rows, []string{
-				strconv.Itoa(s.Index), seedNumber(s.Score), seedGlassComboCSV(s.Glasses), s.File,
+				strconv.Itoa(s.Rank), strconv.Itoa(s.Index), seedNumber(s.Score),
+				primary, seedGlassComboCSV(s.Glasses), s.File,
 			})
 		}
-		printSeedCSVBlock("Seed glass selection", []string{"index", "score", "glasses", "file"}, rows)
+		printSeedCSVBlock("Seed glass selection",
+			[]string{"rank", "index", "score", "primary", "glasses", "file"}, rows)
 	}
 }
 
