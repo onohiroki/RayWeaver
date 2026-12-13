@@ -109,6 +109,13 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 	if len(slots) == 0 {
 		return
 	}
+	withSelected := false
+	for _, name := range selected {
+		if name != "" {
+			withSelected = true
+			break
+		}
+	}
 	cols := []tableColumn{
 		{header: "slot"},
 		{header: "surface", right: true},
@@ -117,9 +124,11 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 		{header: "nd", right: true},
 		{header: "vd", right: true},
 		{header: "distance", right: true},
-		{header: "selected"},
 	}
-	add := func(cells [8]string) {
+	if withSelected {
+		cols = append(cols, tableColumn{header: "selected"})
+	}
+	add := func(cells []string) {
 		for i, cell := range cells {
 			cols[i].cells = append(cols[i].cells, cell)
 		}
@@ -139,7 +148,7 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 		case sel != "" && seedGlassSameName(gc, seedGlassModelName(slot.Model.ND, slot.Model.VD), sel):
 			modelSelected = "selected"
 		}
-		add([8]string{
+		modelRow := []string{
 			slot.Slot,
 			strconv.Itoa(slot.Surface),
 			seedGlassBindingsText(slot.Bindings),
@@ -147,8 +156,11 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 			modelND,
 			modelVD,
 			"-",
-			modelSelected,
-		})
+		}
+		if withSelected {
+			modelRow = append(modelRow, modelSelected)
+		}
+		add(modelRow)
 		for _, r := range seedGlassRanking(slot, gc, metric) {
 			nd, vd, distance := "-", "-", "-"
 			if r.OK {
@@ -157,11 +169,15 @@ func writeSeedGlassTable(w io.Writer, slots []types.SeedGlassSlot, gc *glass.Cat
 			if r.DistOK {
 				distance = seedGlassNumber(r.Dist)
 			}
-			rowSelected := ""
-			if sel != "" && sel != mixedSeedGlassSelection && seedGlassSameName(gc, r.Name, sel) {
-				rowSelected = "selected"
+			candRow := []string{"", "", "", r.Name, nd, vd, distance}
+			if withSelected {
+				rowSelected := ""
+				if sel != "" && sel != mixedSeedGlassSelection && seedGlassSameName(gc, r.Name, sel) {
+					rowSelected = "selected"
+				}
+				candRow = append(candRow, rowSelected)
 			}
-			add([8]string{"", "", "", r.Name, nd, vd, distance, rowSelected})
+			add(candRow)
 		}
 	}
 	fmt.Fprint(w, renderTable(cols))
