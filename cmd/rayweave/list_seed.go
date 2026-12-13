@@ -19,11 +19,12 @@ import (
 // yaml tags only and mirroring their nested shape would duplicate dozens of
 // structs.
 type seedListOutput struct {
-	SeedResult         *types.SeedResult               `yaml:"seed_result,omitempty"`
-	SeedSweepResult    *types.SeedSweepResult          `yaml:"seed_sweep_result,omitempty"`
-	SeedSelection      *types.SeedSelectionResult      `yaml:"seed_selection_result,omitempty"`
-	SeedGlassResult    *types.SeedGlassResult          `yaml:"seed_glass_result,omitempty"`
-	SeedGlassSelection *types.SeedGlassSelectionResult `yaml:"seed_glass_selection_result,omitempty"`
+	SeedResult          *types.SeedResult               `yaml:"seed_result,omitempty"`
+	SeedSweepResult     *types.SeedSweepResult          `yaml:"seed_sweep_result,omitempty"`
+	SeedSelection       *types.SeedSelectionResult      `yaml:"seed_selection_result,omitempty"`
+	SeedGlassResult     *types.SeedGlassResult          `yaml:"seed_glass_result,omitempty"`
+	SeedGlassRankResult *types.SeedGlassRankResult      `yaml:"seed_glass_rank_result,omitempty"`
+	SeedGlassSelection  *types.SeedGlassSelectionResult `yaml:"seed_glass_selection_result,omitempty"`
 }
 
 // listSeed renders the seed result sections a pipeline document carries. A
@@ -31,11 +32,12 @@ type seedListOutput struct {
 // a pipeline (`seed run | list seed`).
 func listSeed(output types.Output, format string) {
 	out := seedListOutput{
-		SeedResult:         output.SeedResult,
-		SeedSweepResult:    output.SeedSweepResult,
-		SeedSelection:      output.SeedSelection,
-		SeedGlassResult:    output.SeedGlassResult,
-		SeedGlassSelection: output.SeedGlassSelection,
+		SeedResult:          output.SeedResult,
+		SeedSweepResult:     output.SeedSweepResult,
+		SeedSelection:       output.SeedSelection,
+		SeedGlassResult:     output.SeedGlassResult,
+		SeedGlassRankResult: output.SeedGlassRankResult,
+		SeedGlassSelection:  output.SeedGlassSelection,
 	}
 	switch format {
 	case "yaml", "json":
@@ -71,6 +73,9 @@ func emitSeedListOutput(format string, out seedListOutput) {
 	}
 	if out.SeedGlassResult != nil {
 		doc["seed_glass_result"] = yamlValue(out.SeedGlassResult)
+	}
+	if out.SeedGlassRankResult != nil {
+		doc["seed_glass_rank_result"] = yamlValue(out.SeedGlassRankResult)
 	}
 	if out.SeedGlassSelection != nil {
 		doc["seed_glass_selection_result"] = yamlValue(out.SeedGlassSelection)
@@ -144,7 +149,7 @@ func yamlScalar(n *yaml.Node) any {
 // only the columns a reader needs to judge the run.
 func printSeedText(out seedListOutput, records []types.SeedRecord) {
 	if out.SeedResult == nil && out.SeedSweepResult == nil && out.SeedSelection == nil &&
-		out.SeedGlassResult == nil && out.SeedGlassSelection == nil {
+		out.SeedGlassResult == nil && out.SeedGlassRankResult == nil && out.SeedGlassSelection == nil {
 		fmt.Println("Seed results: (none)")
 		return
 	}
@@ -160,9 +165,43 @@ func printSeedText(out seedListOutput, records []types.SeedRecord) {
 	if out.SeedGlassResult != nil {
 		writeSeedGlassSweepReport(os.Stdout, out.SeedGlassResult)
 	}
+	if out.SeedGlassRankResult != nil {
+		printSeedGlassRankText(out.SeedGlassRankResult)
+	}
 	if out.SeedGlassSelection != nil {
 		printSeedGlassSelectionText(out.SeedGlassSelection)
 	}
+}
+
+func printSeedGlassRankText(r *types.SeedGlassRankResult) {
+	if r == nil || r.MeritCost == nil {
+		return
+	}
+	m := r.MeritCost
+	fmt.Printf("Seed glass rank (before %.6e, after %.6e, cost %.6e, %.3f%%):\n",
+		m.BeforeMerit, m.AfterMerit, m.Cost, m.CostPct)
+	if len(m.Pairs) == 0 {
+		return
+	}
+	cols := []tableColumn{
+		{header: "surface", right: true},
+		{header: "glass"},
+		{header: "from nd", right: true},
+		{header: "from vd", right: true},
+		{header: "to nd", right: true},
+		{header: "to vd", right: true},
+		{header: "distance", right: true},
+	}
+	for _, p := range m.Pairs {
+		cols[0].cells = append(cols[0].cells, strconv.Itoa(p.SurfaceID))
+		cols[1].cells = append(cols[1].cells, p.Name)
+		cols[2].cells = append(cols[2].cells, seedNumber(p.FromND))
+		cols[3].cells = append(cols[3].cells, seedNumber(p.FromVD))
+		cols[4].cells = append(cols[4].cells, seedNumber(p.ToND))
+		cols[5].cells = append(cols[5].cells, seedNumber(p.ToVD))
+		cols[6].cells = append(cols[6].cells, seedNumber(p.Distance))
+	}
+	fmt.Print(renderTable(cols))
 }
 
 func printSeedResultText(r *types.SeedResult) {
@@ -447,6 +486,24 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 				[]string{"index", "score", "max_rms", "focal_length", "efl_before", "efl_error",
 					"layout_change", "axial_color", "lateral_color", "color_metric", "glasses", "file"}, rows)
 		}
+	}
+	if out.SeedGlassRankResult != nil && out.SeedGlassRankResult.MeritCost != nil {
+		m := out.SeedGlassRankResult.MeritCost
+		printSeedCSVBlock("Seed glass rank", []string{"key", "value"}, [][]string{
+			{"before_merit", seedNumber(m.BeforeMerit)},
+			{"after_merit", seedNumber(m.AfterMerit)},
+			{"cost", seedNumber(m.Cost)},
+			{"cost_pct", seedNumber(m.CostPct)},
+		})
+		rows := make([][]string, 0, len(m.Pairs))
+		for _, p := range m.Pairs {
+			rows = append(rows, []string{
+				strconv.Itoa(p.SurfaceID), p.Name, seedNumber(p.FromND), seedNumber(p.FromVD),
+				seedNumber(p.ToND), seedNumber(p.ToVD), seedNumber(p.Distance),
+			})
+		}
+		printSeedCSVBlock("Seed glass rank pairs",
+			[]string{"surface", "glass", "from_nd", "from_vd", "to_nd", "to_vd", "distance"}, rows)
 	}
 	if out.SeedGlassSelection != nil {
 		rows := make([][]string, 0, len(out.SeedGlassSelection.Selected))

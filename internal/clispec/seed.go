@@ -294,6 +294,8 @@ var SeedGlassRank = Spec{Command: "seed-glass-rank", Flags: []Flag{
 		Help:  "include the slot's model glass as a candidate (default false; true|false)"},
 	{Name: "metric", Kind: String, Role: RoleSetting, YAML: "optimization.seed.glass.metric",
 		Help: "distance metric: ndvd (default) | sensitivity"},
+	{Name: "merit-cost", Kind: Bool, Role: RoleAction,
+		Help: "report the optical-merit cost of snapping the current glasses to the nearest catalog glass"},
 	GlassDirFlag,
 	GlassFileFlag,
 	{Name: "verbose", Kind: Bool, Role: RoleAction,

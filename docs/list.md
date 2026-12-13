@@ -1272,6 +1272,7 @@ cam_prune:
 | `seed_sweep_result` | `seed sweep` | campaign totals and one row per chunk, rebuilt from the document's `seed_candidates` |
 | `seed_selection_result` | `seed select` | the selected starts, in selection order |
 | `seed_glass_result` | `seed glass sweep` | totals and the kept glass combinations, two lines each (numeric row + slot/glass row) |
+| `seed_glass_rank_result` | `seed glass rank --merit-cost` | the snap-cost summary and one row per snapped pair |
 | `seed_glass_selection_result` | `seed glass select` | the primary combination (applied to the document) and any top-N batch, with ranks and files |
 
 A document with none of them prints `Seed results: (none)`; YAML/JSON print an

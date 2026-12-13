@@ -46,6 +46,7 @@ nothing for the CLI/YAML three-principles rule to apply to.
 | `seed_candidates` | `seed sweep` (the usable-seed records: the geometry, measurements and variable vectors the selection reads) |
 | `seed_selection_result` | `seed select` (the handover list `escape --seeds` / `pso --seeds` reads) |
 | `seed_glass_result` | `seed glass sweep` (the ranked glass combinations) |
+| `seed_glass_rank_result` | `seed glass rank --merit-cost` (the optical-merit cost of snapping to the catalog) |
 | `seed_glass_selection_result` | `seed glass select` (the chosen combinations and their lens files) |
 | `optimization.seed.glass.candidates` | `seed glass rank` (the per-slot candidate list a sweep reads; re-rank after cleaning) |
 | `optimization.field_resolution` | `optimize` / `optimize snap` / `escape` / `pso` (the per-field image-height resolution the run froze at its start geometry) |

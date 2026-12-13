@@ -2019,6 +2019,8 @@ Options:
                          (default false; true|false)
   --metric ndvd|sensitivity
                          distance metric (default ndvd)
+  --merit-cost           report the optical-merit cost of snapping the current
+                         glasses to the nearest catalog glass
   --glass-dir DIR        AGF glass catalog directory
   --glass-file FILE      AGF glass catalog file (repeatable)
   --verbose              print the per-slot ranking to stderr

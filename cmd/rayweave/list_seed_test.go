@@ -75,6 +75,14 @@ seed_glass_result:
   candidates:
     - {index: 3, score: 0.3, glasses: {s1: G1, s3: G2}, max_spot_rms: 0.2,
        focal_length: 50, axial_color: 0.1, file: /tmp/glass/best3.yaml}
+seed_glass_rank_result:
+  merit_cost:
+    before_merit: 0.002
+    after_merit: 0.138
+    cost: 0.136
+    cost_pct: 6800
+    pairs:
+      - {surface_id: 3, name: G2, from_nd: 1.56, from_vd: 34.6, to_nd: 1.58, to_vd: 40.8, distance: 0.07}
 seed_glass_selection_result:
   primary_index: 3
   selected:
@@ -99,6 +107,8 @@ func TestListSeedText(t *testing.T) {
 		"Seed glass sweep (10 combinations, 10 evaluated, 1 kept, best 3):",
 		"s1 G1",
 		"best3.yaml",
+		"Seed glass rank (before 2.000000e-03, after 1.380000e-01, cost 1.360000e-01, 6800.000%):",
+		"G2",
 		"Seed glass selection (1 selected, primary 3):",
 		"selected3.yaml",
 		"seed7.yaml",
@@ -125,7 +135,7 @@ func TestListSeedStructured(t *testing.T) {
 			} else if err := yaml.Unmarshal(out, &doc); err != nil {
 				t.Fatalf("yaml.Unmarshal: %v\n%s", err, out)
 			}
-			for _, key := range []string{"seed_result", "seed_sweep_result", "seed_selection_result", "seed_glass_result", "seed_glass_selection_result"} {
+			for _, key := range []string{"seed_result", "seed_sweep_result", "seed_selection_result", "seed_glass_result", "seed_glass_rank_result", "seed_glass_selection_result"} {
 				if _, ok := doc[key]; !ok {
 					t.Errorf("%s missing %q:\n%s", format, key, out)
 				}
@@ -153,6 +163,8 @@ func TestListSeedCSV(t *testing.T) {
 		"Seed starts:",
 		"Seed glass sweep:",
 		"Seed glass candidates:",
+		"Seed glass rank:",
+		"Seed glass rank pairs:",
 		"Seed glass selection:",
 		"chunk,seeds,best_score",
 	} {

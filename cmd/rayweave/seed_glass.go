@@ -225,8 +225,26 @@ func runSeedGlassRank(data []byte, args []string) {
 	input.Optimization.Seed.Glass.Metric = metric
 	input.Optimization.Seed.Glass.IncludeModel = &includeModel
 
-	withOutputMetadata(&input, "seed", subcmdArgs())
-	out, err := yaml.Marshal(input)
+	output := types.Output{Input: input}
+	if opts.Bool("merit-cost") {
+		if len(manufacturers) > 0 {
+			errOut("note: --merit-cost uses the full catalog; --manufacturer does not filter the cost")
+		}
+		run, ok := buildOptimizeRun(data, opts.String("glass-dir"), opts.Strings("glass-file"), "", false, "", false, true)
+		if !ok {
+			return
+		}
+		costOpt := newSnapOptimizer(run, &run.input)
+		cost, err := computeSnapCost(costOpt)
+		if err != nil {
+			errExitf("Error: seed glass rank --merit-cost: %v", err)
+		}
+		output.SeedGlassRankResult = &types.SeedGlassRankResult{MeritCost: cost.snapResult()}
+		errOut("glass rank merit: before %.6e after %.6e cost %.6e (%.3f%%)",
+			cost.Before, cost.After, cost.Cost, cost.CostPct)
+	}
+	withOutputMetadata(&output.Input, "seed", subcmdArgs())
+	out, err := yaml.Marshal(output)
 	if err != nil {
 		errExitf("Error: marshal: %v", err)
 	}

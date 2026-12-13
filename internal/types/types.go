@@ -3384,19 +3384,20 @@ type WavefrontShiftedLens struct {
 }
 
 type Output struct {
-	Input              `yaml:",inline"`
-	ChiefRays          []ChiefRayResult          `yaml:"chief_rays,omitempty"`
-	Results            []RayResult               `yaml:"results,omitempty"`
-	ParaxialResult     *ParaxialResult           `yaml:"paraxial_result,omitempty"`
-	OptResults         *OptimizationResult       `yaml:"opt_results,omitempty"`
-	GlobalResult       *GlobalResult             `yaml:"global_result,omitempty"`
-	Vignetting         *VignettingResult         `yaml:"vignetting_result,omitempty"`
-	ZoomSummary        *ZoomSummary              `yaml:"zoom_summary,omitempty"`
-	CamPruneResult     *CamPruneResult           `yaml:"cam_prune,omitempty"`
-	SeedResult         *SeedResult               `yaml:"seed_result,omitempty"`
-	SeedSweepResult    *SeedSweepResult          `yaml:"seed_sweep_result,omitempty"`
-	SeedGlassResult    *SeedGlassResult          `yaml:"seed_glass_result,omitempty"`
-	SeedGlassSelection *SeedGlassSelectionResult `yaml:"seed_glass_selection_result,omitempty"`
+	Input               `yaml:",inline"`
+	ChiefRays           []ChiefRayResult          `yaml:"chief_rays,omitempty"`
+	Results             []RayResult               `yaml:"results,omitempty"`
+	ParaxialResult      *ParaxialResult           `yaml:"paraxial_result,omitempty"`
+	OptResults          *OptimizationResult       `yaml:"opt_results,omitempty"`
+	GlobalResult        *GlobalResult             `yaml:"global_result,omitempty"`
+	Vignetting          *VignettingResult         `yaml:"vignetting_result,omitempty"`
+	ZoomSummary         *ZoomSummary              `yaml:"zoom_summary,omitempty"`
+	CamPruneResult      *CamPruneResult           `yaml:"cam_prune,omitempty"`
+	SeedResult          *SeedResult               `yaml:"seed_result,omitempty"`
+	SeedSweepResult     *SeedSweepResult          `yaml:"seed_sweep_result,omitempty"`
+	SeedGlassResult     *SeedGlassResult          `yaml:"seed_glass_result,omitempty"`
+	SeedGlassRankResult *SeedGlassRankResult      `yaml:"seed_glass_rank_result,omitempty"`
+	SeedGlassSelection  *SeedGlassSelectionResult `yaml:"seed_glass_selection_result,omitempty"`
 	// SeedCandidates is the campaign's usable seeds in the compact streamed
 	// form: one record per seed, carrying its variable vector so the next stage
 	// can rebuild it from this document alone. A sweep appends to it as the

@@ -493,6 +493,13 @@ type SeedGlassResult struct {
 	Candidates  []SeedGlassCandidate `yaml:"candidates,omitempty"`
 }
 
+// SeedGlassRankResult is the optional `seed_glass_rank_result` section
+// `seed glass rank --merit-cost` writes: the optical-merit cost of snapping the
+// current nd/vd glasses to their nearest catalog glasses.
+type SeedGlassRankResult struct {
+	MeritCost *SnapResult `yaml:"merit_cost,omitempty"`
+}
+
 // SeedGlassSelectionResult is the `seed_glass_selection_result` section
 // `seed glass select` writes: the chosen combinations and the lens files. The
 // primary entry is the combination applied to the stdout document.

@@ -658,6 +658,29 @@ optimization:
   the repeatable `--glass-file FILE`, written back as
   `glass_catalog.directory` / `glass_catalog.files`. A single-manufacturer AGF
   file belongs in `--glass-file`; `--glass-dir` takes a directory only.
+- `--merit-cost` adds the optical-merit cost of discretising the glass, computed
+  exactly as [`optimize snap`](optimize.md#snap-to-catalog-optimize-snap) does
+  (one shared helper): every declared nd/vd pair is moved to its nearest
+  **catalog** glass in normalised (nd, vd) space and the merit is evaluated
+  before and after. It is a **diagnostic**: the lens in stdout is not snapped,
+  and the section is only written when the flag is given:
+
+  ```yaml
+  seed_glass_rank_result:
+    merit_cost:
+      before_merit: 2.088717e-03
+      after_merit: 1.386312e-01
+      cost: 1.365425e-01        # after - before
+      cost_pct: 6537.15         # 100*(after-before)/before
+      pairs:
+        - {surface_id: 3, name: LF5, from_nd: 1.56049, from_vd: 34.63,
+           to_nd: 1.58144, to_vd: 40.85, distance: 0.0788}
+  ```
+
+  The cost always uses the full loaded catalog, so `--manufacturer` narrows the
+  rank candidates but not the cost (a note is printed). The input needs merit
+  terms; without them the command exits with the usual "no merit terms defined"
+  error. `clean` removes the section with the other seed results.
 
 **`seed glass sweep`** walks the Cartesian product of the slots' lists (6551
 combinations for eight slots × four glasses, for example). A combination is
