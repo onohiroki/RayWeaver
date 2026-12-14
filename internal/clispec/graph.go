@@ -1,0 +1,24 @@
+package clispec
+
+// Graph is the common flag surface of `rayweave graph <kind>`. The kind is a
+// positional sub-sub-command (spot, transverse, longitudinal, mtf), not a flag.
+var Graph = Spec{Command: "graph", Flags: []Flag{
+	{Name: "output", Short: "o", Kind: String, Role: RoleOutput, MCPSkip: true,
+		Help: "output file (.svg or .png); stdout then carries the pipeline YAML"},
+	{Name: "config", Kind: String, Role: RoleSelector,
+		Help: "select a config by id"},
+	{Name: "fields", Kind: IntList, Role: RoleSelector, Repeat: true,
+		Help: "field indexes to draw (default: all)"},
+	{Name: "field-samples", Kind: Int, Default: 11, Role: RoleOutput,
+		Help: "field angles to sample for graph longitudinal when the vertical axis is field angle (default 11)"},
+	{Name: "y-axis", Kind: String, Default: "auto", Role: RoleOutput,
+		Help: "longitudinal vertical axis: auto | image-height | field-angle"},
+	{Name: "mtf-file", Kind: StringList, Role: RoleSetting, Repeat: true,
+		Help: "reuse a psf --yaml file for graph mtf (repeatable; default: psf_results[].output_file)"},
+	{Name: "width", Kind: Float, Default: 1100, Role: RoleOutput,
+		Help: "canvas width in pixels"},
+	{Name: "scale", Kind: Float, Default: 1, Role: RoleOutput,
+		Help: "PNG pixel scale (1 = normal, 2 = retina)"},
+	{Name: "embed-document", Kind: Bool, Role: RoleOutput,
+		Help: "embed the input document in a file SVG (stdout SVG always embeds it)"},
+}}

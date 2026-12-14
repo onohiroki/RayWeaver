@@ -1,0 +1,167 @@
+package ggrender
+
+import (
+	"bytes"
+	"encoding/xml"
+	"image/png"
+	"strings"
+	"testing"
+
+	"image/color"
+
+	"github.com/hiroki/rayweaver/internal/graph"
+	"github.com/hiroki/rayweaver/internal/svgmeta"
+)
+
+func testGraph() *graph.Graph {
+	return &graph.Graph{
+		Kind:     graph.KindTransverse,
+		Title:    "Test graph",
+		Subtitle: "lambda = 587.6 nm",
+		Width:    900,
+		Legend: []graph.LegendItem{
+			{Label: "meridional", Color: color.NRGBA{31, 119, 180, 255}},
+			{Label: "tangential", Color: color.NRGBA{214, 39, 40, 255}, Dash: []float64{4, 3}},
+		},
+		Panels: []graph.Panel{{
+			Title: "Field 1: 0 deg",
+			Note:  "max 2 um",
+			XAxis: graph.Axis{Label: "normalized pupil", Min: -1, Max: 1, Ticks: []float64{-1, -0.5, 0, 0.5, 1}},
+			YAxis: graph.Axis{Label: "", Unit: "um", Min: -2, Max: 2, Ticks: []float64{-2, -1, 0, 1, 2}},
+			Series: []graph.Series{{
+				Label: "meridional", Color: color.NRGBA{31, 119, 180, 255}, Width: 1.8,
+				Points: []graph.Point{{X: -1, Y: -2}, {X: 0, Y: 0}, {X: 1, Y: 2}},
+			}},
+		}},
+	}
+}
+
+func TestSVGEmbedsDocument(t *testing.T) {
+	g := testGraph()
+	meta := svgmeta.PlotMeta{SchemaVersion: 1, Attrs: map[string]string{"graph": "transverse"}}
+	svg, err := SVG(Input{
+		Graph: g, Source: []byte("configs: []\n"), Meta: meta, Embed: true,
+	})
+	if err != nil {
+		t.Fatalf("SVG: %v", err)
+	}
+	for _, want := range []string{
+		"<svg", `font-family="sans-serif"`, "<metadata", "Test graph",
+		"Field 1: 0 deg", "<text", `<path`, `stroke-dasharray`,
+	} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("SVG missing %q", want)
+		}
+	}
+	var doc struct{}
+	if err := xml.Unmarshal([]byte(svg), &doc); err != nil {
+		t.Fatalf("SVG is not well-formed XML: %v", err)
+	}
+	extracted, err := svgmeta.Extract([]byte(svg))
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	if string(extracted.YAML) != "{configs: []}\n" {
+		t.Errorf("embedded YAML = %q", extracted.YAML)
+	}
+}
+
+func TestSVGWithoutEmbed(t *testing.T) {
+	svg, err := SVG(Input{Graph: testGraph()})
+	if err != nil {
+		t.Fatalf("SVG: %v", err)
+	}
+	if strings.Contains(svg, "<metadata") {
+		t.Error("unembedded SVG carries a metadata block")
+	}
+}
+
+func TestPNGScale(t *testing.T) {
+	g := testGraph()
+	lay := computeLayout(g)
+	data, err := PNG(g, 2)
+	if err != nil {
+		t.Fatalf("PNG: %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("decode PNG: %v", err)
+	}
+	b := img.Bounds()
+	if b.Dx() != lay.width*2 || b.Dy() != lay.height*2 {
+		t.Fatalf("PNG size = %dx%d, want %dx%d", b.Dx(), b.Dy(), lay.width*2, lay.height*2)
+	}
+	nonWhite := 0
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			r, gg, bb, _ := img.At(x, y).RGBA()
+			if r != 0xffff || gg != 0xffff || bb != 0xffff {
+				nonWhite++
+			}
+		}
+	}
+	if nonWhite < 500 {
+		t.Errorf("PNG has %d non-white pixels, want the graph drawn", nonWhite)
+	}
+}
+
+func TestLayoutColumns(t *testing.T) {
+	for _, tc := range []struct {
+		panels, cols, rows int
+	}{
+		{1, 1, 1}, {2, 2, 1}, {3, 3, 1}, {4, 3, 2}, {6, 3, 2}, {7, 3, 3},
+	} {
+		g := testGraph()
+		g.Panels = nil
+		for i := 0; i < tc.panels; i++ {
+			g.Panels = append(g.Panels, testGraph().Panels[0])
+		}
+		lay := computeLayout(g)
+		if lay.cols != tc.cols || lay.rows != tc.rows {
+			t.Errorf("%d panels: layout = %dx%d, want %dx%d", tc.panels, lay.cols, lay.rows, tc.cols, tc.rows)
+		}
+		if len(lay.panelRects) != tc.panels {
+			t.Errorf("%d panels: %d rects", tc.panels, len(lay.panelRects))
+		}
+		if lay.height <= 0 || lay.width <= 0 {
+			t.Errorf("%d panels: invalid canvas %dx%d", tc.panels, lay.width, lay.height)
+		}
+	}
+}
+
+func TestSquareSpotLayout(t *testing.T) {
+	g := testGraph()
+	g.Panels[0].Square = true
+	g.Panels[0].XAxis = graph.Axis{Min: -5, Max: 5, Ticks: []float64{-5, 0, 5}}
+	g.Panels[0].YAxis = graph.Axis{Min: -5, Max: 5, Ticks: []float64{-5, 0, 5}}
+	g.Panels[0].Points = []graph.PointSeries{{
+		Color: color.NRGBA{1, 2, 3, 255}, Radius: 1.5,
+		Points: []graph.Point{{X: 0, Y: 0}, {X: 1, Y: 1}},
+	}}
+	g.Panels[0].References = []graph.Reference{{
+		Kind: graph.ReferenceCircle, Radius: 2, Color: color.NRGBA{1, 2, 3, 255}, Width: 1, Dash: []float64{4, 3},
+	}}
+	g.Panels[0].Background = graph.BackgroundRings
+	g.Panels[0].Rings = []float64{1, 2, 3, 4}
+	g.Panels[0].Crosshairs = []graph.Crosshair{
+		{Color: color.NRGBA{90, 90, 90, 255}, Width: 1},
+		{Center: graph.Point{X: 1, Y: 1}, Color: color.NRGBA{185, 185, 185, 255}, Width: 1, Dash: []float64{2, 3}},
+	}
+	g.Panels[0].ScaleBar = &graph.ScaleBar{Length: 2, Label: "2 um"}
+	lay := computeLayout(g)
+	if lay.panelH != lay.panelW {
+		t.Errorf("square panel = %vx%v", lay.panelW, lay.panelH)
+	}
+	svg, err := SVG(Input{Graph: g})
+	if err != nil {
+		t.Fatalf("square SVG: %v", err)
+	}
+	for _, want := range []string{"2 um", "rgb(232,232,232)", `stroke-dasharray="2 3"`} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("spot SVG missing %q", want)
+		}
+	}
+	if _, err := PNG(g, 1); err != nil {
+		t.Fatalf("square PNG: %v", err)
+	}
+}

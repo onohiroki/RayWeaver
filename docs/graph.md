@@ -1,0 +1,227 @@
+# `rayweave graph` — aberration and MTF graphs
+
+Draws a graph sheet as SVG (default) or PNG from data in the document (spot
+diagrams, transverse ray fans, longitudinal aberration) or from the
+`psf --yaml` files its MTF panels name. When the required data is missing,
+`graph` runs the analysis that produces it (`chief`, optionally
+`chief --ray-fan`, or `psf`) and draws the result:
+the document is a renderer when it can be and a pipeline stage when it must be.
+
+```
+rayweave graph <kind> [options] < input.yaml
+```
+
+`<kind>` is required:
+
+| Kind | Data source | Picture |
+|---|---|---|
+| `spot` | `spot_result` (or computed automatically) | one square panel per field; every wavelength overlaid around a common centroid, with the Gaussian paraxial image point marked |
+| `transverse` | `chief_rays[].ray_fan` (alias `ray-fan`, `fan`) | meridional `EY` and sagittal `EX` against the normalized pupil, in µm |
+| `longitudinal` | `chief_rays[].ray_fan` (alias `long`) | three-panel sheet: spherical aberration (y = pupil height, x = focus), astigmatic field curves (y = image height/angle, x = focus) and distortion (x = %) |
+| `mtf` | `psf --yaml` files (`mtf.sagittal.curve` / `mtf.tangential.curve`) | sagittal solid, tangential dashed, one panel per loaded result |
+
+Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`.
+
+## Output and automatic computation
+
+- **Without `-o`**: stdout is an SVG with the input document embedded in a
+  `<metadata>` block.
+- **With `-o file.svg|.png`**: the file receives the drawing and stdout receives
+  the pipeline YAML, so the command still works inside a pipe.
+- If the document lacks the data a graph needs, `graph` computes it at that
+  time when the document has the inputs the analysis needs (a `chief` section,
+  configs and fields): `spot` for `spot`, `chief --ray-fan` for
+  `transverse`/`longitudinal`, or `psf` for `mtf` when no usable `--mtf-file` /
+  `psf_results[].output_file` exists. Missing data is not an error by itself.
+  The computed `spot_result` is kept in the output document.
+- When `graph` computes chief or spot data, the computed document is what
+  stdout carries with `-o` and what the stdout SVG embeds, so a later stage
+  (or a re-read of the SVG) sees the chief rays / fan / grid / spot points the
+  graph used.
+- Explicit data always wins: an existing `chief_rays` grid/fan is reused, and
+  `--mtf-file` or readable `psf_results[].output_file` files are reused instead
+  of recomputing MTF.
+- Automatic MTF computation is in memory: it uses the document's `psf:` settings
+  (400 rays, 64 grid and a 200 cycles/mm cap when unset) and does not add
+  `psf_results` to the output document. Run `psf --yaml` if you need the full
+  curves stored as files.
+
+## Data and rendering
+
+The graph data is built in `internal/graph` as a resolution-independent model
+(panels, axes, series, points, references). Drawing is separate:
+`internal/graph/ggrender` replays the model through the **gogpu/gg** recording
+system. SVG is written by `gg-svg`; PNG is rasterized by gg's software raster
+backend. The two outputs share the same scene, so they cannot drift apart.
+
+Every stdout SVG carries the input document in a `<metadata>` block; a file SVG
+carries it when `--embed-document` is given, exactly like `plot`, so a graph can
+be fed back into the pipeline:
+
+```sh
+cat result.yaml | rayweave graph transverse > fan.svg
+rayweave paraxial < fan.svg
+```
+
+As with plot SVGs, the embedded document can contain file paths (for example
+`glass_catalog.directory` or `psf_results[].output_file`) and `notes`; treat the
+SVG like the source document when sharing it.
+
+## Options
+
+| Flag | Description |
+|---|---|
+| `-o, --output file.svg\|.png` | output file; stdout then carries the pipeline YAML (without `-o`, stdout is the embedded SVG) |
+| `--config ID` | select a config by id |
+| `--fields "0,1"` | field indexes to draw (default: all; duplicates dropped, original numbering kept) |
+| `--field-samples N` | field angles to sample for `graph longitudinal` when the vertical axis is the field angle (default 11; `N >= 2` forces N samples) |
+| `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
+| `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
+| `--width 1100` | canvas width in pixels (minimum 480) |
+| `--scale 1` | PNG pixel scale (2 = retina; ignored for SVG) |
+| `--embed-document` | embed the input document in a file SVG (stdout SVG always embeds it) |
+
+## Spot diagrams
+
+Uses the `spot_result` section written by [`spot`](spot.md). If it is missing,
+`graph spot` computes the per-field, per-wavelength grids itself (the result is
+added to the output document). All wavelengths are overlaid in distinct
+colours; the legend names each wavelength.
+
+The panel origin is one common centroid:
+
+1. if `spot_result.weights_specified` is true, the weight-mean of the
+   per-wavelength centroids;
+2. otherwise the reference wavelength's centroid;
+3. otherwise the d-line centroid (587.56 nm or label `d` / `d-line`);
+4. otherwise the first wavelength's centroid.
+
+Points are shown in µm relative to that origin. The **centroid** is marked with
+solid vertical/horizontal crosshairs. The **Gaussian ideal image point** is
+marked with light-grey dotted crosshairs: angle and image-height fields use
+`EFL × tan(solved angle)`, finite object-height fields use
+`magnification × object_height`. The background is a set of light-grey
+concentric circles (no square grid); the Airy disk remains a dashed reference
+circle. Each panel has numeric x/y ticks and a labelled µm scale bar.
+
+```sh
+rayweave spot < lens.yaml | rayweave graph spot -o spot.svg
+rayweave spot --wavelength-set design --fields 1 < lens.yaml | rayweave graph spot -o field1.png
+rayweave graph spot < lens.yaml > spot.svg   # computes spot_result when absent
+```
+
+## Transverse ray aberration
+
+Uses `chief --ray-fan` data (runs it when missing). The meridional fan is `EY` and the sagittal fan is
+`EX` against the pupil coordinate normalized by the largest traced fan height,
+so a vignetted fan still spans -1..1. Units are µm; the largest `|EY|`/`|EX|` is
+printed in the panel header. Rotated fans (`chief --fan-rotation`) are drawn in
+additional colours with the error projected on their scan direction.
+
+```sh
+rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
+```
+
+## Longitudinal aberration
+
+Uses `chief --ray-fan` data (runs it when missing). The sheet has the classic three panels, with the
+aberration on the horizontal axis:
+
+| Panel | Vertical axis | Horizontal axis |
+|---|---|---|
+| Spherical aberration | normalized pupil height, 0..1 | focus (mm), relative to the axial fan focus |
+| Astigmatic field curves | image height (mm), or field angle (deg) when no image height is available | focus (mm), relative to the axial focus |
+| Distortion | image height or field angle | distortion (%) |
+
+The focus of a fan is the median of its direction-based longitudinal aberration:
+the Z distance from the reference surface to where each ray crosses the chief
+ray, with the chief direction interpolated at the pupil centre. This is the
+quantity that remains meaningful for off-axis fields (the raw `LONG` is an
+axis-crossing distance). Tangential is solid and sagittal dashed; the spherical
+panel uses the axial field (the smallest |field angle|). Distortion is measured
+against the paraxial EFL when `paraxial_result` is present, otherwise the
+largest field defines zero distortion (printed in the panel note).
+
+The fan data is the document's chief reference wavelength. Multiple wavelength
+curves require separate `chief --wl` runs; the current sheet draws the one
+document it is given.
+
+### Field-angle sampling
+
+When the vertical axis is the field angle (`--y-axis field-angle`, or the
+fields have no image height):
+
+- **one field** (the centre): no field curve and no distortion are drawn; the
+  spherical panel still is;
+- **two to four fields**: `graph` traces 11 equally spaced angles from 0 to the
+  maximum (both included) and draws those results; the sampled rays stay in
+  memory and do not rewrite the document's fields;
+- **five or more fields**: the document's fields are used as supplied;
+- `--field-samples N` forces N angles (N >= 2) even when the document already
+  has five or more.
+
+Sampling applies only to the field-angle axis. When the vertical axis is image
+height, the document's fields are used and `--field-samples` is ignored with a
+warning.
+
+```sh
+rayweave chief --ray-fan < lens.yaml | rayweave graph longitudinal -o long.svg
+```
+
+## MTF
+
+The pipeline document only carries MTF thresholds and the frequencies the user
+asked for, not the full curve. The curves live in the per-result files written
+by `psf --yaml FILE`; `psf_results[].output_file` records their names, so a
+pipeline works directly. When neither `--mtf-file` nor a readable
+`psf_results[].output_file` exists, `graph mtf` computes the curves from the
+document with `psf` (in memory; see above):
+
+```sh
+rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
+```
+
+With no files at all it computes the MTF itself (this takes a PSF run):
+
+```sh
+rayweave graph mtf -o mtf.png < lens.yaml
+```
+
+`--mtf-file` selects files explicitly (repeat the flag; no comma list):
+
+```sh
+rayweave graph mtf --mtf-file psf-0.yaml --mtf-file psf-1.yaml -o mtf.svg < result.yaml
+```
+
+Each file becomes one panel; the panel note names the wavelength or spectral
+curve. Sagittal is solid, tangential dashed; the frequency axis is shared by
+all panels and the MTF axis is 0..1.05.
+
+## Layout
+
+- Panels are placed up to three per row; the canvas grows downwards as fields
+  are added.
+- The title, subtitle and legend are drawn once at the top.
+- Each panel autoscales independently. Axis labels state the actual range, so a
+  well-corrected field is not flattened by a poor one. MTF panels share the
+  frequency axis and the 0..1.05 MTF axis.
+- SVG text uses the viewer's sans-serif font; PNG uses the Go font bundled at
+  build time.
+
+## Warnings and errors
+
+- Missing grid/fan data is computed automatically; a warning on stderr says
+  which analysis ran. Failures (no `chief` section, unresolved fields, no
+  surfaces, psf error) are reported as errors.
+- `--mtf-file` with a non-MTF kind is ignored with a warning.
+- `--fields` with `graph mtf` filters on the `field_index` recorded in the
+  loaded files or the selected field in an automatic computation; selecting
+  nothing is an error.
+- Automatic MTF computation warns that the curves stay in memory. Pass
+  `--mtf-file` or run `psf --yaml` to persist them.
+
+## Reference
+
+The renderer uses the gogpu ecosystem: [`github.com/gogpu/gg`](https://github.com/gogpu/gg)
+for the recording/raster pipeline and [`github.com/gogpu/gg-svg`](https://github.com/gogpu/gg-svg)
+for SVG output.

@@ -6,6 +6,8 @@ stacked panels at one shared scale, aligned on their image planes (see
 [Multi-config layouts](#multi-config-layouts)). PNG rasterization is done
 in-process via `golang.org/x/image/vector`; no external tools are required.
 
+For aberration and MTF graphs, see [`graph.md`](graph.md).
+
 ```
 rayweave plot [-o file.svg|.png] [flags] < input.yaml
 ```

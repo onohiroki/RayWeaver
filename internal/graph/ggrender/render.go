@@ -1,0 +1,631 @@
+// Package ggrender draws graph.Graph values through the gogpu/gg recording
+// system. SVG comes from gg-svg; PNG comes from the gg raster backend. The
+// data model in internal/graph knows nothing about this package.
+package ggrender
+
+import (
+	"bytes"
+	"fmt"
+	"image/color"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/gogpu/gg"
+	_ "github.com/gogpu/gg-svg" // registers the "svg" backend
+	"github.com/gogpu/gg/recording"
+	"github.com/gogpu/gg/recording/backends/raster"
+	"github.com/gogpu/gg/text"
+	"golang.org/x/image/font/gofont/goregular"
+
+	"github.com/hiroki/rayweaver/internal/graph"
+	"github.com/hiroki/rayweaver/internal/svgmeta"
+)
+
+// Input is the SVG side of a render: the graph, the document to embed and the
+// metadata block. PNG ignores Source/Comments/Meta.
+type Input struct {
+	Graph    *graph.Graph
+	Source   []byte
+	Comments []string
+	Meta     svgmeta.PlotMeta
+	Embed    bool
+}
+
+// SVG renders the graph as an SVG document. With Embed set, the input document
+// is inserted in a <metadata> block exactly like the lens diagrams.
+func SVG(in Input) (string, error) {
+	lay := computeLayout(in.Graph)
+	rec := recording.NewRecorder(lay.width, lay.height)
+	if err := draw(rec, in.Graph, lay); err != nil {
+		return "", err
+	}
+	r := rec.FinishRecording()
+
+	backend, err := recording.NewBackend("svg")
+	if err != nil {
+		return "", fmt.Errorf("svg backend: %w", err)
+	}
+	if err := r.Playback(backend); err != nil {
+		return "", fmt.Errorf("svg playback: %w", err)
+	}
+	wb, ok := backend.(recording.WriterBackend)
+	if !ok {
+		return "", fmt.Errorf("svg backend cannot write to a stream")
+	}
+	var buf bytes.Buffer
+	if _, err := wb.WriteTo(&buf); err != nil {
+		return "", err
+	}
+
+	svg := injectFontFamily(buf.String())
+	if in.Embed {
+		block, err := svgmeta.EncodeMeta(in.Source, in.Comments, in.Meta)
+		if err != nil {
+			return "", fmt.Errorf("embed document: %w", err)
+		}
+		svg = injectMetadata(svg, block)
+	}
+	return svg, nil
+}
+
+// PNG renders the graph at the given pixel scale (1 = 96 dpi, 2 = retina).
+func PNG(g *graph.Graph, scale float64) ([]byte, error) {
+	if scale <= 0 {
+		scale = 1
+	}
+	lay := computeLayout(g)
+	rec := recording.NewRecorder(lay.width, lay.height)
+	if err := draw(rec, g, lay); err != nil {
+		return nil, err
+	}
+	r := rec.FinishRecording()
+
+	backend := raster.NewBackendWithScale(scale)
+	if err := r.Playback(backend); err != nil {
+		return nil, fmt.Errorf("png playback: %w", err)
+	}
+	var buf bytes.Buffer
+	if _, err := backend.WriteTo(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// injectFontFamily gives the SVG text a family. gg-svg emits font-size but no
+// family, so the viewer would otherwise pick its default serif.
+func injectFontFamily(svg string) string {
+	return strings.Replace(svg, "<svg ", `<svg font-family="sans-serif" `, 1)
+}
+
+// injectMetadata inserts the RayWeaver metadata block after the root <svg>
+// opening tag.
+func injectMetadata(svg, block string) string {
+	pos := strings.Index(svg, "<svg")
+	if pos < 0 {
+		return svg
+	}
+	end := strings.IndexByte(svg[pos:], '>')
+	if end < 0 {
+		return svg
+	}
+	end += pos + 1
+	return svg[:end] + "\n" + block + svg[end:]
+}
+
+// --------------------------------------------------------------------------
+// Fonts
+// --------------------------------------------------------------------------
+
+type fontSet struct {
+	title    text.Face
+	subtitle text.Face
+	panel    text.Face
+	note     text.Face
+	tick     text.Face
+	axis     text.Face
+	legend   text.Face
+}
+
+var (
+	fontOnce sync.Once
+	fontReg  *text.FontSource
+	fontErr  error
+)
+
+func loadFonts() (*text.FontSource, error) {
+	fontOnce.Do(func() {
+		fontReg, fontErr = text.NewFontSource(goregular.TTF)
+	})
+	return fontReg, fontErr
+}
+
+func newFontSet() (*fontSet, error) {
+	reg, err := loadFonts()
+	if err != nil {
+		return nil, fmt.Errorf("load font: %w", err)
+	}
+	return &fontSet{
+		title:    reg.Face(20),
+		subtitle: reg.Face(12),
+		panel:    reg.Face(13),
+		note:     reg.Face(10),
+		tick:     reg.Face(10),
+		axis:     reg.Face(10),
+		legend:   reg.Face(10),
+	}, nil
+}
+
+// --------------------------------------------------------------------------
+// Layout
+// --------------------------------------------------------------------------
+
+const (
+	marginX          = 40.0
+	panelGap         = 22.0
+	bottomPad        = 24.0
+	maxColumns       = 3
+	fanPanelH        = 250.0
+	titleBaseline    = 48.0
+	subtitleBaseline = 72.0
+)
+
+type panelRect struct {
+	x, y, w, h float64
+}
+
+type layout struct {
+	width, height  int
+	cols, rows     int
+	panelW, panelH float64
+	x0, panelsTop  float64
+	panelRects     []panelRect
+}
+
+func computeLayout(g *graph.Graph) layout {
+	width := g.Width
+	if width <= 0 {
+		width = graph.DefaultWidth
+	}
+	n := len(g.Panels)
+	if n < 1 {
+		n = 1
+	}
+	cols := n
+	if cols > maxColumns {
+		cols = maxColumns
+	}
+	rows := (n + cols - 1) / cols
+
+	avail := float64(width) - 2*marginX
+	pw := 0.0
+	if cols == 1 {
+		pw = math.Min(560, avail)
+	} else {
+		pw = (avail - float64(cols-1)*panelGap) / float64(cols)
+	}
+	ph := fanPanelH
+	square := true
+	for _, p := range g.Panels {
+		if !p.Square {
+			square = false
+			break
+		}
+	}
+	if square {
+		ph = pw
+	}
+
+	// Header: title, subtitle, optional legend.
+	panelsTop := subtitleBaseline + 18
+	if len(g.Legend) > 0 {
+		panelsTop += 20
+	}
+
+	totalW := float64(cols)*pw + float64(cols-1)*panelGap
+	x0 := (float64(width) - totalW) / 2
+
+	lay := layout{
+		width: width, cols: cols, rows: rows,
+		panelW: pw, panelH: ph, x0: x0, panelsTop: panelsTop,
+	}
+	for i := 0; i < n; i++ {
+		col := i % cols
+		row := i / cols
+		lay.panelRects = append(lay.panelRects, panelRect{
+			x: x0 + float64(col)*(pw+panelGap),
+			y: panelsTop + float64(row)*(ph+panelGap),
+			w: pw, h: ph,
+		})
+	}
+	bottom := panelsTop + float64(rows)*ph + float64(rows-1)*panelGap
+	lay.height = int(math.Ceil(bottom + bottomPad))
+	return lay
+}
+
+// --------------------------------------------------------------------------
+// Painting
+// --------------------------------------------------------------------------
+
+var (
+	gridColor  = color.NRGBA{226, 226, 226, 255}
+	frameColor = color.NRGBA{175, 175, 175, 255}
+	axisColor  = color.NRGBA{110, 110, 110, 255}
+	textColor  = color.NRGBA{40, 40, 40, 255}
+	mutedColor = color.NRGBA{105, 105, 105, 255}
+)
+
+type painter struct {
+	rec   *recording.Recorder
+	fonts *fontSet
+}
+
+func draw(rec *recording.Recorder, g *graph.Graph, lay layout) error {
+	fonts, err := newFontSet()
+	if err != nil {
+		return err
+	}
+	p := &painter{rec: rec, fonts: fonts}
+	rec.ClearWithColor(gg.White)
+
+	center := float64(lay.width) / 2
+	y := titleBaseline
+	p.text(center, y, g.Title, fonts.title, textColor, anchorCenter)
+	y = subtitleBaseline
+	p.text(center, y, g.Subtitle, fonts.subtitle, mutedColor, anchorCenter)
+	y += 20
+	if len(g.Legend) > 0 {
+		p.legend(y, g.Legend)
+	}
+
+	for i, panel := range g.Panels {
+		if i >= len(lay.panelRects) {
+			break
+		}
+		p.panel(lay.panelRects[i], panel)
+	}
+	return nil
+}
+
+type anchor uint8
+
+const (
+	anchorLeft anchor = iota
+	anchorCenter
+	anchorRight
+)
+
+func (p *painter) text(x, y float64, s string, face text.Face, col color.NRGBA, a anchor) {
+	if s == "" {
+		return
+	}
+	p.rec.SetFillRGBA(rgba(col))
+	p.rec.SetFont(face)
+	if a != anchorLeft {
+		w, _ := text.Measure(s, face)
+		if a == anchorCenter {
+			x -= w / 2
+		} else {
+			x -= w
+		}
+	}
+	p.rec.DrawString(s, x, y)
+}
+
+func (p *painter) line(x1, y1, x2, y2 float64, col color.NRGBA, width float64, dash []float64) {
+	p.rec.SetStrokeRGBA(rgba(col))
+	p.rec.SetLineWidth(width)
+	p.setDash(dash)
+	p.rec.MoveTo(x1, y1)
+	p.rec.LineTo(x2, y2)
+	p.rec.Stroke()
+}
+
+func (p *painter) setDash(dash []float64) {
+	if len(dash) == 0 {
+		p.rec.ClearDash()
+		return
+	}
+	p.rec.SetDash(dash...)
+}
+
+func (p *painter) polyline(points []graph.Point, col color.NRGBA, width float64, dash []float64) {
+	if len(points) < 2 {
+		return
+	}
+	p.rec.SetStrokeRGBA(rgba(col))
+	p.rec.SetLineWidth(width)
+	p.rec.SetLineCap(recording.LineCapRound)
+	p.rec.SetLineJoin(recording.LineJoinRound)
+	p.setDash(dash)
+	p.rec.MoveTo(points[0].X, points[0].Y)
+	for _, pt := range points[1:] {
+		p.rec.LineTo(pt.X, pt.Y)
+	}
+	p.rec.Stroke()
+}
+
+func (p *painter) dot(x, y, r float64, col color.NRGBA) {
+	p.rec.SetFillRGBA(rgba(col))
+	p.rec.DrawCircle(x, y, r)
+	p.rec.Fill()
+}
+
+func (p *painter) ring(x, y, r float64, col color.NRGBA, width float64, dash []float64) {
+	p.rec.SetStrokeRGBA(rgba(col))
+	p.rec.SetLineWidth(width)
+	p.setDash(dash)
+	p.rec.DrawCircle(x, y, r)
+	p.rec.Stroke()
+}
+
+func (p *painter) panel(r panelRect, panel graph.Panel) {
+	p.rec.SetStrokeRGBA(rgba(color.NRGBA{232, 232, 232, 255}))
+	p.rec.SetLineWidth(1)
+	p.setDash(nil)
+	p.rec.DrawRectangle(r.x, r.y, r.w, r.h)
+	p.rec.Stroke()
+
+	p.text(r.x+10, r.y+19, panel.Title, p.fonts.panel, textColor, anchorLeft)
+	p.text(r.x+r.w-10, r.y+19, panel.Note, p.fonts.note, mutedColor, anchorRight)
+
+	if panel.Square {
+		p.squarePanel(r, panel)
+		return
+	}
+	p.rectPanel(r, panel)
+}
+
+func (p *painter) rectPanel(r panelRect, panel graph.Panel) {
+	left := r.x + 54
+	top := r.y + 30
+	pw := r.w - 68
+	ph := r.h - 78
+	right := left + pw
+	bottom := top + ph
+
+	ax, ay := saneAxes(panel.XAxis, panel.YAxis)
+	mapX := func(v float64) float64 {
+		return left + (clamp(v, ax.Min, ax.Max)-ax.Min)/(ax.Max-ax.Min)*pw
+	}
+	mapY := func(v float64) float64 {
+		return bottom - (clamp(v, ay.Min, ay.Max)-ay.Min)/(ay.Max-ay.Min)*ph
+	}
+
+	for _, t := range ax.Ticks {
+		p.line(mapX(t), top, mapX(t), bottom, gridColor, 1, nil)
+	}
+	for _, t := range ay.Ticks {
+		p.line(left, mapY(t), right, mapY(t), gridColor, 1, nil)
+	}
+	if ax.Min <= 0 && ax.Max >= 0 {
+		p.line(mapX(0), top, mapX(0), bottom, axisColor, 1, nil)
+	}
+	if ay.Min <= 0 && ay.Max >= 0 {
+		p.line(left, mapY(0), right, mapY(0), axisColor, 1, nil)
+	}
+	p.rec.SetStrokeRGBA(rgba(frameColor))
+	p.rec.SetLineWidth(1)
+	p.setDash(nil)
+	p.rec.DrawRectangle(left, top, pw, ph)
+	p.rec.Stroke()
+
+	for _, t := range ax.Ticks {
+		p.text(mapX(t), bottom+14, formatTick(t), p.fonts.tick, mutedColor, anchorCenter)
+	}
+	for _, t := range ay.Ticks {
+		p.text(left-6, mapY(t)+4, formatTick(t), p.fonts.tick, mutedColor, anchorRight)
+	}
+	xLabel := ax.Label
+	if ax.Unit != "" {
+		xLabel += " (" + ax.Unit + ")"
+	}
+	p.text((left+right)/2, bottom+29, xLabel, p.fonts.axis, mutedColor, anchorCenter)
+
+	p.drawPanelData(panel, mapX, mapY, pw/(ax.Max-ax.Min))
+}
+
+// squarePanel draws a spot diagram: equal x/y units and a square plot area.
+func (p *painter) squarePanel(r panelRect, panel graph.Panel) {
+	side := math.Min(r.w-74, r.h-86)
+	left := r.x + (r.w-side)/2
+	top := r.y + 32
+	right := left + side
+	bottom := top + side
+
+	ax, ay := saneAxes(panel.XAxis, panel.YAxis)
+	scaleX := side / (ax.Max - ax.Min)
+	scaleY := side / (ay.Max - ay.Min)
+	mapX := func(v float64) float64 {
+		return left + (clamp(v, ax.Min, ax.Max)-ax.Min)*scaleX
+	}
+	mapY := func(v float64) float64 {
+		return bottom - (clamp(v, ay.Min, ay.Max)-ay.Min)*scaleY
+	}
+
+	if panel.Background == graph.BackgroundRings {
+		for _, r := range panel.Rings {
+			p.ring(mapX(0), mapY(0), r*scaleX, graph.ColorRing, 1, nil)
+		}
+	} else {
+		for _, t := range ax.Ticks {
+			p.line(mapX(t), top, mapX(t), bottom, gridColor, 1, nil)
+		}
+		for _, t := range ay.Ticks {
+			p.line(left, mapY(t), right, mapY(t), gridColor, 1, nil)
+		}
+	}
+	for _, ch := range panel.Crosshairs {
+		p.line(left, mapY(ch.Center.Y), right, mapY(ch.Center.Y), ch.Color, ch.Width, ch.Dash)
+		p.line(mapX(ch.Center.X), top, mapX(ch.Center.X), bottom, ch.Color, ch.Width, ch.Dash)
+	}
+	p.rec.SetStrokeRGBA(rgba(frameColor))
+	p.rec.SetLineWidth(1)
+	p.setDash(nil)
+	p.rec.DrawRectangle(left, top, side, side)
+	p.rec.Stroke()
+
+	for _, t := range ax.Ticks {
+		p.text(mapX(t), bottom+14, formatTick(t), p.fonts.tick, mutedColor, anchorCenter)
+	}
+	for _, t := range ay.Ticks {
+		p.text(left-6, mapY(t)+4, formatTick(t), p.fonts.tick, mutedColor, anchorRight)
+	}
+	p.text((left+right)/2, bottom+29, "x / y (um)", p.fonts.axis, mutedColor, anchorCenter)
+
+	p.drawPanelData(panel, mapX, mapY, scaleX)
+	p.drawScaleBar(panel, scaleX, left, bottom)
+}
+
+// drawPanelData paints references, markers and lines with the panel's pixel
+// mappings. It is shared by rectangular and square panels so both paths show
+// the same data.
+func (p *painter) drawPanelData(panel graph.Panel, mapX, mapY func(float64) float64, scale float64) {
+	for _, ref := range panel.References {
+		p.drawReference(ref, mapX, mapY, scale)
+	}
+	for _, ps := range panel.Points {
+		pts := make([]graph.Point, len(ps.Points))
+		for i, pt := range ps.Points {
+			pts[i] = graph.Point{X: mapX(pt.X), Y: mapY(pt.Y)}
+		}
+		p.dots(pts, ps.Radius, ps.Color)
+	}
+	for _, s := range panel.Series {
+		pts := make([]graph.Point, len(s.Points))
+		for i, pt := range s.Points {
+			pts[i] = graph.Point{X: mapX(pt.X), Y: mapY(pt.Y)}
+		}
+		p.polyline(pts, s.Color, s.Width, s.Dash)
+	}
+}
+
+// dots batches all markers of one point series into a single path and one
+// fill. Spot markers are small squares rather than circles: a circle costs four
+// cubic segments in the SVG path, a square costs four points, and at three
+// pixels the difference is invisible.
+func (p *painter) dots(points []graph.Point, r float64, col color.NRGBA) {
+	if len(points) == 0 {
+		return
+	}
+	p.rec.SetFillRGBA(rgba(col))
+	for _, pt := range points {
+		p.rec.MoveTo(pt.X-r, pt.Y-r)
+		p.rec.LineTo(pt.X+r, pt.Y-r)
+		p.rec.LineTo(pt.X+r, pt.Y+r)
+		p.rec.LineTo(pt.X-r, pt.Y+r)
+		p.rec.ClosePath()
+	}
+	p.rec.Fill()
+}
+
+func saneAxes(ax, ay graph.Axis) (graph.Axis, graph.Axis) {
+	if ax.Max <= ax.Min {
+		ax.Max = ax.Min + 1
+	}
+	if ay.Max <= ay.Min {
+		ay.Max = ay.Min + 1
+	}
+	return ax, ay
+}
+
+func (p *painter) drawReference(ref graph.Reference, mapX, mapY func(float64) float64, scale float64) {
+	if ref.Kind != graph.ReferenceCircle {
+		return
+	}
+	p.ring(mapX(ref.Center.X), mapY(ref.Center.Y), ref.Radius*scale, ref.Color, ref.Width, ref.Dash)
+}
+
+func (p *painter) legend(centerY float64, items []graph.LegendItem) {
+	widths := make([]float64, len(items))
+	total := 0.0
+	for i, it := range items {
+		w, _ := text.Measure(it.Label, p.fonts.legend)
+		widths[i] = 30 + w + 22
+		total += widths[i]
+	}
+	x := float64(p.rec.Width())/2 - total/2
+	for i, it := range items {
+		y := centerY
+		switch it.Symbol {
+		case graph.LegendDot:
+			p.dot(x+9, y-4, 3, it.Color)
+		case graph.LegendRing:
+			p.ring(x+9, y-4, 6, it.Color, 1.2, it.Dash)
+		case graph.LegendCross:
+			p.cross(x+9, y-4, 5, it.Color, 1.2, it.Dash)
+		default:
+			p.line(x, y-4, x+20, y-4, it.Color, 2.2, it.Dash)
+		}
+		p.text(x+24, y, it.Label, p.fonts.legend, mutedColor, anchorLeft)
+		x += widths[i]
+	}
+}
+
+func (p *painter) cross(x, y, half float64, col color.NRGBA, width float64, dash []float64) {
+	p.line(x-half, y, x+half, y, col, width, dash)
+	p.line(x, y-half, x, y+half, col, width, dash)
+}
+
+func (p *painter) drawScaleBar(panel graph.Panel, scaleX, left, bottom float64) {
+	if panel.ScaleBar == nil || panel.ScaleBar.Length <= 0 {
+		return
+	}
+	barPx := panel.ScaleBar.Length * scaleX
+	if barPx <= 1 {
+		return
+	}
+	x := left + 12
+	y := bottom - 12
+	p.rec.SetFillRGBA(1, 1, 1, 0.92)
+	p.rec.DrawRectangle(x-5, y-15, barPx+10, 20)
+	p.rec.Fill()
+	p.line(x, y, x+barPx, y, textColor, 1.2, nil)
+	p.line(x, y-3, x, y+3, textColor, 1, nil)
+	p.line(x+barPx, y-3, x+barPx, y+3, textColor, 1, nil)
+	label := panel.ScaleBar.Label
+	if label == "" {
+		label = formatTick(panel.ScaleBar.Length) + " um"
+	}
+	p.text(x+barPx/2, y-6, label, p.fonts.tick, mutedColor, anchorCenter)
+}
+
+func rgba(c color.NRGBA) (float64, float64, float64, float64) {
+	return float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255, float64(c.A) / 255
+}
+
+func clamp(v, min, max float64) float64 {
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+func formatTick(v float64) string {
+	if math.Abs(v) < 5e-13 {
+		return "0"
+	}
+	// Six significant digits keep the label readable while hiding the
+	// floating-point dust in values like -0.1 + 0.05 + 0.05.
+	exp := int(math.Floor(math.Log10(math.Abs(v))))
+	decimals := 6 - exp - 1
+	if decimals < 0 {
+		decimals = 0
+	}
+	if decimals > 9 {
+		decimals = 9
+	}
+	s := strconv.FormatFloat(v, 'f', decimals, 64)
+	if strings.Contains(s, ".") {
+		s = strings.TrimRight(s, "0")
+		s = strings.TrimRight(s, ".")
+	}
+	if s == "0" || s == "-0" {
+		return strconv.FormatFloat(v, 'g', 3, 64)
+	}
+	return s
+}

@@ -89,17 +89,18 @@ GOBIN=$HOME/.local/bin go install honnef.co/go/tools/cmd/staticcheck@latest
 Dependencies are `gopkg.in/yaml.v3`, `golang.org/x/image` (PNG), the official
 `github.com/modelcontextprotocol/go-sdk` for the MCP companion (its transitive
 modules come with it), and `github.com/gogpu/wgpu` with `github.com/gogpu/gputypes`
-for WebGPU: pure Go, no cgo
+for WebGPU, plus `github.com/gogpu/gg` and `github.com/gogpu/gg-svg` for the
+graph renderer: pure Go, no cgo
 (`CGO_ENABLED=0`), so the GPU stack is linked into every build. `internal/seedgpu`
 holds the device selection and the seed's compute kernels (paraxial, cam,
 geometry); the seed screens each batch on the device and the CPU confirms every
 sample it lets through. No Makefile, no lint/CI configuration.
 
 Subcommands (each has a manual in [`docs/`](docs/README.md)): `chief`, `trace`,
-`paraxial`, `tmm`, `plot`, `vignette`, `optimize`, `escape`, `pso`, `import`,
-`export`, `scale`, `stop`, `asphere`, `psf`, `focus`, `wavefront`, `query`, `clean`,
-`list`, `zoom`, `cam`, `seed`. `--config ID` selects a configuration on the
-commands that support multi-config documents.
+`paraxial`, `tmm`, `plot`, `graph`, `spot`, `vignette`, `optimize`, `escape`, `pso`,
+`import`, `export`, `scale`, `stop`, `asphere`, `psf`, `focus`, `wavefront`,
+`query`, `clean`, `list`, `zoom`, `cam`, `seed`. `--config ID` selects a
+configuration on the commands that support multi-config documents.
 
 ### Long runs: `cmd/rwrun`
 
@@ -169,7 +170,7 @@ everywhere, add it to the document that owns the topic, not to this file.
 | Multi-config (zoom) per-position summary | [docs/zoom.md](docs/zoom.md) |
 | First-order cam solve (zoom group airspaces, fixed image plane) | [docs/cam.md](docs/cam.md), [methods/cam.md](docs/methods/cam.md) |
 | Vignetting and clear-aperture fitting (`diameter` / `computed_diameter`) | [docs/vignette.md](docs/vignette.md) |
-| Diagrams | [docs/plot.md](docs/plot.md) |
+| Diagrams | [docs/plot.md](docs/plot.md), [docs/graph.md](docs/graph.md), [docs/spot.md](docs/spot.md) |
 | EFL scaling | [docs/scale.md](docs/scale.md), [methods/efl-scaling.md](docs/methods/efl-scaling.md) |
 | Entrance-pupil plane ⇄ physical stop | [docs/stop.md](docs/stop.md) |
 | Coatings (transfer matrix) | [docs/tmm.md](docs/tmm.md), [methods/thin-film-tmm.md](docs/methods/thin-film-tmm.md) |

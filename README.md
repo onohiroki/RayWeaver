@@ -77,6 +77,8 @@ Subcommands are grouped by their role in the data flow
 | Analysis | `psf` | Point-spread function on the flat image plane via per-field polarized ray tracing, non-uniform wavefront sampling (Delaunay-triangulated reference surface) and a direct vector Huygens integral (no FFT; fisheye-safe). Flags: `--ref-surface`, `--psf-grid`, `--psf-width`, `--num-rays`, `--fields`, `--wavelengths`, `--polarization RCP\|LCP\|X\|Y\|RCP+LCP`, `--yaml FILE` (full structured data), `--csv FILE` (gnuplot map). See `docs/psf.md` and `docs/methods/psf.md`. | system + `chief` fields → `psf_results` summary (+ `--yaml`/`--csv` files) |
 | Analysis | `focus` | Image-plane comparison of the same system across focus conventions (`file`, single all-field `all`, per-field `best`). Sub-subcommands `focus mtf` (MTF at requested frequencies + Strehl), `focus psf` (Strehl/FWHM/EE50/centroid) and `focus spot` (geometric spot RMS + tangential/sagittal and x/y decompositions; no Huygens). Flags: `--wavelengths`, `--frequencies` (mtf), `--fields`, `--planes`, `--through-focus FROM,STEP,COUNT` (scan around base planes `file`/`all`/`on_axis`), `--num-rays`, `--psf-grid`, `--polarization`, `--ref-surface`, `--converge-check`, `--config`, `--glass-dir`. See `docs/focus.md`. | system + `chief` fields → `focus_comparison` |
 | Presentation | `plot` | Render an SVG or PNG cross-section diagram. Flags: `-o file.svg|.png`, `--lens-width`, `--ray-width`, `--scale`, `--right-margin`, `--config`. | system + rays → diagram |
+| Presentation | `spot` | Compute the per-field, per-wavelength pupil-grid spot data (`spot_result`) used by `graph spot`. Flags: `--config`, `--fields`, `--wavelengths`, `--wavelength-set`, `--num-rays`, `--glass-dir`. See `docs/spot.md`. | lens + `chief` fields → `spot_result` |
+| Presentation | `graph` | Draw `spot`, `transverse` (ray fan), `longitudinal` or `mtf` graphs through the gogpu/gg pipeline. Missing `spot_result` is computed with `spot`, missing `ray_fan` with `chief --ray-fan`; `graph mtf` reuses `psf --yaml` files or computes the MTF with `psf` in memory. Without `-o`, stdout is a document-embedded SVG; with `-o`, stdout is the pipeline YAML. Flags: `-o file.svg|.png`, `--config`, `--fields`, `--field-samples`, `--y-axis`, `--mtf-file`, `--width`, `--scale`, `--embed-document`. See `docs/graph.md`. | system + `chief_rays` / psf YAML → graph |
 | Tooling | `query` | YAML/JSONL selector with in-memory edits: extract values, iterate arrays, aggregate, evaluate expressions, pass-gates and yq-style `--edit` mutations (`.`, `.key`, `PATH = VALUE`, `PATH \|= EXPR`, `del`, `+=`/`-=`) from a shell pipeline. Replaces `python3 + PyYAML` / `yq` in the sample demos. See `docs/query.md`. | YAML/JSONL → plain text / YAML / JSON / CSV |
 
 ## Documentation
@@ -93,7 +95,9 @@ Per-subcommand usage manuals live in [`docs/`](docs/):
 | [docs/paraxial.md](docs/paraxial.md) | first-order / cardinal analysis |
 | [docs/tmm.md](docs/tmm.md) | thin-film coating analysis |
 | [docs/vignette.md](docs/vignette.md) | vignetting and clear-diameter fitting |
-| [docs/plot.md](docs/plot.md) | SVG / PNG diagrams |
+| [docs/plot.md](docs/plot.md) | SVG / PNG cross-section diagrams |
+| [docs/graph.md](docs/graph.md) | spot, ray-fan, longitudinal and MTF graphs through gogpu/gg |
+| [docs/spot.md](docs/spot.md) | per-field, per-wavelength spot data |
 | [docs/scale.md](docs/scale.md) | EFL scaling |
 | [docs/stop.md](docs/stop.md) | convert between the stated entrance-pupil plane and a real plane stop |
 | [docs/optimize.md](docs/optimize.md) | DLS optimization |

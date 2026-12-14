@@ -574,6 +574,18 @@ Warnings (stderr, exit 0, rendering continues):
   --asphere-color no-asphere: --asphere-color was given but this config
     has no aspheric surfaces at all. The global color value is ignored.
 `)
+	case "spot":
+		printSpotHelp()
+	case "graph":
+		printGraphHelp("")
+	case "graph spot", "graph spot-diagram":
+		printGraphHelp("spot")
+	case "graph transverse", "graph ray-fan", "graph fan":
+		printGraphHelp("transverse")
+	case "graph longitudinal", "graph long":
+		printGraphHelp("longitudinal")
+	case "graph mtf", "graph mtf-curve":
+		printGraphHelp("mtf")
 	case "vignette":
 		fmt.Print(`Usage: rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--clearance-mm 0.2] [--freeze] < system.yaml
 
@@ -2121,6 +2133,8 @@ Subcommands:
   tmm        Thin-film coating analysis (transfer-matrix method)
   vignette   Iteratively settle vignetting and fit the clear diameters
   plot       Generate SVG cross-section drawing
+  graph      Draw spot / ray-fan / longitudinal / MTF graphs (SVG or PNG)
+  spot       Compute per-field, per-wavelength spot grids for graph spot
   optimize   DLS optimization of lens surfaces
   escape     Escape-function global optimization (multiple local minima)
   pso        PSO global optimization (particle swarm, no escape bumps)
@@ -2149,4 +2163,159 @@ Companion binaries (same module):
 Manual: docs/rwrun.md, docs/mcp.md.
 `)
 	}
+}
+
+// printGraphHelp prints the overview or one graph kind's manual. The kind is
+// the word after `graph` ("" prints the overview).
+func printGraphHelp(kind string) {
+	switch kind {
+	case "spot":
+		fmt.Print(`Usage: rayweave graph spot [options] < result.yaml
+
+Draws one spot-diagram panel per field, with every wavelength overlaid in
+its own colour. The data is the spot_result section from "rayweave spot"; if
+it is missing, graph computes the per-field, per-wavelength grids itself and
+keeps spot_result in the output document.
+
+All wavelengths share one centroid origin:
+  - the weight-mean of the per-wavelength centroids when weights are specified
+  - else the reference wavelength's centroid
+  - else the d-line centroid (587.56 nm or label d/d-line)
+  - else the first wavelength
+The centroid is shown with solid vertical/horizontal crosshairs; the Gaussian
+ideal image point (EFL × tan(solved angle), or magnification × object height)
+with light-grey dotted crosshairs. The background is concentric circles, and
+each panel has numeric ticks plus a labelled µm scale bar. The Airy disk is
+drawn when a reference wavelength and f-number are available.
+
+` + graphCommonHelp)
+	case "transverse":
+		fmt.Print(`Usage: rayweave graph transverse [options] < result.yaml
+
+Draws meridional EY (blue) and sagittal EX (red) against the normalized pupil
+for every chief field, in micrometres. The pupil coordinate is normalized by
+the largest traced fan height, so a vignetted fan still spans -1..1.
+
+The fan is traced at the chief reference wavelength. If it is missing,
+graph runs chief --ray-fan first and keeps the result in the output document.
+
+` + graphCommonHelp)
+	case "longitudinal":
+		fmt.Print(`Usage: rayweave graph longitudinal [options] < result.yaml
+
+Draws the classic three-panel longitudinal sheet:
+  spherical aberration  y = normalized pupil height (0..1), x = focus (mm)
+  astigmatic field      y = image height (or field angle), x = focus (mm)
+  distortion            y = image height (or field angle), x = % distortion
+
+The focus of each fan is the median direction-based longitudinal aberration
+(where the rays cross the chief ray), not the raw axis-crossing LONG; this is
+what makes the field curves meaningful off axis. Tangential is solid and
+sagittal dashed. Distortion uses the paraxial EFL when paraxial_result is in
+the document, else the largest field is the zero reference (noted in the
+panel). The fan data is the chief reference wavelength.
+
+Field-angle axis sampling: if the fields have no image height (or --y-axis
+field-angle is given), the vertical axis is the field angle. One field (the
+centre) draws no field curve or distortion. Two to four fields are resampled
+to 11 equally spaced angles from 0 to the maximum (in memory); five or more
+are used as drawn. --field-samples N forces N angles (N >= 2) even when the
+document already has five or more. --y-axis image-height forces the image
+height axis and disables sampling.
+
+Data: missing chief/ray-fan data is computed first.
+
+` + graphCommonHelp)
+	case "mtf":
+		fmt.Print(`Usage: rayweave graph mtf [--mtf-file FILE ...] [options] < result.yaml
+
+Draws modulation-transfer-function curves: sagittal solid, tangential dashed,
+one panel per loaded (field, wavelength) result. The pipeline document stores
+only MTF thresholds, so full curves are read from the per-result files written
+by "psf --yaml FILE": --mtf-file when given, else psf_results[].output_file.
+When neither is available, graph computes the MTF from the document with psf
+(default 400 rays, 64 grid, 200 cycles/mm cap; psf: settings still apply) and
+keeps the curves in memory.
+
+  rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
+  rayweave graph mtf --mtf-file psf-0.yaml --mtf-file psf-1.yaml < result.yaml
+
+` + graphCommonHelp)
+	default:
+		fmt.Print(`Usage: rayweave graph <kind> [options] < input.yaml
+
+Draws a graph sheet as SVG (default) or PNG. The kind is required:
+
+  spot          spot diagrams from chief_rays[].grid_points
+  transverse    transverse ray aberration (meridional EY, sagittal EX)
+  longitudinal  spherical aberration, astigmatic field curves and distortion
+  mtf           MTF curves from psf files (computed when absent)
+
+Aliases: spot-diagram, ray-fan / fan, long, mtf-curve.
+
+  rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
+  rayweave chief < lens.yaml | rayweave graph spot -o spot.png
+  rayweave chief --ray-fan < lens.yaml | rayweave graph longitudinal -o long.svg
+  rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
+
+` + graphCommonHelp)
+	}
+}
+
+const graphCommonHelp = `Options:
+  -o, --output file.svg|.png   output file; stdout then carries the pipeline YAML
+  --config ID                  select a config by id
+  --fields "0,1"               field indexes to draw (default: all fields)
+  --field-samples N            field angles to sample for graph longitudinal
+                               when the vertical axis is field angle (default 11)
+  --y-axis MODE                longitudinal vertical axis: auto (default),
+                               image-height or field-angle
+  --mtf-file FILE              reuse a psf --yaml file for graph mtf (repeatable)
+  --width 1100                 canvas width in pixels
+  --scale 1                    PNG pixel scale (2 = retina; SVG ignores it)
+  --embed-document             embed the input document in a file SVG
+                               (stdout SVG always embeds it)
+
+Output: without -o, stdout is an SVG with the input document in its <metadata>
+block, so it can be fed back into the pipeline like a plot SVG. With -o, the
+file receives the drawing and stdout receives the pipeline YAML.
+
+Missing data is computed automatically when the document carries the needed
+settings: graph runs chief (or chief --ray-fan) when the document has no
+grid/fan data, and runs psf when graph mtf has no usable --mtf-file /
+psf_results[].output_file. The computed document is what stdout carries with
+-o and what the stdout SVG embeds. Graphs are single-config: use --config.
+`
+
+// printSpotHelp prints the spot data-command manual.
+func printSpotHelp() {
+	fmt.Print(`Usage: rayweave spot [options] < lens.yaml
+
+Computes a pupil-grid spot diagram at every requested wavelength and appends
+a spot_result section to the document. This is the data stage for
+"rayweave graph spot"; graph also computes the section itself when it is
+missing, so the explicit command is useful when the points must be stored,
+queried or reused.
+
+Options:
+  --config ID                 select a config by id
+  --fields "0,1"              field indexes to sample (default: all fields)
+  --wavelengths "0.00058756,0.00048613"
+                              comma-separated wavelengths in mm (default:
+                              config wavelengths, else the reference)
+  --wavelength-set NAME       design (config wavelengths with weights) |
+                              spectral (document spectrum) | custom
+  --num-rays N                pupil-grid rays per field (default:
+                              chief.num_rays, else 512)
+  --glass-dir DIR             AGF glass catalog directory
+
+The result stores, per field and wavelength, the image-plane points (mm), the
+spot statistics and the wavelength weight. graph spot uses those points to
+draw every wavelength, chooses the centroid by the weights (else the reference
+wavelength, else d-line), and marks the Gaussian ideal image point.
+
+Examples:
+  rayweave spot < lens.yaml > spot-result.yaml
+  rayweave spot --wavelength-set design < lens.yaml | rayweave graph spot -o spot.svg
+`)
 }

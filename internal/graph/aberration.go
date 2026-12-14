@@ -1,0 +1,509 @@
+package graph
+
+import (
+	"fmt"
+	"image/color"
+	"math"
+	"strings"
+
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// Field is one chief field together with its 0-based position in the document.
+// The position names the panel ("Field 3") even when a subset is selected.
+type Field struct {
+	Index int
+	Chief types.ChiefRayResult
+	// ParaxialImage is the Gaussian ideal image point in mm, used by the
+	// single-wavelength convenience Spot builder.
+	ParaxialImage *Point
+}
+
+// FieldAxis selects the vertical axis of the longitudinal field panels.
+type FieldAxis uint8
+
+const (
+	// FieldAxisAuto uses image height when the fields have one, else angle.
+	FieldAxisAuto FieldAxis = iota
+	// FieldAxisImageHeight forces image height.
+	FieldAxisImageHeight
+	// FieldAxisFieldAngle forces the field angle.
+	FieldAxisFieldAngle
+)
+
+// Options carries the reference data used by the captions and the Airy circle.
+type Options struct {
+	Width        int
+	WavelengthMM float64
+	FNumber      float64
+	// FieldAxis is used by Longitudinal; the other graphs ignore it.
+	FieldAxis FieldAxis
+}
+
+func (o Options) width() int {
+	if o.Width > 0 {
+		return o.Width
+	}
+	return DefaultWidth
+}
+
+func (o Options) heading() string {
+	var parts []string
+	if o.WavelengthMM > 0 {
+		parts = append(parts, fmt.Sprintf("lambda = %.1f nm", o.WavelengthMM*1e6))
+	}
+	if o.FNumber > 0 {
+		parts = append(parts, fmt.Sprintf("f/%.2g", o.FNumber))
+	}
+	if len(parts) == 0 {
+		return "chief-ray data from this document"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Colours shared by the aberration graphs.
+var (
+	ColorMeridional = color.NRGBA{31, 119, 180, 255}
+	ColorSagittal   = color.NRGBA{214, 39, 40, 255}
+	ColorSpot       = color.NRGBA{31, 78, 121, 220}
+	ColorAiry       = color.NRGBA{140, 140, 140, 255}
+	ColorMTFSag     = color.NRGBA{31, 119, 180, 255}
+	ColorMTFTan     = color.NRGBA{214, 39, 40, 255}
+)
+
+var rotatedColors = []color.NRGBA{
+	{44, 160, 44, 255},
+	{255, 127, 14, 255},
+	{148, 103, 189, 255},
+	{140, 86, 75, 255},
+}
+
+// SelectFields resolves 0-based chief_rays indexes into the panel order. An
+// empty list selects every field; an explicit list keeps its order and drops
+// duplicates.
+func SelectFields(rays []types.ChiefRayResult, wanted []int) ([]Field, error) {
+	if len(wanted) == 0 {
+		out := make([]Field, len(rays))
+		for i := range rays {
+			out[i] = Field{Index: i, Chief: rays[i]}
+		}
+		return out, nil
+	}
+	seen := make(map[int]bool, len(wanted))
+	out := make([]Field, 0, len(wanted))
+	for _, i := range wanted {
+		if i < 0 || i >= len(rays) {
+			return nil, fmt.Errorf("--fields index %d is out of range (%d fields, 0..%d)", i, len(rays), len(rays)-1)
+		}
+		if seen[i] {
+			continue
+		}
+		seen[i] = true
+		out = append(out, Field{Index: i, Chief: rays[i]})
+	}
+	return out, nil
+}
+
+// HasRayFan reports whether any field carries fan data.
+func HasRayFan(fields []Field) bool {
+	for _, f := range fields {
+		if f.Chief.RayFan != nil &&
+			(len(f.Chief.RayFan.Meridional) > 0 || len(f.Chief.RayFan.Sagittal) > 0 || len(f.Chief.RayFan.Rotated) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasGridPoints reports whether any field carries traced pupil-grid rays.
+func HasGridPoints(fields []Field) bool {
+	for _, f := range fields {
+		if len(f.spotPoints()) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	// ColorCentroid and ColorParaxial are the solid/dotted spot crosshairs.
+	ColorCentroid = color.NRGBA{90, 90, 90, 255}
+	ColorParaxial = color.NRGBA{185, 185, 185, 255}
+	// ColorRing is the light concentric-circle background.
+	ColorRing = color.NRGBA{232, 232, 232, 255}
+)
+
+var spotPalette = []color.NRGBA{
+	{31, 119, 180, 230},
+	{214, 39, 40, 230},
+	{44, 160, 44, 230},
+	{255, 127, 14, 230},
+	{148, 103, 189, 230},
+	{23, 190, 207, 230},
+}
+
+// Spot builds a single-wavelength spot sheet from the document's stored grid
+// points. It is the convenience path; the CLI uses SpotFromResult so every
+// wavelength and the weighted centroid are available.
+func Spot(fields []Field, opts Options) (*Graph, error) {
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("no chief fields to draw")
+	}
+	result := &types.SpotResult{ReferenceWavelength: opts.WavelengthMM}
+	for _, f := range fields {
+		if !hasSpotImagePoints(f.Chief.GridPoints) {
+			return nil, fmt.Errorf("no grid_points in chief_rays (run chief first; the pupil grid is stored in chief_rays[].grid_points)")
+		}
+		points := make([]types.SpotPoint, 0, len(f.Chief.GridPoints))
+		for _, gp := range f.Chief.GridPoints {
+			if gp.ImageX == nil || gp.ImageY == nil {
+				continue
+			}
+			points = append(points, types.SpotPoint{X: *gp.ImageX, Y: *gp.ImageY})
+		}
+		stats := types.SpotStats{}
+		if f.Chief.SpotStats != nil {
+			stats = *f.Chief.SpotStats
+		}
+		fr := types.SpotFieldResult{
+			FieldIndex: f.Index,
+			FieldAngle: f.Chief.FieldAngle,
+			Wavelengths: []types.SpotWavelengthResult{{
+				Value: opts.WavelengthMM, Weight: 1, SpotStats: stats, Points: points,
+			}},
+		}
+		if f.ParaxialImage != nil {
+			fr.ParaxialImage = types.Vec3{X: f.ParaxialImage.X, Y: f.ParaxialImage.Y}
+		}
+		result.Fields = append(result.Fields, fr)
+	}
+	return SpotFromResult(result, opts)
+}
+
+// SpotFromResult builds the multi-wavelength spot sheet. Points are plotted
+// relative to a common centroid: the weight-mean when weights are specified,
+// else the reference wavelength's centroid, else the d-line's, else the first.
+// The Gaussian paraxial image point is marked with a dotted crosshair.
+func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
+	if result == nil || len(result.Fields) == 0 {
+		return nil, fmt.Errorf("no spot fields to draw")
+	}
+	airy := airyRadiusUM(opts)
+	g := &Graph{
+		Kind:     KindSpot,
+		Title:    "Spot diagrams",
+		Subtitle: opts.heading() + " | per-field scale | all wavelengths",
+		Width:    opts.width(),
+		Meta:     map[string]string{"graph": string(KindSpot)},
+	}
+	if len(result.Fields) > 0 {
+		for j, w := range result.Fields[0].Wavelengths {
+			g.Legend = append(g.Legend, LegendItem{
+				Label: wavelengthLabel(w), Color: spotPalette[j%len(spotPalette)], Symbol: LegendDot,
+			})
+		}
+	}
+	g.Legend = append(g.Legend,
+		LegendItem{Label: "centroid", Color: ColorCentroid, Symbol: LegendCross},
+		LegendItem{Label: "paraxial", Color: ColorParaxial, Symbol: LegendCross, Dash: []float64{2, 3}},
+	)
+	if airy > 0 {
+		g.Subtitle += fmt.Sprintf(" | Airy radius %.3g um", airy)
+		g.Legend = append(g.Legend, LegendItem{Label: "Airy disk", Color: ColorAiry, Symbol: LegendRing, Dash: []float64{4, 3}})
+	}
+
+	for _, f := range result.Fields {
+		centroid := spotCentroid(f, result.ReferenceWavelength, result.WeightsSpecified)
+		paraxial := Point{
+			X: (f.ParaxialImage.X - centroid.X) * 1000,
+			Y: (f.ParaxialImage.Y - centroid.Y) * 1000,
+		}
+		limit := math.Max(airy, math.Max(math.Abs(paraxial.X), math.Abs(paraxial.Y)))
+		var series []PointSeries
+		for j, w := range f.Wavelengths {
+			pts := make([]Point, 0, len(w.Points))
+			for _, p := range w.Points {
+				x := (p.X - centroid.X) * 1000
+				y := (p.Y - centroid.Y) * 1000
+				pts = append(pts, Point{X: x, Y: y})
+				limit = math.Max(limit, math.Max(math.Abs(x), math.Abs(y)))
+			}
+			col := spotPalette[j%len(spotPalette)]
+			series = append(series, PointSeries{Label: wavelengthLabel(w), Color: col, Radius: 1.4, Points: pts})
+		}
+		axis := symmetricAxis(limit, "", "um")
+		half := axis.Max
+		panel := Panel{
+			Title:      fmt.Sprintf("Field %d: %s", f.FieldIndex+1, formatAngle(f.FieldAngle)),
+			Note:       spotRMSNote(f, result.ReferenceWavelength),
+			XAxis:      Axis{Label: "x", Unit: "um", Min: axis.Min, Max: axis.Max, Ticks: axis.Ticks},
+			YAxis:      Axis{Label: "y", Unit: "um", Min: axis.Min, Max: axis.Max, Ticks: axis.Ticks},
+			Square:     true,
+			Background: BackgroundRings,
+			Rings:      []float64{half * 0.25, half * 0.5, half * 0.75, half},
+			Crosshairs: []Crosshair{
+				{Center: paraxial, Color: ColorParaxial, Width: 1, Dash: []float64{2, 3}},
+				{Center: Point{}, Color: ColorCentroid, Width: 1},
+			},
+			ScaleBar: &ScaleBar{Length: spotScaleLength(half), Label: ""},
+			Points:   series,
+		}
+		panel.ScaleBar.Label = fmt.Sprintf("%.3g um", panel.ScaleBar.Length)
+		if airy > 0 {
+			panel.References = []Reference{{
+				Kind: ReferenceCircle, Center: Point{}, Radius: airy,
+				Color: ColorAiry, Width: 1.2, Dash: []float64{4, 3},
+			}}
+		}
+		g.Panels = append(g.Panels, panel)
+	}
+	return g, nil
+}
+
+// spotCentroid implements the centroid precedence rule.
+func spotCentroid(f types.SpotFieldResult, ref float64, weightsSpecified bool) types.Vec3 {
+	if len(f.Wavelengths) == 0 {
+		return types.Vec3{}
+	}
+	if weightsSpecified {
+		var wSum, x, y float64
+		for _, w := range f.Wavelengths {
+			if w.Weight > 0 {
+				wSum += w.Weight
+				x += w.Weight * w.SpotStats.Centroid.X
+				y += w.Weight * w.SpotStats.Centroid.Y
+			}
+		}
+		if wSum > 0 {
+			return types.Vec3{X: x / wSum, Y: y / wSum}
+		}
+	}
+	if ref > 0 {
+		for _, w := range f.Wavelengths {
+			if math.Abs(w.Value-ref) < 1e-12 {
+				return w.SpotStats.Centroid
+			}
+		}
+	}
+	for _, w := range f.Wavelengths {
+		if isDLine(w.Value, w.Label) {
+			return w.SpotStats.Centroid
+		}
+	}
+	return f.Wavelengths[0].SpotStats.Centroid
+}
+
+func hasSpotImagePoints(points []types.GridPoint) bool {
+	for _, gp := range points {
+		if gp.ImageX != nil && gp.ImageY != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func isDLine(value float64, label string) bool {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "d", "d-line", "d line":
+		return true
+	}
+	return math.Abs(value-0.00058756) < 2e-6
+}
+
+func wavelengthLabel(w types.SpotWavelengthResult) string {
+	name := strings.TrimSpace(w.Label)
+	nm := fmt.Sprintf("%.1f nm", w.Value*1e6)
+	if name == "" {
+		return nm
+	}
+	return name + ": " + nm
+}
+
+func spotRMSNote(f types.SpotFieldResult, ref float64) string {
+	if len(f.Wavelengths) == 0 {
+		return ""
+	}
+	stats := f.Wavelengths[0].SpotStats
+	if ref > 0 {
+		for _, w := range f.Wavelengths {
+			if math.Abs(w.Value-ref) < 1e-12 {
+				stats = w.SpotStats
+				break
+			}
+		}
+	}
+	return fmt.Sprintf("RMS %.3g um", stats.RMS_R*1000)
+}
+
+// spotScaleLength picks a 1/2/5 × 10^n length for the panel scale bar.
+func spotScaleLength(halfRange float64) float64 {
+	if halfRange <= 0 {
+		return 1
+	}
+	return niceCeil(halfRange / 3)
+}
+
+// Transverse builds the transverse ray-aberration sheet: meridional EY and
+// sagittal EX against the normalized pupil, in micrometres.
+func Transverse(fields []Field, opts Options) (*Graph, error) {
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("no chief fields to draw")
+	}
+	if !HasRayFan(fields) {
+		return nil, fmt.Errorf("no ray_fan in chief_rays (run chief --ray-fan)")
+	}
+
+	const unit = "um"
+	g := &Graph{
+		Kind:     KindTransverse,
+		Title:    "Transverse ray aberration",
+		Subtitle: opts.heading() + " | x = normalized pupil | per-field vertical scale (um)",
+		Width:    opts.width(),
+		Legend: []LegendItem{
+			{Label: "meridional EY", Color: ColorMeridional},
+			{Label: "sagittal EX", Color: ColorSagittal},
+		},
+		Meta: map[string]string{"graph": string(KindTransverse)},
+	}
+
+	for _, f := range fields {
+		series := fanSeriesForField(f.Chief)
+		limit := 0.0
+		for _, s := range series {
+			limit = math.Max(limit, seriesMaxAbs(s))
+		}
+		axis := symmetricAxis(limit, "", unit)
+		panel := Panel{
+			Title: fmt.Sprintf("Field %d: %s", f.Index+1, formatAngle(f.Chief.FieldAngle)),
+			XAxis: Axis{Label: "normalized pupil", Min: -1, Max: 1, Ticks: linearTicks(-1, 1, 4)},
+			YAxis: axis,
+		}
+		if limit > 0 {
+			panel.Note = fmt.Sprintf("max %.3g %s", limit, unit)
+		}
+		for _, s := range series {
+			panel.Series = append(panel.Series, Series{
+				Label: s.label, Color: s.color, Width: 1.8, Points: s.points,
+			})
+		}
+		g.Panels = append(g.Panels, panel)
+	}
+	return g, nil
+}
+
+type fanSeries struct {
+	label  string
+	color  color.NRGBA
+	points []Point
+}
+
+// fanSeriesForField extracts the fan curves from one field. The pupil
+// coordinate is normalized by the largest traced height, so a vignetted fan
+// still spans ±1; rotated fans use the projection on their scan direction.
+func fanSeriesForField(f types.ChiefRayResult) []fanSeries {
+	if f.RayFan == nil {
+		return nil
+	}
+
+	var out []fanSeries
+	add := func(points []types.FanPoint, angleRad float64, label string, col color.NRGBA) {
+		if len(points) == 0 {
+			return
+		}
+		cosA, sinA := math.Cos(angleRad), math.Sin(angleRad)
+		s := fanSeries{label: label, color: col}
+		for _, p := range points {
+			t := p.PupilX*cosA + p.PupilY*sinA
+			v := (p.EX*cosA + p.EY*sinA) * 1000 // mm -> um
+			s.points = append(s.points, Point{X: t, Y: v})
+		}
+		if len(s.points) == 0 {
+			return
+		}
+		out = append(out, s)
+	}
+
+	add(f.RayFan.Sagittal, 0, "sagittal", ColorSagittal)
+	add(f.RayFan.Meridional, math.Pi/2, "meridional", ColorMeridional)
+	for i, rf := range f.RayFan.Rotated {
+		add(rf.Points, rf.AngleDeg*math.Pi/180,
+			fmt.Sprintf("rot %.3g deg", rf.AngleDeg),
+			rotatedColors[i%len(rotatedColors)])
+	}
+	if len(out) == 0 {
+		return nil
+	}
+
+	maxT := 0.0
+	for _, s := range out {
+		for _, p := range s.points {
+			if a := math.Abs(p.X); a > maxT {
+				maxT = a
+			}
+		}
+	}
+	if maxT <= 0 {
+		maxT = 1
+	}
+	for i := range out {
+		for j := range out[i].points {
+			out[i].points[j].X /= maxT
+		}
+	}
+	return out
+}
+
+func seriesMaxAbs(s fanSeries) float64 {
+	m := 0.0
+	for _, p := range s.points {
+		if a := math.Abs(p.Y); a > m {
+			m = a
+		}
+	}
+	return m
+}
+
+func (f Field) spotPoints() []Point {
+	var raw []Point
+	for _, gp := range f.Chief.GridPoints {
+		if gp.ImageX == nil || gp.ImageY == nil {
+			continue
+		}
+		raw = append(raw, Point{X: *gp.ImageX, Y: *gp.ImageY})
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+
+	cx, cy := 0.0, 0.0
+	if f.Chief.SpotStats != nil {
+		cx, cy = f.Chief.SpotStats.Centroid.X, f.Chief.SpotStats.Centroid.Y
+	} else {
+		for _, p := range raw {
+			cx += p.X
+			cy += p.Y
+		}
+		cx /= float64(len(raw))
+		cy /= float64(len(raw))
+	}
+
+	out := make([]Point, len(raw))
+	for i, p := range raw {
+		out[i] = Point{X: (p.X - cx) * 1000, Y: (p.Y - cy) * 1000}
+	}
+	return out
+}
+
+func airyRadiusUM(opts Options) float64 {
+	if opts.WavelengthMM <= 0 || opts.FNumber <= 0 {
+		return 0
+	}
+	return 1.22 * opts.WavelengthMM * opts.FNumber * 1000
+}
+
+func formatAngle(a float64) string {
+	if math.Abs(a) < 5e-4 {
+		return "0 deg"
+	}
+	return fmt.Sprintf("%.1f deg", a)
+}

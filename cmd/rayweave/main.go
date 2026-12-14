@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/graph"
 	"github.com/hiroki/rayweaver/internal/svgmeta"
 	"github.com/hiroki/rayweaver/internal/types"
 )
@@ -114,6 +115,12 @@ var helpSubcommands = map[string]map[string]bool{
 	"pso":      {"extract": true},
 	"stop":     {"insert": true, "remove": true},
 	"cam":      {"prune": true},
+	"graph": {
+		"spot": true, "spot-diagram": true,
+		"transverse": true, "ray-fan": true, "fan": true,
+		"longitudinal": true, "long": true,
+		"mtf": true, "mtf-curve": true,
+	},
 }
 
 // helpTopic resolves the words after `help` (or before --help) to a help key.
@@ -217,6 +224,21 @@ func main() {
 			camPruneMode = true
 			currentCmd = "cam prune"
 		}
+	}
+
+	// graph has a required sub-subcommand: the kind of graph to draw. Resolve
+	// it before stdin so a bare "rayweave graph" fails immediately.
+	graphKind := ""
+	if subcommand == "graph" {
+		if len(args) < 2 {
+			errExitf("Error: graph needs a kind: spot | transverse | longitudinal | mtf. Run 'rayweave help graph'.")
+		}
+		kind, err := graph.ParseKind(args[1])
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		graphKind = string(kind)
+		currentCmd = "graph " + graphKind
 	}
 
 	optSnapMode := false
@@ -430,6 +452,10 @@ func main() {
 		runTMM(data)
 	case "plot":
 		runPlot(data, svgComments)
+	case "graph":
+		runGraph(data, graphKind, svgComments)
+	case "spot":
+		runSpot(data)
 	case "vignette":
 		runVignette(data)
 	case "optimize":

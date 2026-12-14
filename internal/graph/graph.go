@@ -1,0 +1,166 @@
+// Package graph holds the resolution-independent data model of the graphs the
+// CLI draws. It has no drawing dependencies: the builders produce axes, series
+// and annotations in data coordinates, and a renderer (internal/graph/ggrender)
+// turns them into pixels or SVG.
+package graph
+
+import "image/color"
+
+// Kind identifies one graph type. The strings are the `graph` sub-commands.
+type Kind string
+
+const (
+	KindSpot         Kind = "spot"
+	KindTransverse   Kind = "transverse"
+	KindLongitudinal Kind = "longitudinal"
+	KindMTF          Kind = "mtf"
+)
+
+// ParseKind accepts a sub-command word and its documented aliases.
+func ParseKind(s string) (Kind, error) {
+	switch s {
+	case string(KindSpot), "spot-diagram":
+		return KindSpot, nil
+	case string(KindTransverse), "ray-fan", "fan":
+		return KindTransverse, nil
+	case string(KindLongitudinal), "long":
+		return KindLongitudinal, nil
+	case string(KindMTF), "mtf-curve":
+		return KindMTF, nil
+	default:
+		return "", &UnknownKindError{Value: s}
+	}
+}
+
+// UnknownKindError reports an unrecognised graph sub-command.
+type UnknownKindError struct{ Value string }
+
+func (e *UnknownKindError) Error() string {
+	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal or mtf)"
+}
+
+// Point is one sample in data coordinates.
+type Point struct {
+	X, Y float64
+}
+
+// Axis describes one axis: its label, unit, range and preferred ticks. The
+// renderer only maps these values to pixels; it never chooses the domain.
+type Axis struct {
+	Label string
+	Unit  string
+	Min   float64
+	Max   float64
+	Ticks []float64
+}
+
+// Series is a line through data points.
+type Series struct {
+	Label  string
+	Color  color.NRGBA
+	Width  float64
+	Dash   []float64
+	Points []Point
+}
+
+// PointSeries is a set of markers (a spot diagram). Radius is in pixels.
+type PointSeries struct {
+	Label  string
+	Color  color.NRGBA
+	Radius float64
+	Points []Point
+}
+
+// ReferenceKind selects a reference annotation drawn behind the data.
+type ReferenceKind string
+
+const (
+	ReferenceCircle ReferenceKind = "circle"
+)
+
+// Reference is a scale/reference annotation in data coordinates.
+type Reference struct {
+	Kind   ReferenceKind
+	Center Point
+	Radius float64
+	Color  color.NRGBA
+	Width  float64
+	Dash   []float64
+}
+
+// LegendSymbol is the glyph drawn before a legend label.
+type LegendSymbol string
+
+const (
+	LegendLine  LegendSymbol = "line"
+	LegendDot   LegendSymbol = "dot"
+	LegendRing  LegendSymbol = "ring"
+	LegendCross LegendSymbol = "cross"
+)
+
+// LegendItem is one entry in the sheet-level legend.
+type LegendItem struct {
+	Label  string
+	Color  color.NRGBA
+	Symbol LegendSymbol
+	Dash   []float64
+}
+
+// BackgroundKind selects the panel backdrop.
+type BackgroundKind uint8
+
+const (
+	// BackgroundGrid is the rectangular grid used by the line plots.
+	BackgroundGrid BackgroundKind = iota
+	// BackgroundRings draws concentric circles about the panel origin.
+	BackgroundRings
+)
+
+// Crosshair is a full-width/full-height pair of lines at Center, in data
+// coordinates. A nil Dash is solid.
+type Crosshair struct {
+	Center Point
+	Color  color.NRGBA
+	Width  float64
+	Dash   []float64
+}
+
+// ScaleBar is a labelled reference length in data units, drawn at the panel
+// corner.
+type ScaleBar struct {
+	Length float64
+	Label  string
+}
+
+// Panel is one field's plot. Square asks the renderer to use equal x and y
+// units (spot diagrams).
+type Panel struct {
+	Title      string
+	Note       string
+	XAxis      Axis
+	YAxis      Axis
+	Series     []Series
+	Points     []PointSeries
+	References []Reference
+	Square     bool
+	Background BackgroundKind
+	Rings      []float64
+	Crosshairs []Crosshair
+	ScaleBar   *ScaleBar
+}
+
+// Graph is one sheet: a title, a legend and a grid of panels. Width is the
+// preferred canvas width in pixels; the renderer computes the height from the
+// panel count.
+type Graph struct {
+	Kind     Kind
+	Title    string
+	Subtitle string
+	Width    int
+	Legend   []LegendItem
+	Panels   []Panel
+	Meta     map[string]string
+}
+
+// DefaultWidth is the canvas width when the caller does not set one.
+const DefaultWidth = 1100

@@ -2200,6 +2200,42 @@ type SpotStats struct {
 	MaxY       float64 `yaml:"max_y"`
 }
 
+// SpotPoint is one image-plane sample of a spot diagram, in mm.
+type SpotPoint struct {
+	X float64 `yaml:"x"`
+	Y float64 `yaml:"y"`
+}
+
+// SpotWavelengthResult is one wavelength's spot grid for one field. Points are
+// absolute image coordinates; the centroid origin is chosen by the consumer
+// (weighted mean, reference wavelength or d-line).
+type SpotWavelengthResult struct {
+	Value     float64     `yaml:"value"` // mm
+	Label     string      `yaml:"label,omitempty"`
+	Weight    float64     `yaml:"weight,omitempty"`
+	SpotStats SpotStats   `yaml:"spot_stats"`
+	Points    []SpotPoint `yaml:"points,omitempty"`
+}
+
+// SpotFieldResult is one field's per-wavelength spot data. ParaxialImage is
+// the Gaussian ideal image point (mm) at the reference wavelength.
+type SpotFieldResult struct {
+	FieldIndex    int                    `yaml:"field_index"`
+	FieldAngle    float64                `yaml:"field_angle"`
+	ParaxialImage Vec3                   `yaml:"paraxial_image,omitempty"`
+	Wavelengths   []SpotWavelengthResult `yaml:"wavelengths"`
+}
+
+// SpotResult is the pipeline section produced by the `spot` subcommand. It
+// carries the pupil-grid points at every requested wavelength so a spot
+// diagram can be drawn (and each wavelength's centroid weighted) without
+// re-tracing.
+type SpotResult struct {
+	ReferenceWavelength float64           `yaml:"reference_wavelength"`
+	WeightsSpecified    bool              `yaml:"weights_specified,omitempty"`
+	Fields              []SpotFieldResult `yaml:"fields"`
+}
+
 type FanPoint struct {
 	PupilX float64         `yaml:"px,omitempty"`
 	PupilY float64         `yaml:"py,omitempty"`
@@ -3410,6 +3446,7 @@ type Output struct {
 	Stop             *StopInfo               `yaml:"stop,omitempty"`
 	StopInsertResult *StopInsertResult       `yaml:"stop_insert_result,omitempty"`
 	StopRemoveResult *StopRemoveResult       `yaml:"stop_remove_result,omitempty"`
+	SpotResult       *SpotResult             `yaml:"spot_result,omitempty"`
 }
 
 type TMMInput struct {
