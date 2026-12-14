@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"image/png"
 	"io"
 	"math"
 	"os"
@@ -274,6 +275,59 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 		}
 		if gopts.FieldAxis != graph.FieldAxisFieldAngle {
 			t.Errorf("forced=%v field axis = %v, want field angle", forced, gopts.FieldAxis)
+		}
+	}
+}
+
+func TestRunGraphSheet(t *testing.T) {
+	data, err := os.ReadFile("../../samples/us2645157.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "sheet.png")
+	oldArgs := os.Args
+	os.Args = []string{"rayweave", "graph", "sheet", "-o", out}
+	defer func() { os.Args = oldArgs }()
+
+	yamlOut := captureStdout(t, func() { runGraph(data, "sheet", nil) })
+	for _, want := range []string{"spot_result:", "chief_rays:", "ray_fan:"} {
+		if !bytes.Contains(yamlOut, []byte(want)) {
+			t.Errorf("sheet stdout YAML missing %q", want)
+		}
+	}
+	f, err := os.Open(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cfg, err := png.DecodeConfig(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Width != 1400 || cfg.Height != 990 {
+		t.Errorf("sheet = %dx%d, want 1400x990", cfg.Width, cfg.Height)
+	}
+}
+
+func TestRunGraphMTFFieldAxis(t *testing.T) {
+	dir := t.TempDir()
+	p0 := writeMTFFile(t, dir, "f0.yaml", 0, 0)
+	p1 := writeMTFFile(t, dir, "f1.yaml", 1, 16)
+	doc := `configs:
+  - id: c0
+    surfaces:
+` + camSurfaceYAML
+
+	oldArgs := os.Args
+	os.Args = []string{"rayweave", "graph", "mtf",
+		"--mtf-file", p0, "--mtf-file", p1,
+		"--mtf-x-axis", "field-angle", "--frequencies", "10"}
+	defer func() { os.Args = oldArgs }()
+
+	svg := captureStdout(t, func() { runGraph([]byte(doc), "mtf", nil) })
+	for _, want := range []string{"MTF vs field", "field angle", "10 c/mm"} {
+		if !bytes.Contains(svg, []byte(want)) {
+			t.Errorf("MTF field SVG missing %q", want)
 		}
 	}
 }

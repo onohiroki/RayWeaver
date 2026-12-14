@@ -14,6 +14,7 @@ const (
 	KindTransverse   Kind = "transverse"
 	KindLongitudinal Kind = "longitudinal"
 	KindMTF          Kind = "mtf"
+	KindSheet        Kind = "sheet"
 )
 
 // ParseKind accepts a sub-command word and its documented aliases.
@@ -27,6 +28,8 @@ func ParseKind(s string) (Kind, error) {
 		return KindLongitudinal, nil
 	case string(KindMTF), "mtf-curve":
 		return KindMTF, nil
+	case string(KindSheet), "all", "overview", "a4":
+		return KindSheet, nil
 	default:
 		return "", &UnknownKindError{Value: s}
 	}
@@ -36,7 +39,7 @@ func ParseKind(s string) (Kind, error) {
 type UnknownKindError struct{ Value string }
 
 func (e *UnknownKindError) Error() string {
-	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal or mtf)"
+	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal, mtf or sheet)"
 }
 
 // Point is one sample in data coordinates.
@@ -164,3 +167,36 @@ type Graph struct {
 
 // DefaultWidth is the canvas width when the caller does not set one.
 const DefaultWidth = 1100
+
+// Section is one titled block of a Sheet: a copy of a Graph's title, legend
+// and panels.
+type Section struct {
+	Title    string
+	Subtitle string
+	Legend   []LegendItem
+	Panels   []Panel
+}
+
+// Sheet is a fixed page (A4 landscape in practice) holding several graph
+// sections stacked vertically.
+type Sheet struct {
+	Title    string
+	Width    int
+	Height   int
+	Sections []Section
+}
+
+// NewSheet composes graph sections into one page. Nil graphs and graphs with
+// no panels are skipped.
+func NewSheet(title string, width, height int, graphs ...*Graph) *Sheet {
+	s := &Sheet{Title: title, Width: width, Height: height}
+	for _, g := range graphs {
+		if g == nil || len(g.Panels) == 0 {
+			continue
+		}
+		s.Sections = append(s.Sections, Section{
+			Title: g.Title, Subtitle: g.Subtitle, Legend: g.Legend, Panels: g.Panels,
+		})
+	}
+	return s
+}

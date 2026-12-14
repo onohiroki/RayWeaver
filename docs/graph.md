@@ -18,9 +18,10 @@ rayweave graph <kind> [options] < input.yaml
 | `spot` | `spot_result` (or computed automatically) | one square panel per field; every wavelength overlaid around a common centroid, with the Gaussian paraxial image point marked |
 | `transverse` | `chief_rays[].ray_fan` (alias `ray-fan`, `fan`) | meridional `EY` and sagittal `EX` against the normalized pupil, in µm |
 | `longitudinal` | `chief_rays[].ray_fan` (alias `long`) | three-panel sheet: spherical aberration (y = pupil height, x = focus), astigmatic field curves (y = image height/angle, x = focus) and distortion (x = %) |
-| `mtf` | `psf --yaml` files (`mtf.sagittal.curve` / `mtf.tangential.curve`) | sagittal solid, tangential dashed, one panel per loaded result |
+| `mtf` | `psf --yaml` files (`mtf.sagittal.curve` / `mtf.tangential.curve`) | sagittal solid, tangential dashed; frequency or field-angle axis |
+| `sheet` | computed from `spot_result` + `chief_rays` | spot, transverse and longitudinal sections on one A4-landscape page |
 
-Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`.
+Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `all` / `overview` / `a4` (sheet).
 
 ## Output and automatic computation
 
@@ -77,7 +78,10 @@ SVG like the source document when sharing it.
 | `--field-samples N` | field angles to sample for `graph longitudinal` when the vertical axis is the field angle (default 11; `N >= 2` forces N samples) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
-| `--width 1100` | canvas width in pixels (minimum 480) |
+| `--mtf-x-axis frequency\|field-angle` | MTF horizontal axis (default `frequency`) |
+| `--mtf-field-axis auto\|image-height\|field-angle` | field coordinate for `--mtf-x-axis field-angle` (default `auto`: image height when available) |
+| `--frequencies "10,20"` | spatial frequencies in cycles/mm for the field-angle mode (default 10; repeatable/comma-separated) |
+| `--width 1100` | canvas width in pixels (minimum 480); `graph sheet` defaults to 1400 and follows the A4 landscape ratio |
 | `--scale 1` | PNG pixel scale (2 = retina; ignored for SVG) |
 | `--embed-document` | embed the input document in a file SVG (stdout SVG always embeds it) |
 
@@ -168,6 +172,23 @@ warning.
 rayweave chief --ray-fan < lens.yaml | rayweave graph longitudinal -o long.svg
 ```
 
+## A4 landscape sheet
+
+`graph sheet` (aliases `all`, `overview`, `a4`) composes the spot, transverse
+and longitudinal sections on one page with the A4 landscape aspect ratio. It
+uses `spot_result` for the spot section and `chief --ray-fan` data for the two
+aberration sections; missing sections are computed automatically.
+
+- default page: 1400 × 990 px (A4 landscape aspect);
+- `--width W` scales the page, the height follows `W / √2`;
+- `--fields`, `--y-axis` and `--field-samples` apply to the matching sections;
+- stdout/SVG/YAML contract is the same as the other graph kinds.
+
+```sh
+rayweave graph sheet -o aberration-sheet.png < lens.yaml
+rayweave graph sheet --width 1800 -o sheet.svg < result.yaml
+```
+
 ## MTF
 
 The pipeline document only carries MTF thresholds and the frequencies the user
@@ -185,6 +206,26 @@ With no files at all it computes the MTF itself (this takes a PSF run):
 
 ```sh
 rayweave graph mtf -o mtf.png < lens.yaml
+```
+
+### MTF against field angle
+
+`--mtf-x-axis field-angle` changes the sheet to **MTF versus field** (image
+height in mm, or field angle in degrees when no image height is available):
+
+- one panel per wavelength (or spectral curve/polarization group);
+- one sagittal (solid) and one tangential (dashed) curve per requested
+  spatial frequency, coloured by frequency;
+- `--frequencies` selects the frequencies (default `10` cycles/mm; repeat or
+  comma-separate for more);
+- `--mtf-field-axis image-height|field-angle` forces the coordinate. `auto`
+  uses image height when the document/chief data provides it, else angle;
+- the image height is taken from `chief_rays[]` (or computed with a chief pass
+  when `--mtf-field-axis image-height` needs it).
+
+```sh
+rayweave graph mtf --mtf-x-axis field-angle --frequencies 10,30 \
+  -o mtf-vs-field.svg < result.yaml
 ```
 
 `--mtf-file` selects files explicitly (repeat the flag; no comma list):

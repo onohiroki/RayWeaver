@@ -41,8 +41,36 @@ func SVG(in Input) (string, error) {
 	if err := draw(rec, in.Graph, lay); err != nil {
 		return "", err
 	}
-	r := rec.FinishRecording()
+	return finishSVG(rec, in)
+}
 
+// SheetInput is the SVG side of an A4 sheet render.
+type SheetInput struct {
+	Sheet    *graph.Sheet
+	Source   []byte
+	Comments []string
+	Meta     svgmeta.PlotMeta
+	Embed    bool
+}
+
+// SheetSVG renders an A4-style multi-section sheet.
+func SheetSVG(in SheetInput) (string, error) {
+	if in.Sheet == nil || in.Sheet.Width <= 0 || in.Sheet.Height <= 0 {
+		return "", fmt.Errorf("sheet has no page dimensions")
+	}
+	rec := recording.NewRecorder(in.Sheet.Width, in.Sheet.Height)
+	fonts, err := newFontSet()
+	if err != nil {
+		return "", err
+	}
+	p := &painter{rec: rec, fonts: fonts}
+	rec.ClearWithColor(gg.White)
+	drawSheet(p, in.Sheet)
+	return finishSVG(rec, Input{Source: in.Source, Comments: in.Comments, Meta: in.Meta, Embed: in.Embed})
+}
+
+func finishSVG(rec *recording.Recorder, in Input) (string, error) {
+	r := rec.FinishRecording()
 	backend, err := recording.NewBackend("svg")
 	if err != nil {
 		return "", fmt.Errorf("svg backend: %w", err)
@@ -58,7 +86,6 @@ func SVG(in Input) (string, error) {
 	if _, err := wb.WriteTo(&buf); err != nil {
 		return "", err
 	}
-
 	svg := injectFontFamily(buf.String())
 	if in.Embed {
 		block, err := svgmeta.EncodeMeta(in.Source, in.Comments, in.Meta)
@@ -80,8 +107,30 @@ func PNG(g *graph.Graph, scale float64) ([]byte, error) {
 	if err := draw(rec, g, lay); err != nil {
 		return nil, err
 	}
-	r := rec.FinishRecording()
+	return finishPNG(rec, scale)
+}
 
+// SheetPNG rasterizes an A4-style multi-section sheet.
+func SheetPNG(sheet *graph.Sheet, scale float64) ([]byte, error) {
+	if sheet == nil || sheet.Width <= 0 || sheet.Height <= 0 {
+		return nil, fmt.Errorf("sheet has no page dimensions")
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	rec := recording.NewRecorder(sheet.Width, sheet.Height)
+	fonts, err := newFontSet()
+	if err != nil {
+		return nil, err
+	}
+	p := &painter{rec: rec, fonts: fonts}
+	rec.ClearWithColor(gg.White)
+	drawSheet(p, sheet)
+	return finishPNG(rec, scale)
+}
+
+func finishPNG(rec *recording.Recorder, scale float64) ([]byte, error) {
+	r := rec.FinishRecording()
 	backend := raster.NewBackendWithScale(scale)
 	if err := r.Playback(backend); err != nil {
 		return nil, fmt.Errorf("png playback: %w", err)
@@ -286,6 +335,78 @@ func draw(rec *recording.Recorder, g *graph.Graph, lay layout) error {
 		p.panel(lay.panelRects[i], panel)
 	}
 	return nil
+}
+
+// drawSheet lays out the sections of an A4-style page. Each section gets a
+// header, its legend and a grid of panels; the remaining page height is split
+// across the panel rows.
+func drawSheet(p *painter, sheet *graph.Sheet) {
+	width, height := float64(sheet.Width), float64(sheet.Height)
+	const (
+		margin     = 32.0
+		top        = 58.0
+		bottom     = 24.0
+		headerH    = 62.0
+		sectionGap = 10.0
+		panelGap   = 10.0
+		maxCols    = 3
+	)
+	type sectionLayout struct {
+		section graph.Section
+		cols    int
+		rows    int
+	}
+	var layouts []sectionLayout
+	totalRows := 0
+	for _, sec := range sheet.Sections {
+		if len(sec.Panels) == 0 {
+			continue
+		}
+		cols := len(sec.Panels)
+		if cols > maxCols {
+			cols = maxCols
+		}
+		rows := (len(sec.Panels) + cols - 1) / cols
+		layouts = append(layouts, sectionLayout{section: sec, cols: cols, rows: rows})
+		totalRows += rows
+	}
+	if len(layouts) == 0 {
+		return
+	}
+
+	center := width / 2
+	p.text(center, 34, sheet.Title, p.fonts.title, textColor, anchorCenter)
+	avail := height - top - bottom - float64(len(layouts))*headerH - float64(len(layouts)-1)*sectionGap - float64(totalRows)*panelGap
+	panelH := avail / float64(totalRows)
+	if panelH < 70 {
+		panelH = 70
+	}
+
+	y := top
+	for _, lay := range layouts {
+		sec := lay.section
+		p.text(center, y+18, sec.Title, p.fonts.panel, textColor, anchorCenter)
+		if sec.Subtitle != "" {
+			p.text(center, y+34, sec.Subtitle, p.fonts.note, mutedColor, anchorCenter)
+		}
+		if len(sec.Legend) > 0 {
+			p.legendAt(center, y+49, sec.Legend)
+		}
+		panelsTop := y + headerH
+		panelW := (width - 2*margin - float64(lay.cols-1)*panelGap) / float64(lay.cols)
+		totalW := float64(lay.cols)*panelW + float64(lay.cols-1)*panelGap
+		x0 := (width - totalW) / 2
+		for i, panel := range sec.Panels {
+			col := i % lay.cols
+			row := i / lay.cols
+			p.panel(panelRect{
+				x: x0 + float64(col)*(panelW+panelGap),
+				y: panelsTop + float64(row)*(panelH+panelGap),
+				w: panelW, h: panelH,
+			}, panel)
+		}
+		y = panelsTop + float64(lay.rows)*panelH + float64(lay.rows-1)*panelGap + sectionGap
+	}
 }
 
 type anchor uint8
@@ -538,6 +659,10 @@ func (p *painter) drawReference(ref graph.Reference, mapX, mapY func(float64) fl
 }
 
 func (p *painter) legend(centerY float64, items []graph.LegendItem) {
+	p.legendAt(float64(p.rec.Width())/2, centerY, items)
+}
+
+func (p *painter) legendAt(centerX, centerY float64, items []graph.LegendItem) {
 	widths := make([]float64, len(items))
 	total := 0.0
 	for i, it := range items {
@@ -545,7 +670,7 @@ func (p *painter) legend(centerY float64, items []graph.LegendItem) {
 		widths[i] = 30 + w + 22
 		total += widths[i]
 	}
-	x := float64(p.rec.Width())/2 - total/2
+	x := centerX - total/2
 	for i, it := range items {
 		y := centerY
 		switch it.Symbol {
@@ -609,10 +734,10 @@ func formatTick(v float64) string {
 	if math.Abs(v) < 5e-13 {
 		return "0"
 	}
-	// Six significant digits keep the label readable while hiding the
+	// Three significant digits keep the label readable while hiding the
 	// floating-point dust in values like -0.1 + 0.05 + 0.05.
 	exp := int(math.Floor(math.Log10(math.Abs(v))))
-	decimals := 6 - exp - 1
+	decimals := 3 - exp - 1
 	if decimals < 0 {
 		decimals = 0
 	}

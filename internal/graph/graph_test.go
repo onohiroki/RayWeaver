@@ -280,7 +280,7 @@ func TestMTFGraph(t *testing.T) {
 		{Index: 0, Angle: 0, WavelengthMM: 0.00058756, Summary: *mk(0.8, 0.7)},
 		{Index: 1, Angle: 16, WavelengthMM: 0.00058756, Summary: *mk(0.6, 0.5)},
 	}
-	g, err := MTF(fields, Options{})
+	g, err := MTF(fields, Options{}, MTFOptions{})
 	if err != nil {
 		t.Fatalf("MTF: %v", err)
 	}
@@ -304,7 +304,7 @@ func TestMTFGraph(t *testing.T) {
 
 func TestMTFRequiresCurves(t *testing.T) {
 	empty := MTFField{Index: 0, Summary: types.PSFMTFSummary{}}
-	if _, err := MTF([]MTFField{empty}, Options{}); err == nil {
+	if _, err := MTF([]MTFField{empty}, Options{}, MTFOptions{}); err == nil {
 		t.Fatal("MTF without curves was accepted")
 	}
 }
@@ -448,5 +448,88 @@ func TestSpotScaleLength(t *testing.T) {
 		if got := spotScaleLength(tc.half); math.Abs(got-tc.want) > 1e-12 {
 			t.Errorf("spotScaleLength(%v) = %v, want %v", tc.half, got, tc.want)
 		}
+	}
+}
+
+func mtfFieldResult(index int, angle, height float64, sag, tan float64) MTFField {
+	return MTFField{
+		Index: index, Angle: angle, ImageHeightMM: height, HasImageHeight: true,
+		WavelengthMM: 0.00058756,
+		Summary: types.PSFMTFSummary{
+			Sagittal: types.PSFMTFAxis{Curve: []types.PSFMTFPoint{
+				{Frequency: 0, MTF: 1}, {Frequency: 10, MTF: sag}, {Frequency: 20, MTF: sag * 0.5},
+			}},
+			Tangential: types.PSFMTFAxis{Curve: []types.PSFMTFPoint{
+				{Frequency: 0, MTF: 1}, {Frequency: 10, MTF: tan}, {Frequency: 20, MTF: tan * 0.5},
+			}},
+		},
+	}
+}
+
+func TestMTFFieldSheet(t *testing.T) {
+	fields := []MTFField{
+		mtfFieldResult(0, 0, 0, 0.8, 0.7),
+		mtfFieldResult(1, 10, 5, 0.6, 0.5),
+	}
+	g, err := MTF(fields, Options{}, MTFOptions{XAxis: MTFXField, Frequencies: []float64{10, 20}})
+	if err != nil {
+		t.Fatalf("MTF field sheet: %v", err)
+	}
+	if len(g.Panels) != 1 {
+		t.Fatalf("panels = %d, want one wavelength panel", len(g.Panels))
+	}
+	p := g.Panels[0]
+	if p.XAxis.Label != "image height" || p.XAxis.Unit != "mm" {
+		t.Errorf("x axis = %+v, want image height", p.XAxis)
+	}
+	if len(p.Series) != 4 {
+		t.Fatalf("series = %d, want 2 frequencies x sag/tan", len(p.Series))
+	}
+	for _, s := range p.Series {
+		if len(s.Points) != 2 {
+			t.Errorf("%s points = %d, want 2 fields", s.Label, len(s.Points))
+		}
+	}
+	// At 10 c/mm the on-axis sagittal is 0.8 and the 10° field is 0.6.
+	for _, s := range p.Series {
+		if s.Label == "10 c/mm sag" && (len(s.Points) != 2 || math.Abs(s.Points[0].Y-0.8) > 1e-9 || math.Abs(s.Points[1].Y-0.6) > 1e-9) {
+			t.Errorf("10 c/mm sag = %+v", s.Points)
+		}
+	}
+}
+
+func TestMTFFieldAngleAxis(t *testing.T) {
+	fields := []MTFField{mtfFieldResult(0, 0, 0, 0.8, 0.7), mtfFieldResult(1, 10, 5, 0.6, 0.5)}
+	g, err := MTF(fields, Options{}, MTFOptions{XAxis: MTFXField, FieldAxis: MTFFieldAxisFieldAngle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := g.Panels[0]
+	if p.XAxis.Label != "field angle" || p.XAxis.Unit != "deg" {
+		t.Errorf("x axis = %+v, want field angle", p.XAxis)
+	}
+	if len(p.Series) != 2 {
+		t.Fatalf("series = %d, want default 10 c/mm sag+tan", len(p.Series))
+	}
+}
+
+func TestSampleCurve(t *testing.T) {
+	curve := []types.PSFMTFPoint{{Frequency: 0, MTF: 1}, {Frequency: 10, MTF: 0.5}, {Frequency: 20, MTF: 0.1}}
+	for _, tc := range []struct{ f, want float64 }{{0, 1}, {5, 0.75}, {10, 0.5}, {15, 0.3}, {20, 0.1}} {
+		got, ok := sampleCurve(curve, tc.f)
+		if !ok || math.Abs(got-tc.want) > 1e-9 {
+			t.Errorf("sampleCurve(%v) = %v,%v want %v", tc.f, got, ok, tc.want)
+		}
+	}
+	if _, ok := sampleCurve(curve, 25); ok {
+		t.Error("out-of-range frequency sampled")
+	}
+}
+
+func TestMTFFieldNeedsImageHeight(t *testing.T) {
+	fields := []MTFField{mtfFieldResult(0, 0, 0, 0.8, 0.7)}
+	fields[0].HasImageHeight = false
+	if _, err := MTF(fields, Options{}, MTFOptions{XAxis: MTFXField, FieldAxis: MTFFieldAxisImageHeight}); err == nil {
+		t.Fatal("missing image height accepted in image-height mode")
 	}
 }

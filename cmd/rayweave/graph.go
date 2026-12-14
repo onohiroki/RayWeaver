@@ -42,11 +42,45 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	if kind != graph.KindMTF && opts.Set("mtf-file") {
 		errOut("Warning: --mtf-file is only used by 'graph mtf'; ignored")
 	}
-	if kind != graph.KindLongitudinal && opts.Set("field-samples") {
-		errOut("Warning: --field-samples is only used by 'graph longitudinal'; ignored")
+	if kind != graph.KindLongitudinal && kind != graph.KindSheet && opts.Set("field-samples") {
+		errOut("Warning: --field-samples is only used by 'graph longitudinal' and 'graph sheet'; ignored")
 	}
-	if kind == graph.KindLongitudinal && opts.Set("field-samples") && opts.Int("field-samples") < 2 {
+	if (kind == graph.KindLongitudinal || kind == graph.KindSheet) && opts.Set("field-samples") && opts.Int("field-samples") < 2 {
 		errExitf("Error: --field-samples must be at least 2")
+	}
+
+	mtfXAxis := graph.MTFXFrequency
+	switch strings.ToLower(strings.TrimSpace(opts.String("mtf-x-axis"))) {
+	case "", "frequency", "freq":
+	case "field", "field-angle", "angle":
+		mtfXAxis = graph.MTFXField
+	default:
+		errExitf("Error: --mtf-x-axis must be frequency or field-angle (got %q)", opts.String("mtf-x-axis"))
+	}
+	mtfFieldAxis := graph.MTFFieldAxisAuto
+	switch strings.ToLower(strings.TrimSpace(opts.String("mtf-field-axis"))) {
+	case "", "auto":
+	case "image-height", "height":
+		mtfFieldAxis = graph.MTFFieldAxisImageHeight
+	case "field-angle", "angle":
+		mtfFieldAxis = graph.MTFFieldAxisFieldAngle
+	default:
+		errExitf("Error: --mtf-field-axis must be auto, image-height or field-angle (got %q)", opts.String("mtf-field-axis"))
+	}
+	mtfFreqs := opts.Floats("frequencies")
+	if kind != graph.KindMTF {
+		for _, name := range []string{"mtf-x-axis", "mtf-field-axis", "frequencies"} {
+			if opts.Set(name) {
+				errOut("Warning: --%s is only used by 'graph mtf'; ignored", name)
+			}
+		}
+	} else {
+		if mtfXAxis == graph.MTFXFrequency && opts.Set("frequencies") {
+			errOut("Warning: --frequencies is only used with --mtf-x-axis field-angle")
+		}
+		if mtfXAxis == graph.MTFXFrequency && opts.Set("mtf-field-axis") {
+			errOut("Warning: --mtf-field-axis is only used with --mtf-x-axis field-angle")
+		}
 	}
 	yAxis := strings.ToLower(strings.TrimSpace(opts.String("y-axis")))
 	fieldAxis := graph.FieldAxisAuto
@@ -59,8 +93,8 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	default:
 		errExitf("Error: --y-axis must be auto, image-height or field-angle (got %q)", opts.String("y-axis"))
 	}
-	if kind != graph.KindLongitudinal && opts.Set("y-axis") {
-		errOut("Warning: --y-axis is only used by 'graph longitudinal'; ignored")
+	if kind != graph.KindLongitudinal && kind != graph.KindSheet && opts.Set("y-axis") {
+		errOut("Warning: --y-axis is only used by 'graph longitudinal' and 'graph sheet'; ignored")
 	}
 
 	// --config selects the document config whose chief_rays / surfaces are
@@ -107,6 +141,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	}
 
 	var g *graph.Graph
+	var sheet *graph.Sheet
 	switch kind {
 	case graph.KindSpot:
 		if output.SpotResult == nil {
@@ -145,6 +180,58 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
+	case graph.KindSheet:
+		if output.SpotResult == nil {
+			errOut("Warning: spot_result missing; computing per-wavelength spot grids for the sheet")
+			output.SpotResult, err = computeSpotResult(&output, idx, opts)
+			if err != nil {
+				errExitf("Error: automatic spot: %v", err)
+			}
+			autoComputed = true
+		}
+		spotResult := output.SpotResult
+		if opts.Set("fields") {
+			spotResult, err = filterSpotResult(spotResult, opts.Ints("fields"))
+			if err != nil {
+				errExitf("Error: %v", err)
+			}
+		}
+		if !hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields")) {
+			errOut("Warning: ray fan data missing; computing it with chief for the sheet")
+			if err := autoComputeChief(&output, graph.KindTransverse, idx, opts); err != nil {
+				errExitf("Error: automatic chief: %v", err)
+			}
+			autoComputed = true
+		}
+		fields, err := graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		fields, err = longitudinalFieldsForGraph(fields, output, idx, opts, &gopts)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		spotG, err := graph.SpotFromResult(spotResult, gopts)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		transG, err := graph.Transverse(fields, gopts)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		longG, err := graph.Longitudinal(fields, output.ParaxialResult, gopts)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		w := 1400
+		if opts.Set("width") {
+			w = int(opts.Float("width"))
+		}
+		h := int(math.Round(float64(w) / math.Sqrt2))
+		sheet = graph.NewSheet("Aberration sheet", w, h, spotG, transG, longG)
+		if len(sheet.Sections) == 0 {
+			errExitf("Error: no sections to draw")
+		}
 	case graph.KindMTF:
 		explicit := opts.Strings("mtf-file")
 		var mtf []graph.MTFField
@@ -163,20 +250,41 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
-		g, err = graph.MTF(mtf, gopts)
+		mtf = attachMTFImageHeights(mtf, output, idx)
+		if mtfXAxis == graph.MTFXField && mtfFieldAxis == graph.MTFFieldAxisImageHeight && !mtfHasImageHeight(mtf) {
+			errOut("Warning: chief image heights missing; computing them for the MTF field axis")
+			if err := ensureChiefImageHeights(&output, idx, opts); err != nil {
+				errExitf("Error: %v", err)
+			}
+			autoComputed = true
+			mtf = attachMTFImageHeights(mtf, output, idx)
+		}
+		g, err = graph.MTF(mtf, gopts, graph.MTFOptions{
+			XAxis:       mtfXAxis,
+			FieldAxis:   mtfFieldAxis,
+			Frequencies: mtfFreqs,
+		})
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
 	}
 
-	if g.Meta == nil {
-		g.Meta = map[string]string{}
+	attrs := map[string]string{}
+	if g != nil {
+		for k, v := range g.Meta {
+			attrs[k] = v
+		}
+	}
+	if sheet != nil {
+		attrs["graph"] = string(graph.KindSheet)
+		attrs["width"] = fmt.Sprint(sheet.Width)
+		attrs["height"] = fmt.Sprint(sheet.Height)
 	}
 	if opts.Set("fields") {
-		g.Meta["fields"] = opts.IntsString("fields")
+		attrs["fields"] = opts.IntsString("fields")
 	}
 	if opts.String("config") != "" {
-		g.Meta["config"] = opts.String("config")
+		attrs["config"] = opts.String("config")
 	}
 
 	if autoComputed {
@@ -218,13 +326,18 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if Version == "" {
 			meta.RayweaveVersion = "dev"
 		}
-		for k, v := range g.Meta {
+		for k, v := range attrs {
 			meta.Attrs[k] = v
 		}
 	}
 
 	if isPNG {
-		pngData, err := ggrender.PNG(g, opts.Float("scale"))
+		var pngData []byte
+		if sheet != nil {
+			pngData, err = ggrender.SheetPNG(sheet, opts.Float("scale"))
+		} else {
+			pngData, err = ggrender.PNG(g, opts.Float("scale"))
+		}
 		if err != nil {
 			errExitf("Error rendering PNG: %v", err)
 		}
@@ -235,9 +348,16 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		return
 	}
 
-	svg, err := ggrender.SVG(ggrender.Input{
-		Graph: g, Source: source, Comments: svgComments, Meta: meta, Embed: embed,
-	})
+	var svg string
+	if sheet != nil {
+		svg, err = ggrender.SheetSVG(ggrender.SheetInput{
+			Sheet: sheet, Source: source, Comments: svgComments, Meta: meta, Embed: embed,
+		})
+	} else {
+		svg, err = ggrender.SVG(ggrender.Input{
+			Graph: g, Source: source, Comments: svgComments, Meta: meta, Embed: embed,
+		})
+	}
 	if err != nil {
 		errExitf("Error rendering SVG: %v", err)
 	}
@@ -443,6 +563,66 @@ func autoComputeChief(output *types.Output, kind graph.Kind, idx int, opts *clis
 		output.ChiefRays = rays
 	}
 	output.Chief.DumpMap = true
+	return nil
+}
+
+// attachMTFImageHeights fills the actual chief image height for every MTF
+// result. The file's field_index is matched first; a moved/local index falls
+// back to the field angle.
+func attachMTFImageHeights(fields []graph.MTFField, output types.Output, idx int) []graph.MTFField {
+	_, rays := plotPanelRays(output, idx, false, hasPerConfigRays(output.Configs))
+	if len(rays) == 0 {
+		return fields
+	}
+	byIndex := make(map[int]float64, len(rays))
+	for i, r := range rays {
+		byIndex[i] = math.Hypot(r.ImageHeight.X, r.ImageHeight.Y)
+	}
+	for i := range fields {
+		if h, ok := byIndex[fields[i].Index]; ok {
+			fields[i].ImageHeightMM = h
+			fields[i].HasImageHeight = true
+			continue
+		}
+		for _, r := range rays {
+			if math.Abs(r.FieldAngle-fields[i].Angle) < 1e-9 {
+				fields[i].ImageHeightMM = math.Hypot(r.ImageHeight.X, r.ImageHeight.Y)
+				fields[i].HasImageHeight = true
+				break
+			}
+		}
+	}
+	return fields
+}
+
+func mtfHasImageHeight(fields []graph.MTFField) bool {
+	for _, f := range fields {
+		if !f.HasImageHeight {
+			return false
+		}
+	}
+	return len(fields) > 0
+}
+
+// ensureChiefImageHeights traces the chief rays without a fan or grid, only to
+// provide the actual image heights the MTF field axis needs.
+func ensureChiefImageHeights(output *types.Output, idx int, opts *clispec.Options) error {
+	configFlag := opts.String("config")
+	fields := resolveConfigFieldDefs(output.Input, &configFlag)
+	if len(fields) == 0 {
+		return fmt.Errorf("no fields resolved from the document")
+	}
+	rays, err := computeChiefRays(output, idx, opts, fields, false, false)
+	if err != nil {
+		return err
+	}
+	perConfig := hasPerConfigRays(output.Configs)
+	if perConfig {
+		output.Configs[idx].ChiefRays = rays
+	}
+	if idx == 0 || !perConfig {
+		output.ChiefRays = rays
+	}
 	return nil
 }
 

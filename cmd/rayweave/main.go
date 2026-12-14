@@ -120,6 +120,7 @@ var helpSubcommands = map[string]map[string]bool{
 		"transverse": true, "ray-fan": true, "fan": true,
 		"longitudinal": true, "long": true,
 		"mtf": true, "mtf-curve": true,
+		"sheet": true, "all": true, "overview": true, "a4": true,
 	},
 }
 

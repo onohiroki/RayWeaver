@@ -165,3 +165,32 @@ func TestSquareSpotLayout(t *testing.T) {
 		t.Fatalf("square PNG: %v", err)
 	}
 }
+
+func TestSheetSVGAndPNG(t *testing.T) {
+	g := testGraph()
+	sheet := graph.NewSheet("A4 test", 1400, 990, g, g, g)
+	if len(sheet.Sections) != 3 {
+		t.Fatalf("sections = %d", len(sheet.Sections))
+	}
+	meta := svgmeta.PlotMeta{SchemaVersion: 1, Attrs: map[string]string{"graph": "sheet"}}
+	svg, err := SheetSVG(SheetInput{Sheet: sheet, Source: []byte("configs: []\n"), Meta: meta, Embed: true})
+	if err != nil {
+		t.Fatalf("SheetSVG: %v", err)
+	}
+	for _, want := range []string{`width="1400"`, `height="990"`, "A4 test", "<rw:document", "Test graph"} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("sheet SVG missing %q", want)
+		}
+	}
+	data, err := SheetPNG(sheet, 1)
+	if err != nil {
+		t.Fatalf("SheetPNG: %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 1400 || b.Dy() != 990 {
+		t.Errorf("sheet PNG = %dx%d, want 1400x990", b.Dx(), b.Dy())
+	}
+}

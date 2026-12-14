@@ -586,6 +586,8 @@ Warnings (stderr, exit 0, rendering continues):
 		printGraphHelp("longitudinal")
 	case "graph mtf", "graph mtf-curve":
 		printGraphHelp("mtf")
+	case "graph sheet", "graph all", "graph overview", "graph a4":
+		printGraphHelp("sheet")
 	case "vignette":
 		fmt.Print(`Usage: rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--clearance-mm 0.2] [--freeze] < system.yaml
 
@@ -2226,6 +2228,19 @@ height axis and disables sampling.
 Data: missing chief/ray-fan data is computed first.
 
 ` + graphCommonHelp)
+	case "sheet":
+		fmt.Print(`Usage: rayweave graph sheet [options] < input.yaml
+
+Draws one A4-landscape-aspect page with three sections:
+  spot diagrams (all wavelengths), transverse ray fans, and the longitudinal
+  aberration sheet (spherical, astigmatic field curves, distortion).
+
+Missing spot_result is computed with spot; missing ray-fan data is computed
+with chief --ray-fan. The page defaults to 1400 x 990 (A4 landscape aspect);
+--width scales it and the height follows 1/sqrt(2). --fields, --y-axis and
+--field-samples apply to the corresponding sections.
+
+` + graphCommonHelp)
 	case "mtf":
 		fmt.Print(`Usage: rayweave graph mtf [--mtf-file FILE ...] [options] < result.yaml
 
@@ -2236,6 +2251,12 @@ by "psf --yaml FILE": --mtf-file when given, else psf_results[].output_file.
 When neither is available, graph computes the MTF from the document with psf
 (default 400 rays, 64 grid, 200 cycles/mm cap; psf: settings still apply) and
 keeps the curves in memory.
+
+By default the horizontal axis is spatial frequency (cycles/mm), one panel per
+loaded result. --mtf-x-axis field-angle instead plots MTF against image height
+(or field angle when no image height is available); --frequencies selects the
+spatial frequencies for those curves (comma-separated; default 10 c/mm).
+--mtf-field-axis image-height|field-angle forces the field coordinate.
 
   rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
   rayweave graph mtf --mtf-file psf-0.yaml --mtf-file psf-1.yaml < result.yaml
@@ -2250,8 +2271,9 @@ Draws a graph sheet as SVG (default) or PNG. The kind is required:
   transverse    transverse ray aberration (meridional EY, sagittal EX)
   longitudinal  spherical aberration, astigmatic field curves and distortion
   mtf           MTF curves from psf files (computed when absent)
+  sheet         spot + transverse + longitudinal on one A4-landscape page
 
-Aliases: spot-diagram, ray-fan / fan, long, mtf-curve.
+Aliases: spot-diagram, ray-fan / fan, long, mtf-curve, all / overview / a4.
 
   rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
   rayweave chief < lens.yaml | rayweave graph spot -o spot.png
@@ -2266,11 +2288,16 @@ const graphCommonHelp = `Options:
   -o, --output file.svg|.png   output file; stdout then carries the pipeline YAML
   --config ID                  select a config by id
   --fields "0,1"               field indexes to draw (default: all fields)
-  --field-samples N            field angles to sample for graph longitudinal
-                               when the vertical axis is field angle (default 11)
+  --field-samples N            field angles to sample for the longitudinal
+                               section when the vertical axis is field angle
+                               (default 11)
   --y-axis MODE                longitudinal vertical axis: auto (default),
                                image-height or field-angle
   --mtf-file FILE              reuse a psf --yaml file for graph mtf (repeatable)
+  --mtf-x-axis MODE            graph mtf horizontal axis: frequency (default)
+                               or field-angle
+  --mtf-field-axis MODE        field-angle x axis: auto | image-height | field-angle
+  --frequencies LIST           cycles/mm for field-angle mode (default 10)
   --width 1100                 canvas width in pixels
   --scale 1                    PNG pixel scale (2 = retina; SVG ignores it)
   --embed-document             embed the input document in a file SVG
