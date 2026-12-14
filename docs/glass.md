@@ -82,7 +82,7 @@ optimization:
   the model glass followed by each candidate's recomputed `nd`/`vd` and
   distance. `--log FILE` always records the structured JSONL events, even when
   stderr is the text table, so a log stays machine-readable. The candidate
-  list stores the names; rank also embeds each selected candidate's full
+  list stores the names; rank also embeds each candidate's full
   definition in `glass_catalog.entries`, so the distance and `nd`/`vd` are
   recomputed from the document even after the AGF source is gone.
 - The candidate names are catalog keys, model entry names, or `nd:vd` if you add one by hand.

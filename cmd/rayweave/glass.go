@@ -122,13 +122,6 @@ func runGlassRank(data []byte, args []string) {
 	if len(cands) == 0 {
 		errExitf("Error: no glass candidates found; add type: catalog entries with dispersion data or type: model entries to glass_catalog.entries, or pass --glass-dir/--glass-file")
 	}
-	modelCandidates := 0
-	for _, g := range cands {
-		if g.Type == types.GlassTypeModel {
-			modelCandidates++
-		}
-	}
-
 	outSlots := make([]types.GlassSlot, 0, len(slots))
 	for _, sl := range slots {
 		n0, v0 := norm(sl.nd, sl.vd)
@@ -186,12 +179,20 @@ func runGlassRank(data []byte, args []string) {
 		})
 	}
 
+	modelCandidates := make(map[string]bool)
+	for _, sl := range outSlots {
+		for _, name := range sl.Glasses {
+			if g, ok := gc.Lookup(name); ok && g.Type == types.GlassTypeModel {
+				modelCandidates[name] = true
+			}
+		}
+	}
 	if opts.Bool("verbose") || logFile != nil {
 		events := make([]map[string]any, 0, len(outSlots))
 		for _, sl := range outSlots {
 			ev := glassRankEvent(sl, metric)
-			if modelCandidates > 0 {
-				ev["model_candidates"] = modelCandidates
+			if len(modelCandidates) > 0 {
+				ev["model_candidates"] = len(modelCandidates)
 			}
 			events = append(events, ev)
 		}
@@ -202,8 +203,8 @@ func runGlassRank(data []byte, args []string) {
 					noun = "slot"
 				}
 				modelNote := ""
-				if modelCandidates > 0 {
-					modelNote = fmt.Sprintf(", model candidates %d", modelCandidates)
+				if len(modelCandidates) > 0 {
+					modelNote = fmt.Sprintf(", model candidates %d", len(modelCandidates))
 				}
 				fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_model %t%s\n\n",
 					len(outSlots), noun, metric, count, includeModel, modelNote)
