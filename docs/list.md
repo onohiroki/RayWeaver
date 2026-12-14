@@ -255,16 +255,21 @@ every format.
 The table format prints a blank line, the section title, and one aligned table
 for all slots:
 
-```
+```text
 Glass candidates (metric ndvd, count 3, include_model false):
-slot  surface  bindings          glass         nd       vd    distance  selected
-s1          1  wide/1, tele/1    model    1.52138  73.2734           -
-                                 E-PKH1    1.5186  69.9732   0.0390026
-                                 J-PKH1    1.5186  69.8908   0.0399678
-                                 E-FK5    1.48749  70.4064   0.0563847  selected
-s3          3  wide/3, tele/3    model    1.52107  58.1117           -
-                                 J-K3     1.51823  58.8168  0.00912192
+slot  surface  bindings          glass     Mfr      nd       vd    distance  selected
+s1          1  wide/1, tele/1    model       -  1.52138  73.2734           -
+                                 E-PKH1  HIKARI   1.5186  69.9732   0.0390026
+                                 J-PKH1  HIKARI   1.5186  69.8908   0.0399678
+                                 E-FK5   HIKARI  1.48749  70.4064   0.0563847  selected
+s3          3  wide/3, tele/3    model       -  1.52107  58.1117           -
+                                 J-K3    HIKARI  1.51823  58.8168  0.00912192
 ```
+
+The `Mfr` column appears only when at least one candidate has a manufacturer;
+model rows and unresolved names show `-`. The manufacturer is recomputed from
+the same catalog as `nd`/`vd`, so it also works from the rank document's
+embedded `glass_catalog.entries`.
 
 The `selected` column marks the glass the surface now carries. It comes from
 `glass_selection_result` (the primary entry) when the document is a
@@ -284,22 +289,25 @@ the whole section, so `nd`, `vd` and `distance` line up across every slot.
 
 `--format yaml|json` adds `candidates[]` next to `glasses[]`, with
 one row per slot (`slot`, `surface`, `config`, `metric`, `model`, `bindings`,
-`diagnostics`, `selected`) and one entry per candidate (`name`, `nd`, `vd`,
-`distance`, `selected`). The slot-level `selected` names the applied glass (or
-`mixed`); the candidate flag marks the matching row.
+`diagnostics`, `selected`) and one entry per candidate (`name`,
+`manufacturer`, `nd`, `vd`, `distance`, `selected`). The slot-level `selected`
+names the applied glass (or `mixed`); the candidate flag marks the matching
+row.
 `--format csv` keeps the glass table first, then a blank line and a second
 table:
 
 ```
-slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses,selected
+slot,surface,config,mfr,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses,selected
 ```
 
-The document stores the candidate names only, so each candidate's `nd`/`vd` and
-its `distance` under the slot's `metric` are recomputed at list time from the
-loaded catalog (`--glass-dir`, `--glass-file`, and the document's
+The csv `mfr` and `glasses` cells are semicolon-separated and positionally
+aligned. The document stores the candidate names only, so each candidate's
+`manufacturer`, `nd`/`vd` and its `distance` under the slot's `metric` are
+recomputed at list time from the loaded catalog (`--glass-dir`,
+`--glass-file`, and the document's embedded `glass_catalog.entries` /
 `glass_catalog.directory` / `glass_catalog.files`, resolved through the same
 rules as the ray trace). A name the catalog cannot resolve stays in the list
-without `nd`/`vd`/`distance`; `nd:vd` names written by
+without `manufacturer`/`nd`/`vd`/`distance`; `nd:vd` names written by
 `glass rank --include-model true` are parsed back. The csv `glasses`
 cell keeps the plain names, semicolon-separated.
 

@@ -17,12 +17,13 @@ import (
 // display path (`glass rank --verbose-format text`, `list glass`)
 // rebuilds the numbers from the catalog at report time.
 type glassRanked struct {
-	Name   string
-	ND     float64
-	VD     float64
-	OK     bool
-	Dist   float64
-	DistOK bool
+	Name         string
+	Manufacturer string
+	ND           float64
+	VD           float64
+	OK           bool
+	Dist         float64
+	DistOK       bool
 }
 
 // glassRanking lists a slot's candidates in their stored order with the
@@ -34,6 +35,11 @@ func glassRanking(slot types.GlassSlot, gc *glass.Catalog, metric string) []glas
 	out := make([]glassRanked, 0, len(slot.Glasses))
 	for _, name := range slot.Glasses {
 		r := glassRanked{Name: name}
+		if gc != nil {
+			if g, ok := gc.Lookup(name); ok {
+				r.Manufacturer = g.Manufacturer
+			}
+		}
 		if nd, vd, ok := glassCandidateNDVD(gc, name); ok {
 			r.ND, r.VD, r.OK = nd, vd, true
 			// --include-model writes the model glass as a rounded "nd:vd"
@@ -48,6 +54,33 @@ func glassRanking(slot types.GlassSlot, gc *glass.Catalog, metric string) []glas
 			}
 		}
 		out = append(out, r)
+	}
+	return out
+}
+
+// glassManufacturerList returns the manufacturers aligned with the slot's
+// candidate list, or nil when no candidate carries one. The aligned form keeps
+// the JSONL event's "top" array readable without changing its shape.
+func glassManufacturerList(slot types.GlassSlot, gc *glass.Catalog) []string {
+	if len(slot.Glasses) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(slot.Glasses))
+	any := false
+	for _, name := range slot.Glasses {
+		mfr := ""
+		if gc != nil {
+			if g, ok := gc.Lookup(name); ok {
+				mfr = g.Manufacturer
+			}
+		}
+		if mfr != "" {
+			any = true
+		}
+		out = append(out, mfr)
+	}
+	if !any {
+		return nil
 	}
 	return out
 }
@@ -101,8 +134,10 @@ func glassDistance(slot types.GlassSlot, nd, vd float64, metric string) float64 
 // slot carries the slot, its representative surface and every binding, and the
 // rows below it are the slot's glasses (the model glass first, then the ranked
 // candidates). Column widths span the whole section. The document stores the
-// candidate names only, so nd/vd and the metric distance are recomputed from
-// the catalog; an unresolvable name keeps "-" there. selected maps a slot to
+// candidate names only, so nd/vd, the manufacturer and the metric distance are
+// recomputed from the catalog; an unresolvable name keeps "-" there. The Mfr
+// column appears only when at least one candidate has a manufacturer.
+// selected maps a slot to
 // the glass its surface currently carries ("mixed" when the bindings disagree)
 // and marks the matching candidate at the end of the row.
 func writeGlassTable(w io.Writer, slots []types.GlassSlot, gc *glass.Catalog, metric string, selected map[string]string) {
@@ -116,15 +151,31 @@ func writeGlassTable(w io.Writer, slots []types.GlassSlot, gc *glass.Catalog, me
 			break
 		}
 	}
+	rankings := make([][]glassRanked, len(slots))
+	withMfr := false
+	for i, slot := range slots {
+		rankings[i] = glassRanking(slot, gc, metric)
+		for _, r := range rankings[i] {
+			if r.Manufacturer != "" {
+				withMfr = true
+				break
+			}
+		}
+	}
 	cols := []tableColumn{
 		{header: "slot"},
 		{header: "surface", right: true},
 		{header: "bindings"},
 		{header: "glass"},
-		{header: "nd", right: true},
-		{header: "vd", right: true},
-		{header: "distance", right: true},
 	}
+	if withMfr {
+		cols = append(cols, tableColumn{header: "Mfr"})
+	}
+	cols = append(cols,
+		tableColumn{header: "nd", right: true},
+		tableColumn{header: "vd", right: true},
+		tableColumn{header: "distance", right: true},
+	)
 	if withSelected {
 		cols = append(cols, tableColumn{header: "selected"})
 	}
@@ -133,7 +184,7 @@ func writeGlassTable(w io.Writer, slots []types.GlassSlot, gc *glass.Catalog, me
 			cols[i].cells = append(cols[i].cells, cell)
 		}
 	}
-	for _, slot := range slots {
+	for i, slot := range slots {
 		modelND, modelVD := glassNumber(slot.Model.ND), glassNumber(slot.Model.VD)
 		if slot.Model.ND <= 0 || slot.Model.VD <= 0 {
 			// An older document (or a hand-written candidate list) may carry
@@ -153,15 +204,16 @@ func writeGlassTable(w io.Writer, slots []types.GlassSlot, gc *glass.Catalog, me
 			strconv.Itoa(slot.Surface),
 			glassBindingsText(slot.Bindings),
 			"model",
-			modelND,
-			modelVD,
-			"-",
 		}
+		if withMfr {
+			modelRow = append(modelRow, "-")
+		}
+		modelRow = append(modelRow, modelND, modelVD, "-")
 		if withSelected {
 			modelRow = append(modelRow, modelSelected)
 		}
 		add(modelRow)
-		for _, r := range glassRanking(slot, gc, metric) {
+		for _, r := range rankings[i] {
 			nd, vd, distance := "-", "-", "-"
 			if r.OK {
 				nd, vd = glassNumber(r.ND), glassNumber(r.VD)
@@ -169,7 +221,15 @@ func writeGlassTable(w io.Writer, slots []types.GlassSlot, gc *glass.Catalog, me
 			if r.DistOK {
 				distance = glassNumber(r.Dist)
 			}
-			candRow := []string{"", "", "", r.Name, nd, vd, distance}
+			candRow := []string{"", "", "", r.Name}
+			if withMfr {
+				mfr := r.Manufacturer
+				if mfr == "" {
+					mfr = "-"
+				}
+				candRow = append(candRow, mfr)
+			}
+			candRow = append(candRow, nd, vd, distance)
 			if withSelected {
 				rowSelected := ""
 				if sel != "" && sel != mixedGlassSelection && glassSameName(gc, r.Name, sel) {

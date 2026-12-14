@@ -228,7 +228,7 @@ func buildGlassSlotRows(input types.Input, gc *glass.Catalog, selection *types.G
 			row.Bindings = append(row.Bindings, GlassBindingRow{Config: b.Config, Surface: b.Surface})
 		}
 		for _, cand := range glassRanking(slot, gc, metric) {
-			cr := GlassCandidateRow{Name: cand.Name}
+			cr := GlassCandidateRow{Name: cand.Name, Manufacturer: cand.Manufacturer}
 			if cand.OK {
 				cr.ND = cand.ND
 				cr.VD = cand.VD
@@ -329,19 +329,21 @@ func glassSurfaceMaterial(input types.Input, config string, surfaceID int) (type
 	return types.Material{}, false
 }
 
-// printGlassCSV writes the candidate block as a second csv table. The
+// printGlassSlotCSV writes the candidate block as a second csv table. The
 // first table is slot-independent, so the candidate list follows it after a
 // blank line. Candidate nd/vd/distance live in the table, YAML and JSON
-// renderings; the csv cell keeps the plain names (semicolon-separated), and
-// selected names the glass the surface now carries ("mixed" when its bindings
-// disagree).
+// renderings; the csv cells keep the plain names and manufacturers
+// (semicolon-separated and positionally aligned), and selected names the glass
+// the surface now carries ("mixed" when its bindings disagree).
 func printGlassSlotCSV(rows []GlassSlotRow) {
 	fmt.Println("Glass candidates:")
-	fmt.Println("slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses,selected")
+	fmt.Println("slot,surface,config,mfr,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses,selected")
 	for _, r := range rows {
 		names := make([]string, 0, len(r.Glasses))
+		mfrs := make([]string, 0, len(r.Glasses))
 		for _, cand := range r.Glasses {
 			names = append(names, cand.Name)
+			mfrs = append(mfrs, cand.Manufacturer)
 		}
 		modelND, modelVD := "", ""
 		if r.Model != nil {
@@ -352,6 +354,7 @@ func printGlassSlotCSV(rows []GlassSlotRow) {
 			r.Slot,
 			strconv.Itoa(r.Surface),
 			r.Config,
+			strings.Join(mfrs, ";"),
 			modelND,
 			modelVD,
 			formatListCSVFloat(r.Diagnostics.Power),

@@ -194,6 +194,9 @@ func runGlassRank(data []byte, args []string) {
 			if len(modelCandidates) > 0 {
 				ev["model_candidates"] = len(modelCandidates)
 			}
+			if mfrs := glassManufacturerList(sl, gc); len(mfrs) > 0 {
+				ev["top_manufacturers"] = mfrs
+			}
 			events = append(events, ev)
 		}
 		if opts.Bool("verbose") {

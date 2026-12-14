@@ -76,15 +76,18 @@ optimization:
 - `--verbose` prints the per-slot ranking to stderr. Glass commands route stderr
   through JSONL, so the default is one structured `glass_rank` event per slot
   (`slot`, `surface`, `config`, `metric`, `bindings`, the model `nd`/`vd`,
-  the diagnostics and the full candidate list in `top`); the rank is not
-  squeezed into a `msg` string. `--verbose-format text` prints a compact table
-  instead (the same table `list glass` shows): slot, surface, bindings, and
-  the model glass followed by each candidate's recomputed `nd`/`vd` and
-  distance. `--log FILE` always records the structured JSONL events, even when
-  stderr is the text table, so a log stays machine-readable. The candidate
-  list stores the names; rank also embeds each candidate's full
-  definition in `glass_catalog.entries`, so the distance and `nd`/`vd` are
-  recomputed from the document even after the AGF source is gone.
+  the diagnostics and the full candidate list in `top`); when the candidates
+  carry a manufacturer, the aligned `top_manufacturers` array is added. The
+  rank is not squeezed into a `msg` string. `--verbose-format text` prints a
+  compact table instead (the same table `list glass` shows): slot, surface,
+  bindings, and the model glass followed by each candidate's manufacturer,
+  recomputed `nd`/`vd` and distance. The `Mfr` column is omitted when no
+  candidate has a manufacturer. `--log FILE` always records the structured
+  JSONL events, even when stderr is the text table, so a log stays
+  machine-readable. The candidate list stores the names; rank also embeds each
+  candidate's full definition in `glass_catalog.entries`, so the manufacturer,
+  distance and `nd`/`vd` are recomputed from the document even after the AGF
+  source is gone.
 - The candidate names are catalog keys, model entry names, or `nd:vd` if you add one by hand.
   **Edit the lists freely**: reorder, delete, or add any catalog key from the
   loaded catalog (a name the catalog does not know is accepted at sweep time and

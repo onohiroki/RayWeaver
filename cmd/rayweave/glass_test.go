@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -102,7 +103,7 @@ func runGlassForTest(t *testing.T, input string, args ...string) types.Output {
 // glass_catalog.files, which the sweep then reads back.
 func TestGlassFileFlag(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "test.agf")
+	path := filepath.Join(dir, "HIKARI-test.agf")
 	agf := "CC TEST\nNM AGF-TEST 2 520636.252 1.51680 64.17 0 1\n" +
 		"CD 1.265385420E+00 8.131040780E-03 1.441910730E-02 5.433032260E-02 1.003230280E+00 1.028211660E+02\nED\n"
 	if err := os.WriteFile(path, []byte(agf), 0o644); err != nil {
@@ -121,6 +122,65 @@ func TestGlassFileFlag(t *testing.T) {
 	}
 	if !glassEntryPresent(out.GlassCatalog.Entries, "AGF-TEST") {
 		t.Errorf("glass_catalog.entries does not embed AGF-TEST: %+v", out.GlassCatalog.Entries)
+	}
+	for i := range out.GlassCatalog.Entries {
+		if glassCatalogEntryName(&out.GlassCatalog.Entries[i]) == "AGF-TEST" && out.GlassCatalog.Entries[i].Manufacturer != "HIKARI" {
+			t.Errorf("embedded AGF-TEST manufacturer = %q, want HIKARI", out.GlassCatalog.Entries[i].Manufacturer)
+		}
+	}
+
+	// The text table gains a Mfr column when the candidates have one.
+	stderr, _ := runGlassRankWithStderr(t, glassTestYAML,
+		"--count", "2", "--glass-file", path, "--verbose", "--verbose-format", "text")
+	for _, want := range []string{"Mfr", "HIKARI"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("rank text table missing %q:\n%s", want, stderr)
+		}
+	}
+
+	// The structured list output carries the manufacturer per candidate, and
+	// the CSV header aligns the mfr cell with the candidate names.
+	rankBody, err := yaml.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := runCommand(t, []string{"rayweave", "list", "glass", "--format", "yaml"},
+		func() { runList(rankBody) })
+	var glassDoc glassListOutput
+	if err := yaml.Unmarshal(listed, &glassDoc); err != nil {
+		t.Fatalf("list glass yaml.Unmarshal: %v\n%s", err, listed)
+	}
+	if len(glassDoc.Candidates) != 1 || len(glassDoc.Candidates[0].Glasses) == 0 ||
+		glassDoc.Candidates[0].Glasses[0].Manufacturer != "HIKARI" {
+		t.Errorf("list glass candidates = %+v, want HIKARI", glassDoc.Candidates)
+	}
+	csvOut := string(runCommand(t, []string{"rayweave", "list", "glass", "--format", "csv"},
+		func() { runList(rankBody) }))
+	if !strings.Contains(csvOut, "slot,surface,config,mfr,nd,vd") {
+		t.Errorf("list glass csv header has no mfr column:\n%s", csvOut)
+	}
+
+	// The JSONL rank event keeps top as names and adds the aligned makers.
+	jsonl, _ := runGlassRankWithStderr(t, glassTestYAML, "--count", "2", "--glass-file", path, "--verbose")
+	var ev struct {
+		Top              []string `json:"top"`
+		TopManufacturers []string `json:"top_manufacturers"`
+	}
+	found := false
+	for _, line := range strings.Split(strings.TrimSpace(jsonl), "\n") {
+		if !strings.Contains(line, `"event":"glass_rank"`) {
+			continue
+		}
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("rank JSONL: %v\n%s", err, line)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("no glass_rank event in:\n%s", jsonl)
+	}
+	if len(ev.TopManufacturers) != len(ev.Top) || len(ev.TopManufacturers) == 0 || ev.TopManufacturers[0] != "HIKARI" {
+		t.Errorf("top_manufacturers = %v (top %v), want HIKARI aligned", ev.TopManufacturers, ev.Top)
 	}
 
 	// The candidate definition is embedded, so the sweep works even after the

@@ -145,15 +145,16 @@ type GlassModelRow struct {
 }
 
 // GlassCandidateRow is one candidate of a glass slot: the catalog's
-// nd/vd and the distance the rank metric assigned to it. Distance is
-// recomputed at list time because the document stores the names only; a name
-// the loaded catalog cannot resolve leaves it nil and ND/VD zero.
+// manufacturer, nd/vd and the distance the rank metric assigned to it.
+// Distance is recomputed at list time because the document stores the names
+// only; a name the loaded catalog cannot resolve leaves it nil and ND/VD zero.
 type GlassCandidateRow struct {
-	Name     string   `json:"name" yaml:"name"`
-	ND       float64  `json:"nd,omitempty" yaml:"nd,omitempty"`
-	VD       float64  `json:"vd,omitempty" yaml:"vd,omitempty"`
-	Distance *float64 `json:"distance,omitempty" yaml:"distance,omitempty"`
-	Selected bool     `json:"selected,omitempty" yaml:"selected,omitempty"`
+	Name         string   `json:"name" yaml:"name"`
+	Manufacturer string   `json:"manufacturer,omitempty" yaml:"manufacturer,omitempty"`
+	ND           float64  `json:"nd,omitempty" yaml:"nd,omitempty"`
+	VD           float64  `json:"vd,omitempty" yaml:"vd,omitempty"`
+	Distance     *float64 `json:"distance,omitempty" yaml:"distance,omitempty"`
+	Selected     bool     `json:"selected,omitempty" yaml:"selected,omitempty"`
 }
 
 // GlassBindingRow is one (config, surface) a slot's nd/vd variable drives.
