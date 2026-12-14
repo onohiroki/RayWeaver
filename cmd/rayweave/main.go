@@ -115,6 +115,7 @@ func errExitf(format string, args ...any) {
 // with its own help topic (seed sweep, escape extract, ...).
 var helpSubcommands = map[string]map[string]bool{
 	"seed":     {"run": true, "sweep": true, "select": true},
+	"glass":    {"rank": true, "sweep": true, "select": true, "assign": true, "merge": true},
 	"trace":    {"single": true},
 	"optimize": {"snap": true},
 	"escape":   {"extract": true},
@@ -140,12 +141,6 @@ func helpTopic(words []string) string {
 	topic := clean[0]
 	if len(clean) > 1 && helpSubcommands[topic][clean[1]] {
 		topic += " " + clean[1]
-	}
-	// `seed glass` has five documented sub-commands below it, so it needs a
-	// third word even though `glass` is not a help sub-command of `seed`.
-	if topic == "seed" && len(clean) > 2 && clean[1] == "glass" &&
-		(clean[2] == "rank" || clean[2] == "sweep" || clean[2] == "select" || clean[2] == "assign" || clean[2] == "merge") {
-		return "seed glass " + clean[2]
 	}
 	return topic
 }
@@ -414,8 +409,8 @@ func main() {
 			data = nil
 		} else if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select" && err.Error() == "no input data (pipe YAML into stdin)" {
 			data = nil
-		} else if subcommand == "seed" && len(os.Args) > 3 && os.Args[2] == "glass" &&
-			(os.Args[3] == "merge" || os.Args[3] == "select") &&
+		} else if subcommand == "glass" && len(os.Args) > 2 &&
+			(os.Args[2] == "merge" || os.Args[2] == "select") &&
 			err.Error() == "no input data (pipe YAML into stdin)" {
 			// glass merge/select also take every source through --in.
 			data = nil
@@ -450,6 +445,8 @@ func main() {
 		runZoom(data)
 	case "seed":
 		runSeedCommand(data)
+	case "glass":
+		runGlassCommand(data)
 	case "tmm":
 		runTMM(data)
 	case "plot":

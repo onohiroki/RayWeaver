@@ -1834,7 +1834,7 @@ Examples:
   rayweave cam prune < zoom.yaml | rayweave list cam --format csv
 `)
 	case "seed":
-		fmt.Print(`Usage: rayweave seed <run|sweep|select> [options] < input.yaml
+		fmt.Print(`Usage: rayweave seed <run|sweep|select|merge> [options] < input.yaml
 
 Samples the optimization variable box of the drawn config (config 0, the wide
 end), repairs each draw into a usable first-order layout, gates it on the
@@ -1845,10 +1845,10 @@ Sub-commands:
   run      one draw; writes the augmented document to stdout
   sweep    repeat run over a chunk campaign (--chunks/--hours, --out DIR)
   select   cluster a campaign's seeds and write the handover document
+  merge    union the usable seeds of several campaign documents
 
-Run 'rayweave help seed run', 'rayweave help seed sweep',
-'rayweave help seed select' or 'rayweave help seed glass rank|sweep|select|assign|merge' for the
-options of each task.
+Run 'rayweave help seed run|sweep|select|merge' for the options of each task.
+Glass selection is its own family: 'rayweave help glass rank|sweep|select|assign|merge'.
 
 Common settings live in optimization.seed; CLI flags override them, and only
 the flags actually given are written back. Old flat keys are an error that
@@ -2005,12 +2005,30 @@ sample the same point twice.
                          documents with rays instead of YAML
   --device MODE --workers N --verbose --log FILE --glass-dir DIR
 `)
-	case "seed glass rank":
-		fmt.Print(`Usage: rayweave seed glass rank [options] < lens.yaml
+	case "glass":
+		fmt.Print(`Usage: rayweave glass rank|sweep|select|assign|merge [options] < lens.yaml
+
+Selects real catalog glasses for the elements whose nd and vd are free model
+glasses. rank proposes candidates per element, sweep evaluates the combinations,
+select applies a sweep result, assign applies explicit choices, and merge unions
+sweep results. The settings live in optimization.glass.
+
+Sub-commands:
+  rank     rank catalog glasses for each model-glass slot
+  sweep    evaluate real-glass combinations as a campaign
+  select   apply one selected sweep combination
+  assign   apply explicit SLOT=GLASS assignments
+  merge    union the candidates of several sweep result documents
+
+Run 'rayweave help glass rank|sweep|select|assign|merge' for the options of each
+task. The catalog listing is 'rayweave list glass' (formerly list glasses).
+`)
+	case "glass rank":
+		fmt.Print(`Usage: rayweave glass rank [options] < lens.yaml
 
 Ranks catalog glasses for each model-glass nd/vd variable slot and writes the
 candidate list into optimization.seed.glass.candidates. Edit the glasses list by
-hand, then run 'rayweave seed glass sweep'.
+hand, then run 'rayweave glass sweep'.
 
 Options:
   --manufacturer NAME    limit catalog to this manufacturer (repeatable)
@@ -2029,8 +2047,8 @@ Options:
   --log FILE             write the per-slot ranking to FILE as JSONL (also
                          when --verbose-format text changes stderr)
 `)
-	case "seed glass sweep":
-		fmt.Print(`Usage: rayweave seed glass sweep [options] < lens.yaml
+	case "glass sweep":
+		fmt.Print(`Usage: rayweave glass sweep [options] < lens.yaml
 
 Evaluates real-glass combinations from optimization.seed.glass.candidates and
 writes the ranked result as seed_glass_result. Non-glass variables stay at
@@ -2067,8 +2085,8 @@ Options:
   --glass-dir DIR        AGF glass catalog directory
   --glass-file FILE      AGF glass catalog file (repeatable)
 `)
-	case "seed glass select":
-		fmt.Print(`Usage: rayweave seed glass sweep ... | rayweave seed glass select [options]
+	case "glass select":
+		fmt.Print(`Usage: rayweave glass sweep ... | rayweave glass select [options]
 
 Reads one or more sweep result documents (stdin and/or --in) and applies one
 selected combination to stdout: the catalog glass replaces the model material,
@@ -2093,8 +2111,8 @@ Options:
 The primary (the combination applied to stdout) is always part of the saved
 set; --rank 12 --save-top 10 saves ranks 1..10 and 12.
 `)
-	case "seed glass assign":
-		fmt.Print(`Usage: rayweave seed glass rank ... | rayweave seed glass assign --set SLOT=GLASS [...] [options]
+	case "glass assign":
+		fmt.Print(`Usage: rayweave glass rank ... | rayweave glass assign --set SLOT=GLASS [...] [options]
 
 Replaces the named model-glass slots with the catalog glasses given by --set and
 leaves every other slot as model glass (with its nd/vd variables intact). The
@@ -2116,8 +2134,8 @@ Options:
 The result is written as seed_glass_assign_result.applied (slot, surface,
 bindings, glass) plus the slots left as model_slots.
 `)
-	case "seed glass merge":
-		fmt.Print(`Usage: rayweave seed glass merge --in FILE [--in FILE ...] [options]
+	case "glass merge":
+		fmt.Print(`Usage: rayweave glass merge --in FILE [--in FILE ...] [options]
 
 Unions the kept combinations of several glass-sweep result documents (shards or
 resumed campaigns) and writes one result document. Candidates are re-ranked by
@@ -2272,6 +2290,7 @@ Subcommands:
   escape     Escape-function global optimization (multiple local minima)
   pso        PSO global optimization (particle swarm, no escape bumps)
   seed       Sobol-sampled initial solutions clustered by element power
+  glass      Select real catalog glasses for model-glass nd/vd slots
   scale      Scale a system so its EFL equals --efl TARGET
   stop       Convert an entrance-pupil plane to a real plane stop, or remove one
   cam        First-order cam solve of a zoom (airspaces, fixed image plane)

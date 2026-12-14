@@ -457,8 +457,6 @@ func runSeedCommand(data []byte) {
 		runSeedSelect(data, args[1:])
 	case "merge":
 		runSeedMerge(data, args[1:])
-	case "glass":
-		runSeedGlassCommand(data, args[1:])
 	default:
 		stderrJSONL = false
 		seedUsage()
@@ -467,54 +465,16 @@ func runSeedCommand(data []byte) {
 }
 
 func seedUsage() {
-	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|select|glass [options] < system.yaml
+	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|select|merge [options] < system.yaml
 
   run     draw once, repair and gate the samples, and write the augmented
           document to stdout
   sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml (or
           cN-sM.svg with --save ...svg) and campaign.log under --out
   select  cluster a sweep's seeds globally and write the handover document
-  glass   rank or sweep real-glass replacements for model-glass variables
+  merge   union the usable seeds of several sweep result documents
 
-Run 'rayweave help seed run|sweep|select|glass' for the detailed options.
-`)
-}
-
-func runSeedGlassCommand(data []byte, args []string) {
-	if len(args) == 0 {
-		seedGlassUsage()
-		os.Exit(2)
-	}
-	switch args[0] {
-	case "rank":
-		runSeedGlassRank(data, args[1:])
-	case "sweep":
-		runSeedGlassSweep(data, args[1:])
-	case "select":
-		runSeedGlassSelect(data, args[1:])
-	case "assign":
-		runSeedGlassAssign(data, args[1:])
-	case "merge":
-		runSeedGlassMerge(data, args[1:])
-	default:
-		stderrJSONL = false
-		seedGlassUsage()
-		os.Exit(2)
-	}
-}
-
-func seedGlassUsage() {
-	fmt.Fprint(os.Stderr, `usage: rayweave seed glass rank|sweep|select|assign|merge [options] < system.yaml
-
-  rank    rank catalog glasses for each model-glass slot and write the
-          candidate list into the document
-  sweep   evaluate real-glass combinations as a campaign and write the
-          augmented document to stdout
-  select  apply one selected sweep combination to stdout (and --save lenses)
-  assign  apply explicit SLOT=GLASS assignments, leaving other slots as model
-  merge   union the candidates of several sweep result documents
-
-Run 'rayweave help seed glass rank|sweep|select|assign|merge' for the detailed options.
+Run 'rayweave help seed run|sweep|select|merge' for the detailed options.
 `)
 }
 

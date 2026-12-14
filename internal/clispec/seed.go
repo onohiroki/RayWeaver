@@ -284,7 +284,7 @@ var SeedMerge = Spec{Command: "seed-merge", Flags: []Flag{
 }}
 
 // SeedGlassRank ranks catalog glasses for model-glass nd/vd slots.
-var SeedGlassRank = Spec{Command: "seed-glass-rank", Flags: []Flag{
+var SeedGlassRank = Spec{Command: "glass rank", Flags: []Flag{
 	{Name: "manufacturer", Kind: StringList, Role: RoleSetting, Repeat: true,
 		Help: "limit catalog to these manufacturers (repeatable)"},
 	{Name: "count", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.glass.count",
@@ -320,7 +320,7 @@ func seedGlassIncludeModelBool(input *types.Input, o *Options) {
 
 // SeedGlassMerge unions the kept combinations of several glass-sweep
 // documents (shards or resumed campaigns) into one result.
-var SeedGlassMerge = Spec{Command: "seed-glass-merge", Flags: []Flag{
+var SeedGlassMerge = Spec{Command: "glass merge", Flags: []Flag{
 	{Name: "in", Kind: StringList, Role: RoleSelector, Repeat: true,
 		Help: "glass sweep result document to merge (repeatable; a file, not a directory)"},
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
@@ -329,7 +329,7 @@ var SeedGlassMerge = Spec{Command: "seed-glass-merge", Flags: []Flag{
 
 // SeedGlassSelect turns selected glass combinations from a sweep result into
 // lens documents with the glass and the repaired geometry applied.
-var SeedGlassSelect = Spec{Command: "seed-glass-select", Flags: []Flag{
+var SeedGlassSelect = Spec{Command: "glass select", Flags: []Flag{
 	{Name: "in", Kind: StringList, Role: RoleSelector, Repeat: true,
 		Help: "glass sweep result document to select from (repeatable; merged in memory)"},
 	{Name: "rank", Kind: Int, Role: RoleSelector,
@@ -348,7 +348,7 @@ var SeedGlassSelect = Spec{Command: "seed-glass-select", Flags: []Flag{
 
 // SeedGlassAssign applies explicit slot->catalog-glass assignments to a lens
 // document, leaving any slot the caller does not name as model glass.
-var SeedGlassAssign = Spec{Command: "seed-glass-assign", Flags: []Flag{
+var SeedGlassAssign = Spec{Command: "glass assign", Flags: []Flag{
 	{Name: "set", Kind: StringList, Role: RoleAction, Repeat: true,
 		Help: "assign SLOT=GLASS (repeatable; GLASS must be a catalog key)"},
 	{Name: "save", Kind: String, Role: RoleOutput,
@@ -364,7 +364,7 @@ var SeedGlassAssign = Spec{Command: "seed-glass-assign", Flags: []Flag{
 }}
 
 // SeedGlassSweep evaluates real-glass combinations as a campaign.
-var SeedGlassSweep = Spec{Command: "seed-glass-sweep", Flags: []Flag{
+var SeedGlassSweep = Spec{Command: "glass sweep", Flags: []Flag{
 	{Name: "draws", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.draws",
 		Help: "combinations to evaluate per chunk (default: all combinations)"},
 	{Name: "keep", Kind: Int, Role: RoleSetting, YAML: "optimization.seed.keep",

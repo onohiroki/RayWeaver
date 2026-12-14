@@ -22,7 +22,7 @@ func runSeedGlassRankWithStderr(t *testing.T, input string, args ...string) (str
 	t.Cleanup(func() { stderrJSONL = prev })
 
 	var stderr string
-	argv := append([]string{"rayweave", "seed", "glass", "rank"}, args...)
+	argv := append([]string{"rayweave", "glass", "rank"}, args...)
 	stdout := runSeedDocumentForTest(t, argv, func() {
 		stderr = captureStderr(t, func() {
 			runSeedGlassRank([]byte(input), args)
@@ -149,7 +149,7 @@ func runSeedGlassSweepWithStderr(t *testing.T, input string, args ...string) (st
 	t.Cleanup(func() { stderrJSONL = prev })
 
 	var stderr string
-	argv := append([]string{"rayweave", "seed", "glass", "sweep"}, args...)
+	argv := append([]string{"rayweave", "glass", "sweep"}, args...)
 	stdout := runSeedDocumentForTest(t, argv, func() {
 		stderr = captureStderr(t, func() {
 			runSeedGlassSweep([]byte(input), args)
