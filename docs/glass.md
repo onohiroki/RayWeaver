@@ -360,5 +360,3 @@ workers and then evaluates only the per-chunk survivors. Chunking and node
 shards make a long campaign resumable and allow it to be split across machines;
 they do not reduce the total work. Prune each list to the candidates the
 diagnostics leave plausible before starting a large sweep.
-
-
