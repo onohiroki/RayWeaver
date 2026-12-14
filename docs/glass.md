@@ -159,6 +159,12 @@ reference config's design wavelengths (the first five, with their weights;
 score = Σ_configs Σ_fields Σ_λ  w_config · w_field · w_λ · (RMSλ / 1 mm)²
 ```
 
+The sweep settings live in `optimization.glass.sweep`: `draws`, `keep`,
+`workers`, `chunks`, `hours`, `out`, `save`, `resume`, `chunk_start`,
+`prefilter`, `adjust_efl`, `refocus`, `freeze_fields` and `field_scale`. The
+`--device` flag writes `optimization.device.mode` (the shared optimization
+device), not a glass-local key.
+
 **EFL repair (default on).** Swapping glasses shifts the focal length, so each
 combination first restores every config's design EFL — the paraxial EFL the
 document has with its own model glasses. The repair moves only the **declared

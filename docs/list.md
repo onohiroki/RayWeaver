@@ -1392,7 +1392,7 @@ rayweave list --format json < lens.yaml
 ## 15. Examples
 
 ```sh
-# Full listing (surfaces + glasses + paraxial + fields)
+# Full listing (surfaces + glass + paraxial + fields)
 rayweave list < lens.yaml
 
 # Surfaces only with curvature
