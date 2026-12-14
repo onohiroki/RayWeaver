@@ -42,6 +42,12 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	if kind != graph.KindMTF && opts.Set("mtf-file") {
 		errOut("Warning: --mtf-file is only used by 'graph mtf'; ignored")
 	}
+	if kind != graph.KindPSF && opts.Set("psf-file") {
+		errOut("Warning: --psf-file is only used by 'graph psf'; ignored")
+	}
+	if kind != graph.KindOPD && kind != graph.KindOPDMap && opts.Set("wavefront-file") {
+		errOut("Warning: --wavefront-file is only used by 'graph opd' and 'graph opd-map'; ignored")
+	}
 	if kind != graph.KindLongitudinal && kind != graph.KindSheet && opts.Set("field-samples") {
 		errOut("Warning: --field-samples is only used by 'graph longitudinal' and 'graph sheet'; ignored")
 	}
@@ -114,7 +120,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	// embedded SVG then carry.
 	wanted := opts.Ints("fields")
 	autoComputed := false
-	needsChief := kind != graph.KindMTF && kind != graph.KindSpot && !hasChiefGraphData(output, idx, kind, wanted)
+	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindSpot && !hasChiefGraphData(output, idx, kind, wanted)
 	if needsChief {
 		errOut("Warning: %s data missing; computing it with chief from the document", kind)
 		if err := autoComputeChief(&output, kind, idx, opts); err != nil {
@@ -271,6 +277,56 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			FieldAxis:   mtfFieldAxis,
 			Frequencies: mtfFreqs,
 		})
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+	case graph.KindPSF:
+		explicit := opts.Strings("psf-file")
+		var psfFields []graph.PSFField
+		if len(explicit) > 0 {
+			psfFields, err = loadPSFFields(output, explicit)
+		} else if paths, ok := existingPSFFiles(output); ok {
+			psfFields, err = loadPSFFields(output, paths)
+		} else {
+			errOut("Warning: no PSF grid files; computing PSF from the document with psf (grids stay in memory)")
+			psfFields, err = autoComputePSF(output, opts)
+		}
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		psfFields = attachPSFImageHeights(psfFields, output, idx)
+		psfFields, err = filterPSFFields(psfFields, opts.Ints("fields"))
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		g, err = graph.PSF(psfFields, gopts)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+	case graph.KindOPD, graph.KindOPDMap:
+		explicit := opts.Strings("wavefront-file")
+		var wf []graph.WavefrontField
+		if len(explicit) > 0 {
+			wf, err = loadWavefrontFields(output, explicit)
+		} else if paths, ok := existingWavefrontFiles(output); ok {
+			wf, err = loadWavefrontFields(output, paths)
+		} else {
+			errOut("Warning: no wavefront map files; computing the wavefront from the document (maps stay in memory)")
+			wf, err = autoComputeWavefront(output, opts)
+		}
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		wf = attachWavefrontImageHeights(wf, output, idx)
+		wf, err = filterWavefrontFields(wf, opts.Ints("fields"))
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		if kind == graph.KindOPD {
+			g, err = graph.OPD(wf, gopts)
+		} else {
+			g, err = graph.OPDMap(wf, gopts)
+		}
 		if err != nil {
 			errExitf("Error: %v", err)
 		}

@@ -11,9 +11,9 @@ set -euo pipefail
 # Pipeline steps
 #   1. chief --ray-fan      : chief ray + hexagonal pupil grid per field
 #                             (0/16/24 deg) -> us2645157-chief-result.yaml
-#   2. spot-*.txt + gnuplot : PNG spot diagram per field
-#   3. aberr-*.txt + gnuplot: transverse (EY/EX) and longitudinal (focus
-#                             shift) aberration graphs per field
+#   2. graph spot           : PNG spot diagram per field (no gnuplot)
+#   3. graph transverse /   : transverse (meridional/sagittal) and
+#      graph longitudinal     longitudinal (focus shift) aberration graphs
 #   4. trace                : ray-path tables (surface-by-surface coordinates)
 #   5. paraxial             : EFL, f/#, pupils (with and without chief data)
 #   6. plot                 : SVG/PNG raytrace diagram
@@ -88,91 +88,26 @@ run_trace() {
 echo "=== Chief ray computation (with ray fan) ==="
 $RAYWEAVE chief --ray-fan < "$YAML" > "$CHIEF_RESULT"
 
-extract_spot() {
-  local field_index=$1 label=$2
-  $RAYWEAVE query --csv "chief_rays[$field_index].grid_points[]:image_x,image_y,intensity" \
-    < "$CHIEF_RESULT" > "$OUTDIR/spot-${label}.txt"
-}
-
-extract_spot 0 "00"
-extract_spot 1 "f16"
-extract_spot 2 "f24"
-
-# 1b. Aberration data extraction (full-resolution fan rays from chief output)
-extract_aberration() {
-  local field_index=$1 label=$2
-  $RAYWEAVE query --csv "chief_rays[$field_index].ray_fan.meridional[]:py,ey,long" \
-    < "$CHIEF_RESULT" > "$OUTDIR/aberr-${label}-m.txt"
-  $RAYWEAVE query --csv "chief_rays[$field_index].ray_fan.sagittal[]:px,ex,long" \
-    < "$CHIEF_RESULT" > "$OUTDIR/aberr-${label}-s.txt"
-}
-
-extract_aberration 0 "00"
-extract_aberration 1 "f16"
-extract_aberration 2 "f24"
-
-# 2. PNG output
-export GNUTERM=pngcairo
-
-for field in 00 f16 f24; do
-  case $field in
-    00)  title="0° field";;
-    f16) title="16° field";;
-    f24) title="24° field";;
-  esac
-  gnuplot -e "
-    set terminal pngcairo size 600,600;
-    set output '$OUTDIR/spot-${field}.png';
-    set datafile separator comma;
-    set title '$title - spot diagram';
-    set xlabel 'image X (mm)';
-    set ylabel 'image Y (mm)';
-    set cbrange [0.95:1.00];
-    plot '$OUTDIR/spot-${field}.txt' using 1:2:3 \
-      with points pt 7 ps 2 palette title ''
-  " 2>/dev/null || true
+# 2. Spot diagrams (rayweave graph spot; no gnuplot required)
+for entry in "0:00" "1:f16" "2:f24"; do
+  idx="${entry%%:*}"
+  label="${entry#*:}"
+  $RAYWEAVE graph spot --fields "$idx" -o "$OUTDIR/spot-${label}.png" \
+    < "$CHIEF_RESULT" > /dev/null
+  echo "Written: $OUTDIR/spot-${label}.png"
 done
 
 echo
 
 # 2b. Aberration graphs: transverse (横収差) + longitudinal (縦収差)
-if command -v gnuplot &>/dev/null 2>&1; then
-  for field in 00 f16 f24; do
-    case $field in
-      00)  title="0° field";;
-      f16) title="16° field";;
-      f24) title="24° field";;
-    esac
-    gnuplot 2>/dev/null <<GPLOT
-      set terminal pngcairo size 900,900
-      set output "$OUTDIR/aberr-${field}.png"
-      set datafile separator ","
-      set multiplot layout 2,1 title "$title aberration"
-
-      set key top left
-      set grid xtics ytics lc rgb "#d0d0d0"
-
-      # Transverse ray aberration (横収差): pupil vs image error
-      set title "Transverse ray aberration"
-      set xlabel "pupil position (mm)"
-      set ylabel "image error EY/EX (mm)"
-      plot "$OUTDIR/aberr-${field}-m.txt" using 1:2 with lines lw 2 lc rgb "#1f77b4" title "meridional EY", \
-           "$OUTDIR/aberr-${field}-s.txt" using 1:2 with lines lw 2 lc rgb "#d62728" title "sagittal EX"
-
-      # Longitudinal aberration (縦収差): pupil vs axial focus shift
-      set title "Longitudinal aberration"
-      set xlabel "pupil position (mm)"
-      set ylabel "focus shift (mm)"
-      plot "$OUTDIR/aberr-${field}-m.txt" using 1:3 with lines lw 2 lc rgb "#1f77b4" title "meridional LONG", \
-           "$OUTDIR/aberr-${field}-s.txt" using 1:3 with lines lw 2 lc rgb "#d62728" title "sagittal LONG"
-
-      unset multiplot
-GPLOT
-    echo "Written: $OUTDIR/aberr-${field}.png"
-  done
-else
-  echo "  (aberration graphs skipped: gnuplot not available)"
-fi
+#     The graph commands draw all fields (sorted largest field first) and
+#     read the ray fan already present in the chief result.
+$RAYWEAVE graph transverse -o "$OUTDIR/aberr-transverse.png" \
+  < "$CHIEF_RESULT" > /dev/null
+echo "Written: $OUTDIR/aberr-transverse.png"
+$RAYWEAVE graph longitudinal -o "$OUTDIR/aberr-longitudinal.png" \
+  < "$CHIEF_RESULT" > /dev/null
+echo "Written: $OUTDIR/aberr-longitudinal.png"
 
 echo
 

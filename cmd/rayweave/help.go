@@ -586,6 +586,12 @@ Warnings (stderr, exit 0, rendering continues):
 		printGraphHelp("longitudinal")
 	case "graph mtf", "graph mtf-curve":
 		printGraphHelp("mtf")
+	case "graph psf", "graph psf-map", "graph psf-diagram":
+		printGraphHelp("psf")
+	case "graph opd", "graph opd-line", "graph wavefront-line":
+		printGraphHelp("opd")
+	case "graph opd-map", "graph opd-heatmap", "graph wavefront-map":
+		printGraphHelp("opd-map")
 	case "graph sheet", "graph all", "graph overview", "graph a4":
 		printGraphHelp("sheet")
 	case "vignette":
@@ -2271,6 +2277,63 @@ spatial frequencies for those curves (comma-separated; default 10 c/mm).
   rayweave graph mtf --mtf-file psf-0.yaml --mtf-file psf-1.yaml < result.yaml
 
 ` + graphCommonHelp)
+	case "psf":
+		fmt.Print(`Usage: rayweave graph psf [--psf-file FILE ...] [options] < result.yaml
+
+Draws the point-spread functions as a vertical stack of square pseudo-colour
+maps, one panel per PSF result, ordered like spot diagrams from the largest
+image height at the top down to the field centre at the bottom (absolute field
+angle when no chief image height is available). Each panel is intensity
+normalised to its own peak and uses a fixed black/violet-to-yellow colour map
+with a colour bar in the header; coordinates are relative to the grid centre
+in micrometres.
+
+Full grids are read from psf --yaml files: --psf-file when given, else
+psf_results[].output_file. When neither is available, graph computes the PSF
+from the document with psf (psf: settings still apply; grids stay in memory).
+
+  rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
+  rayweave graph psf --psf-file psf-0.yaml --psf-file psf-1.yaml < result.yaml
+
+` + graphCommonHelp)
+	case "opd":
+		fmt.Print(`Usage: rayweave graph opd [--wavefront-file FILE ...] [options] < result.yaml
+
+Draws residual OPD line graphs in the transverse-aberration style: for each
+field, one panel for the meridional (vertical Y slice) and one for the sagittal
+(horizontal X slice) OPD through the pupil centre, against the normalized
+pupil coordinate (-1..1). OPD is shown in waves of the field's wavelength
+(residual referenced to the best-fit sphere). Fields are ordered largest field
+angle first, two columns (meridional left, sagittal right).
+
+Full maps are read from wavefront --yaml files: --wavefront-file when given,
+else wavefront_result.fields[].output_file. When neither is available, graph
+computes the wavefront from the document (wavefront: settings still apply;
+maps stay in memory).
+
+  rayweave wavefront --yaml wf.yaml < lens.yaml | rayweave graph opd -o opd.png
+  rayweave graph opd --wavefront-file wf_0.yaml --wavefront-file wf_1.yaml < result.yaml
+
+` + graphCommonHelp)
+	case "opd-map":
+		fmt.Print(`Usage: rayweave graph opd-map [--wavefront-file FILE ...] [options] < result.yaml
+
+Draws the residual OPD maps as a vertical stack of square pseudo-colour panels
+(like graph psf), one panel per wavefront result, ordered from the largest
+image height (or field angle) at the top to the field centre at the bottom.
+The diverging blue-white-red ramp is centred on zero OPD, normalized per panel
+to its peak |OPD| (colour bar: OPD / panel max, -1..+1); coordinates are pupil
+coordinates in mm relative to the map centre. Each panel note gives the
+wavelength, polarization, Strehl, RMS, PV and peak |OPD| in waves.
+
+Full maps are read from wavefront --yaml files (--wavefront-file, else
+wavefront_result.fields[].output_file); when unavailable graph computes the
+wavefront in memory.
+
+  rayweave wavefront --yaml wf.yaml < lens.yaml | rayweave graph opd-map -o opd.png
+  rayweave graph opd-map --wavefront-file wf_0.yaml < result.yaml
+
+` + graphCommonHelp)
 	default:
 		fmt.Print(`Usage: rayweave graph <kind> [options] < input.yaml
 
@@ -2280,9 +2343,13 @@ Draws a graph sheet as SVG (default) or PNG. The kind is required:
   transverse    transverse ray aberration (meridional EY, sagittal EX)
   longitudinal  spherical aberration, astigmatic field curves and distortion
   mtf           MTF curves from psf files (computed when absent)
+  psf           vertically stacked pseudo-colour PSF maps
+  opd           residual OPD line graphs (meridional / sagittal like transverse)
+  opd-map       vertically stacked pseudo-colour OPD maps (like psf)
   sheet         spot + transverse + longitudinal on one A4-landscape page
 
-Aliases: spot-diagram, ray-fan / fan, long, mtf-curve, all / overview / a4.
+Aliases: spot-diagram, ray-fan / fan, long, mtf-curve, psf-map / psf-diagram,
+opd-line / wavefront-line, opd-heatmap / wavefront-map, all / overview / a4.
 
   rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
   rayweave chief < lens.yaml | rayweave graph spot -o spot.png
@@ -2303,6 +2370,9 @@ const graphCommonHelp = `Options:
   --y-axis MODE                longitudinal vertical axis: auto (default),
                                image-height or field-angle
   --mtf-file FILE              reuse a psf --yaml file for graph mtf (repeatable)
+  --psf-file FILE              reuse a psf --yaml file for graph psf (repeatable)
+  --wavefront-file FILE        reuse a wavefront --yaml file for graph opd /
+                               opd-map (repeatable)
   --mtf-x-axis MODE            graph mtf horizontal axis: frequency (default)
                                or field-angle
   --mtf-field-axis MODE        field-angle x axis: auto | image-height | field-angle
@@ -2318,9 +2388,11 @@ file receives the drawing and stdout receives the pipeline YAML.
 
 Missing data is computed automatically when the document carries the needed
 settings: graph runs chief (or chief --ray-fan) when the document has no
-grid/fan data, and runs psf when graph mtf has no usable --mtf-file /
-psf_results[].output_file. The computed document is what stdout carries with
--o and what the stdout SVG embeds. Graphs are single-config: use --config.
+grid/fan data, runs psf when graph mtf or graph psf has no usable --mtf-file
+/ --psf-file / psf_results[].output_file, and runs wavefront when graph opd or
+opd-map has no usable --wavefront-file / wavefront_result.fields[].output_file.
+The computed document is what stdout carries with -o and what the stdout SVG
+embeds. Graphs are single-config: use --config.
 `
 
 // printSpotHelp prints the spot data-command manual.

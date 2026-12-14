@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"image/png"
+	"math"
 	"strings"
 	"testing"
 
@@ -192,5 +193,81 @@ func TestSheetSVGAndPNG(t *testing.T) {
 	}
 	if b := img.Bounds(); b.Dx() != 1400 || b.Dy() != 990 {
 		t.Errorf("sheet PNG = %dx%d, want 1400x990", b.Dx(), b.Dy())
+	}
+}
+
+func TestHeatmapAndColorbar(t *testing.T) {
+	g := testGraph()
+	g.Legend = nil
+	g.Colorbar = &graph.Colorbar{Label: "normalized intensity", Min: 0, Max: 1}
+	g.Panels[0].Series = nil
+	g.Panels[0].Square = true
+	g.Panels[0].XAxis = graph.Axis{Label: "x", Unit: "um", Min: -1, Max: 1, Ticks: []float64{-1, 0, 1}}
+	g.Panels[0].YAxis = graph.Axis{Label: "y", Unit: "um", Min: -1, Max: 1, Ticks: []float64{-1, 0, 1}}
+	g.Panels[0].Heatmap = &graph.Heatmap{
+		NX: 2, NY: 2, X0: -1, Y0: -1, DX: 1, DY: 1,
+		Values: []float64{0, 0.5, 1, 0.25}, Min: 0, Max: 1,
+	}
+	lay := computeLayout(g)
+	base := testGraph()
+	base.Colorbar = nil
+	if lay.panelsTop <= computeLayout(base).panelsTop {
+		t.Errorf("colorbar did not reserve header height: panelsTop = %v", lay.panelsTop)
+	}
+	svg, err := SVG(Input{Graph: g})
+	if err != nil {
+		t.Fatalf("heatmap SVG: %v", err)
+	}
+	for _, want := range []string{"normalized intensity", "rgb(252,255,168)", "Field 1: 0 deg"} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("heatmap SVG missing %q", want)
+		}
+	}
+	data, err := PNG(g, 1)
+	if err != nil {
+		t.Fatalf("heatmap PNG: %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	colored := 0
+	for y := 0; y < img.Bounds().Dy(); y++ {
+		for x := 0; x < img.Bounds().Dx(); x++ {
+			r, gg, b, _ := img.At(x, y).RGBA()
+			if r != gg || gg != b {
+				colored++
+			}
+		}
+	}
+	if colored < 500 {
+		t.Errorf("heatmap PNG has only %d coloured pixels, want the pseudo-colour map drawn", colored)
+	}
+}
+
+func TestDivergingHeatmapSkipsNaN(t *testing.T) {
+	g := testGraph()
+	g.Legend = nil
+	g.Colorbar = &graph.Colorbar{Label: "OPD / panel max", Min: -1, Max: 1, Palette: graph.HeatmapDiverging}
+	g.Panels[0].Series = nil
+	g.Panels[0].Square = true
+	g.Panels[0].XAxis = graph.Axis{Label: "x", Unit: "mm", Min: -1, Max: 1, Ticks: []float64{-1, 0, 1}}
+	g.Panels[0].YAxis = graph.Axis{Label: "y", Unit: "mm", Min: -1, Max: 1, Ticks: []float64{-1, 0, 1}}
+	g.Panels[0].Heatmap = &graph.Heatmap{
+		NX: 2, NY: 2, X0: -1, Y0: -1, DX: 1, DY: 1,
+		Values: []float64{-1, math.NaN(), 0, 1}, Min: -1, Max: 1,
+		Palette: graph.HeatmapDiverging,
+	}
+	svg, err := SVG(Input{Graph: g})
+	if err != nil {
+		t.Fatalf("diverging SVG: %v", err)
+	}
+	for _, want := range []string{"OPD / panel max", "rgb(49,54,149)", "rgb(165,0,38)", "x / y (mm)"} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("diverging SVG missing %q", want)
+		}
+	}
+	if _, err := PNG(g, 1); err != nil {
+		t.Fatalf("diverging PNG: %v", err)
 	}
 }

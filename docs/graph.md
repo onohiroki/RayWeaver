@@ -1,8 +1,8 @@
-# `rayweave graph` — aberration and MTF graphs
+# `rayweave graph` — aberration, MTF, PSF and OPD graphs
 
 Draws a graph sheet as SVG (default) or PNG from data in the document (spot
 diagrams, transverse ray fans, longitudinal aberration) or from the
-`psf --yaml` files its MTF panels name. When the required data is missing,
+`psf --yaml` files its MTF / PSF panels name. When the required data is missing,
 `graph` runs the analysis that produces it (`chief`, optionally
 `chief --ray-fan`, or `psf`) and draws the result:
 the document is a renderer when it can be and a pipeline stage when it must be.
@@ -19,9 +19,14 @@ rayweave graph <kind> [options] < input.yaml
 | `transverse` | `chief_rays[].ray_fan` (alias `ray-fan`, `fan`) | meridional `EY` and sagittal `EX` against the normalized pupil, in µm |
 | `longitudinal` | `chief_rays[].ray_fan` (alias `long`) | three-panel sheet: spherical aberration (y = pupil height, x = focus), astigmatic field curves (y = image height/angle, x = focus) and distortion (x = %) |
 | `mtf` | `psf --yaml` files (`mtf.sagittal.curve` / `mtf.tangential.curve`) | sagittal solid, tangential dashed; frequency or field-angle axis |
+| `psf` | `psf --yaml` files (`grid` + `intensity`) | vertically stacked square pseudo-colour PSF maps with a colour bar |
+| `opd` | `wavefront --yaml` files (`map`) | residual OPD line graphs: meridional (Y slice) and sagittal (X slice) against normalized pupil, like transverse |
+| `opd-map` | `wavefront --yaml` files (`map`) | vertically stacked square pseudo-colour OPD maps with a diverging blue-white-red colour bar |
 | `sheet` | computed from `spot_result` + `chief_rays` | spot, transverse and longitudinal sections on one A4-landscape page |
 
-Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `all` / `overview` / `a4` (sheet).
+Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `psf-map` /
+`psf-diagram`, `opd-line` / `wavefront-line`, `opd-heatmap` / `wavefront-map`,
+`all` / `overview` / `a4` (sheet).
 
 ## Output and automatic computation
 
@@ -32,8 +37,11 @@ Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `all` / `overvi
 - If the document lacks the data a graph needs, `graph` computes it at that
   time when the document has the inputs the analysis needs (a `chief` section,
   configs and fields): `spot` for `spot`, `chief --ray-fan` for
-  `transverse`/`longitudinal`, or `psf` for `mtf` when no usable `--mtf-file` /
-  `psf_results[].output_file` exists. Missing data is not an error by itself.
+  `transverse`/`longitudinal`, `psf` for `mtf` / `psf` when no usable
+  `--mtf-file` / `--psf-file` / `psf_results[].output_file` exists, or
+  `wavefront` for `opd` / `opd-map` when no usable `--wavefront-file` /
+  `wavefront_result.fields[].output_file` exists. Missing data is not an error
+  by itself.
   The computed `spot_result` is kept in the output document.
 - When `graph` computes chief or spot data, the computed document is what
   stdout carries with `-o` and what the stdout SVG embeds, so a later stage
@@ -42,10 +50,11 @@ Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `all` / `overvi
 - Explicit data always wins: an existing `chief_rays` grid/fan is reused, and
   `--mtf-file` or readable `psf_results[].output_file` files are reused instead
   of recomputing MTF.
-- Automatic MTF computation is in memory: it uses the document's `psf:` settings
-  (400 rays, 64 grid and a 200 cycles/mm cap when unset) and does not add
-  `psf_results` to the output document. Run `psf --yaml` if you need the full
-  curves stored as files.
+- Automatic MTF, PSF and OPD computation is in memory: it uses the document's
+  `psf:` / `wavefront:` settings (400 rays, 64 grid and a 200 cycles/mm cap
+  when unset) and does not add `psf_results` / `wavefront_result` to the
+  output document. Run `psf --yaml` or `wavefront --yaml` if you need the full
+  curves / grids stored as files.
 
 ## Data and rendering
 
@@ -78,6 +87,8 @@ SVG like the source document when sharing it.
 | `--field-samples N` | field angles to sample for `graph longitudinal` when the vertical axis is the field angle (default 11; `N >= 11` forces N samples) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
+| `--psf-file FILE` | reuse a `psf --yaml` file for `graph psf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
+| `--wavefront-file FILE` | reuse a `wavefront --yaml` file for `graph opd` / `graph opd-map` (repeatable; default: existing `wavefront_result.fields[].output_file`, else compute) |
 | `--mtf-x-axis frequency\|field-angle` | MTF horizontal axis (default `frequency`) |
 | `--mtf-field-axis auto\|image-height\|field-angle` | field coordinate for `--mtf-x-axis field-angle` (default `auto`: image height when available) |
 | `--frequencies "10,20"` | spatial frequencies in cycles/mm for the field-angle mode (default 10; repeatable/comma-separated) |
@@ -123,6 +134,70 @@ rayweave spot --wavelength-set design --fields 1 < lens.yaml | rayweave graph sp
 rayweave graph spot < lens.yaml > spot.svg   # computes spot_result when absent
 ```
 
+## PSF maps
+
+`graph psf` (aliases `psf-map`, `psf-diagram`) draws the point-spread functions
+as a vertical stack of square panels, like spot diagrams:
+
+- one square panel per PSF result (field × wavelength/spectral curve ×
+  polarization), stacked in one column;
+- fields are ordered like spot diagrams: largest image height at the top down
+  to the field centre at the bottom, falling back to absolute field angle when
+  no chief image height is available; within one field, shorter wavelengths
+  come first;
+- each panel is a pseudo-colour map (a fixed black/violet → orange → pale
+  yellow ramp), normalised to that panel's own peak intensity;
+- the header carries a colour bar labelled `normalized intensity` (0..1);
+- axes are `x / y` in µm relative to the grid centre, with the panel note
+  giving the wavelength (or spectral curve), polarization and Strehl ratio.
+
+The full intensity grids come from `psf --yaml` files: `--psf-file` when given,
+else the readable files named by `psf_results[].output_file`. When no usable
+file exists, `graph psf` computes the PSF with `psf` in memory (honouring the
+document's `psf:` settings) and keeps the grids out of the output document.
+
+```sh
+rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
+rayweave graph psf --psf-file psf-0.yaml --psf-file psf-1.yaml < result.yaml
+rayweave graph psf < lens.yaml > psf.svg   # computes the grids when absent
+```
+
+## OPD graphs
+
+The wavefront stage (`wavefront --yaml` / `wavefront_result.fields[].output_file`)
+provides the residual OPD map on the reference surface (OPL minus the best-fit
+sphere; NaN outside the sampled pupil hull). The OPD graphs show that residual
+in **waves** of each field's wavelength (RESIDUAL / λ), in two styles:
+
+- **`graph opd`** (aliases `opd-line`, `wavefront-line`) — line graphs like
+  `graph transverse`: for each field, a meridional panel (vertical Y slice
+  through the pupil centre) and a sagittal panel (horizontal X slice), against
+  the normalized pupil coordinate (-1..1), two columns; fields are ordered
+  largest field angle first. Panel notes give wavelength, Strehl, RMS and peak
+  |OPD| in waves.
+- **`graph opd-map`** (aliases `opd-heatmap`, `wavefront-map`) — pseudo-colour
+  maps like `graph psf`: one square panel per wavefront result stacked
+  vertically (largest image height or field angle at the top, field centre at
+  the bottom). Uses a diverging blue-white-red palette centred on zero OPD,
+  normalized per panel to its peak |OPD|; the colour bar is labelled
+  `OPD / panel max` from -1 to 1 (blue negative, white zero, red positive).
+  Coordinates are `x / y` in mm relative to the map centre with equal x/y
+  units; cells outside the sampled pupil are left white. Panel notes give the
+  wavelength, polarization, Strehl, RMS, PV and peak |OPD| in waves.
+
+Wavefront map files are read from `wavefront --yaml`: `--wavefront-file` when
+given, else the readable files named by
+`wavefront_result.fields[].output_file`. When none is available the graph
+computes the wavefront with `wavefront` in memory (honouring the document's
+`wavefront:` settings).
+
+```sh
+rayweave chief < lens.yaml | rayweave wavefront --yaml wf.yaml \
+  | rayweave graph opd -o opd.png
+rayweave graph opd-map --wavefront-file wf_0.yaml --wavefront-file wf_1.yaml < result.yaml
+rayweave graph opd < lens.yaml > opd.svg   # computes the wavefront when absent
+```
+
 ## Transverse ray aberration
 
 Uses `chief --ray-fan` data (runs it when missing). The meridional fan is `EY` and the sagittal fan is
@@ -166,9 +241,8 @@ Each of the three panels is drawn taller than wide (portrait aspect). For a
 multi-wavelength chief fan (`ray_fan.wavelengths[]`), every wavelength gets its
 own colour in all three panels; tangential stays solid and sagittal dashed.
 
-The fan data is the document's chief reference wavelength. Multiple wavelength
-curves require separate `chief --wl` runs; the current sheet draws the one
-document it is given.
+The fan data comes from `chief_rays[].ray_fan`: the reference wavelength's
+fans plus `ray_fan.wavelengths[]` when `chief` evaluated multiple wavelengths.
 
 ### Field-angle sampling
 

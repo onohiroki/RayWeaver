@@ -1,7 +1,7 @@
 package clispec
 
 // Graph is the common flag surface of `rayweave graph <kind>`. The kind is a
-// positional sub-sub-command (spot, transverse, longitudinal, mtf), not a flag.
+// positional sub-sub-command (spot, transverse, longitudinal, mtf, psf, opd, opd-map), not a flag.
 var Graph = Spec{Command: "graph", Flags: []Flag{
 	{Name: "output", Short: "o", Kind: String, Role: RoleOutput, MCPSkip: true,
 		Help: "output file (.svg or .png); stdout then carries the pipeline YAML"},
@@ -15,6 +15,10 @@ var Graph = Spec{Command: "graph", Flags: []Flag{
 		Help: "longitudinal vertical axis: auto | image-height | field-angle"},
 	{Name: "mtf-file", Kind: StringList, Role: RoleSetting, Repeat: true,
 		Help: "reuse a psf --yaml file for graph mtf (repeatable; default: psf_results[].output_file)"},
+	{Name: "psf-file", Kind: StringList, Role: RoleSetting, Repeat: true,
+		Help: "reuse a psf --yaml file for graph psf (repeatable; default: psf_results[].output_file)"},
+	{Name: "wavefront-file", Kind: StringList, Role: RoleSetting, Repeat: true,
+		Help: "reuse a wavefront --yaml file for graph opd / opd-map (repeatable; default: wavefront_result.fields[].output_file)"},
 	{Name: "mtf-x-axis", Kind: String, Default: "frequency", Role: RoleOutput,
 		Help: "graph mtf horizontal axis: frequency (default) | field-angle"},
 	{Name: "mtf-field-axis", Kind: String, Default: "auto", Role: RoleOutput,

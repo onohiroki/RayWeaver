@@ -58,15 +58,24 @@ func spotChief(angle float64) types.ChiefRayResult {
 
 func TestParseKind(t *testing.T) {
 	cases := map[string]Kind{
-		"spot":         KindSpot,
-		"spot-diagram": KindSpot,
-		"transverse":   KindTransverse,
-		"ray-fan":      KindTransverse,
-		"fan":          KindTransverse,
-		"longitudinal": KindLongitudinal,
-		"long":         KindLongitudinal,
-		"mtf":          KindMTF,
-		"mtf-curve":    KindMTF,
+		"spot":           KindSpot,
+		"spot-diagram":   KindSpot,
+		"transverse":     KindTransverse,
+		"ray-fan":        KindTransverse,
+		"fan":            KindTransverse,
+		"longitudinal":   KindLongitudinal,
+		"long":           KindLongitudinal,
+		"mtf":            KindMTF,
+		"mtf-curve":      KindMTF,
+		"psf":            KindPSF,
+		"psf-map":        KindPSF,
+		"psf-diagram":    KindPSF,
+		"opd":            KindOPD,
+		"opd-line":       KindOPD,
+		"wavefront-line": KindOPD,
+		"opd-map":        KindOPDMap,
+		"opd-heatmap":    KindOPDMap,
+		"wavefront-map":  KindOPDMap,
 	}
 	for in, want := range cases {
 		got, err := ParseKind(in)
@@ -744,5 +753,77 @@ func TestMTFFieldNeedsImageHeight(t *testing.T) {
 	fields[0].HasImageHeight = false
 	if _, err := MTF(fields, Options{}, MTFOptions{XAxis: MTFXField, FieldAxis: MTFFieldAxisImageHeight}); err == nil {
 		t.Fatal("missing image height accepted in image-height mode")
+	}
+}
+
+func TestPSFGraphStacksByImageHeight(t *testing.T) {
+	grid := func(peak float64) PSFGrid {
+		return PSFGrid{
+			NX: 2, NY: 2,
+			X0: -0.001, Y0: -0.001, DX: 0.001, DY: 0.001,
+			Intensity: []float64{0, peak * 0.25, peak * 0.5, peak},
+		}
+	}
+	fields := []PSFField{
+		{Index: 0, Angle: 0, ImageHeightMM: 0, HasImageHeight: true, WavelengthMM: 0.00058756, Polarization: "RCP", Strehl: 0.96, Grid: grid(2)},
+		{Index: 2, Angle: 24, ImageHeightMM: 10, HasImageHeight: true, WavelengthMM: 0.00058756, Polarization: "RCP", Strehl: 0.17, Grid: grid(4)},
+		{Index: 2, Angle: 24, ImageHeightMM: 10, HasImageHeight: true, WavelengthMM: 0.00048613, Polarization: "RCP", Strehl: 0.20, Grid: grid(8)},
+	}
+	g, err := PSF(fields, Options{WavelengthMM: 0.00058756})
+	if err != nil {
+		t.Fatalf("PSF: %v", err)
+	}
+	if g.Kind != KindPSF || g.Columns != 1 || g.Colorbar == nil {
+		t.Fatalf("graph = %+v", g)
+	}
+	if len(g.Panels) != 3 {
+		t.Fatalf("panels = %d, want 3", len(g.Panels))
+	}
+	// Largest image height first, shortest wavelength before longer within a field.
+	wantTitles := []string{"Field 3: 24.0 deg", "Field 3: 24.0 deg", "Field 1: 0 deg"}
+	for i, want := range wantTitles {
+		if g.Panels[i].Title != want {
+			t.Errorf("panel %d title = %q, want %q", i, g.Panels[i].Title, want)
+		}
+	}
+	if !strings.Contains(g.Panels[0].Note, "486.1 nm") || !strings.Contains(g.Panels[1].Note, "587.6 nm") {
+		t.Errorf("notes = %q, %q; want wavelength ordered", g.Panels[0].Note, g.Panels[1].Note)
+	}
+	hm := g.Panels[0].Heatmap
+	if hm == nil || !g.Panels[0].Square {
+		t.Fatalf("panel 0 heatmap/square missing: %+v", g.Panels[0])
+	}
+	if hm.Values[3] != 1 || hm.Values[0] != 0 {
+		t.Errorf("normalized heatmap = %v, want peak 1 and zero 0", hm.Values)
+	}
+	if hm.X0 != -1 || hm.Y0 != -1 || hm.DX != 1 || hm.DY != 1 {
+		t.Errorf("heatmap geometry = %+v, want [-1,1] µm with 1 µm cells", hm)
+	}
+	if g.Panels[0].XAxis.Min != -1 || g.Panels[0].XAxis.Max != 1 {
+		t.Errorf("x axis = %+v, want [-1,1]", g.Panels[0].XAxis)
+	}
+}
+
+func TestPSFGraphFallsBackToFieldAngleOrder(t *testing.T) {
+	grid := PSFGrid{NX: 2, NY: 2, X0: -1, Y0: -1, DX: 1, DY: 1, Intensity: []float64{0, 0, 0, 1}}
+	fields := []PSFField{
+		{Index: 0, Angle: 0, Grid: grid},
+		{Index: 2, Angle: 24, Grid: grid},
+	}
+	g, err := PSF(fields, Options{})
+	if err != nil {
+		t.Fatalf("PSF: %v", err)
+	}
+	if !strings.HasPrefix(g.Panels[0].Title, "Field 3: 24.0 deg") || !strings.HasPrefix(g.Panels[1].Title, "Field 1: 0 deg") {
+		t.Errorf("fallback order = %q, %q", g.Panels[0].Title, g.Panels[1].Title)
+	}
+}
+
+func TestPSFGraphRejectsBadGrid(t *testing.T) {
+	if _, err := PSF([]PSFField{{Grid: PSFGrid{NX: 2, NY: 2, Intensity: []float64{1}}}}, Options{}); err == nil {
+		t.Fatal("short PSF grid was accepted")
+	}
+	if _, err := PSF([]PSFField{{Grid: PSFGrid{NX: 2, NY: 2, Intensity: []float64{0, 0, 0, 0}}}}, Options{}); err == nil {
+		t.Fatal("all-zero PSF grid was accepted")
 	}
 }

@@ -181,6 +181,16 @@ rayweave chief < lens.yaml | rayweave wavefront --best-focus | rayweave psf
 
 computes the PSF at the best-focus image plane in one pipeline.
 
+To draw the residual OPD as graphs, use `graph opd` (meridional/sagittal line
+graphs like transverse ray aberration) or `graph opd-map` (vertical stack of
+pseudo-colour maps like PSF maps); they read this command's `--yaml` maps or
+compute the wavefront when no map files are present:
+
+```
+rayweave chief < lens.yaml | rayweave wavefront --yaml wf.yaml \
+  | rayweave graph opd-map -o opd.png
+```
+
 ## Notes
 
 - The statistics `rms`/`pv`/`strehl` are referenced to the best-fit sphere

@@ -293,10 +293,13 @@ func computeLayout(g *graph.Graph) layout {
 		ph = pw * 1.3
 	}
 
-	// Header: title, subtitle, optional legend.
+	// Header: title, subtitle, optional legend and pseudo-colour scale.
 	panelsTop := subtitleBaseline + 18
 	if len(g.Legend) > 0 {
 		panelsTop += 20
+	}
+	if g.Colorbar != nil {
+		panelsTop += 34
 	}
 
 	totalW := float64(cols)*pw + float64(cols-1)*panelGap
@@ -353,6 +356,10 @@ func draw(rec *recording.Recorder, g *graph.Graph, lay layout) error {
 	y += 20
 	if len(g.Legend) > 0 {
 		p.legend(y, g.Legend)
+		y += 20
+	}
+	if g.Colorbar != nil {
+		p.colorbar(center, y, g.Colorbar)
 	}
 
 	for i, panel := range g.Panels {
@@ -700,17 +707,21 @@ func (p *painter) rectPanel(r panelRect, panel graph.Panel, noteBelow bool) {
 		return bottom - (clamp(v, ay.Min, ay.Max)-ay.Min)/(ay.Max-ay.Min)*ph
 	}
 
-	for _, t := range ax.Ticks {
-		p.line(mapX(t), top, mapX(t), bottom, gridColor, 1, nil)
-	}
-	for _, t := range ay.Ticks {
-		p.line(left, mapY(t), right, mapY(t), gridColor, 1, nil)
-	}
-	if ax.Min <= 0 && ax.Max >= 0 {
-		p.line(mapX(0), top, mapX(0), bottom, axisColor, 1, nil)
-	}
-	if ay.Min <= 0 && ay.Max >= 0 {
-		p.line(left, mapY(0), right, mapY(0), axisColor, 1, nil)
+	if panel.Heatmap != nil {
+		p.heatmap(panel.Heatmap, mapX, mapY)
+	} else {
+		for _, t := range ax.Ticks {
+			p.line(mapX(t), top, mapX(t), bottom, gridColor, 1, nil)
+		}
+		for _, t := range ay.Ticks {
+			p.line(left, mapY(t), right, mapY(t), gridColor, 1, nil)
+		}
+		if ax.Min <= 0 && ax.Max >= 0 {
+			p.line(mapX(0), top, mapX(0), bottom, axisColor, 1, nil)
+		}
+		if ay.Min <= 0 && ay.Max >= 0 {
+			p.line(left, mapY(0), right, mapY(0), axisColor, 1, nil)
+		}
 	}
 	p.rec.SetStrokeRGBA(rgba(frameColor))
 	p.rec.SetLineWidth(1)
@@ -755,21 +766,25 @@ func (p *painter) squarePanel(r panelRect, panel graph.Panel, noteBelow bool) {
 		return bottom - (clamp(v, ay.Min, ay.Max)-ay.Min)*scaleY
 	}
 
-	if panel.Background == graph.BackgroundRings {
-		for _, r := range panel.Rings {
-			p.ring(mapX(0), mapY(0), r*scaleX, graph.ColorRing, 1, nil)
-		}
+	if panel.Heatmap != nil {
+		p.heatmap(panel.Heatmap, mapX, mapY)
 	} else {
-		for _, t := range ax.Ticks {
-			p.line(mapX(t), top, mapX(t), bottom, gridColor, 1, nil)
+		if panel.Background == graph.BackgroundRings {
+			for _, r := range panel.Rings {
+				p.ring(mapX(0), mapY(0), r*scaleX, graph.ColorRing, 1, nil)
+			}
+		} else {
+			for _, t := range ax.Ticks {
+				p.line(mapX(t), top, mapX(t), bottom, gridColor, 1, nil)
+			}
+			for _, t := range ay.Ticks {
+				p.line(left, mapY(t), right, mapY(t), gridColor, 1, nil)
+			}
 		}
-		for _, t := range ay.Ticks {
-			p.line(left, mapY(t), right, mapY(t), gridColor, 1, nil)
+		for _, ch := range panel.Crosshairs {
+			p.line(left, mapY(ch.Center.Y), right, mapY(ch.Center.Y), ch.Color, ch.Width, ch.Dash)
+			p.line(mapX(ch.Center.X), top, mapX(ch.Center.X), bottom, ch.Color, ch.Width, ch.Dash)
 		}
-	}
-	for _, ch := range panel.Crosshairs {
-		p.line(left, mapY(ch.Center.Y), right, mapY(ch.Center.Y), ch.Color, ch.Width, ch.Dash)
-		p.line(mapX(ch.Center.X), top, mapX(ch.Center.X), bottom, ch.Color, ch.Width, ch.Dash)
 	}
 	p.rec.SetStrokeRGBA(rgba(frameColor))
 	p.rec.SetLineWidth(1)
@@ -783,7 +798,15 @@ func (p *painter) squarePanel(r panelRect, panel graph.Panel, noteBelow bool) {
 	for _, t := range ay.Ticks {
 		p.text(left-6, mapY(t)+4, formatTick(t), p.fonts.tick, mutedColor, anchorRight)
 	}
-	p.text((left+right)/2, bottom+29, "x / y (um)", p.fonts.axis, mutedColor, anchorCenter)
+	unit := ax.Unit
+	if unit == "" {
+		unit = ay.Unit
+	}
+	xyLabel := "x / y"
+	if unit != "" {
+		xyLabel += " (" + unit + ")"
+	}
+	p.text((left+right)/2, bottom+29, xyLabel, p.fonts.axis, mutedColor, anchorCenter)
 
 	p.drawPanelData(panel, mapX, mapY, scaleX)
 	p.drawScaleBar(panel, scaleX, left, bottom)
@@ -926,6 +949,178 @@ func (p *painter) legendAtMax(centerX, centerY float64, items []graph.LegendItem
 func (p *painter) cross(x, y, half float64, col color.NRGBA, width float64, dash []float64) {
 	p.line(x-half, y, x+half, y, col, width, dash)
 	p.line(x, y-half, x, y+half, col, width, dash)
+}
+
+// heatStops is an inferno-like sequential pseudo-colour ramp from
+// black/violet (low) to pale yellow (high).
+var heatStops = []struct {
+	t       float64
+	r, g, b uint8
+}{
+	{0.00, 4, 4, 12},
+	{0.13, 28, 12, 68},
+	{0.25, 80, 18, 105},
+	{0.38, 130, 34, 106},
+	{0.50, 183, 54, 86},
+	{0.63, 226, 88, 52},
+	{0.75, 249, 140, 10},
+	{0.88, 250, 198, 49},
+	{1.00, 252, 255, 168},
+}
+
+// divergingStops is the blue-white-red signed ramp centred on zero (OPD).
+var divergingStops = []struct {
+	t       float64
+	r, g, b uint8
+}{
+	{0.00, 49, 54, 149},
+	{0.25, 116, 173, 209},
+	{0.50, 247, 247, 247},
+	{0.75, 244, 165, 130},
+	{1.00, 165, 0, 38},
+}
+
+type colourStop struct {
+	t       float64
+	r, g, b uint8
+}
+
+func rampColor(stops []colourStop, t float64) color.NRGBA {
+	if len(stops) == 0 {
+		return color.NRGBA{}
+	}
+	if math.IsNaN(t) || t <= 0 {
+		return color.NRGBA{stops[0].r, stops[0].g, stops[0].b, 255}
+	}
+	if t >= 1 {
+		last := stops[len(stops)-1]
+		return color.NRGBA{last.r, last.g, last.b, 255}
+	}
+	for i := 0; i+1 < len(stops); i++ {
+		a, b := stops[i], stops[i+1]
+		if t <= b.t {
+			f := (t - a.t) / (b.t - a.t)
+			lerp := func(x, y uint8) uint8 {
+				return uint8(math.Round(float64(x) + f*(float64(y)-float64(x))))
+			}
+			return color.NRGBA{lerp(a.r, b.r), lerp(a.g, b.g), lerp(a.b, b.b), 255}
+		}
+	}
+	last := stops[len(stops)-1]
+	return color.NRGBA{last.r, last.g, last.b, 255}
+}
+
+func heatColourStops() []colourStop {
+	out := make([]colourStop, len(heatStops))
+	for i, s := range heatStops {
+		out[i] = colourStop{t: s.t, r: s.r, g: s.g, b: s.b}
+	}
+	return out
+}
+
+func divergingColourStops() []colourStop {
+	out := make([]colourStop, len(divergingStops))
+	for i, s := range divergingStops {
+		out[i] = colourStop{t: s.t, r: s.r, g: s.g, b: s.b}
+	}
+	return out
+}
+
+// heatColor maps t in [0,1] to the sequential pseudo-colour palette.
+func heatColor(t float64) color.NRGBA {
+	return rampColor(heatColourStops(), t)
+}
+
+func paletteColor(p graph.HeatmapPalette, t float64) color.NRGBA {
+	if p == graph.HeatmapDiverging {
+		return rampColor(divergingColourStops(), t)
+	}
+	return heatColor(t)
+}
+
+// heatmap paints a scalar grid as quantized pseudo-colour cell rectangles,
+// batched into one filled path per colour level so the SVG and raster
+// backends both stay compact and fast. NaN/Inf cells are skipped (blank).
+func (p *painter) heatmap(hm *graph.Heatmap, mapX, mapY func(float64) float64) {
+	if hm == nil || hm.NX <= 0 || hm.NY <= 0 || len(hm.Values) != hm.NX*hm.NY {
+		return
+	}
+	const levels = 64
+	span := hm.Max - hm.Min
+	buckets := make([][]float64, levels)
+	for j := 0; j < hm.NY; j++ {
+		y0 := hm.Y0 + float64(j)*hm.DY
+		y1 := y0 + hm.DY
+		py := mapY(y1)
+		ph := mapY(y0) - py
+		for i := 0; i < hm.NX; i++ {
+			v := hm.Values[j*hm.NX+i]
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			t := 0.0
+			if span > 0 {
+				t = (v - hm.Min) / span
+			}
+			if t < 0 {
+				t = 0
+			}
+			if t > 1 {
+				t = 1
+			}
+			b := int(math.Round(t * float64(levels-1)))
+			x0 := hm.X0 + float64(i)*hm.DX
+			px := mapX(x0)
+			pw := mapX(x0+hm.DX) - px
+			buckets[b] = append(buckets[b], px, py, pw+0.35, ph+0.35)
+		}
+	}
+	for b := 0; b < levels; b++ {
+		rects := buckets[b]
+		if len(rects) == 0 {
+			continue
+		}
+		t := float64(b) / float64(levels-1)
+		p.rec.SetFillRGBA(rgba(paletteColor(hm.Palette, t)))
+		for k := 0; k < len(rects); k += 4 {
+			x, y, w, h := rects[k], rects[k+1], rects[k+2], rects[k+3]
+			p.rec.MoveTo(x, y)
+			p.rec.LineTo(x+w, y)
+			p.rec.LineTo(x+w, y+h)
+			p.rec.LineTo(x, y+h)
+			p.rec.ClosePath()
+		}
+		p.rec.Fill()
+	}
+}
+
+// colorbar draws the horizontal pseudo-colour scale in the graph header.
+func (p *painter) colorbar(centerX, top float64, cb *graph.Colorbar) {
+	const (
+		barW = 200.0
+		barH = 11.0
+		n    = 64
+	)
+	x0 := centerX - barW/2
+	y0 := top + 4
+	for i := 0; i < n; i++ {
+		t := float64(i) / float64(n-1)
+		p.rec.SetFillRGBA(rgba(paletteColor(cb.Palette, t)))
+		p.rec.DrawRectangle(x0+barW*float64(i)/float64(n), y0, barW/float64(n)+0.4, barH)
+		p.rec.Fill()
+	}
+	p.rec.SetStrokeRGBA(rgba(frameColor))
+	p.rec.SetLineWidth(1)
+	p.setDash(nil)
+	p.rec.DrawRectangle(x0, y0, barW, barH)
+	p.rec.Stroke()
+	if cb.Label != "" {
+		p.text(x0-10, y0+barH-1, cb.Label, p.fonts.note, mutedColor, anchorRight)
+	}
+	mid := (cb.Min + cb.Max) / 2
+	p.text(x0, y0+barH+11, formatTick(cb.Min), p.fonts.tick, mutedColor, anchorCenter)
+	p.text(x0+barW/2, y0+barH+11, formatTick(mid), p.fonts.tick, mutedColor, anchorCenter)
+	p.text(x0+barW, y0+barH+11, formatTick(cb.Max), p.fonts.tick, mutedColor, anchorCenter)
 }
 
 func (p *painter) drawScaleBar(panel graph.Panel, scaleX, left, bottom float64) {

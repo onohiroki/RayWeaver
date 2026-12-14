@@ -14,6 +14,9 @@ const (
 	KindTransverse   Kind = "transverse"
 	KindLongitudinal Kind = "longitudinal"
 	KindMTF          Kind = "mtf"
+	KindPSF          Kind = "psf"
+	KindOPD          Kind = "opd"
+	KindOPDMap       Kind = "opd-map"
 	KindSheet        Kind = "sheet"
 )
 
@@ -28,6 +31,12 @@ func ParseKind(s string) (Kind, error) {
 		return KindLongitudinal, nil
 	case string(KindMTF), "mtf-curve":
 		return KindMTF, nil
+	case string(KindPSF), "psf-map", "psf-diagram":
+		return KindPSF, nil
+	case string(KindOPD), "opd-line", "wavefront-line":
+		return KindOPD, nil
+	case string(KindOPDMap), "opd-heatmap", "wavefront-map":
+		return KindOPDMap, nil
 	case string(KindSheet), "all", "overview", "a4":
 		return KindSheet, nil
 	default:
@@ -39,7 +48,7 @@ func ParseKind(s string) (Kind, error) {
 type UnknownKindError struct{ Value string }
 
 func (e *UnknownKindError) Error() string {
-	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal, mtf or sheet)"
+	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal, mtf, psf, opd, opd-map or sheet)"
 }
 
 // Point is one sample in data coordinates.
@@ -135,8 +144,40 @@ type ScaleBar struct {
 	Label  string
 }
 
+// HeatmapPalette selects the pseudo-colour ramp for a Heatmap or Colorbar.
+type HeatmapPalette uint8
+
+const (
+	// HeatmapPseudo is the sequential black/violet-to-pale-yellow ramp.
+	HeatmapPseudo HeatmapPalette = iota
+	// HeatmapDiverging is the blue-white-red ramp for signed values centred
+	// on zero (used by OPD maps).
+	HeatmapDiverging
+)
+
+// Heatmap is a 2D scalar grid drawn as a pseudo-colour image inside a panel.
+// Values are row-major with row 0 at Y0 (bottom); X0/Y0 is the lower-left
+// corner and DX/DY the cell size in axis units. Values map linearly from
+// [Min, Max] to the selected palette; NaN/Inf cells are left blank.
+type Heatmap struct {
+	NX, NY   int
+	X0, Y0   float64
+	DX, DY   float64
+	Values   []float64
+	Min, Max float64
+	Palette  HeatmapPalette
+}
+
+// Colorbar describes the horizontal pseudo-colour scale shown in the graph
+// header (used by heatmap graphs such as PSF and OPD maps).
+type Colorbar struct {
+	Label    string
+	Min, Max float64
+	Palette  HeatmapPalette
+}
+
 // Panel is one field's plot. Square asks the renderer to use equal x and y
-// units (spot diagrams).
+// units (spot diagrams, PSF maps).
 type Panel struct {
 	Title      string
 	Note       string
@@ -145,6 +186,7 @@ type Panel struct {
 	Series     []Series
 	Points     []PointSeries
 	References []Reference
+	Heatmap    *Heatmap
 	Square     bool
 	Background BackgroundKind
 	Rings      []float64
@@ -165,6 +207,7 @@ type Graph struct {
 	Columns int
 	// Portrait asks the single-graph layout to make panels taller than wide.
 	Portrait bool
+	Colorbar *Colorbar
 	Legend   []LegendItem
 	Panels   []Panel
 	Meta     map[string]string

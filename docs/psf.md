@@ -219,6 +219,9 @@ rayweave psf --fields 2 --num-rays 1600 --psf-grid 128 < lens.yaml
 # Best-focus PSF (removes field-curvature defocus; comparable with wavefront)
 rayweave psf --best-focus < lens.yaml
 
+# Draw the PSF grids (full --yaml files) as vertically stacked pseudo-colour maps
+rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
+
 # Best-focus via the input YAML section (equivalent)
 rayweave psf < psf-bestfocus.yaml
 

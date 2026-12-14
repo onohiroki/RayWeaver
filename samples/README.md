@@ -34,8 +34,8 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `run-demo.bash` | End-to-end demo script using `us2645157.yaml`. |
 | `optimize-demo.bash` | DLS optimisation of the degraded US2645157 triplet, comparing the `spot_rms`-only merit against the off-axis spot merit kinds: per-field spot RMS before/old/new (chief), the new-merit final values from the `--log` breakdown, and PNG diagrams. |
 | `psf-mtf-demo.yaml` | PSF/OTF/MTF demo input: the US2645157 triplet after the escape-function global optimiser **plus a DLS re-optimisation with the 16° `wavefront_astigmatism` merit (w16=14000) and the 24° spot terms at w24=0.05** (the same recipe `escape-demo.bash` runs, whose current refinement uses w24=0.11). Cleaned copy — only the sections `psf` consumes (glass_catalog / configs / chief) are kept. Three fields (0/16/24 deg), reference surface 8; best-focus evaluation is the default so the aberrated off-axis fields are measured at their own focus. Reports MTF up to `psf.mtf_config.max_frequency` (200 c/mm). The 0° field is nearly diffraction-limited (Strehl ≈ 0.99, MTF50 ≈ 104 c/mm); the 16° field reaches Strehl ≈ 0.62 (MTF50 ≈ 70 c/mm); the 24° field stays at Strehl ≈ 0.59 (MTF50 ≈ 51 c/mm) — a monotone 0° > 16° > 24° profile meeting 0.9/0.6/0.5. |
-| `psf-mtf-demo.bash` | PSF + OTF + MTF demo. Default lens `psf-mtf-demo.yaml` (0/16/24 deg): a single `rayweave psf` run (RCP+LCP, `--max-freq 200` cap, best-focus default) computes the image-plane PSF and the FFT-derived OTF/MTF per field, then prints a Strehl / FWHM / EE50 / Airy / MTF50-30-10 table (`<stem>-result.txt`) and draws per-field pm3d maps, a radial-profile overlay, and a sagittal/tangential MTF-overlay PNG. `--lens 6elements` (or any YAML path) switches the lens — the MTF cap keeps working via `--max-freq`, which overrides `psf.mtf_config.max_frequency` even when the chosen YAML has no `psf:` section. |
-| `wavefront-demo.bash` | Wavefront analysis of the US2645157 triplet (0/16/24°, d line) in one `rayweave wavefront` pass: paraboloid fit (defocus / astigmatism / tilt), best-focus sphere, stabilized Fringe-Zernike decomposition and the statistics per field, one interpolated OPD map per field, and the **best-focus correction** (apply `--best-focus`, re-analyse, the defocus vanishes). `--lens 6elements` switches to the 4-field 6-element lens; `--defocus D` (needs `yq`) shifts the image plane by +D mm first so the correction is dramatic. `--clean` removes every artifact it generated. |
+| `psf-mtf-demo.bash` | PSF + OTF + MTF demo. Default lens `psf-mtf-demo.yaml` (0/16/24 deg): a single `rayweave psf` run (RCP+LCP, `--max-freq 200` cap, best-focus default) computes the image-plane PSF and the FFT-derived OTF/MTF per field, then prints a Strehl / FWHM / EE50 / Airy / MTF50-30-10 table (`<stem>-result.txt`), draws the vertically stacked pseudo-colour PSF maps with `graph psf` (`<stem>-psf.png`), the per-field sagittal/tangential MTF curves with `graph mtf` (`<stem>-mtf.png`), and an optional radial-profile overlay PNG (requires gnuplot). `--lens 6elements` (or any YAML path) switches the lens — the MTF cap keeps working via `--max-freq`, which overrides `psf.mtf_config.max_frequency` even when the chosen YAML has no `psf:` section. |
+| `wavefront-demo.bash` | Wavefront analysis of the US2645157 triplet (0/16/24°, d line) in one `rayweave wavefront` pass: paraboloid fit (defocus / astigmatism / tilt), best-focus sphere, stabilized Fringe-Zernike decomposition and the statistics per field, OPD line graphs (`graph opd`, `<stem>-opd.png`) and pseudo-colour OPD maps (`graph opd-map`, `<stem>-opd-map.png`), and the **best-focus correction** (apply `--best-focus`, re-analyse, the defocus vanishes; `--defocus` also draws `<stem>-opd-map-after.png`). `--lens 6elements` switches to the 4-field 6-element lens; `--defocus D` (needs `yq`) shifts the image plane by +D mm first so the correction is dramatic. `--clean` removes every artifact it generated. |
 | `glass-optimize-demo.bash` | Glass optimisation demo using `glass-optimize-demo.yaml`. |
 | `polychromatic-4wl.yaml` | Four-wavelength (d/F/C/g, weights 1/1/1/0.5) polychromatic sample on a simple singlet. Carries a white spot + axial/secondary colour merit, a `wavelength_set: design` white back-focus solve, a D65 `spectrum` section (for `--wavelength-set spectral`) and one curvature variable for a short optimisation. |
 | `polychromatic-demo.bash` | Four-wavelength workflow on `polychromatic-4wl.yaml` (override with `--lens PATH`): `paraxial --wavelength-set design` (per-λ EFL/BFL, axial colour, secondary spectrum), `chief` (per-λ chief height, white spot RMS and lateral colour), a design-weighted white PSF at the wavelength-weighted white best focus (`psf --wavelength-set design --focus-plane white`), the `focus mtf` file-vs-white plane comparison, and a short `optimize` run reporting the white back focus and per-wavelength summary. `--clean` removes its five generated YAML files. |
@@ -57,13 +57,18 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 The demo scripts depend only on the `rayweave` binary (built with `go build
 -o rayweave ./cmd/rayweave` from the repository root) and POSIX shell
 utilities. YAML/JSONL parsing and numeric comparison use the built-in
-`rayweave query` subcommand (see `docs/query.md`). `gnuplot` is used only for
-the optional PNG renderings (spot diagrams, aberration graphs): if it is not
-installed, the scripts print a message and skip those renderings. `yq` is
-optional too and only needed by specific options — `asphere-demo.bash --epd`
-/ `--fno` (resizing the stop's fixed aperture) and `wavefront-demo.bash
---defocus D`. No Python and no other external tools are used, and every
-script accepts `--clean` to delete exactly the files it generated.
+`rayweave query` subcommand (see `docs/query.md`). Spot diagrams, aberration
+graphs, PSF maps, MTF curves and OPD graphs (line and pseudo-colour maps) are
+drawn by `rayweave graph` and need no external plotting tool. `gnuplot`
+remains optional only for the specialized charts that `graph` does not draw
+yet: the radial PSF profile overlay in `psf-mtf-demo.bash`, the asphere
+diagnostic charts, the escape element-powers chart and the glass merit-weight
+transition. If it is not installed, the scripts print a message and skip
+those charts. `yq` is optional too and only needed by specific options —
+`asphere-demo.bash --epd` / `--fno` (resizing the stop's fixed aperture) and
+`wavefront-demo.bash --defocus D`. No Python and no other external tools are
+used, and every script accepts `--clean` to delete exactly the files it
+generated.
 
 ## Optimisation-related notes (current syntax)
 
@@ -102,8 +107,26 @@ script accepts `--clean` to delete exactly the files it generated.
 
 | File | Description |
 |---|---|
-| `us2645157-chief-result.yaml` | Chief-ray computation result with pupil grid and spot statistics. |
-| `us2645157.svg` | SVG cross-section raytrace diagram. |
+| `us2645157-chief-result.yaml` | Chief-ray computation result with pupil grid, spot statistics and ray fans. |
+| `us2645157-trace-result.yaml` | Traced system with clear apertures and marginal rays. |
+| `us2645157.svg` / `us2645157.png` | SVG/PNG cross-section raytrace diagram. |
+| `spot-00.png` / `spot-f16.png` / `spot-f24.png` | Spot diagram per field (0°/16°/24°), drawn by `graph spot` (vertical layout, centroid and paraxial markers, scale bar). |
+| `aberr-transverse.png` | Transverse ray aberration sheet (fields largest-first, meridional and sagittal panels), drawn by `graph transverse`. |
+| `aberr-longitudinal.png` | Longitudinal aberration sheet (spherical, astigmatic field curves, distortion; portrait panels), drawn by `graph longitudinal`. |
+
+### Output of `psf-mtf-demo.bash`
+
+| File | Description |
+|---|---|
+| `psf-mtf-demo-result.yaml` | Pipeline document with `psf_results[]` summaries and `output_file` paths to the full grids/curves. |
+| `psf-mtf-demo-result.txt` | Strehl / FWHM / EE50 / Airy / MTF50-30-10 table. |
+| `psf-mtf-demo_<i>.csv` / `psf-mtf-demo_<i>.yaml` | Per-field intensity map CSV and full PSF/MTF YAML grid (index-suffixed). |
+| `psf-mtf-demo-psf.png` | Vertically stacked pseudo-colour PSF maps, largest field at the top, drawn by `graph psf`. |
+| `psf-mtf-demo-mtf.png` | Per-field sagittal (solid) / tangential (dashed) MTF curves, drawn by `graph mtf`. |
+| `psf-mtf-demo-radial.png` | Radial PSF profile overlay through the peak (optional; requires gnuplot). |
+
+With `--lens 6elements` (or another lens path) the same files use the stem
+`psf-mtf-demo-6elements` (or `psf-mtf-demo` for an explicit path).
 
 ### Output of `optimize-demo.bash`
 
@@ -211,15 +234,19 @@ bash samples/ghost-demo.bash
 
 ## What `run-demo.bash` does
 
-1. **Chief ray computation** — `rayweave chief` finds the chief ray (spot centroid) and a hexagonal pupil grid for each field (0°, 16°, 24°). Result saved as `us2645157-chief-result.yaml`.
+1. **Chief ray computation** — `rayweave chief --ray-fan` finds the chief ray (spot centroid), a hexagonal pupil grid and the meridional/sagittal ray fans for each field (0°, 16°, 24°). Result saved as `us2645157-chief-result.yaml`.
 
-2. **Ray-path traces** — `rayweave trace` shows intersection coordinates at every surface in a Markdown table, both on the original YAML and on the chief-result YAML.
+2. **Spot diagrams** — `rayweave graph spot --fields <i>` draws one PNG per field (0°/16°/24°) from the chief result.
 
-3. **Paraxial analysis** — `rayweave paraxial` computes first-order properties (EFL, principal points, f/#, entrance/exit pupils) with and without chief-ray data.
+3. **Aberration graphs** — `rayweave graph transverse` and `rayweave graph longitudinal` draw the transverse (meridional/sagittal) and longitudinal (spherical, field curves, distortion) sheets from the same chief result.
 
-4. **SVG raytrace diagram** — `rayweave chief --clear-aperture --marginal-rays` determines clear apertures from the pupil grid and adds marginal rays; `rayweave trace` traces them; `rayweave plot` draws the SVG.
+4. **Ray-path traces** — `rayweave trace` shows intersection coordinates at every surface in a Markdown table, both on the original YAML and on the chief-result YAML.
 
-5. **TMM coating analysis** — `rayweave tmm` computes reflectance/transmittance for the AR coating and the dielectric mirror via the transfer-matrix method.
+5. **Paraxial analysis** — `rayweave paraxial` computes first-order properties (EFL, principal points, f/#, entrance/exit pupils) with and without chief-ray data.
+
+6. **SVG raytrace diagram** — `rayweave chief --clear-aperture --marginal-rays` determines clear apertures from the pupil grid and adds marginal rays; `rayweave trace` traces them; `rayweave plot` draws the SVG and PNG.
+
+7. **TMM coating analysis** — `rayweave tmm` computes reflectance/transmittance for the AR coating and the dielectric mirror via the transfer-matrix method.
 
 ## What `optimize-demo.bash` does
 
