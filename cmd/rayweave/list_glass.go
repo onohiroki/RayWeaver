@@ -343,7 +343,7 @@ func printGlassSlotCSV(rows []GlassSlotRow) {
 	}
 }
 
-// formatListCSVFloat renders a diagnostic value for the seed-glass csv block.
+// formatListCSVFloat renders a diagnostic value for the glass csv block.
 // A non-zero value keeps full precision; exact zero is written as 0 so the
 // column layout does not depend on formatting.
 func formatListCSVFloat(v float64) string {

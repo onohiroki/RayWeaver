@@ -96,7 +96,7 @@ sample it lets through. No Makefile, no lint/CI configuration.
 Subcommands (each has a manual in [`docs/`](docs/README.md)): `chief`, `trace`,
 `paraxial`, `tmm`, `plot`, `vignette`, `optimize`, `escape`, `pso`, `import`,
 `export`, `scale`, `stop`, `asphere`, `psf`, `focus`, `wavefront`, `query`, `clean`,
-`list`, `zoom`, `cam`, `seed`. `--config ID` selects a configuration on the
+`list`, `zoom`, `cam`, `seed`, `glass`. `--config ID` selects a configuration on the
 commands that support multi-config documents.
 
 ### Long runs: `cmd/rwrun`
@@ -176,6 +176,7 @@ everywhere, add it to the document that owns the topic, not to this file.
 | DLS internals, determinism, adaptive damping, active-set region method | [methods/dls-optimization.md](docs/methods/dls-optimization.md), [methods/region-active.md](docs/methods/region-active.md) |
 | Escape-function global optimization, save/stream/signals | [docs/escape.md](docs/escape.md), [methods/escape-function.md](docs/methods/escape-function.md) |
 | Sobol initial-solution search, element-power families, HDBSCAN | [docs/seed.md](docs/seed.md) |
+| Glass selection: rank/sweep/select/assign/merge, EFL repair, fixed fields, GPU parity | [docs/glass.md](docs/glass.md) |
 | Varifocal (zoom) seeding from one prescription | [methods/varifocal-seed.md](docs/methods/varifocal-seed.md) |
 | Particle-swarm optimization | [docs/pso.md](docs/pso.md), [methods/pso.md](docs/methods/pso.md) |
 | Feasibility continuation, total merit, node solve | [methods/feasibility-continuation.md](docs/methods/feasibility-continuation.md) |

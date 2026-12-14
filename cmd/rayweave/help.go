@@ -2046,7 +2046,7 @@ Options:
   --glass-file FILE      AGF glass catalog file (repeatable)
   --verbose              print the per-slot ranking to stderr
   --verbose-format FMT   stderr format: jsonl (default) or text; text prints a
-                         compact table, jsonl keeps the seed log stream
+                         compact table, jsonl keeps the structured log stream
   --log FILE             write the per-slot ranking to FILE as JSONL (also
                          when --verbose-format text changes stderr)
 `)
@@ -2306,7 +2306,7 @@ Subcommands:
   export     Export system to ZEMAX ZMX / CODE V SEQ / OSLO LEN
   query      YAML/JSONL selector with in-memory edits
   clean      Strip calculation results, keeping only configuration
-  list       Read-only listing of system data (surfaces, glasses, rays)
+  list       Read-only listing of system data (surfaces, glass, rays)
 
 Use "rayweave help <subcommand>" or "rayweave <subcommand> --help"
   for detailed options and YAML structure.

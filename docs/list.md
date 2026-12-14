@@ -14,7 +14,7 @@ rayweave list [--format table|yaml|json|csv] [--config ID]
 
 ## 1. Basic usage
 
-Without arguments, `list` shows the surfaces, glasses, paraxial
+Without arguments, `list` shows the surfaces, glass, paraxial
 properties and field-of-view definitions of the first (or only) config:
 
 ```sh
@@ -55,9 +55,9 @@ Targets can be listed explicitly:
 
 ```sh
 rayweave list surfaces < lens.yaml       # surfaces only
-rayweave list glasses < lens.yaml        # glasses only
-rayweave list surfaces glasses < lens.yaml  # surfaces + glasses
-rayweave list surfaces glasses paraxial fields < lens.yaml  # all four (same as default)
+rayweave list glass < lens.yaml        # glasses only
+rayweave list surfaces glass < lens.yaml  # surfaces + glasses
+rayweave list surfaces glass paraxial fields < lens.yaml  # all four (same as default)
 ```
 
 ---
@@ -67,7 +67,7 @@ rayweave list surfaces glasses paraxial fields < lens.yaml  # all four (same as 
 | Target | Description |
 |---|---|
 | `surfaces` | Surface table of the selected config. Includes asphere coefficients and thickness differences when applicable. |
-| `glasses` | Refractive-index table of the glasses used by the selected config. |
+| `glass` | Refractive-index table of the glasses used by the selected config, the ranked candidate slots from optimization.glass.candidates, and the glass campaign results (glass_sweep_result, glass_rank_result, glass_assign_result, glass_selection_result). See [§5](#5-glass-section--catalog-candidates-and-results). |
 | `paraxial` | First-order optical properties (EFL, F/#, NA, EPD, BFL, …). With `--roles`, appends the per-element glass-role table. |
 | `fields` | Field-of-view definitions from `chief.fields[]` (or `configs[].fields[]` as fallback). Shows each field's type (`angle`, `image_height`, `height`) with input values from the YAML and computed values (actual angle, image height) from the real-ray chief trace. When input and computed values match, only one is shown; when they differ (e.g. `image_height` mode where the angle is solved iteratively), both are shown as `input (computed)`. |
 | `wavelengths` | The selected config's design wavelength table: value (nm), label, declared (`Raw`) and normalised `Weight`, and whether the line is included (`weight <= 0` excludes it). Also reports `chief.reference_wavelength`, the effective `chief.wavelength_set` with its resolved sample count/range, and the document `spectrum` (curve/range/step). Structured output includes the full resolved set. |
@@ -80,12 +80,12 @@ rayweave list surfaces glasses paraxial fields < lens.yaml  # all four (same as 
 | `cam` | First-order cam report: the declaration from the `cam:` section (surfaces, targets, image plane, solver controls, airspace floor / ceiling), the solve from `cam_result` (image plane Z, wavelength, convergence, one row per position with its EFL, focus, residuals and iterations, the solved airspaces and the stroke table across the positions), and the `cam prune` report from `cam_prune` (kept surfaces, dropped airspaces with their fixed thickness, or the reason no reduction was possible). See [§12](#12-cam-section--cam-solve-and-cam-prune-results). |
 | `summary` | Compact, JSON-safe view of a document: `configs` become ids and surface counts, `rays`/`grid_points` become counts, `results[]` keeps its scalars and drops the per-surface path, `chief_rays[]` keeps the per-field `spot_stats`; every other top-level section is passed through unchanged. YAML/JSON only. This is the view the MCP server returns as its tool summary, so the CLI owns what a document means. |
 
-Default (no target arguments): `surfaces glasses paraxial fields`. The
+Default (no target arguments): `surfaces glass paraxial fields`. The
 explicit keyword `default` expands to this set **in place**, preserving the
 order of the remaining targets — `rayweave list default merit` shows the
 default targets followed by merit, and `rayweave list merit default` shows
 merit first. The explicit keyword `all` expands to all targets
-(`surfaces`, `glasses`, `paraxial`, `fields`, `wavelengths`, `rays`, `merit`,
+(`surfaces`, `glass`, `paraxial`, `fields`, `wavelengths`, `rays`, `merit`,
 `optimization`, `seed`, `global`, `focus`) and implies `--computed-aperture`,
 `--all-glasses`, and `--roles`
 so every optional detail is shown without specifying each flag individually.
@@ -123,7 +123,7 @@ rayweave optimize < lens.yaml | rayweave list optimization  # + optimization res
 | `--glass-file FILE` | Load an AGF glass catalog file (repeatable). |
 | `--curvature` | Show curvature [1/mm] instead of radius [mm]. |
 | `--computed-aperture` | For `surfaces`: show the per-surface `computed_diameter` column (the last fit result). Also applies to the `default` set, which includes `surfaces`. |
-| `--all-glasses` | For `glasses`: show all glasses, including the `glass_catalog` entries not used by any surface. |
+| `--all-glasses` | For `glass`: show all glasses, including the `glass_catalog` entries not used by any surface. |
 | `--roles` | For `paraxial`: append the per-element glass-role table. |
 | `--summary` | For `rays`: show only the summary table (no per-surface detail). |
 
@@ -198,7 +198,7 @@ output carries it under `thickness_differences` only when non-empty.
 
 ---
 
-## 5. Glasses section
+## 5. Glass section — catalog, candidates and results
 
 Columns: `Name`, `Mfr` (only when a glass carries a manufacturer),
 `Type`, `nd`, `vd`, and one `n` column per collected wavelength
@@ -244,10 +244,10 @@ fallback.
 
 Unresolved keys produce a stderr warning instead of aborting.
 
-### Seed glass candidates
+### Glass candidates and results
 
-When the document carries `optimization.seed.glass.candidates` (written by
-`seed glass rank`), `list glasses` appends a candidates section. It is
+When the document carries `optimization.glass.candidates` (written by
+`glass rank`), `list glass` appends a candidates section. It is
 independent of `--all-glasses` and `--config`: the section is shown whenever the
 document has candidates, and a document without them keeps the old output in
 every format.
@@ -256,7 +256,7 @@ The table format prints a blank line, the section title, and one aligned table
 for all slots:
 
 ```
-Seed glass candidates (metric ndvd, count 3, include_model false):
+Glass candidates (metric ndvd, count 3, include_model false):
 slot  surface  bindings          glass         nd       vd    distance  selected
 s1          1  wide/1, tele/1    model    1.52138  73.2734           -
                                  E-PKH1    1.5186  69.9732   0.0390026
@@ -267,8 +267,8 @@ s3          3  wide/3, tele/3    model    1.52107  58.1117           -
 ```
 
 The `selected` column marks the glass the surface now carries. It comes from
-`seed_glass_selection_result` (the primary entry) when the document is a
-`seed glass select` result, or from the surface material reached through the
+`glass_selection_result` (the primary entry) when the document is a
+`glass select` result, or from the surface material reached through the
 slot's bindings when it is a sweep-saved lens. A rank-only document has no
 marker; a document whose bindings carry different glasses shows `mixed` on the
 model row. If the selected glass is not in the ranked list, nothing is marked
@@ -277,12 +277,12 @@ model row. If the selected glass is not in the ranked list, nothing is marked
 The slot, surface and bindings cells are filled on the group's first row and
 left empty on the rows below; `model` is the glass the rank measured from and
 has no distance. Documents written before the `current` → `model` rename are
-not upgraded: `current` is ignored, so re-run `seed glass rank` to write a
+not upgraded: `current` is ignored, so re-run `glass rank` to write a
 `model` point (the table shows `-` until then). The paraxial diagnostics are
 not in the table (they remain in the structured outputs). Column widths span
 the whole section, so `nd`, `vd` and `distance` line up across every slot.
 
-`--format yaml|json` adds `seed_glass_candidates[]` next to `glasses[]`, with
+`--format yaml|json` adds `candidates[]` next to `glasses[]`, with
 one row per slot (`slot`, `surface`, `config`, `metric`, `model`, `bindings`,
 `diagnostics`, `selected`) and one entry per candidate (`name`, `nd`, `vd`,
 `distance`, `selected`). The slot-level `selected` names the applied glass (or
@@ -300,8 +300,18 @@ loaded catalog (`--glass-dir`, `--glass-file`, and the document's
 `glass_catalog.directory` / `glass_catalog.files`, resolved through the same
 rules as the ray trace). A name the catalog cannot resolve stays in the list
 without `nd`/`vd`/`distance`; `nd:vd` names written by
-`seed glass rank --include-model true` are parsed back. The csv `glasses`
+`glass rank --include-model true` are parsed back. The csv `glasses`
 cell keeps the plain names, semicolon-separated.
+
+The same target renders every glass campaign section the document carries,
+after the catalog and candidates: `glass_sweep_result` (the
+`Glass sweep (...)` summary and kept combinations), `glass_rank_result` (the
+snap merit cost and pairs), `glass_assign_result` (the explicit assignments and
+`model_slots`) and `glass_selection_result` (the selected combinations, files
+and primary index). YAML/JSON keep the native section names at the top level;
+csv emits `Glass sweep:`, `Glass sweep candidates:`, `Glass rank:`,
+`Glass rank pairs:`, `Glass assignments:`, `Glass model slots:` and
+`Glass selection:` blocks after the candidate table.
 
 ---
 
@@ -1271,10 +1281,6 @@ cam_prune:
 | `seed_result` | `seed run` | funnel, rejected/save-rejected tallies, effective params, family table, kept-candidate table |
 | `seed_sweep_result` | `seed sweep` | campaign totals and one row per chunk, rebuilt from the document's `seed_candidates` |
 | `seed_selection_result` | `seed select` | the selected starts, in selection order |
-| `seed_glass_result` | `seed glass sweep` | totals and the kept glass combinations, two lines each (numeric row + slot/glass row) |
-| `seed_glass_rank_result` | `seed glass rank --merit-cost` | the snap-cost summary and one row per snapped pair |
-| `seed_glass_assign_result` | `seed glass assign` | the applied slot/glass rows and the slots left as model glass |
-| `seed_glass_selection_result` | `seed glass select` | the primary combination (applied to the document) and any top-N batch, with ranks and files |
 
 A document with none of them prints `Seed results: (none)`; YAML/JSON print an
 empty object and csv prints nothing. The section is in `list all`, not in the
@@ -1295,28 +1301,14 @@ chunk  seeds  best score
 Seed selection (1 seeds, fingerprint -, max score 0.4):
 rank  score  family  max spot  edge  vig  rim  pattern  file
 1     0.4    0      0.1       0.5   0.9  0.3  +-+      start1.yaml
-
-Seed glass sweep (10 combinations, 10 evaluated, 1 kept, best 3):
-index  score  max RMS  EFL  axial
-    3    0.3      0.2   50    0.1
-       s1 G1  s3 G2  file best3.yaml
-
-Seed glass selection (1 selected, primary 3):
-rank  index  score  primary  file
-   1      3    0.3      yes  selected3.yaml
-       s1 G1  s3 G2
 ```
 
 Text tables show file base names; YAML/JSON keep the full paths. The structured
 forms keep every field of the original sections; JSON is generated from the
 same yaml-tagged values, so its keys match the pipeline document (`params`,
-`funnel`, `clusters`, `candidates`, …). `seed_glass_selection_result` carries
-`primary_index` (the row applied to the surfaces) and one `selected[]` entry per
-chosen combination, each with a 1-based `rank` and a `primary` flag. CSV is
-block-based: `Seed result:`,
+`funnel`, `clusters`, `candidates`, …). CSV is block-based: `Seed result:`,
 `Seed families:`, `Seed candidates:`, `Seed sweep:`, `Seed sweep chunks:`,
-`Seed selection:`, `Seed starts:`, `Seed glass sweep:`, `Seed glass candidates:`
-and `Seed glass selection:`, separated by blank lines.
+`Seed selection:` and `Seed starts:`, separated by blank lines.
 
 ---
 

@@ -12,11 +12,11 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// TestListGlassSeedCandidates checks the (c) view requested for `list
+// TestListGlassCandidates checks the (c) view requested for `list
 // glasses`: the document's optimization.glass.candidates appears in the
 // table, yaml and json renderings, with the candidate nd/vd and the distance
 // recomputed from the catalog.
-func TestListGlassSeedCandidates(t *testing.T) {
+func TestListGlassCandidates(t *testing.T) {
 	_, ranked := runGlassRankWithStderr(t, glassTestYAML, "--count", "2")
 	body, err := yaml.Marshal(ranked.Input)
 	if err != nil {
@@ -163,9 +163,9 @@ glass_selection_result:
 	}
 }
 
-// TestListGlassWithoutSeedCandidates keeps the candidates section out of
+// TestListGlassWithoutCandidates keeps the candidates section out of
 // documents that were never ranked (the common case) in every format.
-func TestListGlassWithoutSeedCandidates(t *testing.T) {
+func TestListGlassWithoutCandidates(t *testing.T) {
 	for _, format := range []string{"table", "yaml", "json", "csv"} {
 		t.Run(format, func(t *testing.T) {
 			out := runCommand(t, []string{"rayweave", "list", "glass", "--format", format},
@@ -223,9 +223,9 @@ func TestListGlassGlassFileFlag(t *testing.T) {
 	}
 }
 
-// TestListGlassSeedCandidateUnresolved checks a name the loaded catalog does
+// TestListGlassCandidateUnresolved checks a name the loaded catalog does
 // not know: it stays in the list without invented numbers.
-func TestListGlassSeedCandidateUnresolved(t *testing.T) {
+func TestListGlassCandidateUnresolved(t *testing.T) {
 	var input types.Input
 	if err := yaml.Unmarshal([]byte(glassTestYAML), &input); err != nil {
 		t.Fatal(err)
@@ -265,10 +265,10 @@ func TestListGlassSeedCandidateUnresolved(t *testing.T) {
 	}
 }
 
-// TestListGlassSeedSelected marks the glass the surfaces now carry: from the
+// TestListGlassSelected marks the glass the surfaces now carry: from the
 // selection result on a select document and from the surface materials on a
 // sweep-saved lens.
-func TestListGlassSeedSelected(t *testing.T) {
+func TestListGlassSelected(t *testing.T) {
 	dir := t.TempDir()
 	resultBody, _ := glassSweepForSelect(t, dir, 3)
 	selected := runGlassForTest(t, string(resultBody), "select", "--rank", "2")

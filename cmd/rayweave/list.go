@@ -13,10 +13,10 @@ import (
 )
 
 // runList implements the `list` subcommand: a read-only, human-readable
-// listing of the input system's definition data (surfaces, glasses, paraxial
+// listing of the input system's definition data (surfaces, glass, paraxial
 // properties, ray results). It never traces rays and prints formatted tables
 // by default, with --yaml/--json/--csv variants for automation. Without
-// targets, surfaces, glasses and paraxial are shown.
+// targets, surfaces, glass and paraxial are shown.
 //
 //	rayweave list [--format table|yaml|json|csv] [--config ID]
 //	              [--glass-dir DIR] [--curvature] [TARGET...] < input.yaml

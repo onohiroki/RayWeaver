@@ -95,11 +95,11 @@ func (s *server) addValidate() {
 type listIn struct {
 	DocInput
 	settings
-	Targets          []string `json:"targets,omitempty" jsonschema:"what to list: surfaces, glasses, paraxial, fields, wavelengths, rays, merit, optimization, global, focus, cam, default or all (default: default)"`
+	Targets          []string `json:"targets,omitempty" jsonschema:"what to list: surfaces, glass, paraxial, fields, wavelengths, rays, merit, optimization, global, focus, cam, default or all (default: default)"`
 	Format           string   `json:"format,omitempty" jsonschema:"output format: json (default), yaml, csv or table"`
 	Curvature        bool     `json:"curvature,omitempty" jsonschema:"show curvature instead of radius (surfaces)"`
 	ComputedAperture bool     `json:"computed_aperture,omitempty" jsonschema:"surfaces: show the computed_diameter column (the last fit result)"`
-	AllGlasses       bool     `json:"all_glasses,omitempty" jsonschema:"glasses: include catalog entries no surface uses"`
+	AllGlasses       bool     `json:"all_glasses,omitempty" jsonschema:"glass: include catalog entries no surface uses"`
 	Roles            bool     `json:"roles,omitempty" jsonschema:"paraxial: also show the element roles table"`
 	SummaryOnly      bool     `json:"summary_only,omitempty" jsonschema:"rays: omit the per-surface detail"`
 }
@@ -108,7 +108,7 @@ func (s *server) addList() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "list",
 		Title:       "List system data",
-		Description: "Read-only listing of the document's definition and results: surfaces, glasses, paraxial properties, fields, traced rays, merit, optimisation, cam solve and global-search results. JSON is the default so the answer is structured; use targets=[\"all\"] for the full picture.",
+		Description: "Read-only listing of the document's definition and results: surfaces, glass catalog/candidates/results, paraxial properties, fields, traced rays, merit, optimisation, cam solve and global-search results. JSON is the default so the answer is structured; use targets=[\"all\"] for the full picture.",
 		Annotations: toolAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, ViewOut, error) {
 		doc, _, err := s.store.Resolve(in.DocInput)

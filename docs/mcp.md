@@ -359,7 +359,7 @@ not a setting.
 | Tool | Purpose |
 |---|---|
 | `validate` | parse the document and load its glasses (`list surfaces`); cheap pre-flight |
-| `list` | read-only surfaces/glasses/paraxial/fields/rays/merit/optimization/global/focus listing, JSON by default |
+| `list` | read-only surfaces/glass/paraxial/fields/rays/merit/optimization/global/focus listing, JSON by default |
 | `query` | read-only selector: one value, a table, `--count`/`--len`/`--sum`, JSONL run logs |
 | `paraxial` | first-order analysis (EFL, BFL, pupils, cardinal points, element roles) |
 | `chief` | chief rays and pupil grids: per-field spot statistics, optional ray fan and clear apertures |

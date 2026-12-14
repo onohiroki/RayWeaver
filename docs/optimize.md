@@ -1086,9 +1086,9 @@ near zero means the glasses were already effectively on the catalog. The
 command exits non-zero when the input declares no nd/vd glass variables or the
 catalog cannot be resolved.
 
-`seed glass rank --merit-cost` reports the same before/after merit, cost and
+`glass rank --merit-cost` reports the same before/after merit, cost and
 pairs through one shared helper, without applying the substitution; see
-[the seed manual](seed.md#seed-glass). Keep the two in step by editing the
+[the glass manual](glass.md). Keep the two in step by editing the
 helper, not by copying the formula.
 
 ## Method

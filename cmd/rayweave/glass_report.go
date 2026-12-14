@@ -209,7 +209,7 @@ func glassSameName(gc *glass.Catalog, a, b string) bool {
 
 // writeGlassSweepReport renders a sweep's kept combinations as one compact
 // block: a numeric row per candidate followed by its glass combination. The
-// sweep's text stderr and `list seed` share it, so both views stay identical.
+// sweep's text stderr and `list glass` share it, so both views stay identical.
 func writeGlassSweepReport(w io.Writer, r *types.GlassSweepResult) {
 	if r == nil {
 		return
