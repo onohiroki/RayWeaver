@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -38,8 +39,31 @@ func listGlass(surfaces []types.Surface, input types.Input, output types.Output,
 	}
 
 	switch format {
-	case "yaml", "json":
-		emitListOutput(format, out)
+	case "yaml":
+		emitListOutput("yaml", out)
+		return
+	case "json":
+		doc := map[string]any{"glasses": out.Glasses}
+		if len(out.Candidates) > 0 {
+			doc["candidates"] = out.Candidates
+		}
+		if out.Sweep != nil {
+			doc["glass_sweep_result"] = yamlValue(out.Sweep)
+		}
+		if out.Rank != nil {
+			doc["glass_rank_result"] = yamlValue(out.Rank)
+		}
+		if out.Assign != nil {
+			doc["glass_assign_result"] = yamlValue(out.Assign)
+		}
+		if out.Selection != nil {
+			doc["glass_selection_result"] = yamlValue(out.Selection)
+		}
+		data, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			errExitf("Error marshaling list output: %v", err)
+		}
+		os.Stdout.Write(append(data, '\n'))
 		return
 	case "csv":
 		printGlassCatalogCSV(rows, wavelengths)

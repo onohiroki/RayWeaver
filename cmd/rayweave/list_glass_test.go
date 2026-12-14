@@ -153,6 +153,17 @@ glass_selection_result:
 		}
 	}
 
+	jsonOut := runCommand(t, []string{"rayweave", "list", "glass", "--format", "json"},
+		func() { runList([]byte(doc)) })
+	var parsed map[string]any
+	if err := json.Unmarshal(jsonOut, &parsed); err != nil {
+		t.Fatalf("list glass json: %v\n%s", err, jsonOut)
+	}
+	sweep, _ := parsed["glass_sweep_result"].(map[string]any)
+	if sweep == nil || sweep["sampled"] == nil || sweep["best_index"] == nil {
+		t.Errorf("list glass json nested keys are not the yaml names: %v", parsed["glass_sweep_result"])
+	}
+
 	seed := string(runCommand(t, []string{"rayweave", "list", "seed"},
 		func() { runList([]byte(doc)) }))
 	if strings.Contains(seed, "Glass") {
