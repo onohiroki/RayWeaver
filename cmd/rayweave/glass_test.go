@@ -196,8 +196,8 @@ func TestGlassRank(t *testing.T) {
 	if sl.Diagnostics.Power == 0 || sl.Diagnostics.HMarginal == 0 {
 		t.Errorf("diagnostics = %+v, want a non-zero power and marginal height", sl.Diagnostics)
 	}
-	if out.Metadata == nil || out.Metadata.Tool.Generator != "seed" {
-		t.Errorf("metadata.generator = %v, want seed", out.Metadata)
+	if out.Metadata == nil || out.Metadata.Tool.Generator != "glass" {
+		t.Errorf("metadata.generator = %v, want glass", out.Metadata)
 	}
 
 	// --include-model true keeps the model value as the first candidate.

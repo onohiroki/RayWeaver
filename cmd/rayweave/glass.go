@@ -240,7 +240,7 @@ func runGlassRank(data []byte, args []string) {
 		errOut("glass rank merit: before %.6e after %.6e cost %.6e (%.3f%%)",
 			cost.Before, cost.After, cost.Cost, cost.CostPct)
 	}
-	withOutputMetadata(&output.Input, "seed", subcmdArgs())
+	withOutputMetadata(&output.Input, "glass", subcmdArgs())
 	out, err := yaml.Marshal(output)
 	if err != nil {
 		errExitf("Error: marshal: %v", err)
@@ -986,7 +986,7 @@ func runGlassSweep(data []byte, args []string) {
 		ranked = ranked[:keep]
 	}
 
-	withOutputMetadata(&input, "seed", subcmdArgs())
+	withOutputMetadata(&input, "glass", subcmdArgs())
 	outCands := make([]types.GlassCandidate, 0, len(ranked))
 	for _, e := range ranked {
 		combo := comboAt(names, e.index)
@@ -1227,7 +1227,7 @@ func buildGlassLensStrip(input types.Input, base *glassContext, gc *glass.Catalo
 	}
 	copyAdjustedGeometry(&doc, lay.configs)
 	stripGlassVariables(&doc, strip)
-	withOutputMetadata(&doc, "seed", subcmdArgs())
+	withOutputMetadata(&doc, "glass", subcmdArgs())
 	return doc, nil
 }
 

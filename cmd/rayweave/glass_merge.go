@@ -38,7 +38,7 @@ func runGlassMerge(data []byte, args []string) {
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
-	withOutputMetadata(&out.Input, "seed", subcmdArgs())
+	withOutputMetadata(&out.Input, "glass", subcmdArgs())
 	b, err := yaml.Marshal(out)
 	if err != nil {
 		errExitf("Error: marshal: %v", err)
