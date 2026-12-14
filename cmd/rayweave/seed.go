@@ -383,12 +383,12 @@ var seedLegacyNestedKeys = map[string]map[string]string{
 	},
 }
 
-// validateSeedKeys rejects an optimization.seed or optimization.glass section
+// validateOptimizationKeys rejects an optimization.seed or optimization.glass section
 // that this command does not own. Other commands keep parsing the document
 // (their sections are unchanged), so this is a local check, not a global
 // KnownFields. The old optimization.seed.glass location is reported with its
 // replacement.
-func validateSeedKeys(data []byte) error {
+func validateOptimizationKeys(data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
@@ -398,17 +398,17 @@ func validateSeedKeys(data []byte) error {
 	}
 	opt, _ := doc["optimization"].(map[string]any)
 	if seed, ok := opt["seed"].(map[string]any); ok {
-		if err := walkSeedKeys("optimization.seed", seed, seedKeyTree, seedLegacyKeys, seedLegacyNestedKeys); err != nil {
+		if err := walkSchemaKeys("optimization.seed", seed, seedKeyTree, seedLegacyKeys, seedLegacyNestedKeys); err != nil {
 			return err
 		}
 	}
 	if glass, ok := opt["glass"].(map[string]any); ok {
-		return walkSeedKeys("optimization.glass", glass, glassKeyTree, glassLegacyKeys, glassLegacyNestedKeys)
+		return walkSchemaKeys("optimization.glass", glass, glassKeyTree, glassLegacyKeys, glassLegacyNestedKeys)
 	}
 	return nil
 }
 
-func walkSeedKeys(prefix string, m map[string]any, tree map[string]any, legacy map[string]string, nested map[string]map[string]string) error {
+func walkSchemaKeys(prefix string, m map[string]any, tree map[string]any, legacy map[string]string, nested map[string]map[string]string) error {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -438,7 +438,7 @@ func walkSeedKeys(prefix string, m map[string]any, tree map[string]any, legacy m
 			return fmt.Errorf("%s must be a mapping", path)
 		}
 		if isTree && isMap {
-			if err := walkSeedKeys(path, child, sub, legacy, nested); err != nil {
+			if err := walkSchemaKeys(path, child, sub, legacy, nested); err != nil {
 				return err
 			}
 		}
@@ -628,7 +628,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		debug.SetGCPercent(400)
 	}
 
-	if err := validateSeedKeys(data); err != nil {
+	if err := validateOptimizationKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
 	input := parseYAML[types.Input](data)

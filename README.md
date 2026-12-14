@@ -22,6 +22,9 @@ RayWeaver is a CLI ray tracing engine for optical systems, written in Go.
 - Sampled initial-solution search (`seed run` / `seed sweep`): gate the samples
   on the first-order targets and cluster them into solution families by element
   power, over one draw or a resumable chunk campaign
+- Real-glass replacement (`glass rank` / `sweep` / `select` / `assign`): rank
+  catalog candidates per free nd/vd element, sweep combinations with EFL repair,
+  and apply a chosen set
 - Parallel computation for pupil grids and optimization Jacobians
 - YAML-based input/output, pipeable between subcommands
 

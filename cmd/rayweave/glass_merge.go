@@ -27,7 +27,7 @@ func runGlassMerge(data []byte, args []string) {
 	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
 	}
-	if err := validateSeedKeys(data); err != nil {
+	if err := validateOptimizationKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
 	sources := readGlassSources(data, opts.Strings("in"))
@@ -63,7 +63,7 @@ func readGlassSources(data []byte, paths []string) []glassSource {
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
-		if err := validateSeedKeys(raw); err != nil {
+		if err := validateOptimizationKeys(raw); err != nil {
 			errExitf("Error: %s: %v", path, err)
 		}
 		var doc types.Output

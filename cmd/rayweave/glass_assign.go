@@ -25,7 +25,7 @@ func runGlassAssign(data []byte, args []string) {
 	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
 	}
-	if err := validateSeedKeys(data); err != nil {
+	if err := validateOptimizationKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
 	sets := opts.Strings("set")

@@ -33,7 +33,7 @@ func TestSeedLegacyKeysRejected(t *testing.T) {
 		{"optimization:\n  seed:\n    what_is_this: 1\n", "optimization.seed.what_is_this is not a recognized setting"},
 	}
 	for _, c := range cases {
-		err := validateSeedKeys([]byte(c.yaml))
+		err := validateOptimizationKeys([]byte(c.yaml))
 		if err == nil {
 			t.Errorf("%q was accepted", c.yaml)
 			continue
@@ -79,10 +79,10 @@ func TestSeedCurrentKeysAccepted(t *testing.T) {
     output: {save: seed, log: run.jsonl, cpuprofile: "", memprofile: ""}
   glass: {manufacturer: [NIKON], count: 3, include_model: false, metric: ndvd}
 `
-	if err := validateSeedKeys([]byte(doc)); err != nil {
+	if err := validateOptimizationKeys([]byte(doc)); err != nil {
 		t.Fatalf("current schema rejected: %v", err)
 	}
-	if err := validateSeedKeys([]byte("chief:\n  num_rays: 8\n")); err != nil {
+	if err := validateOptimizationKeys([]byte("chief:\n  num_rays: 8\n")); err != nil {
 		t.Fatalf("document without a seed section rejected: %v", err)
 	}
 }

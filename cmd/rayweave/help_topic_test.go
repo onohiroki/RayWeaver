@@ -53,7 +53,6 @@ func TestRemoveComputedResultsStripsSeedSections(t *testing.T) {
 		GlassSelection:   &types.GlassSelectionResult{},
 	}
 	out.Optimization = &types.OptimizationConfig{
-		Seed:  &types.SeedConfig{},
 		Glass: &types.GlassConfig{Candidates: []types.GlassSlot{{Slot: "s1"}}},
 	}
 	removed := removeComputedResults(&out)

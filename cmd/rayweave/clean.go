@@ -134,8 +134,8 @@ func removeComputedResults(output *types.Output) []removedField {
 	// The ranked candidate list is a result of `glass rank`: a cleaned
 	// document keeps the remaining optimization.glass settings but has to
 	// be ranked again before a sweep.
-	if output.Input.Optimization != nil && output.Input.Optimization.Seed != nil &&
-		output.Input.Optimization.Glass != nil && len(output.Input.Optimization.Glass.Candidates) > 0 {
+	if output.Input.Optimization != nil && output.Input.Optimization.Glass != nil &&
+		len(output.Input.Optimization.Glass.Candidates) > 0 {
 		removed = append(removed, removedField{
 			Field: "optimization.glass.candidates",
 			Count: len(output.Input.Optimization.Glass.Candidates),

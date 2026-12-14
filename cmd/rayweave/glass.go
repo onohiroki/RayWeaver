@@ -48,7 +48,7 @@ func runGlassRank(data []byte, args []string) {
 	default:
 		errExitf("Error: unknown --verbose-format %q (supported: jsonl, text)", verboseFormat)
 	}
-	if err := validateSeedKeys(data); err != nil {
+	if err := validateOptimizationKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
 	input := parseYAML[types.Input](data)
@@ -624,7 +624,7 @@ func runGlassSweep(data []byte, args []string) {
 	default:
 		errExitf("Error: unknown --verbose-format %q (supported: jsonl, text)", verboseFormat)
 	}
-	if err := validateSeedKeys(data); err != nil {
+	if err := validateOptimizationKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
 	input := parseYAML[types.Input](data)
