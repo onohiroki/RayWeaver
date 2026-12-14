@@ -137,18 +137,18 @@ type GlassListRow struct {
 	Indices      []GlassIndex `json:"indices,omitempty" yaml:"indices,omitempty"`
 }
 
-// SeedGlassModelRow is the nd/vd point of a seed-glass slot's model glass in
+// GlassModelRow is the nd/vd point of a seed-glass slot's model glass in
 // the `list glasses` candidates section.
-type SeedGlassModelRow struct {
+type GlassModelRow struct {
 	ND float64 `json:"nd" yaml:"nd"`
 	VD float64 `json:"vd" yaml:"vd"`
 }
 
-// SeedGlassCandidateRow is one candidate of a seed-glass slot: the catalog's
+// GlassCandidateRow is one candidate of a seed-glass slot: the catalog's
 // nd/vd and the distance the rank metric assigned to it. Distance is
 // recomputed at list time because the document stores the names only; a name
 // the loaded catalog cannot resolve leaves it nil and ND/VD zero.
-type SeedGlassCandidateRow struct {
+type GlassCandidateRow struct {
 	Name     string   `json:"name" yaml:"name"`
 	ND       float64  `json:"nd,omitempty" yaml:"nd,omitempty"`
 	VD       float64  `json:"vd,omitempty" yaml:"vd,omitempty"`
@@ -156,14 +156,14 @@ type SeedGlassCandidateRow struct {
 	Selected bool     `json:"selected,omitempty" yaml:"selected,omitempty"`
 }
 
-// SeedGlassBindingRow is one (config, surface) a slot's nd/vd variable drives.
-type SeedGlassBindingRow struct {
+// GlassBindingRow is one (config, surface) a slot's nd/vd variable drives.
+type GlassBindingRow struct {
 	Config  string `json:"config" yaml:"config"`
 	Surface int    `json:"surface" yaml:"surface"`
 }
 
-// SeedGlassDiagnosticsRow is the first-order sensitivity of one slot.
-type SeedGlassDiagnosticsRow struct {
+// GlassDiagnosticsRow is the first-order sensitivity of one slot.
+type GlassDiagnosticsRow struct {
 	Power        float64 `json:"power" yaml:"power"`
 	Nu           float64 `json:"nu" yaml:"nu"`
 	HMarginal    float64 `json:"h_marginal" yaml:"h_marginal"`
@@ -172,19 +172,19 @@ type SeedGlassDiagnosticsRow struct {
 	LateralColor float64 `json:"lateral_color" yaml:"lateral_color"`
 }
 
-// SeedGlassSlotRow is one `optimization.seed.glass.candidates[]` slot in the
+// GlassSlotRow is one `optimization.glass.candidates[]` slot in the
 // `list glasses` structured output. This is a list-local shape with both yaml
-// and json tags (types.SeedGlassSlot carries yaml tags only, so JSON would use
+// and json tags (types.GlassSlot carries yaml tags only, so JSON would use
 // Go field names). Metric is the metric the distances were computed with.
-type SeedGlassSlotRow struct {
-	Slot        string                  `json:"slot" yaml:"slot"`
-	Surface     int                     `json:"surface" yaml:"surface"`
-	Config      string                  `json:"config,omitempty" yaml:"config,omitempty"`
-	Metric      string                  `json:"metric" yaml:"metric"`
-	Model       *SeedGlassModelRow      `json:"model,omitempty" yaml:"model,omitempty"`
-	Glasses     []SeedGlassCandidateRow `json:"glasses,omitempty" yaml:"glasses,omitempty"`
-	Bindings    []SeedGlassBindingRow   `json:"bindings,omitempty" yaml:"bindings,omitempty"`
-	Diagnostics SeedGlassDiagnosticsRow `json:"diagnostics" yaml:"diagnostics"`
+type GlassSlotRow struct {
+	Slot        string              `json:"slot" yaml:"slot"`
+	Surface     int                 `json:"surface" yaml:"surface"`
+	Config      string              `json:"config,omitempty" yaml:"config,omitempty"`
+	Metric      string              `json:"metric" yaml:"metric"`
+	Model       *GlassModelRow      `json:"model,omitempty" yaml:"model,omitempty"`
+	Glasses     []GlassCandidateRow `json:"glasses,omitempty" yaml:"glasses,omitempty"`
+	Bindings    []GlassBindingRow   `json:"bindings,omitempty" yaml:"bindings,omitempty"`
+	Diagnostics GlassDiagnosticsRow `json:"diagnostics" yaml:"diagnostics"`
 	// Selected is the glass the surface carries now (a selection result's
 	// primary or the material found through the slot's bindings); "mixed" when
 	// the bindings disagree. Empty when the slot is still unselected.
@@ -193,8 +193,8 @@ type SeedGlassSlotRow struct {
 
 // glassesListOutput is the structured (yaml/json) shape of `list glasses`.
 type glassesListOutput struct {
-	Glasses             []GlassListRow     `json:"glasses" yaml:"glasses"`
-	SeedGlassCandidates []SeedGlassSlotRow `json:"seed_glass_candidates,omitempty" yaml:"seed_glass_candidates,omitempty"`
+	Glasses         []GlassListRow `json:"glasses" yaml:"glasses"`
+	GlassCandidates []GlassSlotRow `json:"glass_candidates,omitempty" yaml:"glass_candidates,omitempty"`
 }
 
 // FieldListRow is one row of the `list fields` table. Input* fields come from

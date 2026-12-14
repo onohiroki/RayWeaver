@@ -86,19 +86,19 @@ func TestOptimizeSnapCLI(t *testing.T) {
 	}
 }
 
-// TestSeedGlassRankMeritCostMatchesSnap pins the parity promise of the shared
-// snap-cost helper: on one document, `optimize snap` and `seed glass rank
+// TestGlassRankMeritCostMatchesSnap pins the parity promise of the shared
+// snap-cost helper: on one document, `optimize snap` and `glass rank
 // --merit-cost` report the same before/after merit, cost and pairs. The rank
 // must report the cost without applying the snap to the lens.
-func TestSeedGlassRankMeritCostMatchesSnap(t *testing.T) {
+func TestGlassRankMeritCostMatchesSnap(t *testing.T) {
 	// The seed-glass fixture has real catalog glasses but no merit; add the
 	// spot term inside its single config so the cost has something to evaluate.
-	input := strings.Replace(seedGlassTestYAML, "optimization:", `    merit:
+	input := strings.Replace(glassTestYAML, "optimization:", `    merit:
       type: weighted_sum
       terms:
         - {kind: spot_rms, field: 0, wavelength: 0.00058756, weight: 1.0}
 optimization:`, 1)
-	if input == seedGlassTestYAML {
+	if input == glassTestYAML {
 		t.Fatal("failed to inject a merit section into the fixture")
 	}
 
@@ -114,11 +114,11 @@ optimization:`, 1)
 	}
 	want := snapDoc.OptResults.Snap
 
-	ranked := runSeedGlassForTest(t, input, "rank", "--count", "2", "--merit-cost")
-	if ranked.SeedGlassRankResult == nil || ranked.SeedGlassRankResult.MeritCost == nil {
-		t.Fatalf("rank --merit-cost wrote no seed_glass_rank_result: %+v", ranked.SeedGlassRankResult)
+	ranked := runGlassForTest(t, input, "rank", "--count", "2", "--merit-cost")
+	if ranked.GlassRankResult == nil || ranked.GlassRankResult.MeritCost == nil {
+		t.Fatalf("rank --merit-cost wrote no glass_rank_result: %+v", ranked.GlassRankResult)
 	}
-	got := ranked.SeedGlassRankResult.MeritCost
+	got := ranked.GlassRankResult.MeritCost
 	if got.BeforeMerit != want.BeforeMerit || got.AfterMerit != want.AfterMerit ||
 		got.Cost != want.Cost || got.CostPct != want.CostPct {
 		t.Errorf("rank merit = before %v after %v cost %v (%.6f%%), snap = before %v after %v cost %v (%.6f%%)",
@@ -143,8 +143,8 @@ optimization:`, 1)
 
 	// Without the flag the section stays absent, so existing rank output is
 	// unchanged.
-	plain := runSeedGlassForTest(t, input, "rank", "--count", "2")
-	if plain.SeedGlassRankResult != nil {
-		t.Errorf("rank without --merit-cost wrote %+v", plain.SeedGlassRankResult)
+	plain := runGlassForTest(t, input, "rank", "--count", "2")
+	if plain.GlassRankResult != nil {
+		t.Errorf("rank without --merit-cost wrote %+v", plain.GlassRankResult)
 	}
 }

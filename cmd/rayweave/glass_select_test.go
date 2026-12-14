@@ -11,18 +11,18 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// seedGlassSweepForSelect ranks the test lens, runs a small sweep and returns
+// glassSweepForSelect ranks the test lens, runs a small sweep and returns
 // the result document plus its saved lens prefix.
-func seedGlassSweepForSelect(t *testing.T, dir string, keep int) ([]byte, *types.Output) {
+func glassSweepForSelect(t *testing.T, dir string, keep int) ([]byte, *types.Output) {
 	t.Helper()
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sweep := runSeedGlassForTest(t, string(body), "sweep",
+	sweep := runGlassForTest(t, string(body), "sweep",
 		"--draws", "3", "--keep", strconv.Itoa(keep), "--save", filepath.Join(dir, "sweep"))
 	resultBody, err := yaml.Marshal(sweep)
 	if err != nil {
@@ -31,28 +31,28 @@ func seedGlassSweepForSelect(t *testing.T, dir string, keep int) ([]byte, *types
 	return resultBody, &sweep
 }
 
-// TestSeedGlassSelectMatchesSweepSave selects one combination by index: the
+// TestGlassSelectMatchesSweepSave selects one combination by index: the
 // stdout lens must carry the same configs and optimization as the sweep's own
 // saved file, which proves the material swap, EFL repair, refocus policy and
 // variable removal were reproduced.
-func TestSeedGlassSelectMatchesSweepSave(t *testing.T) {
+func TestGlassSelectMatchesSweepSave(t *testing.T) {
 	dir := t.TempDir()
-	resultBody, sweep := seedGlassSweepForSelect(t, dir, 3)
-	res := sweep.SeedGlassResult
+	resultBody, sweep := glassSweepForSelect(t, dir, 3)
+	res := sweep.GlassSweepResult
 	index := res.Candidates[0].Index
 	sweepFile := res.Candidates[0].File
 
-	selected := runSeedGlassForTest(t, string(resultBody), "select",
+	selected := runGlassForTest(t, string(resultBody), "select",
 		"--index", strconv.Itoa(index), "--save", filepath.Join(dir, "select"))
-	if selected.SeedGlassSelection == nil || len(selected.SeedGlassSelection.Selected) != 1 {
-		t.Fatalf("selection = %+v, want one entry", selected.SeedGlassSelection)
+	if selected.GlassSelection == nil || len(selected.GlassSelection.Selected) != 1 {
+		t.Fatalf("selection = %+v, want one entry", selected.GlassSelection)
 	}
-	entry := selected.SeedGlassSelection.Selected[0]
+	entry := selected.GlassSelection.Selected[0]
 	if entry.Index != index || entry.Rank != 1 || !entry.Primary || entry.File == "" {
 		t.Errorf("selection entry = %+v, want rank 1 / primary / file", entry)
 	}
-	if selected.SeedGlassSelection.PrimaryIndex != index {
-		t.Errorf("primary_index = %d, want %d", selected.SeedGlassSelection.PrimaryIndex, index)
+	if selected.GlassSelection.PrimaryIndex != index {
+		t.Errorf("primary_index = %d, want %d", selected.GlassSelection.PrimaryIndex, index)
 	}
 
 	var want types.Input
@@ -63,20 +63,20 @@ func TestSeedGlassSelectMatchesSweepSave(t *testing.T) {
 	if err := yaml.Unmarshal(wantBytes, &want); err != nil {
 		t.Fatal(err)
 	}
-	assertSeedGlassLensMatches(t, want, selected.Input)
+	assertGlassLensMatches(t, want, selected.Input)
 }
 
-// TestSeedGlassSelectRank checks --rank 2 without --save: the stdout document
+// TestGlassSelectRank checks --rank 2 without --save: the stdout document
 // is the rank-2 lens and the selection entry carries no file.
-func TestSeedGlassSelectRank(t *testing.T) {
+func TestGlassSelectRank(t *testing.T) {
 	dir := t.TempDir()
-	resultBody, sweep := seedGlassSweepForSelect(t, dir, 3)
-	res := sweep.SeedGlassResult
+	resultBody, sweep := glassSweepForSelect(t, dir, 3)
+	res := sweep.GlassSweepResult
 	wantIndex := res.Candidates[1].Index
 	wantFile := res.Candidates[1].File
 
-	selected := runSeedGlassForTest(t, string(resultBody), "select", "--rank", "2")
-	sel := selected.SeedGlassSelection
+	selected := runGlassForTest(t, string(resultBody), "select", "--rank", "2")
+	sel := selected.GlassSelection
 	if sel == nil || len(sel.Selected) != 1 {
 		t.Fatalf("selection = %+v, want one entry", sel)
 	}
@@ -96,22 +96,22 @@ func TestSeedGlassSelectRank(t *testing.T) {
 	if err := yaml.Unmarshal(wantBytes, &want); err != nil {
 		t.Fatal(err)
 	}
-	assertSeedGlassLensMatches(t, want, selected.Input)
+	assertGlassLensMatches(t, want, selected.Input)
 }
 
-// TestSeedGlassSelectSaveTop saves the top two combinations and applies rank 1
+// TestGlassSelectSaveTop saves the top two combinations and applies rank 1
 // to stdout.
-func TestSeedGlassSelectSaveTop(t *testing.T) {
+func TestGlassSelectSaveTop(t *testing.T) {
 	dir := t.TempDir()
-	resultBody, sweep := seedGlassSweepForSelect(t, dir, 3)
-	selected := runSeedGlassForTest(t, string(resultBody), "select",
+	resultBody, sweep := glassSweepForSelect(t, dir, 3)
+	selected := runGlassForTest(t, string(resultBody), "select",
 		"--save-top", "2", "--save", filepath.Join(dir, "top"))
-	sel := selected.SeedGlassSelection
+	sel := selected.GlassSelection
 	if sel == nil || len(sel.Selected) != 2 {
 		t.Fatalf("selection = %+v, want two entries", sel)
 	}
-	if sel.PrimaryIndex != sweep.SeedGlassResult.Candidates[0].Index {
-		t.Errorf("primary_index = %d, want the best %d", sel.PrimaryIndex, sweep.SeedGlassResult.Candidates[0].Index)
+	if sel.PrimaryIndex != sweep.GlassSweepResult.Candidates[0].Index {
+		t.Errorf("primary_index = %d, want the best %d", sel.PrimaryIndex, sweep.GlassSweepResult.Candidates[0].Index)
 	}
 	for i, s := range sel.Selected {
 		if s.Rank != i+1 {
@@ -126,15 +126,15 @@ func TestSeedGlassSelectSaveTop(t *testing.T) {
 	}
 }
 
-// TestSeedGlassSelectPrimaryOutsideTop keeps the primary even when its rank is
+// TestGlassSelectPrimaryOutsideTop keeps the primary even when its rank is
 // outside --save-top.
-func TestSeedGlassSelectPrimaryOutsideTop(t *testing.T) {
+func TestGlassSelectPrimaryOutsideTop(t *testing.T) {
 	dir := t.TempDir()
-	resultBody, sweep := seedGlassSweepForSelect(t, dir, 3)
-	wantPrimary := sweep.SeedGlassResult.Candidates[2].Index
-	selected := runSeedGlassForTest(t, string(resultBody), "select",
+	resultBody, sweep := glassSweepForSelect(t, dir, 3)
+	wantPrimary := sweep.GlassSweepResult.Candidates[2].Index
+	selected := runGlassForTest(t, string(resultBody), "select",
 		"--rank", "3", "--save-top", "2", "--save", filepath.Join(dir, "top"))
-	sel := selected.SeedGlassSelection
+	sel := selected.GlassSelection
 	if sel == nil || len(sel.Selected) != 3 {
 		t.Fatalf("selection = %+v, want ranks 1,2,3", sel)
 	}
@@ -156,16 +156,16 @@ func TestSeedGlassSelectPrimaryOutsideTop(t *testing.T) {
 	}
 }
 
-// TestSeedGlassSelectDefaultBest applies rank 1 when no selector is given.
-func TestSeedGlassSelectDefaultBest(t *testing.T) {
+// TestGlassSelectDefaultBest applies rank 1 when no selector is given.
+func TestGlassSelectDefaultBest(t *testing.T) {
 	dir := t.TempDir()
-	resultBody, sweep := seedGlassSweepForSelect(t, dir, 3)
-	selected := runSeedGlassForTest(t, string(resultBody), "select")
-	sel := selected.SeedGlassSelection
+	resultBody, sweep := glassSweepForSelect(t, dir, 3)
+	selected := runGlassForTest(t, string(resultBody), "select")
+	sel := selected.GlassSelection
 	if sel == nil || len(sel.Selected) != 1 {
 		t.Fatalf("selection = %+v, want one entry", sel)
 	}
-	if sel.PrimaryIndex != sweep.SeedGlassResult.Candidates[0].Index {
+	if sel.PrimaryIndex != sweep.GlassSweepResult.Candidates[0].Index {
 		t.Errorf("primary_index = %d, want the best", sel.PrimaryIndex)
 	}
 	if sel.Selected[0].Rank != 1 || !sel.Selected[0].Primary || sel.Selected[0].File != "" {
@@ -173,28 +173,28 @@ func TestSeedGlassSelectDefaultBest(t *testing.T) {
 	}
 }
 
-// TestChooseSeedGlassSelection pins the pure selection rules, including index 0
+// TestChooseGlassSelection pins the pure selection rules, including index 0
 // (a valid combination number) and the primary-outside-top case.
-func TestChooseSeedGlassSelection(t *testing.T) {
-	cands := []types.SeedGlassCandidate{{Index: 0}, {Index: 5}, {Index: 9}}
-	if _, _, err := chooseSeedGlassSelection(cands, 0, true, 5, true, 0); err == nil {
+func TestChooseGlassSelection(t *testing.T) {
+	cands := []types.GlassCandidate{{Index: 0}, {Index: 5}, {Index: 9}}
+	if _, _, err := chooseGlassSelection(cands, 0, true, 5, true, 0); err == nil {
 		t.Error("--rank with --index was accepted")
 	}
-	if _, _, err := chooseSeedGlassSelection(cands, 4, true, 0, false, 0); err == nil {
+	if _, _, err := chooseGlassSelection(cands, 4, true, 0, false, 0); err == nil {
 		t.Error("rank 4 of 3 was accepted")
 	}
-	primary, choices, err := chooseSeedGlassSelection(cands, 0, false, 0, true, 0)
+	primary, choices, err := chooseGlassSelection(cands, 0, false, 0, true, 0)
 	if err != nil || primary.Index != 0 || len(choices) != 1 || choices[0].Rank != 1 {
 		t.Errorf("index 0: primary %d choices %+v err %v", primary.Index, choices, err)
 	}
-	primary, choices, err = chooseSeedGlassSelection(cands, 3, true, 0, false, 2)
+	primary, choices, err = chooseGlassSelection(cands, 3, true, 0, false, 2)
 	if err != nil || primary.Index != 9 || len(choices) != 3 {
 		t.Errorf("rank 3 outside top 2: primary %d choices %d err %v", primary.Index, len(choices), err)
 	}
 }
 
-// assertSeedGlassLensMatches compares the parts a select must reproduce.
-func assertSeedGlassLensMatches(t *testing.T, want, got types.Input) {
+// assertGlassLensMatches compares the parts a select must reproduce.
+func assertGlassLensMatches(t *testing.T, want, got types.Input) {
 	t.Helper()
 	wantCfg, _ := yaml.Marshal(want.Configs)
 	gotCfg, _ := yaml.Marshal(got.Configs)

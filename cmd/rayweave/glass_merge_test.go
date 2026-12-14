@@ -10,20 +10,20 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// seedGlassShards runs the same three-combination sweep as two disjoint
+// glassShards runs the same three-combination sweep as two disjoint
 // chunk ranges: chunk 1 covers indices 0..1, chunk 2 covers index 2.
-func seedGlassShards(t *testing.T, dir string) (string, string, types.Output, types.Output) {
+func glassShards(t *testing.T, dir string) (string, string, types.Output, types.Output) {
 	t.Helper()
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := runSeedGlassForTest(t, string(body), "sweep",
+	first := runGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--chunk-start", "1")
-	second := runSeedGlassForTest(t, string(body), "sweep",
+	second := runGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--chunk-start", "2")
 	firstBody, err := yaml.Marshal(first)
 	if err != nil {
@@ -44,17 +44,17 @@ func seedGlassShards(t *testing.T, dir string) (string, string, types.Output, ty
 	return firstPath, secondPath, first, second
 }
 
-// TestSeedGlassMerge unions two shards, sums the campaign counts and re-ranks
+// TestGlassMerge unions two shards, sums the campaign counts and re-ranks
 // the candidates by score.
-func TestSeedGlassMerge(t *testing.T) {
+func TestGlassMerge(t *testing.T) {
 	dir := t.TempDir()
-	firstPath, secondPath, first, second := seedGlassShards(t, dir)
-	merged := runSeedGlassForTest(t, "", "merge", "--in", firstPath, "--in", secondPath)
-	res := merged.SeedGlassResult
+	firstPath, secondPath, first, second := glassShards(t, dir)
+	merged := runGlassForTest(t, "", "merge", "--in", firstPath, "--in", secondPath)
+	res := merged.GlassSweepResult
 	if res == nil {
-		t.Fatal("merge wrote no seed_glass_result")
+		t.Fatal("merge wrote no glass_sweep_result")
 	}
-	want := len(first.SeedGlassResult.Candidates) + len(second.SeedGlassResult.Candidates)
+	want := len(first.GlassSweepResult.Candidates) + len(second.GlassSweepResult.Candidates)
 	if len(res.Candidates) != want {
 		t.Fatalf("candidates = %d, want %d", len(res.Candidates), want)
 	}
@@ -73,19 +73,19 @@ func TestSeedGlassMerge(t *testing.T) {
 	}
 }
 
-// TestSeedGlassSelectInMerges reads the shards directly: --in merges in memory,
+// TestGlassSelectInMerges reads the shards directly: --in merges in memory,
 // so select sees the union without a merge file.
-func TestSeedGlassSelectInMerges(t *testing.T) {
+func TestGlassSelectInMerges(t *testing.T) {
 	dir := t.TempDir()
-	firstPath, secondPath, first, second := seedGlassShards(t, dir)
-	merged := runSeedGlassForTest(t, "", "merge", "--in", firstPath, "--in", secondPath)
-	if len(merged.SeedGlassResult.Candidates) < 3 {
-		t.Fatalf("merge candidates = %d, want 3", len(merged.SeedGlassResult.Candidates))
+	firstPath, secondPath, first, second := glassShards(t, dir)
+	merged := runGlassForTest(t, "", "merge", "--in", firstPath, "--in", secondPath)
+	if len(merged.GlassSweepResult.Candidates) < 3 {
+		t.Fatalf("merge candidates = %d, want 3", len(merged.GlassSweepResult.Candidates))
 	}
-	want := merged.SeedGlassResult.Candidates[2].Index
-	selected := runSeedGlassForTest(t, "", "select",
+	want := merged.GlassSweepResult.Candidates[2].Index
+	selected := runGlassForTest(t, "", "select",
 		"--in", firstPath, "--in", secondPath, "--rank", "3")
-	sel := selected.SeedGlassSelection
+	sel := selected.GlassSelection
 	if sel == nil || len(sel.Selected) != 1 {
 		t.Fatalf("selection = %+v, want one entry", sel)
 	}
@@ -95,7 +95,7 @@ func TestSeedGlassSelectInMerges(t *testing.T) {
 	}
 	// The stdout surfaces must be the rank-3 combination, not the first shard's
 	// model lens.
-	if len(first.SeedGlassResult.Candidates) == 0 || len(second.SeedGlassResult.Candidates) == 0 {
+	if len(first.GlassSweepResult.Candidates) == 0 || len(second.GlassSweepResult.Candidates) == 0 {
 		t.Fatal("shards carry no candidates")
 	}
 	if selected.Input.Configs[0].Surfaces[0].Material.HasModel() {

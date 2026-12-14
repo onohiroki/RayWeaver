@@ -13,11 +13,11 @@ import (
 )
 
 // TestListGlassesSeedCandidates checks the (c) view requested for `list
-// glasses`: the document's optimization.seed.glass.candidates appears in the
+// glasses`: the document's optimization.glass.candidates appears in the
 // table, yaml and json renderings, with the candidate nd/vd and the distance
 // recomputed from the catalog.
 func TestListGlassesSeedCandidates(t *testing.T) {
-	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+	_, ranked := runGlassRankWithStderr(t, glassTestYAML, "--count", "2")
 	body, err := yaml.Marshal(ranked.Input)
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +26,7 @@ func TestListGlassesSeedCandidates(t *testing.T) {
 	text := string(runCommand(t, []string{"rayweave", "list", "glasses"},
 		func() { runList(body) }))
 	for _, want := range []string{
-		"\n\nSeed glass candidates (metric ndvd, count 2, include_model false):",
+		"\n\nGlass candidates (metric ndvd, count 2, include_model false):",
 		"slot  surface  bindings",
 		"model",
 		"wide/1",
@@ -41,7 +41,7 @@ func TestListGlassesSeedCandidates(t *testing.T) {
 			t.Errorf("list table should not carry diagnostics (%q):\n%s", dropped, text)
 		}
 	}
-	for _, g := range ranked.Optimization.Seed.Glass.Candidates[0].Glasses {
+	for _, g := range ranked.Optimization.Glass.Candidates[0].Glasses {
 		if !strings.Contains(text, g) {
 			t.Errorf("list table missing candidate %q:\n%s", g, text)
 		}
@@ -59,10 +59,10 @@ func TestListGlassesSeedCandidates(t *testing.T) {
 			} else if err := yaml.Unmarshal(out, &doc); err != nil {
 				t.Fatalf("yaml.Unmarshal: %v\n%s", err, out)
 			}
-			if len(doc.SeedGlassCandidates) != 1 {
-				t.Fatalf("seed_glass_candidates = %d rows, want 1\n%s", len(doc.SeedGlassCandidates), out)
+			if len(doc.GlassCandidates) != 1 {
+				t.Fatalf("glass_candidates = %d rows, want 1\n%s", len(doc.GlassCandidates), out)
 			}
-			slot := doc.SeedGlassCandidates[0]
+			slot := doc.GlassCandidates[0]
 			if slot.Slot != "s1" || slot.Surface != 1 || slot.Config != "wide" || slot.Metric != "ndvd" {
 				t.Errorf("slot = %+v, want s1/1/wide/ndvd", slot)
 			}
@@ -93,9 +93,9 @@ func TestListGlassesWithoutSeedCandidates(t *testing.T) {
 	for _, format := range []string{"table", "yaml", "json", "csv"} {
 		t.Run(format, func(t *testing.T) {
 			out := runCommand(t, []string{"rayweave", "list", "glasses", "--format", format},
-				func() { runList([]byte(seedGlassTestYAML)) })
-			if strings.Contains(string(out), "seed_glass_candidates") ||
-				strings.Contains(string(out), "Seed glass candidates") {
+				func() { runList([]byte(glassTestYAML)) })
+			if strings.Contains(string(out), "glass_candidates") ||
+				strings.Contains(string(out), "Glass candidates") {
 				t.Errorf("unranked document gained a candidates section:\n%s", out)
 			}
 		})
@@ -115,18 +115,18 @@ func TestListGlassesGlassFileFlag(t *testing.T) {
 	}
 
 	var input types.Input
-	if err := yaml.Unmarshal([]byte(seedGlassTestYAML), &input); err != nil {
+	if err := yaml.Unmarshal([]byte(glassTestYAML), &input); err != nil {
 		t.Fatal(err)
 	}
-	input.Optimization.Seed = &types.SeedConfig{Glass: &types.SeedGlassConfig{
-		Candidates: []types.SeedGlassSlot{{
+	input.Optimization.Glass = &types.GlassConfig{
+		Candidates: []types.GlassSlot{{
 			Slot:    "s1",
 			Surface: 1,
 			Config:  "wide",
-			Model:   types.SeedGlassValue{ND: 1.5168, VD: 64.17},
+			Model:   types.GlassValue{ND: 1.5168, VD: 64.17},
 			Glasses: []string{"AGF-TEST"},
 		}},
-	}}
+	}
 	body, err := yaml.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -138,10 +138,10 @@ func TestListGlassesGlassFileFlag(t *testing.T) {
 	if err := yaml.Unmarshal(out, &listed); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.SeedGlassCandidates) != 1 || len(listed.SeedGlassCandidates[0].Glasses) != 1 {
-		t.Fatalf("seed_glass_candidates = %+v, want one candidate", listed.SeedGlassCandidates)
+	if len(listed.GlassCandidates) != 1 || len(listed.GlassCandidates[0].Glasses) != 1 {
+		t.Fatalf("glass_candidates = %+v, want one candidate", listed.GlassCandidates)
 	}
-	cand := listed.SeedGlassCandidates[0].Glasses[0]
+	cand := listed.GlassCandidates[0].Glasses[0]
 	if cand.Name != "AGF-TEST" || cand.ND <= 0 || cand.VD <= 0 || cand.Distance == nil {
 		t.Errorf("candidate = %+v, want the AGF glass with nd/vd and a distance", cand)
 	}
@@ -151,18 +151,18 @@ func TestListGlassesGlassFileFlag(t *testing.T) {
 // not know: it stays in the list without invented numbers.
 func TestListGlassesSeedCandidateUnresolved(t *testing.T) {
 	var input types.Input
-	if err := yaml.Unmarshal([]byte(seedGlassTestYAML), &input); err != nil {
+	if err := yaml.Unmarshal([]byte(glassTestYAML), &input); err != nil {
 		t.Fatal(err)
 	}
-	input.Optimization.Seed = &types.SeedConfig{Glass: &types.SeedGlassConfig{
-		Candidates: []types.SeedGlassSlot{{
+	input.Optimization.Glass = &types.GlassConfig{
+		Candidates: []types.GlassSlot{{
 			Slot:    "s1",
 			Surface: 1,
 			Config:  "wide",
-			Model:   types.SeedGlassValue{ND: 1.5168, VD: 64.17},
+			Model:   types.GlassValue{ND: 1.5168, VD: 64.17},
 			Glasses: []string{"NOT-IN-CATALOG", "1.50000:60.00"},
 		}},
-	}}
+	}
 	body, err := yaml.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -173,10 +173,10 @@ func TestListGlassesSeedCandidateUnresolved(t *testing.T) {
 	if err := yaml.Unmarshal(out, &listed); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.SeedGlassCandidates) != 1 {
-		t.Fatalf("seed_glass_candidates = %d rows, want 1", len(listed.SeedGlassCandidates))
+	if len(listed.GlassCandidates) != 1 {
+		t.Fatalf("glass_candidates = %d rows, want 1", len(listed.GlassCandidates))
 	}
-	cands := listed.SeedGlassCandidates[0].Glasses
+	cands := listed.GlassCandidates[0].Glasses
 	if len(cands) != 2 {
 		t.Fatalf("glasses = %+v, want 2", cands)
 	}
@@ -194,13 +194,13 @@ func TestListGlassesSeedCandidateUnresolved(t *testing.T) {
 // sweep-saved lens.
 func TestListGlassesSeedSelected(t *testing.T) {
 	dir := t.TempDir()
-	resultBody, _ := seedGlassSweepForSelect(t, dir, 3)
-	selected := runSeedGlassForTest(t, string(resultBody), "select", "--rank", "2")
+	resultBody, _ := glassSweepForSelect(t, dir, 3)
+	selected := runGlassForTest(t, string(resultBody), "select", "--rank", "2")
 	selectedBody, err := yaml.Marshal(selected)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := selected.SeedGlassSelection.Selected[0].Glasses["s1"]
+	want := selected.GlassSelection.Selected[0].Glasses["s1"]
 
 	out := runCommand(t, []string{"rayweave", "list", "glasses", "--format", "yaml"},
 		func() { runList(selectedBody) })
@@ -208,10 +208,10 @@ func TestListGlassesSeedSelected(t *testing.T) {
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.SeedGlassCandidates) != 1 {
-		t.Fatalf("seed_glass_candidates = %d rows, want 1", len(doc.SeedGlassCandidates))
+	if len(doc.GlassCandidates) != 1 {
+		t.Fatalf("glass_candidates = %d rows, want 1", len(doc.GlassCandidates))
 	}
-	slot := doc.SeedGlassCandidates[0]
+	slot := doc.GlassCandidates[0]
 	if slot.Selected != want {
 		t.Errorf("slot selected = %q, want %q", slot.Selected, want)
 	}
@@ -235,7 +235,7 @@ func TestListGlassesSeedSelected(t *testing.T) {
 	}
 
 	// A rank-only document has no selection yet.
-	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+	_, ranked := runGlassRankWithStderr(t, glassTestYAML, "--count", "2")
 	rankBody, err := yaml.Marshal(ranked.Input)
 	if err != nil {
 		t.Fatal(err)
@@ -245,37 +245,37 @@ func TestListGlassesSeedSelected(t *testing.T) {
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.SeedGlassCandidates) != 1 || doc.SeedGlassCandidates[0].Selected != "" {
-		t.Errorf("rank document got a selection: %+v", doc.SeedGlassCandidates)
+	if len(doc.GlassCandidates) != 1 || doc.GlassCandidates[0].Selected != "" {
+		t.Errorf("rank document got a selection: %+v", doc.GlassCandidates)
 	}
-	for _, cand := range doc.SeedGlassCandidates[0].Glasses {
+	for _, cand := range doc.GlassCandidates[0].Glasses {
 		if cand.Selected {
 			t.Errorf("rank document marked %q", cand.Name)
 		}
 	}
 }
 
-// TestSeedGlassSurfaceLabelMixed checks the binding comparison: differing
+// TestGlassSurfaceLabelMixed checks the binding comparison: differing
 // catalog glasses are "mixed", a model-only surface is still unselected.
-func TestSeedGlassSurfaceLabelMixed(t *testing.T) {
+func TestGlassSurfaceLabelMixed(t *testing.T) {
 	input := types.Input{Configs: []types.Config{
 		{ID: "wide", Surfaces: []types.Surface{{ID: 1, Material: types.Material{Key: "G1"}}}},
 		{ID: "tele", Surfaces: []types.Surface{{ID: 1, Material: types.Material{Key: "G2"}}}},
 	}}
-	slot := types.SeedGlassSlot{Bindings: []types.SeedGlassBinding{
+	slot := types.GlassSlot{Bindings: []types.GlassBinding{
 		{Config: "wide", Surface: 1}, {Config: "tele", Surface: 1},
 	}}
-	if got := seedGlassSurfaceLabel(input, slot); got != mixedSeedGlassSelection {
-		t.Errorf("mixed bindings = %q, want %q", got, mixedSeedGlassSelection)
+	if got := glassSurfaceLabel(input, slot); got != mixedGlassSelection {
+		t.Errorf("mixed bindings = %q, want %q", got, mixedGlassSelection)
 	}
 	input.Configs[1].Surfaces[0].Material = types.Material{ND: 1.5, VD: 60}
-	if got := seedGlassSurfaceLabel(input, slot); got != mixedSeedGlassSelection {
-		t.Errorf("catalog/model mix = %q, want %q", got, mixedSeedGlassSelection)
+	if got := glassSurfaceLabel(input, slot); got != mixedGlassSelection {
+		t.Errorf("catalog/model mix = %q, want %q", got, mixedGlassSelection)
 	}
 	modelOnly := types.Input{Configs: []types.Config{
 		{ID: "wide", Surfaces: []types.Surface{{ID: 1, Material: types.Material{ND: 1.5, VD: 60}}}},
 	}}
-	if got := seedGlassSurfaceLabel(modelOnly, types.SeedGlassSlot{Config: "wide", Surface: 1}); got != "" {
+	if got := glassSurfaceLabel(modelOnly, types.GlassSlot{Config: "wide", Surface: 1}); got != "" {
 		t.Errorf("model-only surface = %q, want empty (unselected rank state)", got)
 	}
 }

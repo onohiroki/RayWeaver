@@ -14,7 +14,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-const seedGlassTestYAML = `glass_catalog:
+const glassTestYAML = `glass_catalog:
   entries:
     - {type: catalog, name: G1, dispersion_formula: sellmeier_1,
        coefficients: [1.265385420, 0.008131040780, 0.01441910730, 0.05433032260, 1.003230280, 102.8211660]}
@@ -66,26 +66,26 @@ optimization:
         - {config: wide, id: 1, param: curvature}
 `
 
-// runSeedGlassForTest runs one of the glass sub-commands with the given flags
+// runGlassForTest runs one of the glass sub-commands with the given flags
 // and returns stdout as a parsed pipeline document.
-func runSeedGlassForTest(t *testing.T, input string, args ...string) types.Output {
+func runGlassForTest(t *testing.T, input string, args ...string) types.Output {
 	t.Helper()
 	if len(args) == 0 {
-		t.Fatal("runSeedGlassForTest needs a sub-command")
+		t.Fatal("runGlassForTest needs a sub-command")
 	}
 	argv := append([]string{"rayweave", "glass"}, args...)
 	out := runSeedDocumentForTest(t, argv, func() {
 		switch args[0] {
 		case "rank":
-			runSeedGlassRank([]byte(input), args[1:])
+			runGlassRank([]byte(input), args[1:])
 		case "sweep":
-			runSeedGlassSweep([]byte(input), args[1:])
+			runGlassSweep([]byte(input), args[1:])
 		case "select":
-			runSeedGlassSelect([]byte(input), args[1:])
+			runGlassSelect([]byte(input), args[1:])
 		case "assign":
-			runSeedGlassAssign([]byte(input), args[1:])
+			runGlassAssign([]byte(input), args[1:])
 		case "merge":
-			runSeedGlassMerge([]byte(input), args[1:])
+			runGlassMerge([]byte(input), args[1:])
 		default:
 			t.Fatalf("unknown glass sub-command %q", args[0])
 		}
@@ -97,10 +97,10 @@ func runSeedGlassForTest(t *testing.T, input string, args ...string) types.Outpu
 	return parsed
 }
 
-// TestSeedGlassFileFlag ranks from an explicit AGF file: the file joins the
+// TestGlassFileFlag ranks from an explicit AGF file: the file joins the
 // catalog without a directory of its own and is recorded in
 // glass_catalog.files, which the sweep then reads back.
-func TestSeedGlassFileFlag(t *testing.T) {
+func TestGlassFileFlag(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.agf")
 	agf := "CC TEST\nNM AGF-TEST 2 520636.252 1.51680 64.17 0 1\n" +
@@ -108,11 +108,11 @@ func TestSeedGlassFileFlag(t *testing.T) {
 	if err := os.WriteFile(path, []byte(agf), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "2", "--glass-file", path)
+	out := runGlassForTest(t, glassTestYAML, "rank", "--count", "2", "--glass-file", path)
 	if out.GlassCatalog == nil || len(out.GlassCatalog.Files) != 1 || out.GlassCatalog.Files[0] != path {
 		t.Fatalf("glass_catalog.files = %+v, want [%s]", out.GlassCatalog, path)
 	}
-	slots := out.Optimization.Seed.Glass.Candidates
+	slots := out.Optimization.Glass.Candidates
 	if len(slots) != 1 {
 		t.Fatalf("slots = %d, want 1", len(slots))
 	}
@@ -122,37 +122,37 @@ func TestSeedGlassFileFlag(t *testing.T) {
 
 	// The sweep reads the recorded file list, so the same run works without
 	// repeating --glass-file.
-	out.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"AGF-TEST"}
+	out.Optimization.Glass.Candidates[0].Glasses = []string{"AGF-TEST"}
 	body, err := yaml.Marshal(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := runSeedGlassForTest(t, string(body), "sweep", "--draws", "1", "--keep", "1")
-	if res.SeedGlassResult == nil || len(res.SeedGlassResult.Candidates) != 1 {
-		t.Fatalf("sweep result = %+v, want one candidate", res.SeedGlassResult)
+	res := runGlassForTest(t, string(body), "sweep", "--draws", "1", "--keep", "1")
+	if res.GlassSweepResult == nil || len(res.GlassSweepResult.Candidates) != 1 {
+		t.Fatalf("sweep result = %+v, want one candidate", res.GlassSweepResult)
 	}
-	if got := res.SeedGlassResult.Candidates[0].Glasses["s1"]; got != "AGF-TEST" {
+	if got := res.GlassSweepResult.Candidates[0].Glasses["s1"]; got != "AGF-TEST" {
 		t.Errorf("swept glass = %q, want AGF-TEST", got)
 	}
 }
 
-// TestSeedGlassSweepSingleRun checks that --draws alone bounds the run to one
+// TestGlassSweepSingleRun checks that --draws alone bounds the run to one
 // chunk (no --chunks needed) and that a bare --save prefix lands beside the
 // chunk files instead of in the working directory.
-func TestSeedGlassSweepSingleRun(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
+func TestGlassSweepSingleRun(t *testing.T) {
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	res := runSeedGlassForTest(t, string(body), "sweep",
+	res := runGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "1", "--out", dir, "--save", "best")
-	sr := res.SeedGlassResult
+	sr := res.GlassSweepResult
 	if sr == nil {
-		t.Fatal("no seed_glass_result section")
+		t.Fatal("no glass_sweep_result section")
 	}
 	if sr.Chunks != 1 || sr.Evaluated != 2 || sr.Combinations != 3 {
 		t.Fatalf("chunks %d evaluated %d combinations %d, want 1/2/3", sr.Chunks, sr.Evaluated, sr.Combinations)
@@ -166,12 +166,12 @@ func TestSeedGlassSweepSingleRun(t *testing.T) {
 	}
 }
 
-func TestSeedGlassRank(t *testing.T) {
-	out := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "2")
-	if out.Optimization == nil || out.Optimization.Seed == nil || out.Optimization.Seed.Glass == nil {
-		t.Fatal("rank wrote no optimization.seed.glass section")
+func TestGlassRank(t *testing.T) {
+	out := runGlassForTest(t, glassTestYAML, "rank", "--count", "2")
+	if out.Optimization == nil || out.Optimization.Glass == nil {
+		t.Fatal("rank wrote no optimization.glass section")
 	}
-	slots := out.Optimization.Seed.Glass.Candidates
+	slots := out.Optimization.Glass.Candidates
 	if len(slots) != 1 {
 		t.Fatalf("rank found %d slots, want 1", len(slots))
 	}
@@ -190,7 +190,7 @@ func TestSeedGlassRank(t *testing.T) {
 			t.Errorf("candidates = %v, want catalog glasses only (the model glass is not one)", sl.Glasses)
 		}
 	}
-	if ic := out.Optimization.Seed.Glass.IncludeModel; ic == nil || *ic {
+	if ic := out.Optimization.Glass.IncludeModel; ic == nil || *ic {
 		t.Errorf("include_model = %v, want false written back", ic)
 	}
 	if sl.Diagnostics.Power == 0 || sl.Diagnostics.HMarginal == 0 {
@@ -201,20 +201,20 @@ func TestSeedGlassRank(t *testing.T) {
 	}
 
 	// --include-model true keeps the model value as the first candidate.
-	withModel := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "2", "--include-model", "true")
-	if got := withModel.Optimization.Seed.Glass.Candidates[0].Glasses; len(got) == 0 || got[0] != "1.51680:64.17" {
+	withModel := runGlassForTest(t, glassTestYAML, "rank", "--count", "2", "--include-model", "true")
+	if got := withModel.Optimization.Glass.Candidates[0].Glasses; len(got) == 0 || got[0] != "1.51680:64.17" {
 		t.Errorf("--include-model true candidates = %v, want the model glass first", got)
 	}
 }
 
-// TestSeedGlassSweep runs the campaign twice: the first pass evaluates both
+// TestGlassSweep runs the campaign twice: the first pass evaluates both
 // chunks, the second resumes them (no evaluation) and still ranks the same
 // combinations. The saved lens must carry the catalog glass and no nd/vd
 // variable for the replaced element.
-func TestSeedGlassSweep(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
+func TestGlassSweep(t *testing.T) {
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -222,10 +222,10 @@ func TestSeedGlassSweep(t *testing.T) {
 	dir := t.TempDir()
 	save := filepath.Join(dir, "best")
 	args := []string{"--draws", "2", "--keep", "2", "--chunks", "2", "--out", dir, "--save", save}
-	first := runSeedGlassForTest(t, string(body), append([]string{"sweep"}, args...)...)
-	sr := first.SeedGlassResult
+	first := runGlassForTest(t, string(body), append([]string{"sweep"}, args...)...)
+	sr := first.GlassSweepResult
 	if sr == nil {
-		t.Fatal("no seed_glass_result section")
+		t.Fatal("no glass_sweep_result section")
 	}
 	if sr.Combinations != 3 || sr.Evaluated != 3 || sr.Kept != 2 || sr.Chunks != 2 {
 		t.Fatalf("result = combinations %d evaluated %d kept %d chunks %d, want 3/3/2/2",
@@ -241,16 +241,16 @@ func TestSeedGlassSweep(t *testing.T) {
 		t.Errorf("candidate = %+v, want a focal length and spot RMS", sr.Candidates[0])
 	}
 
-	second := runSeedGlassForTest(t, string(body), append([]string{"sweep"}, args...)...)
-	if second.SeedGlassResult == nil {
-		t.Fatal("no seed_glass_result on resume")
+	second := runGlassForTest(t, string(body), append([]string{"sweep"}, args...)...)
+	if second.GlassSweepResult == nil {
+		t.Fatal("no glass_sweep_result on resume")
 	}
-	if second.SeedGlassResult.Skipped != 2 || second.SeedGlassResult.Chunks != 0 {
+	if second.GlassSweepResult.Skipped != 2 || second.GlassSweepResult.Chunks != 0 {
 		t.Errorf("resume skipped %d chunks and ran %d, want 2 skipped and 0 run",
-			second.SeedGlassResult.Skipped, second.SeedGlassResult.Chunks)
+			second.GlassSweepResult.Skipped, second.GlassSweepResult.Chunks)
 	}
-	if len(second.SeedGlassResult.Candidates) != 2 {
-		t.Errorf("resume candidates = %d, want the 2 loaded ones", len(second.SeedGlassResult.Candidates))
+	if len(second.GlassSweepResult.Candidates) != 2 {
+		t.Errorf("resume candidates = %d, want the 2 loaded ones", len(second.GlassSweepResult.Candidates))
 	}
 
 	files, err := filepath.Glob(save + "*.yaml")
@@ -278,9 +278,9 @@ func TestSeedGlassSweep(t *testing.T) {
 	}
 }
 
-// seedGlassDesignEFL is the paraxial EFL of the test document with its own
+// glassDesignEFL is the paraxial EFL of the test document with its own
 // model glass: the value the sweep's repair must restore.
-func seedGlassDesignEFL(t *testing.T, doc types.Input) float64 {
+func glassDesignEFL(t *testing.T, doc types.Input) float64 {
 	t.Helper()
 	gc, _ := openGlass(&doc, "")
 	wl := effectiveReferenceWavelength(doc.Chief)
@@ -290,32 +290,32 @@ func seedGlassDesignEFL(t *testing.T, doc types.Input) float64 {
 	return res.FocalLength
 }
 
-// TestSeedGlassSweepRestoresEFL swaps to glasses that shift the focal length,
+// TestGlassSweepRestoresEFL swaps to glasses that shift the focal length,
 // then checks that the repair puts it back on the design value, that the saved
 // lens carries the repaired layout, and that the image plane sits on the
 // paraxial focus.
-func TestSeedGlassSweepRestoresEFL(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
+func TestGlassSweepRestoresEFL(t *testing.T) {
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G2", "G3"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var design types.Input
-	if err := yaml.Unmarshal([]byte(seedGlassTestYAML), &design); err != nil {
+	if err := yaml.Unmarshal([]byte(glassTestYAML), &design); err != nil {
 		t.Fatal(err)
 	}
-	target := seedGlassDesignEFL(t, design)
+	target := glassDesignEFL(t, design)
 	if target <= 0 {
 		t.Fatalf("design EFL = %v", target)
 	}
 
 	dir := t.TempDir()
-	out := runSeedGlassForTest(t, string(body), "sweep",
+	out := runGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "1", "--refocus", "true",
 		"--save", filepath.Join(dir, "best"))
-	sr := out.SeedGlassResult
+	sr := out.GlassSweepResult
 	if sr == nil || len(sr.Candidates) != 1 {
 		t.Fatalf("result = %+v, want one candidate", sr)
 	}
@@ -341,7 +341,7 @@ func TestSeedGlassSweepRestoresEFL(t *testing.T) {
 	if err := yaml.Unmarshal(savedBytes, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if got := seedGlassDesignEFL(t, saved); math.Abs(got-target)/target > 1e-4 {
+	if got := glassDesignEFL(t, saved); math.Abs(got-target)/target > 1e-4 {
 		t.Errorf("saved EFL = %v, want %v", got, target)
 	}
 	gc, _ := openGlass(&saved, "")
@@ -357,19 +357,19 @@ func TestSeedGlassSweepRestoresEFL(t *testing.T) {
 	}
 }
 
-// TestSeedGlassSweepAdjustOff checks that --adjust-efl false leaves the glass
+// TestGlassSweepAdjustOff checks that --adjust-efl false leaves the glass
 // shift in place and records the residual instead of repairing it.
-func TestSeedGlassSweepAdjustOff(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
+func TestGlassSweepAdjustOff(t *testing.T) {
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G2", "G3"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := runSeedGlassForTest(t, string(body), "sweep",
+	out := runGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "1", "--adjust-efl", "false", "--refocus", "false")
-	sr := out.SeedGlassResult
+	sr := out.GlassSweepResult
 	if sr == nil || len(sr.Candidates) != 1 {
 		t.Fatalf("result = %+v, want one candidate", sr)
 	}
@@ -378,21 +378,21 @@ func TestSeedGlassSweepAdjustOff(t *testing.T) {
 	}
 }
 
-// TestSeedGlassSweepPrefilter checks that the prefilter ranks by the paraxial
+// TestGlassSweepPrefilter checks that the prefilter ranks by the paraxial
 // colour metric and only the survivors reach the real-ray spot.
-func TestSeedGlassSweepPrefilter(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
+func TestGlassSweepPrefilter(t *testing.T) {
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := runSeedGlassForTest(t, string(body), "sweep",
+	out := runGlassForTest(t, string(body), "sweep",
 		"--draws", "3", "--keep", "1", "--prefilter", "1")
-	sr := out.SeedGlassResult
+	sr := out.GlassSweepResult
 	if sr == nil {
-		t.Fatal("no seed_glass_result")
+		t.Fatal("no glass_sweep_result")
 	}
 	if sr.Sampled != 3 || sr.Prefiltered != 3 || sr.Evaluated != 1 {
 		t.Errorf("sampled %d prefiltered %d evaluated %d, want 3/3/1", sr.Sampled, sr.Prefiltered, sr.Evaluated)

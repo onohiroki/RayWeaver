@@ -13,9 +13,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// seedGlassAssignYAML is two model-glass singlets with free nd/vd on both
+// glassAssignYAML is two model-glass singlets with free nd/vd on both
 // elements, so assign can replace one slot and leave the other as model glass.
-const seedGlassAssignYAML = `glass_catalog:
+const glassAssignYAML = `glass_catalog:
   entries:
     - {type: catalog, name: G1, dispersion_formula: sellmeier_1,
        coefficients: [1.265385420, 0.008131040780, 0.01441910730, 0.05433032260, 1.003230280, 102.8211660]}
@@ -87,15 +87,15 @@ optimization:
         - {config: wide, id: 3, param: curvature}
 `
 
-// TestSeedGlassAssignPartial replaces one of two slots: the named element gets
+// TestGlassAssignPartial replaces one of two slots: the named element gets
 // the catalog glass and loses its nd/vd variables, the other keeps its model
 // glass and its variables, and the EFL repair leaves the design focal length.
-func TestSeedGlassAssignPartial(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "rank", "--count", "2")
-	if ranked.Optimization == nil || ranked.Optimization.Seed == nil || ranked.Optimization.Seed.Glass == nil {
-		t.Fatal("rank wrote no optimization.seed.glass section")
+func TestGlassAssignPartial(t *testing.T) {
+	ranked := runGlassForTest(t, glassAssignYAML, "rank", "--count", "2")
+	if ranked.Optimization == nil || ranked.Optimization.Glass == nil {
+		t.Fatal("rank wrote no optimization.glass section")
 	}
-	if got := len(ranked.Optimization.Seed.Glass.Candidates); got != 2 {
+	if got := len(ranked.Optimization.Glass.Candidates); got != 2 {
 		t.Fatalf("rank found %d slots, want 2", got)
 	}
 	rankedBytes := yamlBytes(t, ranked)
@@ -105,12 +105,12 @@ func TestSeedGlassAssignPartial(t *testing.T) {
 		t.Fatal("ranked document has no catalog")
 	}
 	wl := 0.00058756
-	before := seedGlassEFL(t, ranked.Configs[0].Surfaces, wl, gc)
+	before := glassEFL(t, ranked.Configs[0].Surfaces, wl, gc)
 
-	out := runSeedGlassForTest(t, string(rankedBytes), "assign", "--set", "s3=G2")
-	res := out.SeedGlassAssign
+	out := runGlassForTest(t, string(rankedBytes), "assign", "--set", "s3=G2")
+	res := out.GlassAssign
 	if res == nil {
-		t.Fatal("assign wrote no seed_glass_assign_result")
+		t.Fatal("assign wrote no glass_assign_result")
 	}
 	if len(res.Applied) != 1 || res.Applied[0].Slot != "s3" || res.Applied[0].Glass != "G2" {
 		t.Fatalf("applied = %+v, want s3=G2", res.Applied)
@@ -147,7 +147,7 @@ func TestSeedGlassAssignPartial(t *testing.T) {
 		}
 	}
 
-	after := seedGlassEFL(t, surfaces, wl, gc)
+	after := glassEFL(t, surfaces, wl, gc)
 	if before <= 0 || after <= 0 || absFloat(after-before)/before > 1e-3 {
 		t.Errorf("EFL %.6f -> %.6f, want the design value restored", before, after)
 	}
@@ -156,20 +156,20 @@ func TestSeedGlassAssignPartial(t *testing.T) {
 	listed := string(runCommand(t, []string{"rayweave", "list", "seed"}, func() {
 		runList(yamlBytes(t, out))
 	}))
-	for _, want := range []string{"Seed glass assignment (1 applied, 1 model):", "s3", "G2", "model slots: s1"} {
+	for _, want := range []string{"Glass assignment (1 applied, 1 model):", "s3", "G2", "model slots: s1"} {
 		if !strings.Contains(listed, want) {
 			t.Errorf("list seed missing %q:\n%s", want, listed)
 		}
 	}
 }
 
-// TestSeedGlassAssignSave writes the same document to --save and adds the .yaml
+// TestGlassAssignSave writes the same document to --save and adds the .yaml
 // extension for a bare path.
-func TestSeedGlassAssignSave(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "rank", "--count", "2")
+func TestGlassAssignSave(t *testing.T) {
+	ranked := runGlassForTest(t, glassAssignYAML, "rank", "--count", "2")
 	rankedBytes := yamlBytes(t, ranked)
 	path := filepath.Join(t.TempDir(), "assigned")
-	out := runSeedGlassForTest(t, string(rankedBytes), "assign", "--set", "s1=G1", "--save", path)
+	out := runGlassForTest(t, string(rankedBytes), "assign", "--set", "s1=G1", "--save", path)
 	data, err := os.ReadFile(path + ".yaml")
 	if err != nil {
 		t.Fatalf("--save did not write the document: %v", err)
@@ -178,32 +178,32 @@ func TestSeedGlassAssignSave(t *testing.T) {
 	if err := yaml.Unmarshal(data, &saved); err != nil {
 		t.Fatalf("saved yaml.Unmarshal: %v", err)
 	}
-	if saved.SeedGlassAssign == nil || len(saved.SeedGlassAssign.Applied) != 1 || saved.SeedGlassAssign.Applied[0].Glass != "G1" {
-		t.Errorf("saved assignment = %+v, want s1=G1", saved.SeedGlassAssign)
+	if saved.GlassAssign == nil || len(saved.GlassAssign.Applied) != 1 || saved.GlassAssign.Applied[0].Glass != "G1" {
+		t.Errorf("saved assignment = %+v, want s1=G1", saved.GlassAssign)
 	}
-	if out.SeedGlassAssign == nil {
+	if out.GlassAssign == nil {
 		t.Error("stdout lost the assignment result")
 	}
 }
 
-// TestSeedGlassAssignPolicy checks the sweep section supplies the default EFL
+// TestGlassAssignPolicy checks the sweep section supplies the default EFL
 // policy and that the flags write back there.
-func TestSeedGlassAssignPolicy(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "rank", "--count", "2")
+func TestGlassAssignPolicy(t *testing.T) {
+	ranked := runGlassForTest(t, glassAssignYAML, "rank", "--count", "2")
 	rankedBytes := yamlBytes(t, ranked)
-	off := runSeedGlassForTest(t, string(rankedBytes), "assign", "--set", "s1=G1", "--adjust-efl", "false")
-	if off.Optimization.Seed.Glass.Sweep == nil || off.Optimization.Seed.Glass.Sweep.AdjustEFL == nil ||
-		*off.Optimization.Seed.Glass.Sweep.AdjustEFL {
-		t.Errorf("--adjust-efl false was not written back: %+v", off.Optimization.Seed.Glass.Sweep)
+	off := runGlassForTest(t, string(rankedBytes), "assign", "--set", "s1=G1", "--adjust-efl", "false")
+	if off.Optimization.Glass.Sweep == nil || off.Optimization.Glass.Sweep.AdjustEFL == nil ||
+		*off.Optimization.Glass.Sweep.AdjustEFL {
+		t.Errorf("--adjust-efl false was not written back: %+v", off.Optimization.Glass.Sweep)
 	}
 }
 
-// TestParseSeedGlassAssignmentsRejects pins the input validation: unknown
+// TestParseGlassAssignmentsRejects pins the input validation: unknown
 // slots/glasses, inline model glasses and duplicate slots are errors.
-func TestParseSeedGlassAssignmentsRejects(t *testing.T) {
-	input := parseYAML[types.Input]([]byte(seedGlassAssignYAML))
+func TestParseGlassAssignmentsRejects(t *testing.T) {
+	input := parseYAML[types.Input]([]byte(glassAssignYAML))
 	gc, _ := openGlass(&input, "")
-	slots := []types.SeedGlassSlot{{Slot: "s1"}, {Slot: "s3"}}
+	slots := []types.GlassSlot{{Slot: "s1"}, {Slot: "s3"}}
 	for _, tc := range []struct {
 		name string
 		sets []string
@@ -216,7 +216,7 @@ func TestParseSeedGlassAssignmentsRejects(t *testing.T) {
 		{"malformed", []string{"s1"}, "want SLOT=GLASS"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := parseSeedGlassAssignments(tc.sets, slots, gc)
+			_, err := parseGlassAssignments(tc.sets, slots, gc)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want %q", err, tc.want)
 			}
@@ -224,7 +224,7 @@ func TestParseSeedGlassAssignmentsRejects(t *testing.T) {
 	}
 }
 
-func seedGlassEFL(t *testing.T, surfaces []types.Surface, wl float64, gc *glass.Catalog) float64 {
+func glassEFL(t *testing.T, surfaces []types.Surface, wl float64, gc *glass.Catalog) float64 {
 	t.Helper()
 	surface.Precompute(surfaces)
 	nIdx := paraxial.Indices(surfaces, wl, gc)

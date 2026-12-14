@@ -12,21 +12,21 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// seedGlassAdjust selects the layout repair a glass combination goes through
+// glassAdjust selects the layout repair a glass combination goes through
 // before it is scored: restoring the design EFL and putting the image plane on
 // the paraxial focus.
-type seedGlassAdjust struct {
+type glassAdjust struct {
 	adjust  bool
 	refocus bool
 }
 
-// seedGlassVar is one adjustable first-order parameter of the repair: a
+// glassVar is one adjustable first-order parameter of the repair: a
 // declared curvature or thickness variable. A shared variable spanning several
 // surfaces or configs is one parameter, so the solve cannot break the binding.
-type seedGlassVar struct {
+type glassVar struct {
 	name    string
 	param   string
-	targets []seedGlassTarget
+	targets []glassTarget
 	lo, hi  float64
 	// scale is the parameter's value at the design, the unit the least-norm
 	// step is measured in: a 1 % curvature change and a 1 % thickness change
@@ -34,18 +34,18 @@ type seedGlassVar struct {
 	scale float64
 }
 
-// seedGlassTarget locates one surface parameter a variable writes.
-type seedGlassTarget struct {
+// glassTarget locates one surface parameter a variable writes.
+type glassTarget struct {
 	config int
 	index  int
 	param  string
 }
 
-// discoverSeedGlassVars lists the parameters the EFL repair may move: the
+// discoverGlassVars lists the parameters the EFL repair may move: the
 // declared curvature and thickness variables, and nothing else. A parameter
 // after the last lens vertex (the image distance) has no EFL effect, so its
 // thickness targets are dropped; refocus owns that surface.
-func discoverSeedGlassVars(input types.Input, configs []optimize.ConfigInput) []seedGlassVar {
+func discoverGlassVars(input types.Input, configs []optimize.ConfigInput) []glassVar {
 	if input.Optimization == nil || len(configs) == 0 {
 		return nil
 	}
@@ -77,8 +77,8 @@ func discoverSeedGlassVars(input types.Input, configs []optimize.ConfigInput) []
 	// newVar turns one declared parameter into a repair variable. A thickness
 	// at or after the last lens vertex moves only the image plane, so it is
 	// dropped here; refocus owns that surface.
-	newVar := func(name, param string, targets []seedGlassTarget, lo, hi float64) (seedGlassVar, bool) {
-		var kept []seedGlassTarget
+	newVar := func(name, param string, targets []glassTarget, lo, hi float64) (glassVar, bool) {
+		var kept []glassTarget
 		for _, t := range targets {
 			if t.param == "thickness" && t.index >= bfl[t.config] {
 				continue
@@ -86,9 +86,9 @@ func discoverSeedGlassVars(input types.Input, configs []optimize.ConfigInput) []
 			kept = append(kept, t)
 		}
 		if len(kept) == 0 {
-			return seedGlassVar{}, false
+			return glassVar{}, false
 		}
-		v := seedGlassSurfaceValue(&configs[kept[0].config], kept[0])
+		v := glassSurfaceValue(&configs[kept[0].config], kept[0])
 		scale := math.Abs(v)
 		switch param {
 		case "curvature":
@@ -102,23 +102,23 @@ func discoverSeedGlassVars(input types.Input, configs []optimize.ConfigInput) []
 		if param == "thickness" {
 			lo = math.Max(lo, 0.01)
 		}
-		return seedGlassVar{name: name, param: param, targets: kept, lo: lo, hi: hi, scale: scale}, true
+		return glassVar{name: name, param: param, targets: kept, lo: lo, hi: hi, scale: scale}, true
 	}
 	// localTarget maps one (config, surface) declaration onto an index. The
 	// declared variables are used whether or not they are Active: Active is the
 	// DLS switch, and the sweep's repair is an explicit operation.
-	localTarget := func(cfgID string, id int, param string) (seedGlassTarget, bool) {
+	localTarget := func(cfgID string, id int, param string) (glassTarget, bool) {
 		ci := cfgIndex(cfgID)
 		if ci < 0 {
-			return seedGlassTarget{}, false
+			return glassTarget{}, false
 		}
 		k := surfIndex(ci, id)
 		if k < 0 {
-			return seedGlassTarget{}, false
+			return glassTarget{}, false
 		}
-		return seedGlassTarget{config: ci, index: k, param: param}, true
+		return glassTarget{config: ci, index: k, param: param}, true
 	}
-	var out []seedGlassVar
+	var out []glassVar
 
 	// Single-config documents declare optimization.variables; convert them to
 	// locals of the first config exactly as buildOptimizeRun does.
@@ -134,13 +134,13 @@ func discoverSeedGlassVars(input types.Input, configs []optimize.ConfigInput) []
 			if !ok {
 				continue
 			}
-			if sv, ok := newVar(v.Name, v.Target.Param, []seedGlassTarget{t}, v.Min, v.Max); ok {
+			if sv, ok := newVar(v.Name, v.Target.Param, []glassTarget{t}, v.Min, v.Max); ok {
 				out = append(out, sv)
 			}
 		}
 	}
 	for _, sv := range oc.SharedVariables {
-		var targets []seedGlassTarget
+		var targets []glassTarget
 		param := ""
 		consistent := true
 		for _, b := range sv.Bindings {
@@ -180,7 +180,7 @@ func discoverSeedGlassVars(input types.Input, configs []optimize.ConfigInput) []
 		if !ok {
 			continue
 		}
-		if v, ok := newVar(lv.Name, lv.Target.Param, []seedGlassTarget{t}, lv.Min, lv.Max); ok {
+		if v, ok := newVar(lv.Name, lv.Target.Param, []glassTarget{t}, lv.Min, lv.Max); ok {
 			out = append(out, v)
 		}
 	}
@@ -198,7 +198,7 @@ func lastLensVertex(surfaces []types.Surface) int {
 	return i
 }
 
-func seedGlassSurfaceValue(cfg *optimize.ConfigInput, t seedGlassTarget) float64 {
+func glassSurfaceValue(cfg *optimize.ConfigInput, t glassTarget) float64 {
 	if t.index < 0 || t.index >= len(cfg.Surfaces) {
 		return 0
 	}
@@ -208,17 +208,17 @@ func seedGlassSurfaceValue(cfg *optimize.ConfigInput, t seedGlassTarget) float64
 	return cfg.Surfaces[t.index].Thickness
 }
 
-// seedGlassVarValue reads a variable's current value from its first target.
-func seedGlassVarValue(configs []optimize.ConfigInput, v seedGlassVar) float64 {
+// glassVarValue reads a variable's current value from its first target.
+func glassVarValue(configs []optimize.ConfigInput, v glassVar) float64 {
 	if len(v.targets) == 0 {
 		return 0
 	}
-	return seedGlassSurfaceValue(&configs[v.targets[0].config], v.targets[0])
+	return glassSurfaceValue(&configs[v.targets[0].config], v.targets[0])
 }
 
-// setSeedGlassVar writes one value to every target of a variable and refreshes
+// setGlassVar writes one value to every target of a variable and refreshes
 // the derived surface geometry.
-func setSeedGlassVar(configs []optimize.ConfigInput, v seedGlassVar, val float64) {
+func setGlassVar(configs []optimize.ConfigInput, v glassVar, val float64) {
 	touched := map[int]bool{}
 	for _, t := range v.targets {
 		if t.index < 0 || t.index >= len(configs[t.config].Surfaces) {
@@ -236,7 +236,7 @@ func setSeedGlassVar(configs []optimize.ConfigInput, v seedGlassVar, val float64
 	}
 }
 
-func seedGlassConfigWavelength(cfg *optimize.ConfigInput, ref float64) float64 {
+func glassConfigWavelength(cfg *optimize.ConfigInput, ref float64) float64 {
 	if cfg.ReferenceWavelength > 0 {
 		return cfg.ReferenceWavelength
 	}
@@ -251,11 +251,11 @@ func firstOrderEFL(surfaces []types.Surface, nIndex []float64) (float64, bool) {
 	return fo.FocalLength, true
 }
 
-// solveSeedGlassEFL moves the declared curvature/thickness variables just
+// solveGlassEFL moves the declared curvature/thickness variables just
 // enough to restore every config's design EFL: the least-norm (relative) step
 // that satisfies target − EFL = 0, clamped to the declared ranges. It returns
 // the EFLs, the worst relative residual and the RMS relative parameter change.
-func solveSeedGlassEFL(configs []optimize.ConfigInput, target []float64, vars []seedGlassVar, gc *glass.Catalog, ref float64, maxIter int) ([]float64, float64, float64) {
+func solveGlassEFL(configs []optimize.ConfigInput, target []float64, vars []glassVar, gc *glass.Catalog, ref float64, maxIter int) ([]float64, float64, float64) {
 	m := len(configs)
 	efls := make([]float64, m)
 	if m == 0 {
@@ -263,7 +263,7 @@ func solveSeedGlassEFL(configs []optimize.ConfigInput, target []float64, vars []
 	}
 	vals := make([]float64, len(vars))
 	for j := range vars {
-		vals[j] = seedGlassVarValue(configs, vars[j])
+		vals[j] = glassVarValue(configs, vars[j])
 	}
 	start := append([]float64(nil), vals...)
 	scratch := make([]paraxial.FirstOrderScratch, m)
@@ -271,7 +271,7 @@ func solveSeedGlassEFL(configs []optimize.ConfigInput, target []float64, vars []
 	eval := func() float64 {
 		worst := 0.0
 		for c := range configs {
-			wl := seedGlassConfigWavelength(&configs[c], ref)
+			wl := glassConfigWavelength(&configs[c], ref)
 			nIdx := paraxial.Indices(configs[c].Surfaces, wl, gc)
 			efl, ok := firstOrderEFL(configs[c].Surfaces, nIdx)
 			if !ok {
@@ -299,7 +299,7 @@ func solveSeedGlassEFL(configs []optimize.ConfigInput, target []float64, vars []
 			if target[c] <= 0 {
 				continue
 			}
-			wl := seedGlassConfigWavelength(&configs[c], ref)
+			wl := glassConfigWavelength(&configs[c], ref)
 			nIdx := paraxial.Indices(configs[c].Surfaces, wl, gc)
 			dEFL, _, ok := scratch[c].Jacobian(configs[c].Surfaces, nIdx)
 			for j := range vars {
@@ -337,7 +337,7 @@ func solveSeedGlassEFL(configs []optimize.ConfigInput, target []float64, vars []
 					p = 0.01
 				}
 				vals[j] = p
-				setSeedGlassVar(configs, vars[j], p)
+				setGlassVar(configs, vars[j], p)
 			}
 		}
 	}
@@ -361,7 +361,7 @@ func solveSeedGlassEFL(configs []optimize.ConfigInput, target []float64, vars []
 // finiteDifferenceEFL is the derivative of the EFL with respect to one surface
 // parameter, for the parameters whose analytic Jacobian is unavailable (all
 // thicknesses, and curvature on a non-spherical system).
-func finiteDifferenceEFL(cfg *optimize.ConfigInput, wl float64, gc *glass.Catalog, t seedGlassTarget) float64 {
+func finiteDifferenceEFL(cfg *optimize.ConfigInput, wl float64, gc *glass.Catalog, t glassTarget) float64 {
 	if t.index < 0 || t.index >= len(cfg.Surfaces) {
 		return 0
 	}
@@ -395,7 +395,7 @@ func finiteDifferenceEFL(cfg *optimize.ConfigInput, wl float64, gc *glass.Catalo
 
 // leastNormStep solves the damped least-norm step in the variables' relative
 // units: minimise Sum((dp/scale)^2) subject to A dp = r.
-func leastNormStep(A [][]float64, r []float64, vars []seedGlassVar) []float64 {
+func leastNormStep(A [][]float64, r []float64, vars []glassVar) []float64 {
 	n := len(vars)
 	out := make([]float64, n)
 	m := len(A)
@@ -482,11 +482,11 @@ func solveSmall(a [][]float64, b []float64) ([]float64, bool) {
 	return x, true
 }
 
-// refocusSeedGlass puts each config's image plane on its paraxial focus by
+// refocusGlass puts each config's image plane on its paraxial focus by
 // setting the thickness of the last lens surface. The image distance has no
 // EFL effect, so it is a separate step; a declared variable on that surface
 // keeps its bounds.
-func refocusSeedGlass(configs []optimize.ConfigInput, vars []seedGlassVar, gc *glass.Catalog, ref float64) {
+func refocusGlass(configs []optimize.ConfigInput, vars []glassVar, gc *glass.Catalog, ref float64) {
 	for c := range configs {
 		cfg := &configs[c]
 		bfl := lastLensVertex(cfg.Surfaces)
@@ -494,7 +494,7 @@ func refocusSeedGlass(configs []optimize.ConfigInput, vars []seedGlassVar, gc *g
 			// No separate image plane to move (or nothing to measure from).
 			continue
 		}
-		wl := seedGlassConfigWavelength(cfg, ref)
+		wl := glassConfigWavelength(cfg, ref)
 		nIdx := paraxial.Indices(cfg.Surfaces, wl, gc)
 		fo := paraxial.FirstOrderWithIndices(cfg.Surfaces, nIdx)
 		if !fo.OK || math.IsNaN(fo.BackFocalDistance) || fo.BackFocalDistance <= 0.01 {
@@ -528,7 +528,7 @@ func cloneGlassConfigs(base []optimize.ConfigInput) []optimize.ConfigInput {
 }
 
 // applyGlassToConfigs substitutes every slot's glass in the given configs.
-func applyGlassToConfigs(configs []optimize.ConfigInput, slots []types.SeedGlassSlot, combo []string, gc *glass.Catalog) error {
+func applyGlassToConfigs(configs []optimize.ConfigInput, slots []types.GlassSlot, combo []string, gc *glass.Catalog) error {
 	for si, slot := range slots {
 		mat, err := resolveGlassMaterial(combo[si], gc)
 		if err != nil {
@@ -536,7 +536,7 @@ func applyGlassToConfigs(configs []optimize.ConfigInput, slots []types.SeedGlass
 		}
 		bindings := slot.Bindings
 		if len(bindings) == 0 {
-			bindings = []types.SeedGlassBinding{{Config: slot.Config, Surface: slot.Surface}}
+			bindings = []types.GlassBinding{{Config: slot.Config, Surface: slot.Surface}}
 		}
 		for _, b := range bindings {
 			for ci := range configs {
@@ -557,8 +557,8 @@ func applyGlassToConfigs(configs []optimize.ConfigInput, slots []types.SeedGlass
 	return nil
 }
 
-// seedGlassLayout is one combination after the glass swap and the repair.
-type seedGlassLayout struct {
+// glassLayout is one combination after the glass swap and the repair.
+type glassLayout struct {
 	configs   []optimize.ConfigInput
 	efls      []float64
 	eflBefore float64
@@ -570,34 +570,34 @@ type seedGlassLayout struct {
 	reason    string
 }
 
-// seedGlassAxialTolerance and seedGlassLateralTolerance turn the paraxial
+// glassAxialTolerance and glassLateralTolerance turn the paraxial
 // colour spans into the dimensionless prefilter metric. They are the budget a
 // glass swap may add to the design's own colour.
 const (
-	seedGlassAxialTolerance   = 0.05 // mm of BFL drift across the design wavelengths
-	seedGlassLateralTolerance = 0.02 // mm of chief-ray height drift
+	glassAxialTolerance   = 0.05 // mm of BFL drift across the design wavelengths
+	glassLateralTolerance = 0.02 // mm of chief-ray height drift
 )
 
 // prepareGlassCombination swaps the glasses and repairs the layout: the EFL is
 // restored from the declared curvature/thickness variables, the image plane is
 // put on the paraxial focus, and the paraxial colour spans are measured.
-func prepareGlassCombination(base *seedGlassContext, gc *glass.Catalog, slots []types.SeedGlassSlot, combo []string, wls []types.WavelengthSample, adj seedGlassAdjust) seedGlassLayout {
-	lay := seedGlassLayout{configs: cloneGlassConfigs(base.configs)}
+func prepareGlassCombination(base *glassContext, gc *glass.Catalog, slots []types.GlassSlot, combo []string, wls []types.WavelengthSample, adj glassAdjust) glassLayout {
+	lay := glassLayout{configs: cloneGlassConfigs(base.configs)}
 	if err := applyGlassToConfigs(lay.configs, slots, combo, gc); err != nil {
 		lay.reason = err.Error()
 		return lay
 	}
 	ref := base.ref
-	wl := seedGlassConfigWavelength(&lay.configs[0], ref)
+	wl := glassConfigWavelength(&lay.configs[0], ref)
 	if efl, ok := firstOrderEFL(lay.configs[0].Surfaces, paraxial.Indices(lay.configs[0].Surfaces, wl, gc)); ok {
 		lay.eflBefore = efl
 	}
 	if adj.adjust {
-		lay.efls, lay.eflErr, lay.change = solveSeedGlassEFL(lay.configs, base.eflTarget, base.vars, gc, ref, 6)
+		lay.efls, lay.eflErr, lay.change = solveGlassEFL(lay.configs, base.eflTarget, base.vars, gc, ref, 6)
 	} else {
 		lay.efls = make([]float64, len(lay.configs))
 		for c := range lay.configs {
-			cwl := seedGlassConfigWavelength(&lay.configs[c], ref)
+			cwl := glassConfigWavelength(&lay.configs[c], ref)
 			if efl, ok := firstOrderEFL(lay.configs[c].Surfaces, paraxial.Indices(lay.configs[c].Surfaces, cwl, gc)); ok {
 				lay.efls[c] = efl
 			}
@@ -609,17 +609,17 @@ func prepareGlassCombination(base *seedGlassContext, gc *glass.Catalog, slots []
 		}
 	}
 	if adj.refocus {
-		refocusSeedGlass(lay.configs, base.vars, gc, ref)
+		refocusGlass(lay.configs, base.vars, gc, ref)
 	}
-	lay.axial = seedGlassAxialSpan(&lay.configs[0], gc, wls)
-	lay.lateral = seedGlassLateralSpan(&lay.configs[0], gc, wls)
-	lay.color = math.Hypot(lay.axial/seedGlassAxialTolerance, lay.lateral/seedGlassLateralTolerance)
+	lay.axial = glassAxialSpan(&lay.configs[0], gc, wls)
+	lay.lateral = glassLateralSpan(&lay.configs[0], gc, wls)
+	lay.color = math.Hypot(lay.axial/glassAxialTolerance, lay.lateral/glassLateralTolerance)
 	return lay
 }
 
-// seedGlassAxialSpan is the BFL drift across the design wavelengths: the same
+// glassAxialSpan is the BFL drift across the design wavelengths: the same
 // axial colour the paraxial sweep reports.
-func seedGlassAxialSpan(cfg *optimize.ConfigInput, gc *glass.Catalog, wls []types.WavelengthSample) float64 {
+func glassAxialSpan(cfg *optimize.ConfigInput, gc *glass.Catalog, wls []types.WavelengthSample) float64 {
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, w := range wls {
 		if w.Value <= 0 {
@@ -643,10 +643,10 @@ func seedGlassAxialSpan(cfg *optimize.ConfigInput, gc *glass.Catalog, wls []type
 	return hi - lo
 }
 
-// seedGlassLateralSpan is the chief-ray height drift at the image plane across
+// glassLateralSpan is the chief-ray height drift at the image plane across
 // the design wavelengths, measured at the widest field.
-func seedGlassLateralSpan(cfg *optimize.ConfigInput, gc *glass.Catalog, wls []types.WavelengthSample) float64 {
-	slope := seedGlassWidestFieldSlope(cfg, gc, wls)
+func glassLateralSpan(cfg *optimize.ConfigInput, gc *glass.Catalog, wls []types.WavelengthSample) float64 {
+	slope := glassWidestFieldSlope(cfg, gc, wls)
 	if slope == 0 {
 		return 0
 	}
@@ -672,9 +672,9 @@ func seedGlassLateralSpan(cfg *optimize.ConfigInput, gc *glass.Catalog, wls []ty
 	return hi - lo
 }
 
-// seedGlassWidestFieldSlope is tan(angle) of the widest field. A field
+// glassWidestFieldSlope is tan(angle) of the widest field. A field
 // declared by image height has no angle, so its slope is height/EFL.
-func seedGlassWidestFieldSlope(cfg *optimize.ConfigInput, gc *glass.Catalog, wls []types.WavelengthSample) float64 {
+func glassWidestFieldSlope(cfg *optimize.ConfigInput, gc *glass.Catalog, wls []types.WavelengthSample) float64 {
 	angle, height := 0.0, 0.0
 	for _, f := range fieldDefsFromItems(cfg.Fields) {
 		if math.Abs(f.Angle) > math.Abs(angle) {
@@ -694,7 +694,7 @@ func seedGlassWidestFieldSlope(cfg *optimize.ConfigInput, gc *glass.Catalog, wls
 	if len(wls) > 0 && wls[0].Value > 0 {
 		ref = wls[0].Value
 	}
-	wl := seedGlassConfigWavelength(cfg, ref)
+	wl := glassConfigWavelength(cfg, ref)
 	if efl, ok := firstOrderEFL(cfg.Surfaces, paraxial.Indices(cfg.Surfaces, wl, gc)); ok && math.Abs(efl) > 1e-9 {
 		return height / math.Abs(efl)
 	}

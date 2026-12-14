@@ -11,24 +11,24 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// TestSeedGlassSweepFreezeFields runs the fixed-field CPU path and checks that
+// TestGlassSweepFreezeFields runs the fixed-field CPU path and checks that
 // the policy is recorded and the candidates are scored.
-func TestSeedGlassSweepFreezeFields(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "2")
+func TestGlassSweepFreezeFields(t *testing.T) {
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "2")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := runSeedGlassForTest(t, string(body), "sweep",
+	out := runGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--freeze-fields", "true", "--device", "cpu")
-	if out.Optimization == nil || out.Optimization.Seed == nil || out.Optimization.Seed.Glass == nil ||
-		out.Optimization.Seed.Glass.Sweep == nil || out.Optimization.Seed.Glass.Sweep.FreezeFields == nil ||
-		!*out.Optimization.Seed.Glass.Sweep.FreezeFields {
+	if out.Optimization == nil || out.Optimization.Glass == nil ||
+		out.Optimization.Glass.Sweep == nil || out.Optimization.Glass.Sweep.FreezeFields == nil ||
+		!*out.Optimization.Glass.Sweep.FreezeFields {
 		t.Errorf("freeze_fields was not written back: %+v", out.Optimization)
 	}
-	res := out.SeedGlassResult
+	res := out.GlassSweepResult
 	if res == nil || len(res.Candidates) == 0 {
 		t.Fatalf("no candidates: %+v", res)
 	}
@@ -37,9 +37,9 @@ func TestSeedGlassSweepFreezeFields(t *testing.T) {
 	}
 }
 
-// TestSeedGlassSweepFreezeFieldsGPU compares the fixed-angle CPU and GPU paths:
+// TestGlassSweepFreezeFieldsGPU compares the fixed-angle CPU and GPU paths:
 // the grids are the same, so only f32 rounding separates the scores.
-func TestSeedGlassSweepFreezeFieldsGPU(t *testing.T) {
+func TestGlassSweepFreezeFieldsGPU(t *testing.T) {
 	if os.Getenv("RAYWEAVE_GPU_TESTS") != "1" {
 		t.Skip("set RAYWEAVE_GPU_TESTS=1")
 	}
@@ -49,28 +49,28 @@ func TestSeedGlassSweepFreezeFieldsGPU(t *testing.T) {
 	}
 	dev.Close()
 
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "2")
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "2")
 	doc := ranked.Input
-	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2"}
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cpu := runSeedGlassForTest(t, string(body), "sweep",
+	cpu := runGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--freeze-fields", "true", "--device", "cpu")
-	gpu := runSeedGlassForTest(t, string(body), "sweep",
+	gpu := runGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--freeze-fields", "true", "--device", "gpu")
-	if cpu.SeedGlassResult == nil || gpu.SeedGlassResult == nil {
+	if cpu.GlassSweepResult == nil || gpu.GlassSweepResult == nil {
 		t.Fatal("missing results")
 	}
-	if gpu.SeedGlassResult.GPUSystems == 0 {
-		t.Fatalf("GPU path did not run: %+v", gpu.SeedGlassResult)
+	if gpu.GlassSweepResult.GPUSystems == 0 {
+		t.Fatalf("GPU path did not run: %+v", gpu.GlassSweepResult)
 	}
 	cpuBy := map[int]float64{}
-	for _, c := range cpu.SeedGlassResult.Candidates {
+	for _, c := range cpu.GlassSweepResult.Candidates {
 		cpuBy[c.Index] = c.Score
 	}
-	for _, g := range gpu.SeedGlassResult.Candidates {
+	for _, g := range gpu.GlassSweepResult.Candidates {
 		want, ok := cpuBy[g.Index]
 		if !ok {
 			t.Errorf("GPU candidate %d not in the CPU result", g.Index)
@@ -80,8 +80,8 @@ func TestSeedGlassSweepFreezeFieldsGPU(t *testing.T) {
 			t.Errorf("candidate %d score %v vs CPU %v (rel %.3g)", g.Index, g.Score, want, rel)
 		}
 	}
-	if cpu.SeedGlassResult.BestIndex != gpu.SeedGlassResult.BestIndex {
-		t.Errorf("best index CPU %d GPU %d", cpu.SeedGlassResult.BestIndex, gpu.SeedGlassResult.BestIndex)
+	if cpu.GlassSweepResult.BestIndex != gpu.GlassSweepResult.BestIndex {
+		t.Errorf("best index CPU %d GPU %d", cpu.GlassSweepResult.BestIndex, gpu.GlassSweepResult.BestIndex)
 	}
 }
 

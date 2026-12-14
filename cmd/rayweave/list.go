@@ -125,7 +125,7 @@ func runList(data []byte) {
 		case "surfaces":
 			listSurfaces(surfaces, gc, opts.Bool("curvature"), opts.Bool("computed-aperture"), opts.String("format"), input.Configs, configFlag != "")
 		case "glasses":
-			listGlasses(surfaces, input, gc, opts.String("format"), opts.Bool("all-glasses"), output.SeedGlassSelection)
+			listGlasses(surfaces, input, gc, opts.String("format"), opts.Bool("all-glasses"), output.GlassSelection)
 		case "paraxial":
 			listParaxial(data, input, gc, opts.String("format"), configFlag, opts.Bool("roles"))
 		case "rays":

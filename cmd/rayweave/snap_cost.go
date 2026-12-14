@@ -9,7 +9,7 @@ import (
 )
 
 // snapCostResult is the shared cost of rounding the declared nd/vd glasses to
-// the nearest catalog glasses. `optimize snap` and `seed glass rank
+// the nearest catalog glasses. `optimize snap` and `glass rank
 // --merit-cost` both compute it through this helper, so their numbers cannot
 // drift apart.
 type snapCostResult struct {

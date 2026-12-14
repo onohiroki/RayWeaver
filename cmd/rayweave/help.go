@@ -2027,7 +2027,7 @@ task. The catalog listing is 'rayweave list glass' (formerly list glasses).
 		fmt.Print(`Usage: rayweave glass rank [options] < lens.yaml
 
 Ranks catalog glasses for each model-glass nd/vd variable slot and writes the
-candidate list into optimization.seed.glass.candidates. Edit the glasses list by
+candidate list into optimization.glass.candidates. Edit the glasses list by
 hand, then run 'rayweave glass sweep'.
 
 Options:
@@ -2050,8 +2050,8 @@ Options:
 	case "glass sweep":
 		fmt.Print(`Usage: rayweave glass sweep [options] < lens.yaml
 
-Evaluates real-glass combinations from optimization.seed.glass.candidates and
-writes the ranked result as seed_glass_result. Non-glass variables stay at
+Evaluates real-glass combinations from optimization.glass.candidates and
+writes the ranked result as glass_sweep_result. Non-glass variables stay at
 their input values.
 
 Options:
@@ -2091,8 +2091,8 @@ Options:
 Reads one or more sweep result documents (stdin and/or --in) and applies one
 selected combination to stdout: the catalog glass replaces the model material,
 the sweep's EFL repair and refocus policy are replayed, and the nd/vd variables
-of the replaced elements are removed. seed_glass_result and
-seed_glass_selection_result stay in the document. --save is optional and writes
+of the replaced elements are removed. glass_sweep_result and
+glass_selection_result stay in the document. --save is optional and writes
 the same lens to PREFIX<index>.yaml.
 
 Options:
@@ -2118,7 +2118,7 @@ Replaces the named model-glass slots with the catalog glasses given by --set and
 leaves every other slot as model glass (with its nd/vd variables intact). The
 design EFL is repaired by moving the declared curvature/thickness variables, and
 the nd/vd variables of the replaced slots are removed. The slots come from
-optimization.seed.glass.candidates when present, otherwise from the nd/vd
+optimization.glass.candidates when present, otherwise from the nd/vd
 variables. GLASS must be a catalog key, not an inline nd:vd.
 
 Options:
@@ -2131,7 +2131,7 @@ Options:
   --glass-dir DIR        AGF glass catalog directory
   --glass-file FILE      AGF glass catalog file (repeatable)
 
-The result is written as seed_glass_assign_result.applied (slot, surface,
+The result is written as glass_assign_result.applied (slot, surface,
 bindings, glass) plus the slots left as model_slots.
 `)
 	case "glass merge":

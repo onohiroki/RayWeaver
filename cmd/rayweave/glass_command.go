@@ -18,15 +18,15 @@ func runGlassCommand(data []byte) {
 	stderrJSONL = true
 	switch args[0] {
 	case "rank":
-		runSeedGlassRank(data, args[1:])
+		runGlassRank(data, args[1:])
 	case "sweep":
-		runSeedGlassSweep(data, args[1:])
+		runGlassSweep(data, args[1:])
 	case "select":
-		runSeedGlassSelect(data, args[1:])
+		runGlassSelect(data, args[1:])
 	case "assign":
-		runSeedGlassAssign(data, args[1:])
+		runGlassAssign(data, args[1:])
 	case "merge":
-		runSeedGlassMerge(data, args[1:])
+		runGlassMerge(data, args[1:])
 	default:
 		stderrJSONL = false
 		glassUsage()

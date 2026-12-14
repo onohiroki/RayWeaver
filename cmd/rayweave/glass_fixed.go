@@ -15,26 +15,26 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// seedGlassFixedField is one field angle frozen at the base design.
-type seedGlassFixedField struct {
+// glassFixedField is one field angle frozen at the base design.
+type glassFixedField struct {
 	angle float64
 	ok    bool
 }
 
-// seedGlassFixedFields holds [config][field][wavelength] angles. A field that
+// glassFixedFields holds [config][field][wavelength] angles. A field that
 // only exists as a finite conjugate (height/object_z) is left unresolved and
 // its layouts fall back to the per-combination scorer.
-type seedGlassFixedFields struct {
-	fields [][][]seedGlassFixedField
+type glassFixedFields struct {
+	fields [][][]glassFixedField
 }
 
-// buildSeedGlassFixedFields resolves the base design's field angles once. The
+// buildGlassFixedFields resolves the base design's field angles once. The
 // image height is scaled first (--field-scale), so 0.9 freezes 90% fields.
-func buildSeedGlassFixedFields(base *seedGlassContext, gc *glass.Catalog, wls []types.WavelengthSample, scale float64) (*seedGlassFixedFields, error) {
+func buildGlassFixedFields(base *glassContext, gc *glass.Catalog, wls []types.WavelengthSample, scale float64) (*glassFixedFields, error) {
 	if scale <= 0 {
 		scale = 1
 	}
-	out := &seedGlassFixedFields{fields: make([][][]seedGlassFixedField, len(base.configs))}
+	out := &glassFixedFields{fields: make([][][]glassFixedField, len(base.configs))}
 	for ci := range base.configs {
 		cfg := &base.configs[ci]
 		fields := fieldDefsFromItems(cfg.Fields)
@@ -45,16 +45,16 @@ func buildSeedGlassFixedFields(base *seedGlassContext, gc *glass.Catalog, wls []
 		if ref <= 0 {
 			ref = len(cfg.Surfaces) - 1
 		}
-		out.fields[ci] = make([][]seedGlassFixedField, len(fields))
+		out.fields[ci] = make([][]glassFixedField, len(fields))
 		for fi := range fields {
 			fd := fields[fi]
-			out.fields[ci][fi] = make([]seedGlassFixedField, len(wls))
+			out.fields[ci][fi] = make([]glassFixedField, len(wls))
 			if fd.Height != 0 || fd.ObjectZ != 0 {
 				continue
 			}
 			if fd.ImageHeight == 0 {
 				for wi := range wls {
-					out.fields[ci][fi][wi] = seedGlassFixedField{angle: fd.Angle, ok: true}
+					out.fields[ci][fi][wi] = glassFixedField{angle: fd.Angle, ok: true}
 				}
 				continue
 			}
@@ -69,32 +69,32 @@ func buildSeedGlassFixedFields(base *seedGlassContext, gc *glass.Catalog, wls []
 				if err != nil || pg == nil {
 					continue
 				}
-				out.fields[ci][fi][wi] = seedGlassFixedField{angle: seedGlassDirectionAngle(pg.ChiefDir), ok: true}
+				out.fields[ci][fi][wi] = glassFixedField{angle: glassDirectionAngle(pg.ChiefDir), ok: true}
 			}
 		}
 	}
 	return out, nil
 }
 
-func seedGlassDirectionAngle(dir types.Vec3) float64 {
+func glassDirectionAngle(dir types.Vec3) float64 {
 	return math.Atan2(math.Hypot(dir.X, dir.Y), dir.Z) * 180 / math.Pi
 }
 
 // scoreFixedLayoutsCPU scores prepared layouts against the frozen angles with
 // dls.TraceFieldGrid. It uses the same pupil-cell area/intensity weights as the
 // GPU kernel, so a CPU fixed run is the parity reference for a GPU one.
-func scoreFixedLayoutsCPU(input types.Input, gc *glass.Catalog, lays []seedGlassPrepared, wls []types.WavelengthSample, fixed *seedGlassFixedFields, workers int, verbose bool) []seedGlassScored {
+func scoreFixedLayoutsCPU(input types.Input, gc *glass.Catalog, lays []glassPrepared, wls []types.WavelengthSample, fixed *glassFixedFields, workers int, verbose bool) []glassScored {
 	if workers <= 0 {
 		workers = 1
 	}
-	out := make([]seedGlassScored, 0, len(lays))
+	out := make([]glassScored, 0, len(lays))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for _, p := range lays {
 		sem <- struct{}{}
 		wg.Add(1)
-		go func(p seedGlassPrepared) {
+		go func(p glassPrepared) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			ev, ok := scoreFixedLayout(p, gc, wls, fixed)
@@ -108,14 +108,14 @@ func scoreFixedLayoutsCPU(input types.Input, gc *glass.Catalog, lays []seedGlass
 					}
 					return
 				}
-				ev = seedGlassEval{
+				ev = glassEval{
 					index: p.idx, score: score, maxSpot: maxSpot,
 					efl: p.lay.efls[0], eflStart: p.lay.eflBefore, eflErr: p.lay.eflErr,
 					change: p.lay.change, axial: p.lay.axial, lateral: p.lay.lateral, color: p.lay.color,
 				}
 			}
 			mu.Lock()
-			out = append(out, seedGlassScored{idx: p.idx, ev: ev})
+			out = append(out, glassScored{idx: p.idx, ev: ev})
 			mu.Unlock()
 		}(p)
 	}
@@ -123,7 +123,7 @@ func scoreFixedLayoutsCPU(input types.Input, gc *glass.Catalog, lays []seedGlass
 	return out
 }
 
-func scoreFixedLayout(p seedGlassPrepared, gc *glass.Catalog, wls []types.WavelengthSample, fixed *seedGlassFixedFields) (seedGlassEval, bool) {
+func scoreFixedLayout(p glassPrepared, gc *glass.Catalog, wls []types.WavelengthSample, fixed *glassFixedFields) (glassEval, bool) {
 	score, maxSpot := 0.0, 0.0
 	for ci := range p.lay.configs {
 		cfg := &p.lay.configs[ci]
@@ -133,7 +133,7 @@ func scoreFixedLayout(p seedGlassPrepared, gc *glass.Catalog, wls []types.Wavele
 			fields = []types.FieldDef{{}}
 		}
 		if ci >= len(fixed.fields) {
-			return seedGlassEval{}, false
+			return glassEval{}, false
 		}
 		configWeight := cfg.Weight
 		if configWeight <= 0 {
@@ -151,7 +151,7 @@ func scoreFixedLayout(p seedGlassPrepared, gc *glass.Catalog, wls []types.Wavele
 				}
 				ff := fixed.fields[ci][fi][wi]
 				if !ff.ok {
-					return seedGlassEval{}, false
+					return glassEval{}, false
 				}
 				points, _ := dls.TraceFieldGrid(gc, cfg.Surfaces, cfg.StopSurface, cfg.PupilZ, ff.angle,
 					fd.Direction, w.Value, 1.0, 32, 0, 1, 0, fd.Vignetting)
@@ -162,11 +162,11 @@ func scoreFixedLayout(p seedGlassPrepared, gc *glass.Catalog, wls []types.Wavele
 					}
 				}
 				if nOK < 3 {
-					return seedGlassEval{}, false
+					return glassEval{}, false
 				}
 				rms := dls.ComputeSpotWeightedRMS(points)
 				if math.IsNaN(rms) || math.IsInf(rms, 0) || rms >= 1e6 {
-					return seedGlassEval{}, false
+					return glassEval{}, false
 				}
 				wlWeight := w.Weight
 				if wlWeight <= 0 {
@@ -179,15 +179,15 @@ func scoreFixedLayout(p seedGlassPrepared, gc *glass.Catalog, wls []types.Wavele
 			}
 		}
 	}
-	return seedGlassEval{
+	return glassEval{
 		index: p.idx, score: score, maxSpot: maxSpot,
 		efl: p.lay.efls[0], eflStart: p.lay.eflBefore, eflErr: p.lay.eflErr,
 		change: p.lay.change, axial: p.lay.axial, lateral: p.lay.lateral, color: p.lay.color,
 	}, true
 }
 
-// seedGlassFixedTask is one frozen-angle device system.
-type seedGlassFixedTask struct {
+// glassFixedTask is one frozen-angle device system.
+type glassFixedTask struct {
 	layout int
 	weight float64
 	sys    seedgpu.MeritSystem
@@ -195,14 +195,14 @@ type seedGlassFixedTask struct {
 
 // scoreFixedLayoutsGPU traces the frozen-angle grids on the device. Building a
 // task no longer calls ComputeFieldGrid: the angle is already in fixed.
-func scoreFixedLayoutsGPU(dev *seedgpu.Device, input types.Input, gc *glass.Catalog, lays []seedGlassPrepared, wls []types.WavelengthSample, fixed *seedGlassFixedFields, workers int, verbose bool) ([]seedGlassScored, int, int) {
+func scoreFixedLayoutsGPU(dev *seedgpu.Device, input types.Input, gc *glass.Catalog, lays []glassPrepared, wls []types.WavelengthSample, fixed *glassFixedFields, workers int, verbose bool) ([]glassScored, int, int) {
 	if dev == nil || dev.CPU() {
 		return scoreFixedLayoutsCPU(input, gc, lays, wls, fixed, workers, verbose), 0, 0
 	}
 	if workers <= 0 {
 		workers = 1
 	}
-	tasks := make([][]seedGlassFixedTask, len(lays))
+	tasks := make([][]glassFixedTask, len(lays))
 	ok := make([]bool, len(lays))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -221,7 +221,7 @@ func scoreFixedLayoutsGPU(dev *seedgpu.Device, input types.Input, gc *glass.Cata
 	}
 	wg.Wait()
 
-	all := make([]seedGlassFixedTask, 0)
+	all := make([]glassFixedTask, 0)
 	for li := range tasks {
 		for _, t := range tasks[li] {
 			t.layout = li
@@ -293,11 +293,11 @@ func scoreFixedLayoutsGPU(dev *seedgpu.Device, input types.Input, gc *glass.Cata
 		}
 	}
 
-	out := make([]seedGlassScored, 0, len(lays))
+	out := make([]glassScored, 0, len(lays))
 	fallbacks := 0
 	for li, p := range lays {
 		if ok[li] && !failed[li] {
-			out = append(out, seedGlassScored{idx: p.idx, ev: seedGlassEval{
+			out = append(out, glassScored{idx: p.idx, ev: glassEval{
 				index: p.idx, score: score[li], maxSpot: maxSpot[li],
 				efl: p.lay.efls[0], eflStart: p.lay.eflBefore, eflErr: p.lay.eflErr,
 				change: p.lay.change, axial: p.lay.axial, lateral: p.lay.lateral, color: p.lay.color,
@@ -314,22 +314,22 @@ func scoreFixedLayoutsGPU(dev *seedgpu.Device, input types.Input, gc *glass.Cata
 				}
 				continue
 			}
-			ev = seedGlassEval{
+			ev = glassEval{
 				index: p.idx, score: sc, maxSpot: ms,
 				efl: p.lay.efls[0], eflStart: p.lay.eflBefore, eflErr: p.lay.eflErr,
 				change: p.lay.change, axial: p.lay.axial, lateral: p.lay.lateral, color: p.lay.color,
 			}
 		}
-		out = append(out, seedGlassScored{idx: p.idx, ev: ev})
+		out = append(out, glassScored{idx: p.idx, ev: ev})
 	}
 	return out, gpuSystems, fallbacks
 }
 
-func buildFixedTasks(configs []optimize.ConfigInput, gc *glass.Catalog, wls []types.WavelengthSample, fixed *seedGlassFixedFields) ([]seedGlassFixedTask, bool) {
+func buildFixedTasks(configs []optimize.ConfigInput, gc *glass.Catalog, wls []types.WavelengthSample, fixed *glassFixedFields) ([]glassFixedTask, bool) {
 	if len(configs) == 0 || len(wls) == 0 {
 		return nil, false
 	}
-	var out []seedGlassFixedTask
+	var out []glassFixedTask
 	for ci := range configs {
 		cfg := &configs[ci]
 		surface.Precompute(cfg.Surfaces)
@@ -364,7 +364,7 @@ func buildFixedTasks(configs []optimize.ConfigInput, gc *glass.Catalog, wls []ty
 				if wlWeight <= 0 {
 					wlWeight = 1
 				}
-				out = append(out, seedGlassFixedTask{weight: configWeight * fieldWeight * wlWeight, sys: ms})
+				out = append(out, glassFixedTask{weight: configWeight * fieldWeight * wlWeight, sys: ms})
 			}
 		}
 	}

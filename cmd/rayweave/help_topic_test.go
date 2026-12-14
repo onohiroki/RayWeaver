@@ -44,25 +44,26 @@ func TestHelpTopic(t *testing.T) {
 
 func TestRemoveComputedResultsStripsSeedSections(t *testing.T) {
 	out := types.Output{
-		SeedResult:          &types.SeedResult{},
-		SeedSweepResult:     &types.SeedSweepResult{},
-		SeedSelection:       &types.SeedSelectionResult{},
-		SeedGlassResult:     &types.SeedGlassResult{},
-		SeedGlassRankResult: &types.SeedGlassRankResult{},
-		SeedGlassAssign:     &types.SeedGlassAssignResult{},
-		SeedGlassSelection:  &types.SeedGlassSelectionResult{},
+		SeedResult:       &types.SeedResult{},
+		SeedSweepResult:  &types.SeedSweepResult{},
+		SeedSelection:    &types.SeedSelectionResult{},
+		GlassSweepResult: &types.GlassSweepResult{},
+		GlassRankResult:  &types.GlassRankResult{},
+		GlassAssign:      &types.GlassAssignResult{},
+		GlassSelection:   &types.GlassSelectionResult{},
 	}
-	out.Optimization = &types.OptimizationConfig{Seed: &types.SeedConfig{
-		Glass: &types.SeedGlassConfig{Candidates: []types.SeedGlassSlot{{Slot: "s1"}}},
-	}}
+	out.Optimization = &types.OptimizationConfig{
+		Seed:  &types.SeedConfig{},
+		Glass: &types.GlassConfig{Candidates: []types.GlassSlot{{Slot: "s1"}}},
+	}
 	removed := removeComputedResults(&out)
 	if out.SeedResult != nil || out.SeedSweepResult != nil || out.SeedSelection != nil ||
-		out.SeedGlassResult != nil || out.SeedGlassRankResult != nil || out.SeedGlassAssign != nil ||
-		out.SeedGlassSelection != nil {
+		out.GlassSweepResult != nil || out.GlassRankResult != nil || out.GlassAssign != nil ||
+		out.GlassSelection != nil {
 		t.Fatalf("seed result sections survived clean: %+v", out)
 	}
-	if len(out.Optimization.Seed.Glass.Candidates) != 0 {
-		t.Errorf("rank candidates survived clean: %+v", out.Optimization.Seed.Glass.Candidates)
+	if len(out.Optimization.Glass.Candidates) != 0 {
+		t.Errorf("rank candidates survived clean: %+v", out.Optimization.Glass.Candidates)
 	}
 	got := map[string]bool{}
 	for _, r := range removed {
@@ -70,8 +71,8 @@ func TestRemoveComputedResultsStripsSeedSections(t *testing.T) {
 	}
 	for _, field := range []string{
 		"seed_result", "seed_sweep_result", "seed_selection_result",
-		"seed_glass_result", "seed_glass_rank_result", "seed_glass_assign_result",
-		"seed_glass_selection_result", "optimization.seed.glass.candidates",
+		"glass_sweep_result", "glass_rank_result", "glass_assign_result",
+		"glass_selection_result", "optimization.glass.candidates",
 	} {
 		if !got[field] {
 			t.Errorf("clean did not report %q: %+v", field, removed)

@@ -12,10 +12,10 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// runSeedGlassRankWithStderr runs `seed glass rank` with the seed JSONL routing
+// runGlassRankWithStderr runs `glass rank` with the seed JSONL routing
 // enabled (as runSeedCommand does) and returns the captured stderr plus the
 // parsed document. The text format is expected to bypass the JSONL writer.
-func runSeedGlassRankWithStderr(t *testing.T, input string, args ...string) (string, types.Output) {
+func runGlassRankWithStderr(t *testing.T, input string, args ...string) (string, types.Output) {
 	t.Helper()
 	prev := stderrJSONL
 	stderrJSONL = true
@@ -25,7 +25,7 @@ func runSeedGlassRankWithStderr(t *testing.T, input string, args ...string) (str
 	argv := append([]string{"rayweave", "glass", "rank"}, args...)
 	stdout := runSeedDocumentForTest(t, argv, func() {
 		stderr = captureStderr(t, func() {
-			runSeedGlassRank([]byte(input), args)
+			runGlassRank([]byte(input), args)
 		})
 	})
 	var parsed types.Output
@@ -35,12 +35,12 @@ func runSeedGlassRankWithStderr(t *testing.T, input string, args ...string) (str
 	return stderr, parsed
 }
 
-// TestSeedGlassRankVerboseText pins --verbose-format text: a compact table per
+// TestGlassRankVerboseText pins --verbose-format text: a compact table per
 // slot with the current glass, the bindings and every candidate's recomputed
 // distance. The seed command routes stderr through JSONL, so the text must not
 // look like a JSONL event; the diagnostics stay in the JSONL/log record.
-func TestSeedGlassRankVerboseText(t *testing.T) {
-	stderr, out := runSeedGlassRankWithStderr(t, seedGlassTestYAML,
+func TestGlassRankVerboseText(t *testing.T) {
+	stderr, out := runGlassRankWithStderr(t, glassTestYAML,
 		"--count", "2", "--verbose", "--verbose-format", "text")
 
 	if strings.Contains(stderr, `"event"`) || strings.Contains(stderr, `"level"`) {
@@ -65,17 +65,17 @@ func TestSeedGlassRankVerboseText(t *testing.T) {
 			t.Errorf("verbose text should not carry diagnostics (%q):\n%s", dropped, stderr)
 		}
 	}
-	for _, g := range out.Optimization.Seed.Glass.Candidates[0].Glasses {
+	for _, g := range out.Optimization.Glass.Candidates[0].Glasses {
 		if !strings.Contains(stderr, g) {
 			t.Errorf("verbose text missing candidate %q:\n%s", g, stderr)
 		}
 	}
 }
 
-// TestSeedGlassRankVerboseJSONL keeps the default format structured: one event
+// TestGlassRankVerboseJSONL keeps the default format structured: one event
 // per slot with named fields instead of a formatted msg string.
-func TestSeedGlassRankVerboseJSONL(t *testing.T) {
-	stderr, _ := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2", "--verbose")
+func TestGlassRankVerboseJSONL(t *testing.T) {
+	stderr, _ := runGlassRankWithStderr(t, glassTestYAML, "--count", "2", "--verbose")
 
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
 	if len(lines) != 1 {
@@ -106,13 +106,13 @@ func TestSeedGlassRankVerboseJSONL(t *testing.T) {
 	}
 }
 
-// TestSeedGlassRankTextLogIsJSONL checks the split agreed for display and
+// TestGlassRankTextLogIsJSONL checks the split agreed for display and
 // logging: stderr is the readable table, while --log always records the
 // structured JSONL event.
-func TestSeedGlassRankTextLogIsJSONL(t *testing.T) {
+func TestGlassRankTextLogIsJSONL(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "rank.jsonl")
-	stderr, out := runSeedGlassRankWithStderr(t, seedGlassTestYAML,
+	stderr, out := runGlassRankWithStderr(t, glassTestYAML,
 		"--count", "2", "--verbose", "--verbose-format", "text", "--log", path)
 
 	if strings.Contains(stderr, `"event"`) {
@@ -123,8 +123,8 @@ func TestSeedGlassRankTextLogIsJSONL(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) != len(out.Optimization.Seed.Glass.Candidates) {
-		t.Fatalf("log = %d events, want %d:\n%s", len(lines), len(out.Optimization.Seed.Glass.Candidates), data)
+	if len(lines) != len(out.Optimization.Glass.Candidates) {
+		t.Fatalf("log = %d events, want %d:\n%s", len(lines), len(out.Optimization.Glass.Candidates), data)
 	}
 	for _, line := range lines {
 		var ev struct {
@@ -140,9 +140,9 @@ func TestSeedGlassRankTextLogIsJSONL(t *testing.T) {
 	}
 }
 
-// runSeedGlassSweepWithStderr runs `seed glass sweep` with the seed JSONL
+// runGlassSweepWithStderr runs `glass sweep` with the seed JSONL
 // routing enabled and returns stderr plus stdout.
-func runSeedGlassSweepWithStderr(t *testing.T, input string, args ...string) (string, []byte) {
+func runGlassSweepWithStderr(t *testing.T, input string, args ...string) (string, []byte) {
 	t.Helper()
 	prev := stderrJSONL
 	stderrJSONL = true
@@ -152,42 +152,42 @@ func runSeedGlassSweepWithStderr(t *testing.T, input string, args ...string) (st
 	argv := append([]string{"rayweave", "glass", "sweep"}, args...)
 	stdout := runSeedDocumentForTest(t, argv, func() {
 		stderr = captureStderr(t, func() {
-			runSeedGlassSweep([]byte(input), args)
+			runGlassSweep([]byte(input), args)
 		})
 	})
 	return stderr, stdout
 }
 
-// TestSeedGlassSweepVerboseText pins the compact text format: one line per
+// TestGlassSweepVerboseText pins the compact text format: one line per
 // chunk and a final table with each combination on two lines.
-func TestSeedGlassSweepVerboseText(t *testing.T) {
-	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+func TestGlassSweepVerboseText(t *testing.T) {
+	_, ranked := runGlassRankWithStderr(t, glassTestYAML, "--count", "2")
 	body, err := yaml.Marshal(ranked.Input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stderr, _ := runSeedGlassSweepWithStderr(t, string(body),
+	stderr, _ := runGlassSweepWithStderr(t, string(body),
 		"--draws", "2", "--keep", "2", "--verbose", "--verbose-format", "text")
 
 	if strings.Contains(stderr, `"event"`) {
 		t.Fatalf("text sweep emitted JSONL on stderr:\n%s", stderr)
 	}
-	for _, want := range []string{"chunk 1", "Seed glass sweep", "s1"} {
+	for _, want := range []string{"chunk 1", "Glass sweep", "s1"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("sweep text missing %q:\n%s", want, stderr)
 		}
 	}
 }
 
-// TestSeedGlassSweepVerboseJSONL keeps the default structured: the final event
+// TestGlassSweepVerboseJSONL keeps the default structured: the final event
 // carries the candidate records, not a formatted msg.
-func TestSeedGlassSweepVerboseJSONL(t *testing.T) {
-	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+func TestGlassSweepVerboseJSONL(t *testing.T) {
+	_, ranked := runGlassRankWithStderr(t, glassTestYAML, "--count", "2")
 	body, err := yaml.Marshal(ranked.Input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stderr, _ := runSeedGlassSweepWithStderr(t, string(body),
+	stderr, _ := runGlassSweepWithStderr(t, string(body),
 		"--draws", "2", "--keep", "2", "--verbose")
 
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
@@ -213,17 +213,17 @@ func TestSeedGlassSweepVerboseJSONL(t *testing.T) {
 	}
 }
 
-// TestSeedGlassSweepTextLogIsJSONL keeps the log structured even when stderr
+// TestGlassSweepTextLogIsJSONL keeps the log structured even when stderr
 // is the text table.
-func TestSeedGlassSweepTextLogIsJSONL(t *testing.T) {
-	_, ranked := runSeedGlassRankWithStderr(t, seedGlassTestYAML, "--count", "2")
+func TestGlassSweepTextLogIsJSONL(t *testing.T) {
+	_, ranked := runGlassRankWithStderr(t, glassTestYAML, "--count", "2")
 	body, err := yaml.Marshal(ranked.Input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sweep.jsonl")
-	stderr, _ := runSeedGlassSweepWithStderr(t, string(body),
+	stderr, _ := runGlassSweepWithStderr(t, string(body),
 		"--draws", "2", "--keep", "2", "--verbose", "--verbose-format", "text", "--log", path)
 	if strings.Contains(stderr, `"event"`) {
 		t.Fatalf("stderr mixed JSONL into the text output:\n%s", stderr)

@@ -13,28 +13,28 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// seedGlassSource is one sweep result document, either stdin or an --in file.
-type seedGlassSource struct {
+// glassSource is one sweep result document, either stdin or an --in file.
+type glassSource struct {
 	name string
 	doc  types.Output
 }
 
-// runSeedGlassMerge unions the kept combinations of several glass-sweep
+// runGlassMerge unions the kept combinations of several glass-sweep
 // documents (shards, resumed campaigns, or overlapping runs) into one result.
-func runSeedGlassMerge(data []byte, args []string) {
-	fs := flag.NewFlagSet("seed glass merge", flag.ExitOnError)
-	opts := clispec.Bind(clispec.SeedGlassMerge, fs)
+func runGlassMerge(data []byte, args []string) {
+	fs := flag.NewFlagSet("glass merge", flag.ExitOnError)
+	opts := clispec.Bind(clispec.GlassMerge, fs)
 	if err := opts.Parse(args); err != nil {
 		errExitf("Error: %v", err)
 	}
 	if err := validateSeedKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
-	sources := readSeedGlassSources(data, opts.Strings("in"))
+	sources := readGlassSources(data, opts.Strings("in"))
 	if len(sources) == 0 {
-		errExitf("Error: seed glass merge needs --in FILE (or a sweep result on stdin)")
+		errExitf("Error: glass merge needs --in FILE (or a sweep result on stdin)")
 	}
-	out, err := mergeSeedGlassDocuments(sources, opts.Bool("verbose"))
+	out, err := mergeGlassDocuments(sources, opts.Bool("verbose"))
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
@@ -46,17 +46,17 @@ func runSeedGlassMerge(data []byte, args []string) {
 	fmt.Print(string(b))
 }
 
-// readSeedGlassSources parses the piped document (when present) and every --in
+// readGlassSources parses the piped document (when present) and every --in
 // file. A file is validated with the same seed-key rules as stdin, so an old
 // document fails with the migration message instead of silently losing a key.
-func readSeedGlassSources(data []byte, paths []string) []seedGlassSource {
-	var sources []seedGlassSource
+func readGlassSources(data []byte, paths []string) []glassSource {
+	var sources []glassSource
 	if len(data) > 0 {
 		var doc types.Output
 		if err := yaml.Unmarshal(data, &doc); err != nil {
 			errExitf("Error: parsing stdin YAML: %v", err)
 		}
-		sources = append(sources, seedGlassSource{name: "stdin", doc: doc})
+		sources = append(sources, glassSource{name: "stdin", doc: doc})
 	}
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
@@ -70,73 +70,73 @@ func readSeedGlassSources(data []byte, paths []string) []seedGlassSource {
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
 			errExitf("Error: %s: %v", path, err)
 		}
-		sources = append(sources, seedGlassSource{name: path, doc: doc})
+		sources = append(sources, glassSource{name: path, doc: doc})
 	}
 	return sources
 }
 
-// seedGlassMergeShape is the part of a document the candidates are tied to:
+// glassMergeShape is the part of a document the candidates are tied to:
 // the prescription, pupil and the rank slots. Campaign settings (chunk ranges,
 // out_dir, shard index) differ between shards and are not compared.
-type seedGlassMergeShape struct {
+type glassMergeShape struct {
 	Configs []types.Config
 	Chief   *types.ChiefInput
 	Cam     *types.CamConfig
 	Glass   *types.GlassCatalog
-	Slots   []types.SeedGlassSlot
+	Slots   []types.GlassSlot
 }
 
-func seedGlassShapeOf(in types.Input) seedGlassMergeShape {
-	shape := seedGlassMergeShape{
+func glassShapeOf(in types.Input) glassMergeShape {
+	shape := glassMergeShape{
 		Configs: in.Configs,
 		Chief:   in.Chief,
 		Cam:     in.Cam,
 		Glass:   in.GlassCatalog,
 	}
-	if in.Optimization != nil && in.Optimization.Seed != nil && in.Optimization.Seed.Glass != nil {
-		shape.Slots = in.Optimization.Seed.Glass.Candidates
+	if in.Optimization != nil && in.Optimization.Glass != nil {
+		shape.Slots = in.Optimization.Glass.Candidates
 	}
 	return shape
 }
 
-// mergeSeedGlassDocuments unions the candidates, sums the campaign counts and
+// mergeGlassDocuments unions the candidates, sums the campaign counts and
 // re-ranks by score. Duplicate combination indices keep the better score; a
 // duplicate with different glasses is an error (the same index must name the
 // same combination).
-func mergeSeedGlassDocuments(sources []seedGlassSource, verbose bool) (types.Output, error) {
+func mergeGlassDocuments(sources []glassSource, verbose bool) (types.Output, error) {
 	if len(sources) == 0 {
 		return types.Output{}, fmt.Errorf("no input documents")
 	}
 	base := sources[0]
-	if base.doc.SeedGlassResult == nil {
-		return types.Output{}, fmt.Errorf("%s is not a glass sweep result (no seed_glass_result)", base.name)
+	if base.doc.GlassSweepResult == nil {
+		return types.Output{}, fmt.Errorf("%s is not a glass sweep result (no glass_sweep_result)", base.name)
 	}
-	shape := seedGlassShapeOf(base.doc.Input)
-	adjust, refocus := seedGlassPolicy(base.doc.SeedGlassResult)
+	shape := glassShapeOf(base.doc.Input)
+	adjust, refocus := glassPolicy(base.doc.GlassSweepResult)
 
-	sum := types.SeedGlassResult{
-		Combinations: base.doc.SeedGlassResult.Combinations,
+	sum := types.GlassSweepResult{
+		Combinations: base.doc.GlassSweepResult.Combinations,
 		AdjustEFL:    boolPtr(adjust),
 		Refocus:      boolPtr(refocus),
-		Wavelengths:  append([]types.WavelengthSample(nil), base.doc.SeedGlassResult.Wavelengths...),
+		Wavelengths:  append([]types.WavelengthSample(nil), base.doc.GlassSweepResult.Wavelengths...),
 	}
-	outDir := base.doc.SeedGlassResult.OutDir
-	byIndex := map[int]types.SeedGlassCandidate{}
+	outDir := base.doc.GlassSweepResult.OutDir
+	byIndex := map[int]types.GlassCandidate{}
 	duplicates := 0
 
 	for i, src := range sources {
-		r := src.doc.SeedGlassResult
+		r := src.doc.GlassSweepResult
 		if r == nil {
-			return types.Output{}, fmt.Errorf("%s is not a glass sweep result (no seed_glass_result)", src.name)
+			return types.Output{}, fmt.Errorf("%s is not a glass sweep result (no glass_sweep_result)", src.name)
 		}
 		if i > 0 {
-			if !reflect.DeepEqual(shape, seedGlassShapeOf(src.doc.Input)) {
+			if !reflect.DeepEqual(shape, glassShapeOf(src.doc.Input)) {
 				return types.Output{}, fmt.Errorf("%s describes a different system or rank slots from %s; only documents of one glass sweep can be merged", src.name, base.name)
 			}
-			if !sameSeedGlassWavelengths(sum.Wavelengths, r.Wavelengths) {
+			if !sameGlassWavelengths(sum.Wavelengths, r.Wavelengths) {
 				return types.Output{}, fmt.Errorf("%s uses different wavelengths from %s", src.name, base.name)
 			}
-			a, rf := seedGlassPolicy(r)
+			a, rf := glassPolicy(r)
 			if a != adjust || rf != refocus {
 				return types.Output{}, fmt.Errorf("%s uses a different adjust_efl/refocus policy from %s", src.name, base.name)
 			}
@@ -168,11 +168,11 @@ func mergeSeedGlassDocuments(sources []seedGlassSource, verbose bool) (types.Out
 			}
 		}
 		if verbose {
-			errOut("seed glass merge: %s: %d candidates", src.name, len(r.Candidates))
+			errOut("glass merge: %s: %d candidates", src.name, len(r.Candidates))
 		}
 	}
 
-	merged := make([]types.SeedGlassCandidate, 0, len(byIndex))
+	merged := make([]types.GlassCandidate, 0, len(byIndex))
 	for _, cand := range byIndex {
 		merged = append(merged, cand)
 	}
@@ -190,15 +190,15 @@ func mergeSeedGlassDocuments(sources []seedGlassSource, verbose bool) (types.Out
 	}
 
 	out := base.doc
-	out.SeedGlassResult = &sum
-	out.SeedGlassSelection = nil
+	out.GlassSweepResult = &sum
+	out.GlassSelection = nil
 	if verbose {
-		errOut("seed glass merge: %d documents, %d candidates (%d duplicates)", len(sources), len(merged), duplicates)
+		errOut("glass merge: %d documents, %d candidates (%d duplicates)", len(sources), len(merged), duplicates)
 	}
 	return out, nil
 }
 
-func seedGlassPolicy(r *types.SeedGlassResult) (adjust, refocus bool) {
+func glassPolicy(r *types.GlassSweepResult) (adjust, refocus bool) {
 	adjust, refocus = true, false
 	if r.AdjustEFL != nil {
 		adjust = *r.AdjustEFL
