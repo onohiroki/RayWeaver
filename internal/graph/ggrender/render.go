@@ -241,20 +241,22 @@ func computeLayout(g *graph.Graph) layout {
 	if n < 1 {
 		n = 1
 	}
-	cols := n
-	if cols > maxColumns {
-		cols = maxColumns
+	cols := g.Columns
+	if cols <= 0 {
+		cols = n
+		if cols > maxColumns {
+			cols = maxColumns
+		}
+	}
+	if cols > n {
+		cols = n
+	}
+	if cols < 1 {
+		cols = 1
 	}
 	rows := (n + cols - 1) / cols
 
 	avail := float64(width) - 2*marginX
-	pw := 0.0
-	if cols == 1 {
-		pw = math.Min(560, avail)
-	} else {
-		pw = (avail - float64(cols-1)*panelGap) / float64(cols)
-	}
-	ph := fanPanelH
 	square := true
 	for _, p := range g.Panels {
 		if !p.Square {
@@ -262,8 +264,33 @@ func computeLayout(g *graph.Graph) layout {
 			break
 		}
 	}
-	if square {
+	pw := 0.0
+	if g.Portrait {
+		// Keep each panel taller than wide: cap the width so one/two panels
+		// do not become huge horizontal strips, then make the height 1.3×.
+		maxW := 420.0
+		if cols == 1 {
+			pw = math.Min(maxW, avail)
+		} else {
+			pw = math.Min(maxW, (avail-float64(cols-1)*panelGap)/float64(cols))
+		}
+	} else if cols == 1 {
+		// A vertical stack of square panels stays a readable column: cap the
+		// side so the page does not grow into a very tall strip.
+		maxW := 560.0
+		if square {
+			maxW = 420.0
+		}
+		pw = math.Min(maxW, avail)
+	} else {
+		pw = (avail - float64(cols-1)*panelGap) / float64(cols)
+	}
+	ph := fanPanelH
+	switch {
+	case square:
 		ph = pw
+	case g.Portrait:
+		ph = pw * 1.3
 	}
 
 	// Header: title, subtitle, optional legend.
@@ -341,6 +368,10 @@ func draw(rec *recording.Recorder, g *graph.Graph, lay layout) error {
 // header, its legend and a grid of panels; the remaining page height is split
 // across the panel rows.
 func drawSheet(p *painter, sheet *graph.Sheet) {
+	if sheet.Layout == graph.SheetSplit && len(sheet.Sections) >= 3 {
+		drawSheetSplit(p, sheet)
+		return
+	}
 	width, height := float64(sheet.Width), float64(sheet.Height)
 	const (
 		margin     = 32.0
@@ -363,6 +394,9 @@ func drawSheet(p *painter, sheet *graph.Sheet) {
 			continue
 		}
 		cols := len(sec.Panels)
+		if sec.Columns > 0 {
+			cols = sec.Columns
+		}
 		if cols > maxCols {
 			cols = maxCols
 		}
@@ -406,6 +440,143 @@ func drawSheet(p *painter, sheet *graph.Sheet) {
 			}, panel)
 		}
 		y = panelsTop + float64(lay.rows)*panelH + float64(lay.rows-1)*panelGap + sectionGap
+	}
+}
+
+func sectionColumns(sec graph.Section, maxCols int) int {
+	cols := len(sec.Panels)
+	if sec.Columns > 0 {
+		cols = sec.Columns
+	}
+	if cols > maxCols {
+		cols = maxCols
+	}
+	if cols < 1 {
+		cols = 1
+	}
+	return cols
+}
+
+// drawSectionHeaderMax draws a section header, wrapping its legend within
+// maxW when maxW > 0.
+func drawSectionHeaderMax(p *painter, centerX, y float64, sec graph.Section, maxW float64) {
+	p.text(centerX, y+18, sec.Title, p.fonts.panel, textColor, anchorCenter)
+	if sec.Subtitle != "" {
+		p.text(centerX, y+34, sec.Subtitle, p.fonts.note, mutedColor, anchorCenter)
+	}
+	if len(sec.Legend) > 0 {
+		p.legendAtMax(centerX, y+49, sec.Legend, maxW)
+	}
+}
+
+// drawSheetSplit is the A4 sheet layout: spot and longitudinal sections stack
+// in the left column (longitudinal panels stay portrait), while the
+// transverse section uses the full height of the right column.
+func drawSheetSplit(p *painter, sheet *graph.Sheet) {
+	width, height := float64(sheet.Width), float64(sheet.Height)
+	const (
+		margin   = 32.0
+		top      = 58.0
+		bottom   = 24.0
+		headerH  = 62.0
+		panelGap = 10.0
+		colGap   = 20.0
+	)
+	p.text(width/2, 34, sheet.Title, p.fonts.title, textColor, anchorCenter)
+	avail := height - top - bottom
+	fullW := width - 2*margin - 2*colGap
+	// Three columns: the spot column stacks one square per field top to
+	// bottom (largest image height first), the middle column holds the
+	// two-column transverse panels, and the narrow right column stacks the
+	// three portrait longitudinal panels.
+	spotW := math.Round(fullW * 0.255)
+	longW := math.Round(fullW * 0.20)
+	transW := fullW - spotW - longW
+	spotX := margin
+	transX := spotX + spotW + colGap
+	longX := transX + transW + colGap
+
+	// Left: spot diagrams, square panels sized to fill the column height.
+	spotSec := sheet.Sections[0]
+	spotRows := len(spotSec.Panels)
+	if spotRows < 1 {
+		spotRows = 1
+	}
+	spotHeaderH := headerH
+	if n := p.legendLineCount(spotSec.Legend, spotW); n > 1 {
+		spotHeaderH += float64(n-1) * 15
+	}
+	spotSize := (avail - spotHeaderH - float64(spotRows-1)*panelGap) / float64(spotRows)
+	if spotSize > spotW {
+		spotSize = spotW
+	}
+	drawSectionHeaderMax(p, spotX+spotW/2, top, spotSec, spotW)
+	spotTop := top + spotHeaderH
+	spotPad := (spotW - spotSize) / 2
+	for i, panel := range spotSec.Panels {
+		p.panel(panelRect{
+			x: spotX + spotPad,
+			y: spotTop + float64(i)*(spotSize+panelGap),
+			w: spotSize, h: spotSize,
+		}, panel)
+	}
+
+	// Middle: transverse ray fans in two columns over the full height.
+	transSec := sheet.Sections[1]
+	transHeaderH := headerH
+	if n := p.legendLineCount(transSec.Legend, transW); n > 1 {
+		transHeaderH += float64(n-1) * 15
+	}
+	drawSectionHeaderMax(p, transX+transW/2, top, transSec, transW)
+	cols := sectionColumns(transSec, 3)
+	rows := (len(transSec.Panels) + cols - 1) / cols
+	if rows < 1 {
+		rows = 1
+	}
+	pw := (transW - float64(cols-1)*panelGap) / float64(cols)
+	ph := (avail - transHeaderH - float64(rows-1)*panelGap) / float64(rows)
+	if ph > 320 {
+		ph = 320
+	}
+	transTop := top + transHeaderH
+	for i, panel := range transSec.Panels {
+		col := i % cols
+		row := i / cols
+		p.panel(panelRect{
+			x: transX + float64(col)*(pw+panelGap),
+			y: transTop + float64(row)*(ph+panelGap),
+			w: pw, h: ph,
+		}, panel)
+	}
+
+	// Right: longitudinal panels stacked vertically, each portrait (h = 1.3w).
+	longSec := sheet.Sections[2]
+	longHeaderH := headerH
+	if n := p.legendLineCount(longSec.Legend, longW); n > 1 {
+		longHeaderH += float64(n-1) * 15
+	}
+	drawSectionHeaderMax(p, longX+longW/2, top, longSec, longW)
+	longRows := len(longSec.Panels)
+	if longRows < 1 {
+		longRows = 1
+	}
+	maxPH := (avail - longHeaderH - float64(longRows-1)*panelGap) / float64(longRows)
+	longPW := maxPH / 1.3
+	if longPW > longW {
+		longPW = longW
+	}
+	longPH := maxPH
+	if longPH > longPW*1.3 {
+		longPH = longPW * 1.3
+	}
+	longPad := (longW - longPW) / 2
+	longTop := top + longHeaderH
+	for i, panel := range longSec.Panels {
+		p.panel(panelRect{
+			x: longX + longPad,
+			y: longTop + float64(i)*(longPH+panelGap),
+			w: longPW, h: longPH,
+		}, panel)
 	}
 }
 
@@ -489,20 +660,35 @@ func (p *painter) panel(r panelRect, panel graph.Panel) {
 	p.rec.Stroke()
 
 	p.text(r.x+10, r.y+19, panel.Title, p.fonts.panel, textColor, anchorLeft)
-	p.text(r.x+r.w-10, r.y+19, panel.Note, p.fonts.note, mutedColor, anchorRight)
+	// Move the note to its own line when the panel is too narrow for both.
+	noteBelow := false
+	if panel.Note != "" {
+		tw, _ := text.Measure(panel.Title, p.fonts.panel)
+		nw, _ := text.Measure(panel.Note, p.fonts.note)
+		noteBelow = tw+nw+32 > r.w
+	}
+	if noteBelow {
+		p.text(r.x+10, r.y+32, panel.Note, p.fonts.note, mutedColor, anchorLeft)
+	} else {
+		p.text(r.x+r.w-10, r.y+19, panel.Note, p.fonts.note, mutedColor, anchorRight)
+	}
 
 	if panel.Square {
-		p.squarePanel(r, panel)
+		p.squarePanel(r, panel, noteBelow)
 		return
 	}
-	p.rectPanel(r, panel)
+	p.rectPanel(r, panel, noteBelow)
 }
 
-func (p *painter) rectPanel(r panelRect, panel graph.Panel) {
+func (p *painter) rectPanel(r panelRect, panel graph.Panel, noteBelow bool) {
+	extraTop := 0.0
+	if noteBelow {
+		extraTop = 13
+	}
 	left := r.x + 54
-	top := r.y + 30
+	top := r.y + 30 + extraTop
 	pw := r.w - 68
-	ph := r.h - 78
+	ph := r.h - 78 - extraTop
 	right := left + pw
 	bottom := top + ph
 
@@ -548,10 +734,14 @@ func (p *painter) rectPanel(r panelRect, panel graph.Panel) {
 }
 
 // squarePanel draws a spot diagram: equal x/y units and a square plot area.
-func (p *painter) squarePanel(r panelRect, panel graph.Panel) {
-	side := math.Min(r.w-74, r.h-86)
+func (p *painter) squarePanel(r panelRect, panel graph.Panel, noteBelow bool) {
+	extraTop := 0.0
+	if noteBelow {
+		extraTop = 13
+	}
+	side := math.Min(r.w-74, r.h-86-extraTop)
 	left := r.x + (r.w-side)/2
-	top := r.y + 32
+	top := r.y + 32 + extraTop
 	right := left + side
 	bottom := top + side
 
@@ -663,28 +853,73 @@ func (p *painter) legend(centerY float64, items []graph.LegendItem) {
 }
 
 func (p *painter) legendAt(centerX, centerY float64, items []graph.LegendItem) {
+	p.legendAtMax(centerX, centerY, items, 0)
+}
+
+func (p *painter) legendItemWidths(items []graph.LegendItem) []float64 {
 	widths := make([]float64, len(items))
-	total := 0.0
 	for i, it := range items {
 		w, _ := text.Measure(it.Label, p.fonts.legend)
 		widths[i] = 30 + w + 22
-		total += widths[i]
 	}
-	x := centerX - total/2
-	for i, it := range items {
-		y := centerY
-		switch it.Symbol {
-		case graph.LegendDot:
-			p.dot(x+9, y-4, 3, it.Color)
-		case graph.LegendRing:
-			p.ring(x+9, y-4, 6, it.Color, 1.2, it.Dash)
-		case graph.LegendCross:
-			p.cross(x+9, y-4, 5, it.Color, 1.2, it.Dash)
-		default:
-			p.line(x, y-4, x+20, y-4, it.Color, 2.2, it.Dash)
+	return widths
+}
+
+// legendLineCount returns how many rows the legend needs when wrapped at maxW
+// (maxW <= 0 means a single row).
+func (p *painter) legendLineCount(items []graph.LegendItem, maxW float64) int {
+	widths := p.legendItemWidths(items)
+	lines, cur := 1, 0.0
+	for _, w := range widths {
+		if maxW > 0 && cur > 0 && cur+w > maxW {
+			lines++
+			cur = 0
 		}
-		p.text(x+24, y, it.Label, p.fonts.legend, mutedColor, anchorLeft)
-		x += widths[i]
+		cur += w
+	}
+	return lines
+}
+
+func (p *painter) legendAtMax(centerX, centerY float64, items []graph.LegendItem, maxW float64) {
+	widths := p.legendItemWidths(items)
+	// Split into rows; maxW <= 0 keeps everything on one row.
+	var rows [][]int
+	var cur []int
+	curW := 0.0
+	for i, w := range widths {
+		if maxW > 0 && len(cur) > 0 && curW+w > maxW {
+			rows = append(rows, cur)
+			cur = nil
+			curW = 0
+		}
+		cur = append(cur, i)
+		curW += w
+	}
+	if len(cur) > 0 {
+		rows = append(rows, cur)
+	}
+	for rowIdx, row := range rows {
+		total := 0.0
+		for _, i := range row {
+			total += widths[i]
+		}
+		x := centerX - total/2
+		y := centerY + float64(rowIdx)*15
+		for _, i := range row {
+			it := items[i]
+			switch it.Symbol {
+			case graph.LegendDot:
+				p.dot(x+9, y-4, 3, it.Color)
+			case graph.LegendRing:
+				p.ring(x+9, y-4, 6, it.Color, 1.2, it.Dash)
+			case graph.LegendCross:
+				p.cross(x+9, y-4, 5, it.Color, 1.2, it.Dash)
+			default:
+				p.line(x, y-4, x+20, y-4, it.Color, 2.2, it.Dash)
+			}
+			p.text(x+24, y, it.Label, p.fonts.legend, mutedColor, anchorLeft)
+			x += widths[i]
+		}
 	}
 }
 

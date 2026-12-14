@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -216,11 +217,12 @@ func TestFieldSamplingPlan(t *testing.T) {
 		{1, false, 11, false, 0},
 		{2, false, 11, true, 11},
 		{4, false, 11, true, 11},
-		{5, false, 11, false, 0},
-		{8, false, 11, false, 0},
-		{3, true, 3, true, 3},
-		{8, true, 4, true, 4},
-		{1, true, 5, true, 5},
+		{10, false, 11, true, 11},
+		{5, false, 11, true, 11},
+		{11, false, 11, false, 0},
+		{3, true, 12, true, 12},
+		{8, true, 13, true, 13},
+		{1, true, 11, true, 11},
 		{3, true, 1, false, 0},
 	}
 	for _, c := range cases {
@@ -254,7 +256,7 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 		fs := flag.NewFlagSet("graph", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
 		opts := clispec.Bind(clispec.Graph, fs)
-		if err := opts.Parse([]string{"--field-samples", "3"}); err != nil {
+		if err := opts.Parse(nil); err != nil {
 			t.Fatal(err)
 		}
 		gopts := graph.Options{}
@@ -265,10 +267,11 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 		if err != nil {
 			t.Fatalf("longitudinalFieldsForGraph (forced=%v): %v", forced, err)
 		}
-		if len(sampled) != 3 {
-			t.Fatalf("forced=%v: sampled %d fields, want 3", forced, len(sampled))
+		if len(sampled) != 11 {
+			t.Fatalf("forced=%v: sampled %d fields, want 11", forced, len(sampled))
 		}
-		for i, want := range []float64{0, 12, 24} {
+		for i := 0; i < 11; i++ {
+			want := 24.0 * float64(i) / 10
 			if math.Abs(sampled[i].Chief.FieldAngle-want) > 1e-6 {
 				t.Errorf("forced=%v sample %d angle = %v, want %v", forced, i, sampled[i].Chief.FieldAngle, want)
 			}
@@ -276,6 +279,19 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 		if gopts.FieldAxis != graph.FieldAxisFieldAngle {
 			t.Errorf("forced=%v field axis = %v, want field angle", forced, gopts.FieldAxis)
 		}
+	}
+
+	// Fewer than 11 requested samples is rejected for the field-angle axis.
+	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	opts := clispec.Bind(clispec.Graph, fs)
+	if err := opts.Parse([]string{"--field-samples", "3"}); err != nil {
+		t.Fatal(err)
+	}
+	fields := []graph.Field{{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0}}}
+	gopts := graph.Options{FieldAxis: graph.FieldAxisFieldAngle}
+	if _, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts); err == nil || !strings.Contains(err.Error(), "at least 11") {
+		t.Fatalf("--field-samples 3 error = %v, want at least 11", err)
 	}
 }
 

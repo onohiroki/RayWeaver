@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/types"
@@ -71,13 +72,6 @@ var (
 	ColorMTFTan     = color.NRGBA{214, 39, 40, 255}
 )
 
-var rotatedColors = []color.NRGBA{
-	{44, 160, 44, 255},
-	{255, 127, 14, 255},
-	{148, 103, 189, 255},
-	{140, 86, 75, 255},
-}
-
 // SelectFields resolves 0-based chief_rays indexes into the panel order. An
 // empty list selects every field; an explicit list keeps its order and drops
 // duplicates.
@@ -107,9 +101,18 @@ func SelectFields(rays []types.ChiefRayResult, wanted []int) ([]Field, error) {
 // HasRayFan reports whether any field carries fan data.
 func HasRayFan(fields []Field) bool {
 	for _, f := range fields {
-		if f.Chief.RayFan != nil &&
-			(len(f.Chief.RayFan.Meridional) > 0 || len(f.Chief.RayFan.Sagittal) > 0 || len(f.Chief.RayFan.Rotated) > 0) {
+		rf := f.Chief.RayFan
+		if rf == nil {
+			continue
+		}
+		if len(rf.Meridional) > 0 || len(rf.Sagittal) > 0 || len(rf.Rotated) > 0 {
 			return true
+		}
+		for i := range rf.Wavelengths {
+			w := &rf.Wavelengths[i]
+			if len(w.Meridional) > 0 || len(w.Sagittal) > 0 || len(w.Rotated) > 0 {
+				return true
+			}
 		}
 	}
 	return false
@@ -166,8 +169,9 @@ func Spot(fields []Field, opts Options) (*Graph, error) {
 			stats = *f.Chief.SpotStats
 		}
 		fr := types.SpotFieldResult{
-			FieldIndex: f.Index,
-			FieldAngle: f.Chief.FieldAngle,
+			FieldIndex:  f.Index,
+			FieldAngle:  f.Chief.FieldAngle,
+			ImageHeight: f.Chief.ImageHeight,
 			Wavelengths: []types.SpotWavelengthResult{{
 				Value: opts.WavelengthMM, Weight: 1, SpotStats: stats, Points: points,
 			}},
@@ -194,6 +198,7 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 		Title:    "Spot diagrams",
 		Subtitle: opts.heading() + " | per-field scale | all wavelengths",
 		Width:    opts.width(),
+		Columns:  1,
 		Meta:     map[string]string{"graph": string(KindSpot)},
 	}
 	if len(result.Fields) > 0 {
@@ -212,7 +217,14 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 		g.Legend = append(g.Legend, LegendItem{Label: "Airy disk", Color: ColorAiry, Symbol: LegendRing, Dash: []float64{4, 3}})
 	}
 
-	for _, f := range result.Fields {
+	// Largest image height first, top to bottom (left to right when panels are
+	// laid out in one row). Fall back to the paraxial image point when older
+	// results carry no image_height, then to the absolute field angle.
+	fields := append([]types.SpotFieldResult(nil), result.Fields...)
+	sort.SliceStable(fields, func(i, j int) bool {
+		return spotFieldOrder(fields[i]) > spotFieldOrder(fields[j])
+	})
+	for _, f := range fields {
 		centroid := spotCentroid(f, result.ReferenceWavelength, result.WeightsSpecified)
 		paraxial := Point{
 			X: (f.ParaxialImage.X - centroid.X) * 1000,
@@ -220,7 +232,12 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 		}
 		limit := math.Max(airy, math.Max(math.Abs(paraxial.X), math.Abs(paraxial.Y)))
 		var series []PointSeries
-		for j, w := range f.Wavelengths {
+		ref := result.ReferenceWavelength
+		if ref <= 0 {
+			ref = opts.WavelengthMM
+		}
+		for _, j := range spotDrawOrder(f.Wavelengths, ref) {
+			w := f.Wavelengths[j]
 			pts := make([]Point, 0, len(w.Points))
 			for _, p := range w.Points {
 				x := (p.X - centroid.X) * 1000
@@ -258,6 +275,40 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 		g.Panels = append(g.Panels, panel)
 	}
 	return g, nil
+}
+
+// spotDrawOrder returns the paint order of one field's wavelengths: short
+// wavelengths first (back), long wavelengths later, and the reference
+// wavelength last (front) so its points stay visible where spots overlap.
+func spotDrawOrder(waves []types.SpotWavelengthResult, ref float64) []int {
+	order := make([]int, 0, len(waves))
+	var refIdx []int
+	for i, w := range waves {
+		isRef := ref > 0 && math.Abs(w.Value-ref) < 1e-12
+		if !isRef && ref <= 0 && isDLine(w.Value, w.Label) {
+			isRef = true
+		}
+		if isRef {
+			refIdx = append(refIdx, i)
+			continue
+		}
+		order = append(order, i)
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return waves[order[a]].Value < waves[order[b]].Value
+	})
+	return append(order, refIdx...)
+}
+
+// spotFieldOrder ranks spot fields for the top-to-bottom sheet order.
+func spotFieldOrder(f types.SpotFieldResult) float64 {
+	if h := math.Hypot(f.ImageHeight.X, f.ImageHeight.Y); h > 0 {
+		return h
+	}
+	if h := math.Hypot(f.ParaxialImage.X, f.ParaxialImage.Y); h > 0 {
+		return h
+	}
+	return math.Abs(f.FieldAngle)
 }
 
 // spotCentroid implements the centroid precedence rule.
@@ -343,75 +394,91 @@ func spotScaleLength(halfRange float64) float64 {
 	return niceCeil(halfRange / 3)
 }
 
-// Transverse builds the transverse ray-aberration sheet: meridional EY and
-// sagittal EX against the normalized pupil, in micrometres.
-func Transverse(fields []Field, opts Options) (*Graph, error) {
-	if len(fields) == 0 {
-		return nil, fmt.Errorf("no chief fields to draw")
-	}
-	if !HasRayFan(fields) {
-		return nil, fmt.Errorf("no ray_fan in chief_rays (run chief --ray-fan)")
-	}
+// wavelengthColour returns the shared wavelength colour for multi-wavelength
+// overlays.
+func wavelengthColour(i int) color.NRGBA {
+	return spotPalette[i%len(spotPalette)]
+}
 
-	const unit = "um"
-	g := &Graph{
-		Kind:     KindTransverse,
-		Title:    "Transverse ray aberration",
-		Subtitle: opts.heading() + " | x = normalized pupil | per-field vertical scale (um)",
-		Width:    opts.width(),
-		Legend: []LegendItem{
-			{Label: "meridional EY", Color: ColorMeridional},
-			{Label: "sagittal EX", Color: ColorSagittal},
-		},
-		Meta: map[string]string{"graph": string(KindTransverse)},
+// wavelengthNM formats a wavelength in mm for a legend or series label.
+func wavelengthNM(value float64) string {
+	if value <= 0 {
+		return "reference"
 	}
+	return fmt.Sprintf("%.1f nm", value*1e6)
+}
 
+// fanWavelengths returns the sorted wavelengths carried by the fields' ray
+// fans, or nil for single-wavelength data.
+func fanWavelengths(fields []Field) []float64 {
 	for _, f := range fields {
-		series := fanSeriesForField(f.Chief)
-		limit := 0.0
-		for _, s := range series {
-			limit = math.Max(limit, seriesMaxAbs(s))
+		if f.Chief.RayFan == nil || len(f.Chief.RayFan.Wavelengths) < 2 {
+			continue
 		}
-		axis := symmetricAxis(limit, "", unit)
-		panel := Panel{
-			Title: fmt.Sprintf("Field %d: %s", f.Index+1, formatAngle(f.Chief.FieldAngle)),
-			XAxis: Axis{Label: "normalized pupil", Min: -1, Max: 1, Ticks: linearTicks(-1, 1, 4)},
-			YAxis: axis,
+		var vals []float64
+		for i := range f.Chief.RayFan.Wavelengths {
+			v := f.Chief.RayFan.Wavelengths[i].Value
+			if v <= 0 {
+				continue
+			}
+			dup := false
+			for _, have := range vals {
+				if math.Abs(have-v) <= 1e-12 {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				vals = append(vals, v)
+			}
 		}
-		if limit > 0 {
-			panel.Note = fmt.Sprintf("max %.3g %s", limit, unit)
+		if len(vals) > 1 {
+			sort.Float64s(vals)
+			return vals
 		}
-		for _, s := range series {
-			panel.Series = append(panel.Series, Series{
-				Label: s.label, Color: s.color, Width: 1.8, Points: s.points,
-			})
-		}
-		g.Panels = append(g.Panels, panel)
 	}
-	return g, nil
+	return nil
+}
+
+// fanForWavelength picks one wavelength's fan from a multi-wavelength chief
+// ray, or the top-level reference fan when the data is single-wavelength.
+func fanForWavelength(f types.ChiefRayResult, value float64, multi bool) *types.RayFan {
+	if f.RayFan == nil {
+		return nil
+	}
+	if !multi {
+		return f.RayFan
+	}
+	for i := range f.RayFan.Wavelengths {
+		w := &f.RayFan.Wavelengths[i]
+		if math.Abs(w.Value-value) <= 1e-12 {
+			return &types.RayFan{Meridional: w.Meridional, Sagittal: w.Sagittal, Rotated: w.Rotated}
+		}
+	}
+	return nil
 }
 
 type fanSeries struct {
+	kind   string
 	label  string
 	color  color.NRGBA
 	points []Point
 }
 
-// fanSeriesForField extracts the fan curves from one field. The pupil
-// coordinate is normalized by the largest traced height, so a vignetted fan
-// still spans ±1; rotated fans use the projection on their scan direction.
-func fanSeriesForField(f types.ChiefRayResult) []fanSeries {
-	if f.RayFan == nil {
+// fanSeriesForRayFan extracts the fan curves from one ray fan without
+// normalizing the pupil coordinate. All series of a field share the colour of
+// their wavelength (or the single curve colour).
+func fanSeriesForRayFan(rf *types.RayFan, col color.NRGBA, labelSuffix string) []fanSeries {
+	if rf == nil {
 		return nil
 	}
-
 	var out []fanSeries
-	add := func(points []types.FanPoint, angleRad float64, label string, col color.NRGBA) {
+	add := func(points []types.FanPoint, angleRad float64, kind, label string) {
 		if len(points) == 0 {
 			return
 		}
 		cosA, sinA := math.Cos(angleRad), math.Sin(angleRad)
-		s := fanSeries{label: label, color: col}
+		s := fanSeries{kind: kind, label: label, color: col}
 		for _, p := range points {
 			t := p.PupilX*cosA + p.PupilY*sinA
 			v := (p.EX*cosA + p.EY*sinA) * 1000 // mm -> um
@@ -422,35 +489,135 @@ func fanSeriesForField(f types.ChiefRayResult) []fanSeries {
 		}
 		out = append(out, s)
 	}
-
-	add(f.RayFan.Sagittal, 0, "sagittal", ColorSagittal)
-	add(f.RayFan.Meridional, math.Pi/2, "meridional", ColorMeridional)
-	for i, rf := range f.RayFan.Rotated {
-		add(rf.Points, rf.AngleDeg*math.Pi/180,
-			fmt.Sprintf("rot %.3g deg", rf.AngleDeg),
-			rotatedColors[i%len(rotatedColors)])
-	}
-	if len(out) == 0 {
-		return nil
-	}
-
-	maxT := 0.0
-	for _, s := range out {
-		for _, p := range s.points {
-			if a := math.Abs(p.X); a > maxT {
-				maxT = a
-			}
-		}
-	}
-	if maxT <= 0 {
-		maxT = 1
-	}
-	for i := range out {
-		for j := range out[i].points {
-			out[i].points[j].X /= maxT
-		}
+	add(rf.Sagittal, 0, "sagittal", "sagittal"+labelSuffix)
+	add(rf.Meridional, math.Pi/2, "meridional", "meridional"+labelSuffix)
+	for _, rf := range rf.Rotated {
+		label := fmt.Sprintf("rot %.3g deg", rf.AngleDeg)
+		add(rf.Points, rf.AngleDeg*math.Pi/180, "rot:"+label, label+labelSuffix)
 	}
 	return out
+}
+
+// Transverse builds the transverse ray-aberration sheet: meridional EY and
+// sagittal EX against the normalized pupil, in micrometres. Meridional and
+// sagittal share one colour; multi-wavelength data is coloured per wavelength.
+func Transverse(fields []Field, opts Options) (*Graph, error) {
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("no chief fields to draw")
+	}
+	if !HasRayFan(fields) {
+		return nil, fmt.Errorf("no ray_fan in chief_rays (run chief --ray-fan)")
+	}
+
+	// Always list the largest field angle first, top to bottom.
+	sorted := append([]Field(nil), fields...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return math.Abs(sorted[i].Chief.FieldAngle) > math.Abs(sorted[j].Chief.FieldAngle)
+	})
+
+	vals := fanWavelengths(fields)
+	multi := len(vals) > 1
+	var waveLabels []string
+	var waveColors []color.NRGBA
+	if multi {
+		for i, v := range vals {
+			waveLabels = append(waveLabels, wavelengthNM(v))
+			waveColors = append(waveColors, wavelengthColour(i))
+		}
+	} else {
+		waveLabels = []string{legendLabel(opts)}
+		waveColors = []color.NRGBA{ColorMeridional}
+	}
+
+	const unit = "um"
+	g := &Graph{
+		Kind:     KindTransverse,
+		Title:    "Transverse ray aberration",
+		Subtitle: opts.heading() + " | x = normalized pupil | per-panel scale (um) | meridional and sagittal separate",
+		Width:    opts.width(),
+		Columns:  2,
+		Meta:     map[string]string{"graph": string(KindTransverse)},
+	}
+	for i, label := range waveLabels {
+		g.Legend = append(g.Legend, LegendItem{Label: label, Color: waveColors[i], Symbol: LegendLine})
+	}
+
+	for _, f := range sorted {
+		var curves []fanSeries
+		for wi, w := range waveLabels {
+			waveValue := 0.0
+			if multi {
+				waveValue = vals[wi]
+			} else {
+				waveValue = opts.WavelengthMM
+			}
+			fan := fanForWavelength(f.Chief, waveValue, multi)
+			if fan == nil {
+				continue
+			}
+			suffix := ""
+			if multi {
+				suffix = " " + w
+			}
+			curves = append(curves, fanSeriesForRayFan(fan, waveColors[wi], suffix)...)
+		}
+
+		// Normalize the pupil coordinate by the largest traced height across
+		// every wavelength and orientation of this field.
+		maxT := 0.0
+		for _, cs := range curves {
+			for _, p := range cs.points {
+				if a := math.Abs(p.X); a > maxT {
+					maxT = a
+				}
+			}
+		}
+		if maxT <= 0 {
+			maxT = 1
+		}
+		for i := range curves {
+			for j := range curves[i].points {
+				curves[i].points[j].X /= maxT
+			}
+		}
+
+		addPanel := func(kind, suffix string) {
+			panel := Panel{
+				Title: fmt.Sprintf("Field %d: %s — %s", f.Index+1, formatAngle(f.Chief.FieldAngle), suffix),
+				XAxis: Axis{Label: "normalized pupil", Min: -1, Max: 1, Ticks: linearTicks(-1, 1, 4)},
+			}
+			limit := 0.0
+			for _, cs := range curves {
+				if cs.kind != kind {
+					continue
+				}
+				panel.Series = append(panel.Series, Series{
+					Label: cs.label, Color: cs.color, Width: 1.8, Points: cs.points,
+				})
+				limit = math.Max(limit, seriesMaxAbs(cs))
+			}
+			panel.YAxis = symmetricAxis(limit, "", unit)
+			if limit > 0 {
+				panel.Note = fmt.Sprintf("max %.3g %s", limit, unit)
+			} else {
+				panel.Note = "no ray fan data"
+			}
+			g.Panels = append(g.Panels, panel)
+		}
+
+		addPanel("meridional", "meridional EY")
+		addPanel("sagittal", "sagittal EX")
+		seenRot := map[string]bool{}
+		for _, cs := range curves {
+			if !strings.HasPrefix(cs.kind, "rot:") || seenRot[cs.kind] {
+				continue
+			}
+			seenRot[cs.kind] = true
+			label := strings.TrimPrefix(cs.kind, "rot:")
+			addPanel(cs.kind, label)
+		}
+	}
+	return g, nil
 }
 
 func seriesMaxAbs(s fanSeries) float64 {

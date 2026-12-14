@@ -23,7 +23,8 @@ var ColorLongitudinal = color.NRGBA{31, 119, 180, 255}
 // longitudinal aberration is the distance from the reference surface to where
 // the ray crosses the chief ray, and the median over a fan is that fan's focus.
 // This makes the sheet usable for off-axis fields, where the raw LONG
-// (axis-crossing) value is not a focus measure.
+// (axis-crossing) value is not a focus measure. Multi-wavelength fan data is
+// drawn with one colour per wavelength (tangential solid, sagittal dashed).
 func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) (*Graph, error) {
 	if len(fields) == 0 {
 		return nil, fmt.Errorf("no chief fields to draw")
@@ -33,67 +34,6 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 	}
 
 	axial := axialField(fields)
-	sph, ok := fanLongitudinalFor(axial.Chief, true)
-	if !ok {
-		sph, _ = fanLongitudinalFor(axial.Chief, false)
-	}
-	if len(sph) < 2 {
-		return nil, fmt.Errorf("field %d has no usable fan path for spherical aberration", axial.Index)
-	}
-	sphFocus := medianValues(sph)
-
-	// Normalize the pupil height and keep the non-negative branch: the
-	// longitudinal spherical curve is symmetric for an axial field, and the
-	// reference figure labels the vertical axis 0..1.
-	maxT := 0.0
-	for _, p := range sph {
-		maxT = math.Max(maxT, math.Abs(p.X))
-	}
-	if maxT <= 0 {
-		return nil, fmt.Errorf("field %d fan has no pupil extent", axial.Index)
-	}
-	var sphPoints []Point
-	for _, p := range sph {
-		t := math.Abs(p.X) / maxT
-		if p.X < 0 {
-			continue
-		}
-		sphPoints = append(sphPoints, Point{X: p.Y - sphFocus, Y: t})
-	}
-	if len(sphPoints) < 2 {
-		for _, p := range sph {
-			sphPoints = append(sphPoints, Point{X: p.Y - sphFocus, Y: math.Abs(p.X) / maxT})
-		}
-	}
-	sort.SliceStable(sphPoints, func(i, j int) bool { return sphPoints[i].Y < sphPoints[j].Y })
-
-	// One focus per field and fan. The axial focus is the zero of both the
-	// spherical and the field-curve panels.
-	type fieldFocus struct {
-		field Field
-		y     float64
-		mer   float64
-		sag   float64
-	}
-	focuses := make([]fieldFocus, 0, len(fields))
-	var refMer, refSag float64
-	haveRef := false
-	for _, f := range fields {
-		mer, okMer := fanFocus(f.Chief, true)
-		sag, okSag := fanFocus(f.Chief, false)
-		if !okMer || !okSag {
-			return nil, fmt.Errorf("field %d has no usable meridional/sagittal fan (run chief --ray-fan for every field)", f.Index)
-		}
-		focuses = append(focuses, fieldFocus{field: f, mer: mer, sag: sag})
-		if f.Index == axial.Index {
-			refMer, refSag = mer, sag
-			haveRef = true
-		}
-	}
-	fieldFocusRef := 0.0
-	if haveRef {
-		fieldFocusRef = (refMer + refSag) / 2
-	}
 
 	// The vertical axis is image height when the chief rays reach a finite
 	// image, unless the caller forces the field angle. A finite-conjugate
@@ -110,12 +50,18 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 	if useImageHeight {
 		yLabel, yUnit = "image height", "mm"
 	}
+
+	type fieldAtY struct {
+		field Field
+		y     float64
+	}
+	ordered := make([]fieldAtY, 0, len(fields))
 	yMax := 0.0
 	ySeen := map[float64]bool{}
 	var yTicks []float64
-	for i := range focuses {
-		y := fieldY(focuses[i].field, useImageHeight)
-		focuses[i].y = y
+	for _, f := range fields {
+		y := fieldY(f, useImageHeight)
+		ordered = append(ordered, fieldAtY{field: f, y: y})
 		yMax = math.Max(yMax, y)
 		if !ySeen[y] {
 			ySeen[y] = true
@@ -123,7 +69,7 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 		}
 	}
 	sort.Float64s(yTicks)
-	sort.SliceStable(focuses, func(i, j int) bool { return focuses[i].y < focuses[j].y })
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].y < ordered[j].y })
 	if len(yTicks) > 6 {
 		yTicks = linearTicks(0, yMax, 4)
 	}
@@ -139,47 +85,144 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 		Ticks: yTicks,
 	}
 
-	// Field curves: tangential (meridional fan) solid, sagittal dashed.
-	tangential := make([]Point, 0, len(focuses))
-	sagittal := make([]Point, 0, len(focuses))
-	for _, ff := range focuses {
-		tangential = append(tangential, Point{X: ff.mer - fieldFocusRef, Y: ff.y})
-		sagittal = append(sagittal, Point{X: ff.sag - fieldFocusRef, Y: ff.y})
+	type waveSpec struct {
+		value float64
+		label string
+		color color.NRGBA
+		multi bool
 	}
-
-	fieldXMax := 0.0
-	for _, p := range append(append([]Point(nil), tangential...), sagittal...) {
-		fieldXMax = math.Max(fieldXMax, math.Abs(p.X))
-	}
-	fieldAxis := symmetricAxis(fieldXMax, "focus", "mm")
-	sphXMax := 0.0
-	for _, p := range sphPoints {
-		sphXMax = math.Max(sphXMax, math.Abs(p.X))
-	}
-	sphAxis := symmetricAxis(sphXMax, "focus", "mm")
-
-	// Distortion relative to the paraxial image height. With no paraxial
-	// result the largest field defines the zero (a common convention); the
-	// panel note says which reference was used.
-	focalLength, refNote := referenceFocalLength(fields, paraxial)
-	var distPoints []Point
-	distMax := 0.0
-	if hasImageHeight && focalLength > 0 {
-		for _, ff := range focuses {
-			h := fieldY(ff.field, true)
-			if h == 0 {
-				distPoints = append(distPoints, Point{X: 0, Y: 0})
-				continue
-			}
-			ideal := focalLength * math.Tan(degToRad(ff.field.Chief.FieldAngle))
-			if math.Abs(ideal) < 1e-12 {
-				continue
-			}
-			d := (h - ideal) / ideal * 100
-			distPoints = append(distPoints, Point{X: d, Y: ff.y})
-			distMax = math.Max(distMax, math.Abs(d))
+	vals := fanWavelengths(fields)
+	multi := len(vals) > 1
+	var waves []waveSpec
+	if multi {
+		for i, v := range vals {
+			waves = append(waves, waveSpec{value: v, label: wavelengthNM(v), color: wavelengthColour(i), multi: true})
 		}
-		sort.SliceStable(distPoints, func(i, j int) bool { return distPoints[i].Y < distPoints[j].Y })
+	} else {
+		waves = append(waves, waveSpec{value: opts.WavelengthMM, label: legendLabel(opts), color: ColorLongitudinal})
+	}
+
+	singleField := len(ordered) < 2
+	focalLength, refNote := referenceFocalLength(fields, paraxial)
+
+	var sphSeries []Series
+	sphXMax := 0.0
+	var fieldSeries []Series
+	fieldXMax := 0.0
+	var distSeries []Series
+	distMax := 0.0
+
+	for _, w := range waves {
+		// Spherical aberration panel, from the axial field's fan.
+		axialFan := fanForWavelength(axial.Chief, w.value, w.multi)
+		if axialFan == nil {
+			return nil, fmt.Errorf("field %d has no ray fan for wavelength %s", axial.Index, w.label)
+		}
+		sphPoints, ok := sphericalAberrationPoints(axialFan)
+		if !ok {
+			return nil, fmt.Errorf("field %d has no usable fan path for spherical aberration", axial.Index)
+		}
+		for _, p := range sphPoints {
+			sphXMax = math.Max(sphXMax, math.Abs(p.X))
+		}
+		sphSeries = append(sphSeries, Series{
+			Label: w.label, Color: w.color, Width: 1.8, Points: sphPoints,
+		})
+
+		// One focus per field and fan for this wavelength.
+		type fieldFocus struct {
+			fieldAtY
+			mer, sag float64
+		}
+		focuses := make([]fieldFocus, 0, len(ordered))
+		var refMer, refSag float64
+		haveRef := false
+		for _, fy := range ordered {
+			fan := fanForWavelength(fy.field.Chief, w.value, w.multi)
+			if fan == nil {
+				return nil, fmt.Errorf("field %d has no ray fan for wavelength %s", fy.field.Index, w.label)
+			}
+			mer, okMer := fanFocusForFan(fan, true)
+			sag, okSag := fanFocusForFan(fan, false)
+			if !okMer || !okSag {
+				return nil, fmt.Errorf("field %d has no usable meridional/sagittal fan (run chief --ray-fan for every field)", fy.field.Index)
+			}
+			focuses = append(focuses, fieldFocus{fieldAtY: fy, mer: mer, sag: sag})
+			if fy.field.Index == axial.Index {
+				refMer, refSag = mer, sag
+				haveRef = true
+			}
+		}
+		fieldFocusRef := 0.0
+		if haveRef {
+			fieldFocusRef = (refMer + refSag) / 2
+		}
+
+		if !singleField {
+			tangential := make([]Point, 0, len(focuses))
+			sagittal := make([]Point, 0, len(focuses))
+			for _, ff := range focuses {
+				tangential = append(tangential, Point{X: ff.mer - fieldFocusRef, Y: ff.y})
+				sagittal = append(sagittal, Point{X: ff.sag - fieldFocusRef, Y: ff.y})
+			}
+			for _, p := range append(append([]Point(nil), tangential...), sagittal...) {
+				fieldXMax = math.Max(fieldXMax, math.Abs(p.X))
+			}
+			tangLabel, sagLabel := "tangential", "sagittal"
+			if multi {
+				tangLabel += " " + w.label
+				sagLabel += " " + w.label
+			}
+			fieldSeries = append(fieldSeries,
+				Series{Label: tangLabel, Color: w.color, Width: 1.8, Points: tangential},
+				Series{Label: sagLabel, Color: w.color, Width: 1.8, Dash: []float64{4, 3}, Points: sagittal},
+			)
+		}
+
+		if hasImageHeight && focalLength > 0 {
+			var distPoints []Point
+			for _, ff := range focuses {
+				h := fieldHeightForWavelength(ff.field, w.value, multi)
+				if h == 0 {
+					distPoints = append(distPoints, Point{X: 0, Y: ff.y})
+					continue
+				}
+				ideal := focalLength * math.Tan(degToRad(ff.field.Chief.FieldAngle))
+				if math.Abs(ideal) < 1e-12 {
+					continue
+				}
+				d := (h - ideal) / ideal * 100
+				distPoints = append(distPoints, Point{X: d, Y: ff.y})
+				distMax = math.Max(distMax, math.Abs(d))
+			}
+			sort.SliceStable(distPoints, func(i, j int) bool { return distPoints[i].Y < distPoints[j].Y })
+			if len(distPoints) > 0 {
+				distSeries = append(distSeries, Series{
+					Label: w.label, Color: w.color, Width: 1.8, Points: distPoints,
+				})
+			}
+		}
+	}
+
+	fieldAxis := symmetricAxis(fieldXMax, "focus", "mm")
+	sphAxis := symmetricAxis(sphXMax, "focus", "mm")
+	distAxis := symmetricAxis(distMax, "% distortion", "")
+
+	legend := []LegendItem{
+		{Label: legendLabel(opts), Color: ColorLongitudinal, Symbol: LegendLine},
+		{Label: "tangential", Color: ColorLongitudinal, Symbol: LegendLine},
+		{Label: "sagittal", Color: ColorLongitudinal, Symbol: LegendLine, Dash: []float64{4, 3}},
+	}
+	if multi {
+		legend = nil
+		for _, w := range waves {
+			legend = append(legend, LegendItem{Label: w.label, Color: w.color, Symbol: LegendLine})
+		}
+		styleColor := color.NRGBA{105, 105, 105, 255}
+		legend = append(legend,
+			LegendItem{Label: "tangential", Color: styleColor, Symbol: LegendLine},
+			LegendItem{Label: "sagittal", Color: styleColor, Symbol: LegendLine, Dash: []float64{4, 3}},
+		)
 	}
 
 	g := &Graph{
@@ -187,73 +230,113 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 		Title:    "Longitudinal aberration",
 		Subtitle: opts.heading() + " | focus from traced fan medians",
 		Width:    opts.width(),
-		Legend: []LegendItem{
-			{Label: legendLabel(opts), Color: ColorLongitudinal, Symbol: LegendLine},
-			{Label: "tangential", Color: ColorLongitudinal, Symbol: LegendLine},
-			{Label: "sagittal", Color: ColorLongitudinal, Symbol: LegendLine, Dash: []float64{4, 3}},
-		},
-		Meta: map[string]string{"graph": string(KindLongitudinal)},
+		Portrait: true,
+		Legend:   legend,
+		Meta:     map[string]string{"graph": string(KindLongitudinal)},
 	}
 
 	sphNote := "y: pupil height | x: focus (mm)"
 	if math.Abs(axial.Chief.FieldAngle) > 5e-4 {
 		sphNote += " | " + formatAngle(axial.Chief.FieldAngle)
 	}
+	sphPanelSeries := sphSeries
 	g.Panels = append(g.Panels, Panel{
-		Title: "Spherical aberration",
-		Note:  sphNote,
-		XAxis: sphAxis,
-		YAxis: Axis{Label: "pupil height", Min: 0, Max: 1, Ticks: linearTicks(0, 1, 4)},
-		Series: []Series{{
-			Label: legendLabel(opts), Color: ColorLongitudinal, Width: 1.8, Points: sphPoints,
-		}},
+		Title:  "Spherical aberration",
+		Note:   sphNote,
+		XAxis:  sphAxis,
+		YAxis:  Axis{Label: "pupil height", Min: 0, Max: 1, Ticks: linearTicks(0, 1, 4)},
+		Series: sphPanelSeries,
 	})
 
 	yShort := "IMG HT"
 	if !useImageHeight {
 		yShort = "ANGLE"
 	}
-	singleField := len(focuses) < 2
 	fieldNote := "y: " + yShort + " (" + yUnit + ") | x: focus (mm)"
-	var fieldSeries []Series
+	var panelFieldSeries []Series
 	if singleField {
 		fieldNote = "single field (no field curve)"
 	} else {
-		fieldSeries = []Series{
-			{Label: "tangential", Color: ColorLongitudinal, Width: 1.8, Points: tangential},
-			{Label: "sagittal", Color: ColorLongitudinal, Width: 1.8, Dash: []float64{4, 3}, Points: sagittal},
-		}
+		panelFieldSeries = fieldSeries
 	}
 	g.Panels = append(g.Panels, Panel{
 		Title:  "Astigmatic field curves",
 		Note:   fieldNote,
 		XAxis:  fieldAxis,
 		YAxis:  yAxis,
-		Series: fieldSeries,
+		Series: panelFieldSeries,
 	})
 
 	distNote := "y: " + yShort + " (" + yUnit + ") | x: %"
 	if refNote != "" {
 		distNote += " | " + refNote
 	}
-	distAxis := symmetricAxis(distMax, "% distortion", "")
-	var distSeries []Series
+	var panelDistSeries []Series
 	switch {
 	case singleField:
 		distNote = "single field (no field curve)"
-	case len(distPoints) == 0:
+	case len(distSeries) == 0:
 		distNote = "distortion unavailable (no finite field angle)"
 	default:
-		distSeries = []Series{{Label: legendLabel(opts), Color: ColorLongitudinal, Width: 1.8, Points: distPoints}}
+		panelDistSeries = distSeries
 	}
 	g.Panels = append(g.Panels, Panel{
 		Title:  "Distortion",
 		Note:   distNote,
 		XAxis:  distAxis,
 		YAxis:  yAxis,
-		Series: distSeries,
+		Series: panelDistSeries,
 	})
 	return g, nil
+}
+
+// sphericalAberrationPoints returns the axial spherical-aberration curve
+// (x = focus offset from the fan median, y = normalized pupil height 0..1).
+func sphericalAberrationPoints(rf *types.RayFan) ([]Point, bool) {
+	sph, ok := fanLongitudinalFan(rf, true)
+	if !ok {
+		sph, _ = fanLongitudinalFan(rf, false)
+	}
+	if len(sph) < 2 {
+		return nil, false
+	}
+	sphFocus := medianValues(sph)
+	maxT := 0.0
+	for _, p := range sph {
+		maxT = math.Max(maxT, math.Abs(p.X))
+	}
+	if maxT <= 0 {
+		return nil, false
+	}
+	var pts []Point
+	for _, p := range sph {
+		t := math.Abs(p.X) / maxT
+		if p.X < 0 {
+			continue
+		}
+		pts = append(pts, Point{X: p.Y - sphFocus, Y: t})
+	}
+	if len(pts) < 2 {
+		for _, p := range sph {
+			pts = append(pts, Point{X: p.Y - sphFocus, Y: math.Abs(p.X) / maxT})
+		}
+	}
+	sort.SliceStable(pts, func(i, j int) bool { return pts[i].Y < pts[j].Y })
+	return pts, true
+}
+
+// fieldHeightForWavelength returns the chief image height at one wavelength
+// when the chief result carries per-wavelength stats, else the reference image
+// height.
+func fieldHeightForWavelength(f Field, value float64, multi bool) float64 {
+	if multi && value > 0 {
+		for _, w := range f.Chief.Wavelengths {
+			if math.Abs(w.Value-value) <= 1e-12 {
+				return math.Abs(w.ChiefHeight)
+			}
+		}
+	}
+	return math.Hypot(f.Chief.ImageHeight.X, f.Chief.ImageHeight.Y)
 }
 
 // HasImageHeight reports whether any field reaches a finite image height.
@@ -313,18 +396,18 @@ func referenceFocalLength(fields []Field, paraxial *types.ParaxialResult) (float
 
 func degToRad(deg float64) float64 { return deg * math.Pi / 180 }
 
-// fanLongitudinalFor returns the direction-based longitudinal aberration of one
-// fan: the Z distance from the reference surface to where the ray crosses the
-// chief ray. The chief direction at the pupil centre is interpolated from the
-// two samples bracketing zero.
-func fanLongitudinalFor(f types.ChiefRayResult, meridional bool) ([]Point, bool) {
-	if f.RayFan == nil {
+// fanLongitudinalFan returns the direction-based longitudinal aberration of
+// one fan: the Z distance from the reference surface to where the ray crosses
+// the chief ray. The chief direction at the pupil centre is interpolated from
+// the two samples bracketing zero.
+func fanLongitudinalFan(rf *types.RayFan, meridional bool) ([]Point, bool) {
+	if rf == nil {
 		return nil, false
 	}
 	if meridional {
-		return fanLongitudinal(f.RayFan.Meridional, 0, 1)
+		return fanLongitudinal(rf.Meridional, 0, 1)
 	}
-	return fanLongitudinal(f.RayFan.Sagittal, 1, 0)
+	return fanLongitudinal(rf.Sagittal, 1, 0)
 }
 
 type longitudinalSample struct {
@@ -394,8 +477,8 @@ func interpolateDirection(samples []longitudinalSample) (float64, bool) {
 	return best.d, true
 }
 
-func fanFocus(f types.ChiefRayResult, meridional bool) (float64, bool) {
-	pts, ok := fanLongitudinalFor(f, meridional)
+func fanFocusForFan(rf *types.RayFan, meridional bool) (float64, bool) {
+	pts, ok := fanLongitudinalFan(rf, meridional)
 	if !ok {
 		return 0, false
 	}

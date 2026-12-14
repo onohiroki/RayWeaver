@@ -61,6 +61,24 @@ func computeSpotResult(output *types.Output, idx int, opts *clispec.Options) (*t
 	if err != nil {
 		return nil, err
 	}
+	return computeSpotResultForFields(output, idx, opts, fields, fieldIndexes)
+}
+
+// computeSpotResultForFields is the core of computeSpotResult for an explicit
+// list of field definitions. The graph sheet uses it to sample computed field
+// angles (for example the midpoint between the document's min and max fields)
+// without changing the document's field list.
+func computeSpotResultForFields(output *types.Output, idx int, opts *clispec.Options, fields []types.FieldDef, fieldIndexes []int) (*types.SpotResult, error) {
+	input := &output.Input
+	if input.Chief == nil {
+		return nil, fmt.Errorf("a 'chief' section is required")
+	}
+	if len(output.Configs) == 0 {
+		return nil, fmt.Errorf("no configs to sample")
+	}
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("no fields to sample")
+	}
 
 	samples, weightsSpecified, err := spotWavelengthSamples(*input, idx, opts)
 	if err != nil {
@@ -75,6 +93,11 @@ func computeSpotResult(output *types.Output, idx int, opts *clispec.Options) (*t
 	input.Chief.ReferenceWavelength = wavelength
 
 	cfg := &output.Configs[idx]
+	configFlag := opts.String("config")
+	allFields := resolveConfigFieldDefs(*input, &configFlag)
+	if len(allFields) == 0 {
+		allFields = fields
+	}
 	pupil := prepareConfigPupil(input, cfg, allFields, wavelength, gc)
 	surface.Precompute(cfg.Surfaces)
 	system := types.System{Surfaces: cfg.Surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
@@ -130,10 +153,12 @@ func computeSpotResult(output *types.Output, idx int, opts *clispec.Options) (*t
 			fieldResult := &result.Fields[i]
 			if len(fieldResult.Wavelengths) == 0 {
 				fieldResult.FieldAngle = res.FieldAngle
+				fieldResult.ImageHeight = res.ImageHeight
 			}
 			if math.Abs(sample.Value-wavelength) < 1e-12 {
 				refAngles[i] = res.FieldAngle
 				haveRefAngle[i] = true
+				fieldResult.ImageHeight = res.ImageHeight
 			}
 			points := make([]types.SpotPoint, 0, len(res.GridPoints))
 			for _, gp := range res.GridPoints {

@@ -2174,10 +2174,12 @@ func printGraphHelp(kind string) {
 	case "spot":
 		fmt.Print(`Usage: rayweave graph spot [options] < result.yaml
 
-Draws one spot-diagram panel per field, with every wavelength overlaid in
-its own colour. The data is the spot_result section from "rayweave spot"; if
-it is missing, graph computes the per-field, per-wavelength grids itself and
-keeps spot_result in the output document.
+Draws one spot-diagram panel per field, stacked vertically from the largest
+image height on top to the field centre at the bottom, with every wavelength
+overlaid in its own colour. Overlapping points are painted short-to-long with
+the reference wavelength last (front). The data is the spot_result section
+from "rayweave spot"; if it is missing, graph computes the per-field,
+per-wavelength grids itself and keeps spot_result in the output document.
 
 All wavelengths share one centroid origin:
   - the weight-mean of the per-wavelength centroids when weights are specified
@@ -2194,12 +2196,14 @@ drawn when a reference wavelength and f-number are available.
 	case "transverse":
 		fmt.Print(`Usage: rayweave graph transverse [options] < result.yaml
 
-Draws meridional EY (blue) and sagittal EX (red) against the normalized pupil
-for every chief field, in micrometres. The pupil coordinate is normalized by
-the largest traced fan height, so a vignetted fan still spans -1..1.
+Draws meridional EY and sagittal EX against the normalized pupil for every
+chief field, in micrometres. Both orientations share one colour; when
+ray_fan.wavelengths[] carries multiple wavelengths, each wavelength is drawn
+in its own colour. The pupil coordinate is normalized by the largest traced fan
+height, so a vignetted fan still spans -1..1.
 
-The fan is traced at the chief reference wavelength. If it is missing,
-graph runs chief --ray-fan first and keeps the result in the output document.
+If the ray fan is missing, graph runs chief --ray-fan first and keeps the
+result in the output document.
 
 ` + graphCommonHelp)
 	case "longitudinal":
@@ -2215,15 +2219,16 @@ The focus of each fan is the median direction-based longitudinal aberration
 what makes the field curves meaningful off axis. Tangential is solid and
 sagittal dashed. Distortion uses the paraxial EFL when paraxial_result is in
 the document, else the largest field is the zero reference (noted in the
-panel). The fan data is the chief reference wavelength.
+panel). With ray_fan.wavelengths[] every wavelength gets its own colour, with
+tangential solid and sagittal dashed.
 
 Field-angle axis sampling: if the fields have no image height (or --y-axis
 field-angle is given), the vertical axis is the field angle. One field (the
-centre) draws no field curve or distortion. Two to four fields are resampled
-to 11 equally spaced angles from 0 to the maximum (in memory); five or more
-are used as drawn. --field-samples N forces N angles (N >= 2) even when the
-document already has five or more. --y-axis image-height forces the image
-height axis and disables sampling.
+centre) draws no field curve or distortion. Fewer than 11 fields are resampled
+to 11 equally spaced angles from 0 to the maximum, including the centre and
+maximum (in memory); 11 or more are used as drawn. --field-samples N forces N
+angles (N >= 11) even when the document already has 11 or more. --y-axis
+image-height forces the image height axis and disables sampling.
 
 Data: missing chief/ray-fan data is computed first.
 
@@ -2235,8 +2240,12 @@ Draws one A4-landscape-aspect page with three sections:
   spot diagrams (all wavelengths), transverse ray fans, and the longitudinal
   aberration sheet (spherical, astigmatic field curves, distortion).
 
-Missing spot_result is computed with spot; missing ray-fan data is computed
-with chief --ray-fan. The page defaults to 1400 x 990 (A4 landscape aspect);
+The page uses three field angles or one: a single field is kept unchanged;
+otherwise the minimum, maximum and a middle angle (existing at the midpoint or
+just outside it, else computed) are drawn. Missing spot_result is computed
+with spot; missing ray-fan data is computed with chief --ray-fan. Longitudinal
+panels with the field-angle axis sample 11 angles (0..max) when fewer than 11
+fields are available. The page defaults to 1400 x 990 (A4 landscape aspect);
 --width scales it and the height follows 1/sqrt(2). --fields, --y-axis and
 --field-samples apply to the corresponding sections.
 

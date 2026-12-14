@@ -75,7 +75,7 @@ SVG like the source document when sharing it.
 | `-o, --output file.svg\|.png` | output file; stdout then carries the pipeline YAML (without `-o`, stdout is the embedded SVG) |
 | `--config ID` | select a config by id |
 | `--fields "0,1"` | field indexes to draw (default: all; duplicates dropped, original numbering kept) |
-| `--field-samples N` | field angles to sample for `graph longitudinal` when the vertical axis is the field angle (default 11; `N >= 2` forces N samples) |
+| `--field-samples N` | field angles to sample for `graph longitudinal` when the vertical axis is the field angle (default 11; `N >= 11` forces N samples) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
 | `--mtf-x-axis frequency\|field-angle` | MTF horizontal axis (default `frequency`) |
@@ -100,6 +100,15 @@ The panel origin is one common centroid:
 3. otherwise the d-line centroid (587.56 nm or label `d` / `d-line`);
 4. otherwise the first wavelength's centroid.
 
+Fields are stacked vertically, one square panel per row, ordered from the
+largest image height at the top down to the field centre (0° / axial) at the
+bottom (e.g. Field 3, Field 2, Field 1); a stored result without `image_height`
+falls back to the paraxial image point, then to the absolute field angle.
+
+Wavelengths are painted short-to-long, with the reference wavelength drawn
+last (front): overlapping points show the reference on top, then the longer
+wavelengths over the shorter ones.
+
 Points are shown in µm relative to that origin. The **centroid** is marked with
 solid vertical/horizontal crosshairs. The **Gaussian ideal image point** is
 marked with light-grey dotted crosshairs: angle and image-height fields use
@@ -119,8 +128,15 @@ rayweave graph spot < lens.yaml > spot.svg   # computes spot_result when absent
 Uses `chief --ray-fan` data (runs it when missing). The meridional fan is `EY` and the sagittal fan is
 `EX` against the pupil coordinate normalized by the largest traced fan height,
 so a vignetted fan still spans -1..1. Units are µm; the largest `|EY|`/`|EX|` is
-printed in the panel header. Rotated fans (`chief --fan-rotation`) are drawn in
-additional colours with the error projected on their scan direction.
+printed in the panel header. Meridional and sagittal share one colour; when the
+chief ray fan carries multiple wavelengths (`ray_fan.wavelengths[]`), each
+wavelength is drawn as its own curve in the shared wavelength palette. Rotated
+fans (`chief --fan-rotation`) are drawn with the error projected on their scan
+direction.
+
+Each field gets its own meridional panel and its own sagittal panel (two
+columns), and the fields are ordered top to bottom from the largest absolute
+field angle down (e.g. Field 3, Field 2, Field 1).
 
 ```sh
 rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
@@ -146,6 +162,10 @@ panel uses the axial field (the smallest |field angle|). Distortion is measured
 against the paraxial EFL when `paraxial_result` is present, otherwise the
 largest field defines zero distortion (printed in the panel note).
 
+Each of the three panels is drawn taller than wide (portrait aspect). For a
+multi-wavelength chief fan (`ray_fan.wavelengths[]`), every wavelength gets its
+own colour in all three panels; tangential stays solid and sagittal dashed.
+
 The fan data is the document's chief reference wavelength. Multiple wavelength
 curves require separate `chief --wl` runs; the current sheet draws the one
 document it is given.
@@ -157,12 +177,13 @@ fields have no image height):
 
 - **one field** (the centre): no field curve and no distortion are drawn; the
   spherical panel still is;
-- **two to four fields**: `graph` traces 11 equally spaced angles from 0 to the
-  maximum (both included) and draws those results; the sampled rays stay in
-  memory and do not rewrite the document's fields;
-- **five or more fields**: the document's fields are used as supplied;
-- `--field-samples N` forces N angles (N >= 2) even when the document already
-  has five or more.
+- **fewer than 11 fields**: `graph` traces 11 equally spaced angles from 0 to
+  the maximum (both the centre and the maximum included) and draws those
+  results; the sampled rays stay in memory and do not rewrite the document's
+  fields;
+- **11 or more fields**: the document's fields are used as supplied;
+- `--field-samples N` forces N angles (N >= 11) even when the document already
+  has 11 or more.
 
 Sampling applies only to the field-angle axis. When the vertical axis is image
 height, the document's fields are used and `--field-samples` is ignored with a
@@ -180,6 +201,17 @@ uses `spot_result` for the spot section and `chief --ray-fan` data for the two
 aberration sections; missing sections are computed automatically.
 
 - default page: 1400 × 990 px (A4 landscape aspect);
+- three columns: spot diagrams stacked vertically on the left (largest image
+  height on top), transverse ray fans (meridional/sagittal columns) in the
+  middle, longitudinal panels stacked vertically on the right;
+- the sheet uses three field angles or one: a single field is kept unchanged;
+  otherwise the sheet draws the minimum, the maximum and a middle angle. The
+  middle angle is an existing field at the midpoint between min and max when
+  one exists, else the nearest existing interior field just outside that
+  midpoint, else the computed midpoint (traced on demand). Missing angles are
+  computed in memory and do not rewrite the document's field list;
+- longitudinal panels with the field-angle axis still follow the 11-point
+  sampling rule above (11 angles including the centre and maximum);
 - `--width W` scales the page, the height follows `W / √2`;
 - `--fields`, `--y-axis` and `--field-samples` apply to the matching sections;
 - stdout/SVG/YAML contract is the same as the other graph kinds.

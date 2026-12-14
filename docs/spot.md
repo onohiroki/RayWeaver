@@ -33,6 +33,7 @@ spot_result:
   fields:
     - field_index: 1
       field_angle: 10
+      image_height: [0, 8.9, 0]        # chief-ray image point, mm
       paraxial_image: [0, 8.7688, 0]   # Gaussian ideal image point, mm
       wavelengths:
         - value: 0.00058756
@@ -50,6 +51,8 @@ spot_result:
 - `weights_specified` records whether the document actually assigned
   wavelength weights. If false, `graph spot` centres on the reference
   wavelength (else the d-line) rather than the weight mean.
+- `image_height` is the chief-ray image point at the reference wavelength; the
+  spot graph orders its panels by the largest image height first.
 - `paraxial_image` is the Gaussian ideal image point at the reference
   wavelength:
   - angle fields, and image-height fields via the solved field angle:
@@ -67,7 +70,10 @@ spot_result:
 3. Else the d-line centroid (587.56 nm or label `d` / `d-line`).
 4. Else the first wavelength's centroid.
 
-The chosen centroid is the panel origin. The Gaussian `paraxial_image` is
+The chosen centroid is the panel origin. When several wavelengths are drawn,
+points are painted short-to-long with the reference wavelength last (front), so
+overlapping spots put the short wavelengths in the back, the long wavelengths
+in front, and the reference wavelength on top. The Gaussian `paraxial_image` is
 marked with dotted crosshairs relative to that origin.
 
 ## Examples

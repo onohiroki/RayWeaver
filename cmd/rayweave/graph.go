@@ -159,6 +159,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 				errExitf("Error: %v", err)
 			}
 		}
+		spotResult = attachSpotImageHeights(spotResult, output, idx)
 		g, err = graph.SpotFromResult(spotResult, gopts)
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -181,21 +182,6 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindSheet:
-		if output.SpotResult == nil {
-			errOut("Warning: spot_result missing; computing per-wavelength spot grids for the sheet")
-			output.SpotResult, err = computeSpotResult(&output, idx, opts)
-			if err != nil {
-				errExitf("Error: automatic spot: %v", err)
-			}
-			autoComputed = true
-		}
-		spotResult := output.SpotResult
-		if opts.Set("fields") {
-			spotResult, err = filterSpotResult(spotResult, opts.Ints("fields"))
-			if err != nil {
-				errExitf("Error: %v", err)
-			}
-		}
 		if !hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields")) {
 			errOut("Warning: ray fan data missing; computing it with chief for the sheet")
 			if err := autoComputeChief(&output, graph.KindTransverse, idx, opts); err != nil {
@@ -203,11 +189,29 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			}
 			autoComputed = true
 		}
-		fields, err := graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
+		baseFields, err := graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
-		fields, err = longitudinalFieldsForGraph(fields, output, idx, opts, &gopts)
+		// The sheet draws three field angles (min, middle, max), or the single
+		// field unchanged; missing angles such as the midpoint are computed.
+		sel, err := selectSheetFields(&output, idx, opts, baseFields)
+		if err != nil {
+			errExitf("Error: sheet fields: %v", err)
+		}
+		fields := sel.fields
+		if output.SpotResult == nil {
+			errOut("Warning: spot_result missing; computing per-wavelength spot grids for the sheet")
+		}
+		spotResult, err := selectSheetSpotResult(&output, idx, opts, output.SpotResult, sel)
+		if err != nil {
+			errExitf("Error: automatic spot: %v", err)
+		}
+		if output.SpotResult == nil {
+			output.SpotResult = spotResult
+			autoComputed = true
+		}
+		longFields, err := longitudinalFieldsForGraph(fields, output, idx, opts, &gopts)
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
@@ -219,7 +223,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
-		longG, err := graph.Longitudinal(fields, output.ParaxialResult, gopts)
+		longG, err := graph.Longitudinal(longFields, output.ParaxialResult, gopts)
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
@@ -229,6 +233,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 		h := int(math.Round(float64(w) / math.Sqrt2))
 		sheet = graph.NewSheet("Aberration sheet", w, h, spotG, transG, longG)
+		if len(sheet.Sections) == 3 {
+			sheet.Layout = graph.SheetSplit
+		}
 		if len(sheet.Sections) == 0 {
 			errExitf("Error: no sections to draw")
 		}
@@ -566,6 +573,37 @@ func autoComputeChief(output *types.Output, kind graph.Kind, idx int, opts *clis
 	return nil
 }
 
+// attachSpotImageHeights fills the chief image height on stored spot results
+// that predate the image_height field, without rewriting the document.
+func attachSpotImageHeights(result *types.SpotResult, output types.Output, idx int) *types.SpotResult {
+	if result == nil {
+		return nil
+	}
+	_, rays := plotPanelRays(output, idx, false, hasPerConfigRays(output.Configs))
+	if len(rays) == 0 {
+		return result
+	}
+	cp := *result
+	cp.Fields = append([]types.SpotFieldResult(nil), result.Fields...)
+	for i := range cp.Fields {
+		f := &cp.Fields[i]
+		if math.Hypot(f.ImageHeight.X, f.ImageHeight.Y) > 0 {
+			continue
+		}
+		if f.FieldIndex >= 0 && f.FieldIndex < len(rays) {
+			f.ImageHeight = rays[f.FieldIndex].ImageHeight
+			continue
+		}
+		for _, r := range rays {
+			if math.Abs(r.FieldAngle-f.FieldAngle) < 1e-9 {
+				f.ImageHeight = r.ImageHeight
+				break
+			}
+		}
+	}
+	return &cp
+}
+
 // attachMTFImageHeights fills the actual chief image height for every MTF
 // result. The file's field_index is matched first; a moved/local index falls
 // back to the field angle.
@@ -732,9 +770,9 @@ func computeChiefRays(output *types.Output, idx int, opts *clispec.Options, fiel
 }
 
 // fieldSamplingPlan is the field-angle sampling rule: a single field is
-// centre-only (nothing to draw), two to four fields are resampled to 11 angles
-// (0..max), five or more are used as supplied, and an explicit --field-samples
-// forces that count.
+// centre-only (nothing to draw), fewer than 11 fields are resampled to 11
+// angles (0..max including the centre), 11 or more are used as supplied, and
+// an explicit --field-samples forces that count (at least 11).
 func fieldSamplingPlan(n int, explicit bool, requested int) (sample bool, count int) {
 	if explicit {
 		if requested < 2 {
@@ -742,7 +780,7 @@ func fieldSamplingPlan(n int, explicit bool, requested int) (sample bool, count 
 		}
 		return true, requested
 	}
-	if n >= 2 && n < 5 {
+	if n >= 2 && n < 11 {
 		return true, 11
 	}
 	return false, 0
@@ -751,9 +789,9 @@ func fieldSamplingPlan(n int, explicit bool, requested int) (sample bool, count 
 // longitudinalFieldsForGraph applies the field-angle sampling rule to the
 // longitudinal sheet when its vertical axis is the field angle (the fields
 // have no image height). One field is centre-only, so the field panels stay
-// empty. Two to four fields are resampled to 11 equally spaced angles including
-// 0 and the maximum; five or more are drawn as supplied. An explicit
-// --field-samples N forces N samples (including max) even with five or more.
+// empty. Fewer than 11 fields are resampled to 11 equally spaced angles
+// including 0 and the maximum; 11 or more are drawn as supplied. An explicit
+// --field-samples N forces N samples (N >= 11), including max.
 func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx int, opts *clispec.Options, gopts *graph.Options) ([]graph.Field, error) {
 	switch gopts.FieldAxis {
 	case graph.FieldAxisImageHeight:
@@ -778,8 +816,8 @@ func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx i
 
 	n := len(fields)
 	explicit := opts.Set("field-samples")
-	if explicit && opts.Int("field-samples") < 2 {
-		return nil, fmt.Errorf("--field-samples must be at least 2")
+	if explicit && opts.Int("field-samples") < 11 {
+		return nil, fmt.Errorf("--field-samples must be at least 11 for the field-angle axis")
 	}
 	sample, count := fieldSamplingPlan(n, explicit, opts.Int("field-samples"))
 	if !sample {

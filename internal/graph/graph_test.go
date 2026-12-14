@@ -151,6 +151,63 @@ func TestSpotGraph(t *testing.T) {
 	}
 }
 
+func TestSpotOrdersByImageHeight(t *testing.T) {
+	fields := []Field{
+		{Index: 0, Chief: fanChiefAt(0, 0)},
+		{Index: 1, Chief: fanChiefAt(10, 5)},
+		{Index: 2, Chief: fanChiefAt(20, 12)},
+	}
+	for i := range fields {
+		fields[i].Chief.GridPoints = spotChief(0).GridPoints
+		fields[i].Chief.SpotStats = spotChief(0).SpotStats
+	}
+	g, err := Spot(fields, Options{})
+	if err != nil {
+		t.Fatalf("Spot: %v", err)
+	}
+	want := []string{"Field 3", "Field 2", "Field 1"}
+	if len(g.Panels) != len(want) {
+		t.Fatalf("panels = %d, want %d", len(g.Panels), len(want))
+	}
+	for i, prefix := range want {
+		if !strings.HasPrefix(g.Panels[i].Title, prefix) {
+			t.Errorf("panel %d title = %q, want prefix %q", i, g.Panels[i].Title, prefix)
+		}
+	}
+}
+
+func TestSpotFromResultOrdersByImageHeightAndFallsBack(t *testing.T) {
+	r := spotResult()
+	r.Fields = []types.SpotFieldResult{
+		{FieldIndex: 0, FieldAngle: 24, ImageHeight: types.Vec3{Y: 4}, Wavelengths: r.Fields[0].Wavelengths},
+		{FieldIndex: 1, FieldAngle: 16, ImageHeight: types.Vec3{Y: 9}, Wavelengths: r.Fields[0].Wavelengths},
+		{FieldIndex: 2, FieldAngle: 0, ImageHeight: types.Vec3{Y: 0}, Wavelengths: r.Fields[0].Wavelengths},
+	}
+	g, err := SpotFromResult(r, Options{})
+	if err != nil {
+		t.Fatalf("SpotFromResult: %v", err)
+	}
+	for i, prefix := range []string{"Field 2", "Field 1", "Field 3"} {
+		if !strings.HasPrefix(g.Panels[i].Title, prefix) {
+			t.Errorf("panel %d title = %q, want prefix %q", i, g.Panels[i].Title, prefix)
+		}
+	}
+
+	// Older results without image_height fall back to the paraxial image point.
+	old := spotResult()
+	old.Fields = []types.SpotFieldResult{
+		{FieldIndex: 0, FieldAngle: 5, ParaxialImage: types.Vec3{Y: 2}, Wavelengths: old.Fields[0].Wavelengths},
+		{FieldIndex: 1, FieldAngle: 20, ParaxialImage: types.Vec3{Y: 8}, Wavelengths: old.Fields[0].Wavelengths},
+	}
+	g, err = SpotFromResult(old, Options{})
+	if err != nil {
+		t.Fatalf("SpotFromResult(old): %v", err)
+	}
+	if !strings.HasPrefix(g.Panels[0].Title, "Field 2") || !strings.HasPrefix(g.Panels[1].Title, "Field 1") {
+		t.Errorf("fallback order = %q, %q; want Field 2, Field 1", g.Panels[0].Title, g.Panels[1].Title)
+	}
+}
+
 func TestSpotRequiresGrid(t *testing.T) {
 	_, err := Spot([]Field{{Index: 0, Chief: fanChief(0)}}, Options{})
 	if err == nil || !strings.Contains(err.Error(), "grid_points") {
@@ -163,28 +220,112 @@ func TestTransverseGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Transverse: %v", err)
 	}
-	if len(g.Panels) != 1 {
-		t.Fatalf("panels = %d", len(g.Panels))
+	if len(g.Panels) != 2 {
+		t.Fatalf("panels = %d, want meridional + sagittal panels", len(g.Panels))
 	}
-	p := g.Panels[0]
-	if p.XAxis.Min != -1 || p.XAxis.Max != 1 {
-		t.Errorf("pupil axis = [%v,%v], want [-1,1]", p.XAxis.Min, p.XAxis.Max)
+	if g.Columns != 2 {
+		t.Errorf("columns = %d, want 2", g.Columns)
 	}
-	if len(p.Series) != 2 {
-		t.Fatalf("series = %d, want meridional + sagittal", len(p.Series))
-	}
-	for _, s := range p.Series {
-		for _, pt := range s.Points {
+	for i, want := range []struct {
+		label string
+		note  string
+		maxY  float64
+	}{{"meridional", "max 2 um", 2}, {"sagittal", "max 2 um", 2}} {
+		p := g.Panels[i]
+		if p.XAxis.Min != -1 || p.XAxis.Max != 1 {
+			t.Errorf("panel %d pupil axis = [%v,%v], want [-1,1]", i, p.XAxis.Min, p.XAxis.Max)
+		}
+		if len(p.Series) != 1 || p.Series[0].Label != want.label {
+			t.Fatalf("panel %d series = %+v, want %s only", i, p.Series, want.label)
+		}
+		if p.Series[0].Color != ColorMeridional {
+			t.Errorf("panel %d colour = %+v, want the shared single-curve colour", i, p.Series[0].Color)
+		}
+		for _, pt := range p.Series[0].Points {
 			if pt.X < -1-1e-9 || pt.X > 1+1e-9 {
-				t.Errorf("%s normalized pupil = %v", s.Label, pt.X)
+				t.Errorf("%s normalized pupil = %v", p.Series[0].Label, pt.X)
 			}
-			if math.Abs(pt.Y) > 2+1e-9 {
-				t.Errorf("%s v = %v um, want within 2 um", s.Label, pt.Y)
+			if math.Abs(pt.Y) > want.maxY+1e-9 {
+				t.Errorf("%s v = %v um, want within %v um", p.Series[0].Label, pt.Y, want.maxY)
+			}
+		}
+		if p.Note != want.note {
+			t.Errorf("panel %d note = %q, want %q", i, p.Note, want.note)
+		}
+	}
+}
+
+func multiWavelengthChief(chief types.ChiefRayResult, values []float64) types.ChiefRayResult {
+	if chief.RayFan == nil {
+		return chief
+	}
+	base := *chief.RayFan
+	series := make([]types.RayFanWavelength, len(values))
+	for i, v := range values {
+		series[i] = types.RayFanWavelength{
+			Value:      v,
+			Meridional: base.Meridional,
+			Sagittal:   base.Sagittal,
+			Rotated:    base.Rotated,
+		}
+	}
+	chief.RayFan = &types.RayFan{
+		Meridional:  base.Meridional,
+		Sagittal:    base.Sagittal,
+		Rotated:     base.Rotated,
+		Wavelengths: series,
+	}
+	return chief
+}
+
+func TestTransverseMultiWavelengthColours(t *testing.T) {
+	values := []float64{0.00065627, 0.00048613, 0.00058756}
+	chief := multiWavelengthChief(fanChief(0), values)
+	g, err := Transverse([]Field{{Index: 0, Chief: chief}}, Options{WavelengthMM: 0.00058756})
+	if err != nil {
+		t.Fatalf("Transverse multi: %v", err)
+	}
+	if len(g.Legend) != 3 {
+		t.Fatalf("legend = %+v, want three wavelength entries", g.Legend)
+	}
+	for i, want := range []string{"486.1 nm", "587.6 nm", "656.3 nm"} {
+		if g.Legend[i].Label != want {
+			t.Errorf("legend %d = %q, want %q", i, g.Legend[i].Label, want)
+		}
+		if g.Legend[i].Color != spotPalette[i] {
+			t.Errorf("legend %d colour = %+v, want %+v", i, g.Legend[i].Color, spotPalette[i])
+		}
+	}
+	for _, panel := range g.Panels {
+		if len(panel.Series) != 3 {
+			t.Fatalf("panel %q series = %d, want 3 wavelengths", panel.Title, len(panel.Series))
+		}
+		for i := range panel.Series {
+			if panel.Series[i].Color != spotPalette[i] {
+				t.Errorf("panel %q series %d colour = %+v, want %+v", panel.Title, i, panel.Series[i].Color, spotPalette[i])
 			}
 		}
 	}
-	if p.Note != "max 2 um" {
-		t.Errorf("note = %q, want max 2 um", p.Note)
+}
+
+func TestTransverseOrdersLargestFieldFirst(t *testing.T) {
+	fields := []Field{
+		{Index: 0, Chief: fanChief(0)},
+		{Index: 1, Chief: fanChief(16)},
+		{Index: 2, Chief: fanChief(24)},
+	}
+	g, err := Transverse(fields, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Panels) != 6 {
+		t.Fatalf("panels = %d, want 3 fields x 2 orientations", len(g.Panels))
+	}
+	want := []string{"Field 3", "Field 3", "Field 2", "Field 2", "Field 1", "Field 1"}
+	for i, prefix := range want {
+		if !strings.HasPrefix(g.Panels[i].Title, prefix) {
+			t.Errorf("panel %d title = %q, want prefix %q", i, g.Panels[i].Title, prefix)
+		}
 	}
 }
 
@@ -244,6 +385,50 @@ func TestLongitudinalGraph(t *testing.T) {
 		if first.X != 0 || first.Y != 0 {
 			t.Errorf("distortion origin = %+v, want (0,0)", first)
 		}
+	}
+}
+
+func TestLongitudinalMultiWavelengthColours(t *testing.T) {
+	values := []float64{0.00048613, 0.00058756, 0.00065627}
+	fields := []Field{
+		{Index: 0, Chief: multiWavelengthChief(fanChiefAt(0, 0), values)},
+		{Index: 1, Chief: multiWavelengthChief(fanChiefAt(16, 7), values)},
+	}
+	g, err := Longitudinal(fields, nil, Options{WavelengthMM: 0.00058756})
+	if err != nil {
+		t.Fatalf("Longitudinal multi: %v", err)
+	}
+	if len(g.Legend) != len(values)+2 {
+		t.Fatalf("legend = %+v, want wavelengths + tangential/sagittal styles", g.Legend)
+	}
+	for i := range values {
+		if g.Legend[i].Color != spotPalette[i] {
+			t.Errorf("legend %d colour = %+v, want %+v", i, g.Legend[i].Color, spotPalette[i])
+		}
+	}
+	sph := g.Panels[0]
+	if len(sph.Series) != len(values) {
+		t.Fatalf("spherical series = %d, want %d wavelengths", len(sph.Series), len(values))
+	}
+	field := g.Panels[1]
+	if len(field.Series) != 2*len(values) {
+		t.Fatalf("field series = %d, want tangential+sagittal for each wavelength", len(field.Series))
+	}
+	for i, srs := range field.Series {
+		wantColor := spotPalette[i/2]
+		if srs.Color != wantColor {
+			t.Errorf("field series %d colour = %+v, want %+v", i, srs.Color, wantColor)
+		}
+		if i%2 == 0 && len(srs.Dash) != 0 {
+			t.Errorf("tangential series %d has dash %v", i, srs.Dash)
+		}
+		if i%2 == 1 && len(srs.Dash) == 0 {
+			t.Errorf("sagittal series %d has no dash", i)
+		}
+	}
+	dist := g.Panels[2]
+	if len(dist.Series) != len(values) {
+		t.Fatalf("distortion series = %d, want %d wavelengths", len(dist.Series), len(values))
 	}
 }
 
@@ -399,13 +584,41 @@ func TestSpotFromResultWeightedCentroid(t *testing.T) {
 	if len(p.Points) != 2 || len(p.Points[0].Points) != 1 {
 		t.Fatalf("points = %+v", p.Points)
 	}
-	got := p.Points[0].Points[0].Y
+	var got float64
+	foundD := false
+	for _, ps := range p.Points {
+		if strings.HasPrefix(ps.Label, "d:") {
+			foundD = true
+			got = ps.Points[0].Y
+		}
+	}
+	if !foundD {
+		t.Fatalf("no d-line series in %+v", p.Points)
+	}
 	if math.Abs(got-want) > 1e-6 {
 		t.Errorf("weighted centroid offset = %v um, want %v", got, want)
 	}
 	// Paraxial 10 mm relative to 9.003 mm = +997 um.
 	if len(p.Crosshairs) != 2 || math.Abs(p.Crosshairs[0].Center.Y-997) > 1e-6 {
 		t.Errorf("paraxial crosshair = %+v, want y≈997 um", p.Crosshairs)
+	}
+}
+
+func TestSpotDrawOrderShortFirstReferenceLast(t *testing.T) {
+	waves := []types.SpotWavelengthResult{
+		{Value: 0.00058756, Label: "d"},
+		{Value: 0.00065627, Label: "C"},
+		{Value: 0.00048613, Label: "F"},
+	}
+	got := spotDrawOrder(waves, 0.00058756)
+	want := []int{2, 1, 0} // F (short) -> C (long) -> d (reference, front)
+	if len(got) != len(want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("order = %v, want %v", got, want)
+		}
 	}
 }
 

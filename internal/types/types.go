@@ -2222,6 +2222,7 @@ type SpotWavelengthResult struct {
 type SpotFieldResult struct {
 	FieldIndex    int                    `yaml:"field_index"`
 	FieldAngle    float64                `yaml:"field_angle"`
+	ImageHeight   Vec3                   `yaml:"image_height,omitempty"`
 	ParaxialImage Vec3                   `yaml:"paraxial_image,omitempty"`
 	Wavelengths   []SpotWavelengthResult `yaml:"wavelengths"`
 }
@@ -2250,10 +2251,23 @@ type RotatedFan struct {
 	Points   []FanPoint `yaml:"points"`
 }
 
-type RayFan struct {
+// RayFanWavelength is one wavelength's ray fan inside a multi-wavelength
+// chief result. The top-level RayFan fields always carry the reference
+// wavelength; Wavelengths holds every traced wavelength when there is more
+// than one.
+type RayFanWavelength struct {
+	Value      float64      `yaml:"value"`
+	Label      string       `yaml:"label,omitempty"`
 	Meridional []FanPoint   `yaml:"meridional,omitempty"`
 	Sagittal   []FanPoint   `yaml:"sagittal,omitempty"`
 	Rotated    []RotatedFan `yaml:"rotated,omitempty"`
+}
+
+type RayFan struct {
+	Meridional  []FanPoint         `yaml:"meridional,omitempty"`
+	Sagittal    []FanPoint         `yaml:"sagittal,omitempty"`
+	Rotated     []RotatedFan       `yaml:"rotated,omitempty"`
+	Wavelengths []RayFanWavelength `yaml:"wavelengths,omitempty"`
 }
 
 type RayFanConfig struct {

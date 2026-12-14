@@ -160,6 +160,11 @@ type Graph struct {
 	Title    string
 	Subtitle string
 	Width    int
+	// Columns overrides the automatic panel grid width (0 = up to 3, or the
+	// natural count for one row).
+	Columns int
+	// Portrait asks the single-graph layout to make panels taller than wide.
+	Portrait bool
 	Legend   []LegendItem
 	Panels   []Panel
 	Meta     map[string]string
@@ -173,16 +178,30 @@ const DefaultWidth = 1100
 type Section struct {
 	Title    string
 	Subtitle string
+	Columns  int
+	Portrait bool
 	Legend   []LegendItem
 	Panels   []Panel
 }
 
+// SheetLayout selects how sections are arranged on a page.
+type SheetLayout uint8
+
+const (
+	// SheetStacked stacks every section vertically.
+	SheetStacked SheetLayout = iota
+	// SheetSplit puts sections 0 and 2 in a left column and section 1 in a
+	// right column (used by the A4 aberration sheet).
+	SheetSplit
+)
+
 // Sheet is a fixed page (A4 landscape in practice) holding several graph
-// sections stacked vertically.
+// sections.
 type Sheet struct {
 	Title    string
 	Width    int
 	Height   int
+	Layout   SheetLayout
 	Sections []Section
 }
 
@@ -195,7 +214,8 @@ func NewSheet(title string, width, height int, graphs ...*Graph) *Sheet {
 			continue
 		}
 		s.Sections = append(s.Sections, Section{
-			Title: g.Title, Subtitle: g.Subtitle, Legend: g.Legend, Panels: g.Panels,
+			Title: g.Title, Subtitle: g.Subtitle, Columns: g.Columns,
+			Portrait: g.Portrait, Legend: g.Legend, Panels: g.Panels,
 		})
 	}
 	return s
