@@ -11,8 +11,8 @@ type GlassConfig struct {
 	IncludeModel *bool `yaml:"include_model,omitempty"`
 	// Metric selects the distance: "ndvd" (default) or "sensitivity".
 	Metric string `yaml:"metric,omitempty"`
-	// Wavelengths overrides the design wavelengths (mm). Empty = drawing
-	// config design wavelengths, max 5.
+	// Wavelengths overrides the design wavelengths (mm). Empty = the
+	// reference config's design wavelengths, max 5.
 	Wavelengths []WavelengthSample `yaml:"wavelengths,omitempty"`
 	// Candidates is the editable ranked list per glass slot.
 	Candidates []GlassSlot `yaml:"candidates,omitempty"`
@@ -170,7 +170,7 @@ type GlassCandidate struct {
 	Score      float64           `yaml:"score"`
 	Glasses    map[string]string `yaml:"glasses,omitempty"`
 	MaxSpotRMS float64           `yaml:"max_spot_rms,omitempty"`
-	// FocalLength is the drawn config's EFL after the repair; EFLBefore is the
+	// FocalLength is the reference config's EFL after the repair; EFLBefore is the
 	// shifted value the glass swap produced, so the absorbed shift is visible.
 	FocalLength  float64 `yaml:"focal_length,omitempty"`
 	EFLBefore    float64 `yaml:"efl_before,omitempty"`

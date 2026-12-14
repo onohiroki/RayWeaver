@@ -328,7 +328,7 @@ func discoverGlassSlots(input types.Input, gc *glass.Catalog) ([]glassSlotInfo, 
 
 	// Collect the (config, surface) pairs where an nd and a vd variable meet.
 	// A slot is one piece of glass, so both parameters must be free on the same
-	// element in the drawn config; the shared variable's other bindings carry
+	// element in the reference config; the shared variable's other bindings carry
 	// the element's surface ID in the remaining positions.
 	type slotVars struct {
 		nd, vd   bool
@@ -747,7 +747,7 @@ func runGlassSweep(data []byte, args []string) {
 		}
 	}
 
-	// Wavelengths: the design set of the drawn config (weighted, max 5). The
+	// Wavelengths: the design set of the reference config (weighted, max 5). The
 	// chunk policy check needs them, so resolve them before the campaign shape.
 	wls := glassWavelengths(input, glassCfg)
 
