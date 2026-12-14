@@ -2011,14 +2011,15 @@ sample the same point twice.
 	case "glass":
 		fmt.Print(`Usage: rayweave glass rank|sweep|select|assign|merge [options] < lens.yaml
 
-Selects real catalog glasses for the elements whose nd and vd are free model
-glasses. rank proposes candidates per element, sweep evaluates the combinations,
-select applies a sweep result, assign applies explicit choices, and merge unions
-sweep results. The settings live in optimization.glass.
+Selects catalog glasses, and explicit model glasses from the document catalog,
+for the elements whose nd and vd are free. rank proposes candidates per element,
+sweep evaluates the combinations, select applies a sweep result, assign applies
+explicit choices, and merge unions sweep results. The settings live in
+optimization.glass.
 
 Sub-commands:
   rank     rank catalog glasses for each model-glass slot
-  sweep    evaluate real-glass combinations as a campaign
+  sweep    evaluate glass combinations as a campaign
   select   apply one selected sweep combination
   assign   apply explicit SLOT=GLASS assignments
   merge    union the candidates of several sweep result documents
@@ -2029,9 +2030,11 @@ task. The catalog listing is 'rayweave list glass'.
 	case "glass rank":
 		fmt.Print(`Usage: rayweave glass rank [options] < lens.yaml
 
-Ranks catalog glasses for each model-glass nd/vd variable slot and writes the
-candidate list into optimization.glass.candidates. Edit the glasses list by
-hand, then run 'rayweave glass sweep'.
+Ranks catalog glasses, and explicit model glasses from glass_catalog.entries,
+for each model-glass nd/vd variable slot and writes the candidate list into
+optimization.glass.candidates. The chosen candidate definitions are embedded in
+glass_catalog.entries, so sweep/select/assign run without the AGF source. Edit
+the glasses list by hand, then run 'rayweave glass sweep'.
 
 Options:
   --manufacturer NAME    limit catalog to this manufacturer (repeatable)
@@ -2053,7 +2056,7 @@ Options:
 	case "glass sweep":
 		fmt.Print(`Usage: rayweave glass sweep [options] < lens.yaml
 
-Evaluates real-glass combinations from optimization.glass.candidates and
+Evaluates glass combinations from optimization.glass.candidates and
 writes the ranked result as glass_sweep_result. Non-glass variables stay at
 their input values.
 
@@ -2117,7 +2120,7 @@ set; --rank 12 --save-top 10 saves ranks 1..10 and 12.
 	case "glass assign":
 		fmt.Print(`Usage: rayweave glass rank ... | rayweave glass assign --set SLOT=GLASS [...] [options]
 
-Replaces the named model-glass slots with the catalog glasses given by --set and
+Replaces the named model-glass slots with the glasses given by --set and
 leaves every other slot as model glass (with its nd/vd variables intact). The
 design EFL is repaired by moving the declared curvature/thickness variables, and
 the nd/vd variables of the replaced slots are removed. The slots come from
@@ -2293,7 +2296,7 @@ Subcommands:
   escape     Escape-function global optimization (multiple local minima)
   pso        PSO global optimization (particle swarm, no escape bumps)
   seed       Sobol-sampled initial solutions clustered by element power
-  glass      Select real catalog glasses for model-glass nd/vd slots
+  glass      Rank and apply catalog/model glasses for model-glass nd/vd slots
   scale      Scale a system so its EFL equals --efl TARGET
   stop       Convert an entrance-pupil plane to a real plane stop, or remove one
   cam        First-order cam solve of a zoom (airspaces, fixed image plane)
