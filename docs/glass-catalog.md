@@ -84,6 +84,35 @@ counterparts are `--glass-dir DIR` and the repeatable `--glass-file FILE`; both
 sources load together, so one manufacturer's file can be pinned on top of a
 shared catalog directory. `--glass-dir` takes only a directory.
 
+### Inline catalog entries
+
+`glass_catalog.entries` can be the only catalog in the document:
+
+```yaml
+glass_catalog:
+  entries:
+    # real catalog data: usable by glass rank/sweep
+    - type: catalog
+      name: N-BK7
+      dispersion_formula: sellmeier_1
+      coefficients: [1.03961212, 0.00600069867, 0.231792344, 0.0200179144, 1.01046945, 103.560653]
+    # explicit approximation: allowed, but flagged by glass rank/assign
+    - {type: model, name: MY-CROWN, nd: 1.52, vd: 60}
+```
+
+- A `type: catalog` entry must carry a dispersion formula/coefficients (or be
+  declared `type: tabulated` with a refractive-index table). A catalog entry
+  with only `nd`/`vd` is **not** silently treated as a model glass: the glass
+  commands reject it and ask for the formula or `type: model`.
+- A `type: model` entry is an explicit nd/vd approximation. It is a valid
+  `glass rank` candidate and can be swept/selected/assigned, with a note that
+  its dispersion is approximate.
+- An entry with only a `key` is a metadata override for an AGF glass of the
+  same key. It is allowed only when the AGF source supplies the full data.
+- `glass rank` embeds the resolved candidate definitions in
+  `glass_catalog.entries`, so the output document runs without the AGF file.
+  `glass_catalog.directory` / `.files` stay as provenance.
+
 ### Inline model glass (self-contained)
 
 ```yaml

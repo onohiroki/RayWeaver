@@ -119,9 +119,15 @@ func TestGlassFileFlag(t *testing.T) {
 	if len(slots[0].Glasses) == 0 || slots[0].Glasses[0] != "AGF-TEST" {
 		t.Errorf("glasses = %v, want the AGF file's glass first (it matches the model nd/vd exactly)", slots[0].Glasses)
 	}
+	if !glassEntryPresent(out.GlassCatalog.Entries, "AGF-TEST") {
+		t.Errorf("glass_catalog.entries does not embed AGF-TEST: %+v", out.GlassCatalog.Entries)
+	}
 
-	// The sweep reads the recorded file list, so the same run works without
-	// repeating --glass-file.
+	// The candidate definition is embedded, so the sweep works even after the
+	// AGF file is gone; the recorded path is provenance, not a dependency.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
 	out.Optimization.Glass.Candidates[0].Glasses = []string{"AGF-TEST"}
 	body, err := yaml.Marshal(out)
 	if err != nil {
@@ -134,6 +140,126 @@ func TestGlassFileFlag(t *testing.T) {
 	if got := res.GlassSweepResult.Candidates[0].Glasses["s1"]; got != "AGF-TEST" {
 		t.Errorf("swept glass = %q, want AGF-TEST", got)
 	}
+}
+
+// TestGlassRankDocumentModelCatalog ranks entries that the document declares
+// as type:model. They are an explicit approximation, not a real catalog glass,
+// but rank can still propose and embed them.
+func TestGlassRankDocumentModelCatalog(t *testing.T) {
+	var input types.Input
+	if err := yaml.Unmarshal([]byte(glassTestYAML), &input); err != nil {
+		t.Fatal(err)
+	}
+	input.GlassCatalog.Entries = []types.Glass{
+		{Type: types.GlassTypeModel, Name: "M1", ND: 1.55, VD: 45},
+		{Type: types.GlassTypeModel, Name: "M2", ND: 1.62, VD: 36},
+	}
+	body, err := yaml.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranked := runGlassForTest(t, string(body), "rank", "--count", "2")
+	slots := ranked.Optimization.Glass.Candidates
+	if len(slots) != 1 {
+		t.Fatalf("slots = %d, want 1", len(slots))
+	}
+	if got := strings.Join(slots[0].Glasses, ","); !strings.Contains(got, "M1") || !strings.Contains(got, "M2") {
+		t.Errorf("candidates = %v, want the document model glasses", slots[0].Glasses)
+	}
+	for _, name := range []string{"M1", "M2"} {
+		if !glassEntryPresent(ranked.GlassCatalog.Entries, name) {
+			t.Errorf("glass_catalog.entries does not embed %s: %+v", name, ranked.GlassCatalog.Entries)
+		}
+	}
+	if stderr, _ := runGlassRankWithStderr(t, string(body), "--count", "2", "--verbose", "--verbose-format", "text"); !strings.Contains(stderr, "model candidates 2") {
+		t.Errorf("verbose rank does not report the model candidate count:\n%s", stderr)
+	}
+
+	// The full rank -> sweep -> select pipeline runs from the document alone.
+	sweepBody, err := yaml.Marshal(ranked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	swept := runGlassForTest(t, string(sweepBody), "sweep", "--draws", "1", "--keep", "1")
+	if swept.GlassSweepResult == nil || len(swept.GlassSweepResult.Candidates) != 1 {
+		t.Fatalf("sweep = %+v, want one candidate", swept.GlassSweepResult)
+	}
+	sweptBody, err := yaml.Marshal(swept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := runGlassForTest(t, string(sweptBody), "select")
+	if selected.GlassSelection == nil || len(selected.GlassSelection.Selected) != 1 {
+		t.Fatalf("select = %+v, want one selection", selected.GlassSelection)
+	}
+}
+
+// TestGlassAssignDocumentModelCatalog applies a model entry from the document
+// catalog; the note on stderr is advisory, not an error.
+func TestGlassAssignDocumentModelCatalog(t *testing.T) {
+	var input types.Input
+	if err := yaml.Unmarshal([]byte(glassTestYAML), &input); err != nil {
+		t.Fatal(err)
+	}
+	input.GlassCatalog.Entries = []types.Glass{
+		{Type: types.GlassTypeModel, Name: "M1", ND: 1.55, VD: 45},
+		{Type: types.GlassTypeModel, Name: "M2", ND: 1.62, VD: 36},
+	}
+	body, err := yaml.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranked := runGlassForTest(t, string(body), "rank", "--count", "2")
+	rankedBody, err := yaml.Marshal(ranked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runGlassForTest(t, string(rankedBody), "assign", "--set", "s1=M1")
+	if out.GlassAssign == nil || len(out.GlassAssign.Applied) != 1 || out.GlassAssign.Applied[0].Glass != "M1" {
+		t.Fatalf("assignment = %+v, want s1=M1", out.GlassAssign)
+	}
+	for _, s := range out.Configs[0].Surfaces {
+		if s.ID == 1 && s.Material.Key != "M1" {
+			t.Errorf("S1 material = %+v, want key M1", s.Material)
+		}
+	}
+}
+
+// TestValidateGlassCatalogData pins the document catalog contract: a
+// type:catalog entry without dispersion data is rejected unless AGF data
+// supplies the same key.
+func TestValidateGlassCatalogData(t *testing.T) {
+	var input types.Input
+	if err := yaml.Unmarshal([]byte(glassTestYAML), &input); err != nil {
+		t.Fatal(err)
+	}
+	partial := types.Glass{Type: types.GlassTypeCatalog, Name: "X1", ND: 1.52, VD: 60}
+	input.GlassCatalog.Entries = []types.Glass{partial}
+	gc, _ := openGlass(&input, "")
+	if err := validateGlassCatalogData(input, gc); err == nil || !strings.Contains(err.Error(), "needs dispersion_formula/coefficients") {
+		t.Fatalf("validation = %v, want the catalog-data error", err)
+	}
+
+	// A full inline entry with the same name backs the partial override.
+	full := types.Glass{
+		Type: types.GlassTypeCatalog, Name: "X1", ND: 1.52, VD: 60,
+		DispersionFormula: types.Sellmeier1,
+		Coefficients:      []float64{1.265385420, 0.008131040780, 0.01441910730, 0.05433032260, 1.003230280, 102.8211660},
+	}
+	input.GlassCatalog.Entries = []types.Glass{partial, full}
+	gc, _ = openGlass(&input, "")
+	if err := validateGlassCatalogData(input, gc); err != nil {
+		t.Fatalf("validation rejected a partial override backed by full data: %v", err)
+	}
+}
+
+func glassEntryPresent(entries []types.Glass, name string) bool {
+	for i := range entries {
+		if glassCatalogEntryName(&entries[i]) == name {
+			return true
+		}
+	}
+	return false
 }
 
 // TestGlassSweepSingleRun checks that --draws alone bounds the run to one

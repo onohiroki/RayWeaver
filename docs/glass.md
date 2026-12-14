@@ -56,13 +56,17 @@ optimization:
   slot's model glass; `metric: sensitivity` also weights the distance by
   the slot's paraxial axial/lateral colour contribution, so an insensitive slot
   is allowed to move further in glass space.
-- **Only real catalog glasses are candidates.** The slot's model glass
-  is recorded as `model` (and its diagnostics) but is not in `glasses`, and a
-  model entry of `glass_catalog.entries` is never offered either: a model glass
-  has nothing but nd/vd, so choosing it would leave the element without real
-  dispersion. `--include-model true` adds `nd:vd` to the list when a
-  comparison sweep is wanted. The key is `include_model` in the document;
-  `include_current` is rejected with a message naming the replacement.
+- **Candidates come from the document catalog and AGF.** A
+  `glass_catalog.entries` item with a dispersion formula/coefficients (or a
+  `type: tabulated` index table) is a real catalog glass. An explicit
+  `type: model` entry is also a candidate, but it is only an nd/vd
+  approximation: rank reports its count in the verbose summary and
+  `glass assign` prints a note. The slot's own model glass is recorded as
+  `model` (and its diagnostics) but is not in `glasses`; `--include-model true`
+  adds the `nd:vd` point when a comparison sweep is wanted. A `type: catalog`
+  entry without dispersion data is rejected unless AGF data supplies the same
+  key. The key is `include_model` in the document; `include_current` is
+  rejected with a message naming the replacement.
 - `manufacturer` (repeatable `--manufacturer`) limits the catalog.
 - `diagnostics` are first-order numbers at the reference wavelength, with the
   marginal ray (entrance-pupil height `EPD/2`) and the chief ray of the widest
@@ -77,17 +81,21 @@ optimization:
   instead (the same table `list glass` shows): slot, surface, bindings, and
   the model glass followed by each candidate's recomputed `nd`/`vd` and
   distance. `--log FILE` always records the structured JSONL events, even when
-  stderr is the text table, so a log stays machine-readable. The document
-  stores the candidate names only, so the distance and each candidate's
-  `nd`/`vd` are recomputed from the loaded catalog when printed.
-- The candidate names are catalog keys (or `nd:vd` if you add one by hand).
+  stderr is the text table, so a log stays machine-readable. The candidate
+  list stores the names; rank also embeds each selected candidate's full
+  definition in `glass_catalog.entries`, so the distance and `nd`/`vd` are
+  recomputed from the document even after the AGF source is gone.
+- The candidate names are catalog keys, model entry names, or `nd:vd` if you add one by hand.
   **Edit the lists freely**: reorder, delete, or add any catalog key from the
   loaded catalog (a name the catalog does not know is accepted at sweep time and
   fails only if it cannot be resolved).
-- The catalog comes from `--glass-dir DIR` (every `.agf` in the directory) plus
-  the repeatable `--glass-file FILE`, written back as
-  `glass_catalog.directory` / `glass_catalog.files`. A single-manufacturer AGF
-  file belongs in `--glass-file`; `--glass-dir` takes a directory only.
+- The catalog comes from the document's `glass_catalog.entries`, from
+  `--glass-dir DIR` (every `.agf` in the directory) and from the repeatable
+  `--glass-file FILE`, written back as `glass_catalog.directory` /
+  `glass_catalog.files`. rank also embeds the candidate definitions in
+  `glass_catalog.entries`, so `rank | sweep | select | assign` does not depend
+  on the AGF path surviving. A single-manufacturer AGF file belongs in
+  `--glass-file`; `--glass-dir` takes a directory only.
 - `--merit-cost` adds the optical-merit cost of discretising the glass, computed
   exactly as [`optimize snap`](optimize.md#snap-to-catalog-optimize-snap) does
   (one shared helper): every declared nd/vd pair is moved to its nearest

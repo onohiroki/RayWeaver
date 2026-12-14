@@ -75,6 +75,9 @@ func runGlassRank(data []byte, args []string) {
 	if gc == nil {
 		gc = glass.NewCatalog()
 	}
+	if err := validateGlassCatalogData(input, gc); err != nil {
+		errExitf("Error: %v", err)
+	}
 	manufacturers := opts.Strings("manufacturer")
 	if input.Optimization.Glass != nil && len(manufacturers) == 0 {
 		manufacturers = input.Optimization.Glass.Manufacturer
@@ -117,7 +120,13 @@ func runGlassRank(data []byte, args []string) {
 
 	cands := catalogGlassCandidates(gc, manufacturers)
 	if len(cands) == 0 {
-		errExitf("Error: no real catalog glasses found (the catalog has only model glasses; pass --glass-dir or --glass-file)")
+		errExitf("Error: no glass candidates found; add type: catalog entries with dispersion data or type: model entries to glass_catalog.entries, or pass --glass-dir/--glass-file")
+	}
+	modelCandidates := 0
+	for _, g := range cands {
+		if g.Type == types.GlassTypeModel {
+			modelCandidates++
+		}
 	}
 
 	outSlots := make([]types.GlassSlot, 0, len(slots))
@@ -140,14 +149,7 @@ func runGlassRank(data []byte, args []string) {
 			if metric == "sensitivity" {
 				d = glassSensitivityDistance(sl, nd, vd, ndSpan, vdSpan)
 			}
-			name := g.Name
-			if name == "" {
-				name = g.Key
-			}
-			if name == "" {
-				name = g.Label
-			}
-			rs = append(rs, ranked{name: name, nd: nd, vd: vd, dist: d})
+			rs = append(rs, ranked{name: glassCandidateName(&g), nd: nd, vd: vd, dist: d})
 		}
 		sort.Slice(rs, func(i, j int) bool {
 			if rs[i].dist != rs[j].dist {
@@ -187,7 +189,11 @@ func runGlassRank(data []byte, args []string) {
 	if opts.Bool("verbose") || logFile != nil {
 		events := make([]map[string]any, 0, len(outSlots))
 		for _, sl := range outSlots {
-			events = append(events, glassRankEvent(sl, metric))
+			ev := glassRankEvent(sl, metric)
+			if modelCandidates > 0 {
+				ev["model_candidates"] = modelCandidates
+			}
+			events = append(events, ev)
 		}
 		if opts.Bool("verbose") {
 			if verboseFormat == "text" {
@@ -195,8 +201,12 @@ func runGlassRank(data []byte, args []string) {
 				if len(outSlots) == 1 {
 					noun = "slot"
 				}
-				fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_model %t\n\n",
-					len(outSlots), noun, metric, count, includeModel)
+				modelNote := ""
+				if modelCandidates > 0 {
+					modelNote = fmt.Sprintf(", model candidates %d", modelCandidates)
+				}
+				fmt.Fprintf(os.Stderr, "glass rank: %d %s, metric %s, count %d, include_model %t%s\n\n",
+					len(outSlots), noun, metric, count, includeModel, modelNote)
 				writeGlassTable(os.Stderr, outSlots, gc, metric, nil)
 			} else {
 				for _, ev := range events {
@@ -221,6 +231,13 @@ func runGlassRank(data []byte, args []string) {
 	input.Optimization.Glass.Count = count
 	input.Optimization.Glass.Metric = metric
 	input.Optimization.Glass.IncludeModel = &includeModel
+	if added, replaced := embedGlassCandidates(&input, gc, outSlots); added+replaced > 0 && opts.Bool("verbose") {
+		verb := "embedded"
+		if replaced > 0 {
+			verb = fmt.Sprintf("embedded %d and upgraded %d", added, replaced)
+		}
+		errOut("glass rank: %s candidate glasses in glass_catalog.entries", verb)
+	}
 
 	output := types.Output{Input: input}
 	if opts.Bool("merit-cost") {
@@ -257,14 +274,30 @@ func catalogGlassCandidates(gc *glass.Catalog, manufacturers []string) []types.G
 		}
 	}
 	seen := map[string]bool{}
+	fullNames := map[string]bool{}
+	for _, g := range gc.ByName {
+		if g != nil && g.Type != types.GlassTypeModel {
+			fullNames[glassCandidateName(g)] = true
+		}
+	}
 	var out []types.Glass
 	for _, g := range gc.ByName {
-		if g == nil || g.Key == "" || seen[g.Key] {
+		if g == nil || g.Key == "" {
 			continue
 		}
-		// A model glass has nothing but nd/vd, so substituting it would leave
-		// the element without real dispersion: rank offers catalog glasses.
+		// A model entry explicitly declared in glass_catalog.entries is a
+		// candidate: the document has named it, so the sweep can evaluate it.
+		// The slot's own model material is not in the catalog and stays out
+		// unless --include-model adds its nd:vd point. When the same name is
+		// also supplied by a full catalog entry, the full one wins.
+		if g.Type == types.GlassTypeModel && fullNames[glassCandidateName(g)] {
+			continue
+		}
+		key := g.Key
 		if g.Type == types.GlassTypeModel {
+			key = "model:" + glassCandidateName(g)
+		}
+		if seen[key] {
 			continue
 		}
 		if len(allowed) > 0 {
@@ -277,11 +310,168 @@ func catalogGlassCandidates(gc *glass.Catalog, manufacturers []string) []types.G
 		if !ok || nd <= 0 || vd <= 0 {
 			continue
 		}
-		seen[g.Key] = true
+		seen[key] = true
 		out = append(out, *g)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	sort.Slice(out, func(i, j int) bool {
+		ai, aj := glassCandidateName(&out[i]), glassCandidateName(&out[j])
+		if ai != aj {
+			return ai < aj
+		}
+		return out[i].Key < out[j].Key
+	})
 	return out
+}
+
+// glassCandidateName is the display name rank uses for a catalog entry. A
+// model entry carries its chosen name in label, so label comes before the
+// auto-generated nd:vd key; for catalog entries the key is the identity.
+func glassCandidateName(g *types.Glass) string {
+	if g == nil {
+		return ""
+	}
+	switch {
+	case g.Name != "":
+		return g.Name
+	case g.Type == types.GlassTypeModel && g.Label != "":
+		return g.Label
+	case g.Key != "":
+		return g.Key
+	case g.Label != "":
+		return g.Label
+	}
+	return types.ResolveGlassKey(*g)
+}
+
+// glassCatalogEntryName is the merge key and display name of one
+// glass_catalog.entries entry. A model entry's auto-generated nd:vd key is
+// not used as the name when a name or label is present.
+func glassCatalogEntryName(g *types.Glass) string {
+	if n := glassCandidateName(g); n != "" {
+		return n
+	}
+	return types.ResolveGlassKey(*g)
+}
+
+// validateGlassCatalogData enforces the document-catalog contract: a
+// type:catalog entry must carry a dispersion formula/coefficients (or an AGF
+// glass must supply them for the same key). An nd/vd-only catalog entry is not
+// silently treated as a model glass; declare type:model for that.
+func validateGlassCatalogData(input types.Input, gc *glass.Catalog) error {
+	if input.GlassCatalog == nil {
+		return nil
+	}
+	for i := range input.GlassCatalog.Entries {
+		g := &input.GlassCatalog.Entries[i]
+		if g.Type != types.GlassTypeCatalog {
+			continue
+		}
+		if g.DispersionFormula != "" || len(g.Coefficients) > 0 {
+			continue
+		}
+		name := glassCatalogEntryName(g)
+		if len(g.RefractiveIndices) > 0 {
+			if resolved, ok := gc.Lookup(name); ok && resolved.Type != types.GlassTypeModel &&
+				(resolved.DispersionFormula != "" || len(resolved.Coefficients) > 0) {
+				continue
+			}
+			return fmt.Errorf("glass_catalog.entries[%d] (%s): type catalog with refractive_indices must be type tabulated", i, name)
+		}
+		if resolved, ok := gc.Lookup(name); ok && resolved.Type != types.GlassTypeModel &&
+			(resolved.DispersionFormula != "" || len(resolved.Coefficients) > 0) {
+			continue // a metadata override backed by the AGF data
+		}
+		return fmt.Errorf("glass_catalog.entries[%d] (%s): type catalog needs dispersion_formula/coefficients (or declare type: model)", i, name)
+	}
+	return nil
+}
+
+// glassEntryHasDispersion reports whether an entry carries enough data to be
+// traced without an external catalog. A model entry counts here because its
+// nd/vd is a usable approximation; the rank path warns about that separately.
+func glassEntryHasDispersion(g *types.Glass) bool {
+	if g == nil {
+		return false
+	}
+	switch g.Type {
+	case types.GlassTypeCatalog:
+		return g.DispersionFormula != "" || len(g.Coefficients) > 0 || len(g.RefractiveIndices) > 0
+	case types.GlassTypeTabulated:
+		return len(g.RefractiveIndices) > 0
+	case types.GlassTypeModel:
+		return g.ND > 0 && g.VD > 0
+	}
+	return false
+}
+
+// embedGlassCandidates writes the resolved candidate definitions into the
+// output document's glass_catalog.entries, so a later sweep/select/assign can
+// run without the external AGF file. Existing full entries are kept; a
+// key-only override is upgraded with the resolved AGF data.
+func embedGlassCandidates(input *types.Input, gc *glass.Catalog, slots []types.GlassSlot) (added, replaced int) {
+	if input == nil || gc == nil {
+		return 0, 0
+	}
+	if input.GlassCatalog == nil {
+		input.GlassCatalog = &types.GlassCatalog{}
+	}
+	entries := input.GlassCatalog.Entries
+	index := make(map[string]int, len(entries))
+	for i := range entries {
+		index[glassCatalogEntryName(&entries[i])] = i
+	}
+	seen := make(map[string]bool)
+	for _, sl := range slots {
+		for _, name := range sl.Glasses {
+			name = strings.TrimSpace(name)
+			if name == "" || strings.Contains(name, ":") || seen[name] {
+				continue
+			}
+			seen[name] = true
+			g, ok := gc.Lookup(name)
+			if !ok {
+				continue
+			}
+			cand := *g
+			if cand.Type == types.GlassTypeModel {
+				if n := glassCandidateName(&cand); n != "" {
+					cand.Key = n
+				}
+			}
+			key := glassCatalogEntryName(&cand)
+			if key == "" {
+				continue
+			}
+			if i, ok := index[key]; ok {
+				if upgradeGlassEntry(&entries[i], &cand) {
+					entries[i] = cand
+					replaced++
+				}
+				continue
+			}
+			entries = append(entries, cand)
+			index[key] = len(entries) - 1
+			added++
+		}
+	}
+	input.GlassCatalog.Entries = entries
+	return added, replaced
+}
+
+// upgradeGlassEntry reports whether an existing entry should be replaced by
+// the resolved candidate: a full catalog entry replaces a model/key-only
+// placeholder, but a full inline entry is never downgraded.
+func upgradeGlassEntry(existing, candidate *types.Glass) bool {
+	if existing == nil || candidate == nil {
+		return false
+	}
+	if existing.Type == types.GlassTypeModel {
+		return candidate.Type != types.GlassTypeModel && glassEntryHasDispersion(candidate)
+	}
+	if existing.Type == types.GlassTypeCatalog && !glassEntryHasDispersion(existing) {
+		return glassEntryHasDispersion(candidate)
+	}
+	return false
 }
 
 func glassSensitivityDistance(sl glassSlotInfo, nd, vd, ndSpan, vdSpan float64) float64 {
@@ -638,6 +828,9 @@ func runGlassSweep(data []byte, args []string) {
 	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	if gc == nil {
 		gc = glass.NewCatalog()
+	}
+	if err := validateGlassCatalogData(input, gc); err != nil {
+		errExitf("Error: %v", err)
 	}
 	glassCfg := input.Optimization.Glass
 	if glassCfg == nil || len(glassCfg.Candidates) == 0 {
@@ -1478,6 +1671,13 @@ func resolveGlassMaterial(name string, gc *glass.Catalog) (types.Material, error
 	if gc != nil {
 		if g, ok := gc.Lookup(name); ok {
 			key := g.Key
+			if g.Type == types.GlassTypeModel {
+				// A model catalog entry's Key is its auto-generated nd:vd;
+				// keep the document name so the assignment stays a catalog
+				// reference and the material does not turn into an inline
+				// model point.
+				key = glassCandidateName(g)
+			}
 			if key == "" {
 				key = name
 			}

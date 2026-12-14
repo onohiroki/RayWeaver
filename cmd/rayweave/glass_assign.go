@@ -47,6 +47,9 @@ func runGlassAssign(data []byte, args []string) {
 	if gc == nil {
 		gc = glass.NewCatalog()
 	}
+	if err := validateGlassCatalogData(input, gc); err != nil {
+		errExitf("Error: %v", err)
+	}
 
 	slots, err := glassAssignSlots(input, gc)
 	if err != nil {
@@ -58,6 +61,15 @@ func runGlassAssign(data []byte, args []string) {
 	assigned, err := parseGlassAssignments(sets, slots, gc)
 	if err != nil {
 		errExitf("Error: %v", err)
+	}
+	for _, sl := range slots {
+		name, ok := assigned[sl.Slot]
+		if !ok {
+			continue
+		}
+		if g, found := gc.Lookup(name); found && g.Type == types.GlassTypeModel {
+			errOut("note: glass assign: %s=%s is a model glass from glass_catalog.entries (nd/vd approximation)", sl.Slot, name)
+		}
 	}
 
 	// A full combo keeps the unnamed slots at their model (nd, vd): the EFL
@@ -182,9 +194,6 @@ func parseGlassAssignments(sets []string, slots []types.GlassSlot, gc *glass.Cat
 		g, ok := gc.Lookup(name)
 		if !ok {
 			return nil, fmt.Errorf("slot %s: glass %q is not in the loaded catalog", slot, name)
-		}
-		if g.Type == types.GlassTypeModel {
-			return nil, fmt.Errorf("slot %s: glass %q is a model glass; assign a real catalog glass", slot, name)
 		}
 		nd, vd, ok := glass.NDVD(g)
 		if !ok || nd <= 0 || vd <= 0 {

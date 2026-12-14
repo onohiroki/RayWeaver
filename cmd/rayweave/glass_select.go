@@ -77,6 +77,9 @@ func runGlassSelect(data []byte, args []string) {
 	if gc == nil {
 		gc = glass.NewCatalog()
 	}
+	if err := validateGlassCatalogData(input, gc); err != nil {
+		errExitf("Error: %v", err)
+	}
 	wls := glassWavelengths(input, input.Optimization.Glass)
 	base, err := buildGlassContext(input, gc)
 	if err != nil {
