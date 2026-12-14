@@ -12,113 +12,134 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// listGlasses renders the glasses table in the given format: glasses used by
-// the selected config's surfaces first (first-use order), then unresolved
-// keys, then the remaining glass_catalog entries (declaration order). The n
-// columns cover every wavelength collected from chief.reference_wavelength
-// and all configs' wavelengths (deduplicated, longest first).
-func listGlasses(surfaces []types.Surface, input types.Input, gc *glass.Catalog, format string, showCatalog bool, selection *types.GlassSelectionResult) {
+// listGlass renders the glass target: the catalog table for the selected
+// config (glasses in first-use order, then unresolved keys, then the remaining
+// catalog entries), the ranked candidate slots and every glass campaign result
+// the document carries. The n columns cover every wavelength collected from
+// chief.reference_wavelength and all configs' wavelengths (deduplicated,
+// longest first).
+func listGlass(surfaces []types.Surface, input types.Input, output types.Output, gc *glass.Catalog, format string, showCatalog bool) {
 	rows := buildGlassRows(surfaces, input, gc, showCatalog)
 	wavelengths := collectWavelengths(input)
-	seedRows := buildGlassSlotRows(input, gc, selection)
-	selected := make(map[string]string, len(seedRows))
-	for _, row := range seedRows {
+	slotRows := buildGlassSlotRows(input, gc, output.GlassSelection)
+	selected := make(map[string]string, len(slotRows))
+	for _, row := range slotRows {
 		if row.Selected != "" {
 			selected[row.Slot] = row.Selected
 		}
 	}
+	out := glassListOutput{
+		Glasses:    rows,
+		Candidates: slotRows,
+		Sweep:      output.GlassSweepResult,
+		Rank:       output.GlassRankResult,
+		Assign:     output.GlassAssign,
+		Selection:  output.GlassSelection,
+	}
 
 	switch format {
 	case "yaml", "json":
-		emitListOutput(format, glassesListOutput{Glasses: rows, GlassCandidates: seedRows})
+		emitListOutput(format, out)
+		return
 	case "csv":
-		fmt.Println("Glasses:")
-		header := glassCSVHeader(rows, wavelengths)
-		fmt.Println(strings.Join(quoteCSV(header), ","))
-		for _, r := range rows {
-			cells := []string{r.Name, r.Manufacturer, r.Type}
-			ndCell := ""
-			if r.ND > 0 {
-				ndCell = strconv.FormatFloat(r.ND, 'g', -1, 64)
-			}
-			vdCell := ""
-			if r.VD > 0 {
-				vdCell = strconv.FormatFloat(r.VD, 'g', -1, 64)
-			}
-			cells = append(cells, ndCell, vdCell)
-			for k := range wavelengths {
-				cell := ""
-				if k < len(r.Indices) && r.Indices[k].Index > 0 {
-					cell = strconv.FormatFloat(r.Indices[k].Index, 'g', -1, 64)
-				}
-				cells = append(cells, cell)
-			}
-			fmt.Println(strings.Join(quoteCSV(cells), ","))
-		}
-		if len(seedRows) > 0 {
+		printGlassCatalogCSV(rows, wavelengths)
+		if len(slotRows) > 0 {
 			fmt.Println()
-			printGlassCSV(seedRows)
+			printGlassSlotCSV(slotRows)
 		}
-	default:
-		fmt.Println("Glasses:")
-		if len(rows) == 0 {
-			fmt.Println("(no glasses)")
-		} else {
-			hasMfr := false
-			for _, r := range rows {
-				if r.Manufacturer != "" {
-					hasMfr = true
-					break
-				}
-			}
-			cols := []tableColumn{
-				{header: "Name"},
-			}
-			if hasMfr {
-				cols = append(cols, tableColumn{header: "Mfr"})
-			}
-			cols = append(cols, tableColumn{header: "Type"})
-			cols = append(cols, tableColumn{header: "nd", right: true})
-			cols = append(cols, tableColumn{header: "vd", right: true})
-			for _, wl := range wavelengths {
-				cols = append(cols, tableColumn{header: fmt.Sprintf("%.2fnm", wl*1e6), right: true})
-			}
-			for _, r := range rows {
-				cols[0].cells = append(cols[0].cells, r.Name)
-				i := 1
-				if hasMfr {
-					cols[i].cells = append(cols[i].cells, r.Manufacturer)
-					i++
-				}
-				typeCell := r.Type
-				if typeCell == "" {
-					typeCell = "-"
-				}
-				cols[i].cells = append(cols[i].cells, typeCell)
-				ndCell := "-"
-				if r.ND > 0 {
-					ndCell = formatTableFloat(r.ND)
-				}
-				vdCell := "-"
-				if r.VD > 0 {
-					vdCell = formatTableFloat(r.VD)
-				}
-				cols[i+1].cells = append(cols[i+1].cells, ndCell)
-				cols[i+2].cells = append(cols[i+2].cells, vdCell)
-				for k := range wavelengths {
-					nCell := "-"
-					if k < len(r.Indices) && r.Indices[k].Index > 0 {
-						nCell = formatTableFloat(r.Indices[k].Index)
-					}
-					cols[i+3+k].cells = append(cols[i+3+k].cells, nCell)
-				}
-			}
-			fmt.Print(renderTable(cols))
+		printGlassResultCSV(output)
+		return
+	}
+
+	printGlassCatalogTable(rows, wavelengths)
+	if len(slotRows) > 0 {
+		fmt.Printf("\nGlass candidates (%s):\n", glassSummary(input))
+		writeGlassTable(os.Stdout, input.Optimization.Glass.Candidates, gc, glassMetric(input), selected)
+	}
+	printGlassResultText(output)
+}
+
+// printGlassCatalogTable writes the catalog table for the text view.
+func printGlassCatalogTable(rows []GlassListRow, wavelengths []float64) {
+	fmt.Println("Glasses:")
+	if len(rows) == 0 {
+		fmt.Println("(no glasses)")
+		return
+	}
+	hasMfr := false
+	for _, r := range rows {
+		if r.Manufacturer != "" {
+			hasMfr = true
+			break
 		}
-		if len(seedRows) > 0 {
-			fmt.Printf("\nGlass candidates (%s):\n", glassSummary(input))
-			writeGlassTable(os.Stdout, input.Optimization.Glass.Candidates, gc, glassMetric(input), selected)
+	}
+	cols := []tableColumn{{header: "Name"}}
+	if hasMfr {
+		cols = append(cols, tableColumn{header: "Mfr"})
+	}
+	cols = append(cols, tableColumn{header: "Type"})
+	cols = append(cols, tableColumn{header: "nd", right: true})
+	cols = append(cols, tableColumn{header: "vd", right: true})
+	for _, wl := range wavelengths {
+		cols = append(cols, tableColumn{header: fmt.Sprintf("%.2fnm", wl*1e6), right: true})
+	}
+	for _, r := range rows {
+		cols[0].cells = append(cols[0].cells, r.Name)
+		i := 1
+		if hasMfr {
+			cols[i].cells = append(cols[i].cells, r.Manufacturer)
+			i++
 		}
+		typeCell := r.Type
+		if typeCell == "" {
+			typeCell = "-"
+		}
+		cols[i].cells = append(cols[i].cells, typeCell)
+		ndCell := "-"
+		if r.ND > 0 {
+			ndCell = formatTableFloat(r.ND)
+		}
+		vdCell := "-"
+		if r.VD > 0 {
+			vdCell = formatTableFloat(r.VD)
+		}
+		cols[i+1].cells = append(cols[i+1].cells, ndCell)
+		cols[i+2].cells = append(cols[i+2].cells, vdCell)
+		for k := range wavelengths {
+			nCell := "-"
+			if k < len(r.Indices) && r.Indices[k].Index > 0 {
+				nCell = formatTableFloat(r.Indices[k].Index)
+			}
+			cols[i+3+k].cells = append(cols[i+3+k].cells, nCell)
+		}
+	}
+	fmt.Print(renderTable(cols))
+}
+
+// printGlassCatalogCSV writes the catalog table as csv.
+func printGlassCatalogCSV(rows []GlassListRow, wavelengths []float64) {
+	fmt.Println("Glasses:")
+	header := glassCSVHeader(rows, wavelengths)
+	fmt.Println(strings.Join(quoteCSV(header), ","))
+	for _, r := range rows {
+		cells := []string{r.Name, r.Manufacturer, r.Type}
+		ndCell := ""
+		if r.ND > 0 {
+			ndCell = strconv.FormatFloat(r.ND, 'g', -1, 64)
+		}
+		vdCell := ""
+		if r.VD > 0 {
+			vdCell = strconv.FormatFloat(r.VD, 'g', -1, 64)
+		}
+		cells = append(cells, ndCell, vdCell)
+		for k := range wavelengths {
+			cell := ""
+			if k < len(r.Indices) && r.Indices[k].Index > 0 {
+				cell = strconv.FormatFloat(r.Indices[k].Index, 'g', -1, 64)
+			}
+			cells = append(cells, cell)
+		}
+		fmt.Println(strings.Join(quoteCSV(cells), ","))
 	}
 }
 
@@ -290,7 +311,7 @@ func glassSurfaceMaterial(input types.Input, config string, surfaceID int) (type
 // renderings; the csv cell keeps the plain names (semicolon-separated), and
 // selected names the glass the surface now carries ("mixed" when its bindings
 // disagree).
-func printGlassCSV(rows []GlassSlotRow) {
+func printGlassSlotCSV(rows []GlassSlotRow) {
 	fmt.Println("Glass candidates:")
 	fmt.Println("slot,surface,config,nd,vd,power,nu,h_marginal,h_chief,axial_color,lateral_color,glasses,selected")
 	for _, r := range rows {

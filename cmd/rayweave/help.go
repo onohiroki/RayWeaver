@@ -1673,16 +1673,19 @@ subcommands, list never traces rays and prints formatted tables by default,
 not pipeline YAML.
 
 Targets (space-separated, flags may appear before or after them;
-default: surfaces, glasses, paraxial and fields — the keyword "default"
+default: surfaces, glass, paraxial and fields — the keyword "default"
 expands to this set in place, e.g. "list default merit" shows the default
 targets followed by merit; the keyword "all" expands to all targets
 and implies --computed-aperture, --all-glasses, and --roles):
   surfaces   surface table of the selected config (object plane 0 excluded)
               With --computed-aperture, also shows the per-surface
               computed_diameter (the last fit result; empty = never fitted)
-  glasses    refractive-index table of the glasses used by the selected
+  glass      refractive-index table of the glasses used by the selected
              config's surfaces (first-use order) plus unresolved keys.
-             With --all-glasses, also includes the remaining glass_catalog entries
+             With --all-glasses, also includes the remaining glass_catalog entries.
+             When the document carries optimization.glass.candidates, a
+             candidates table follows; glass_sweep_result, glass_rank_result,
+             glass_assign_result and glass_selection_result are rendered too
   paraxial   first-order paraxial properties (EFL, F/#, NA, EPD, BFL, etc.)
              With --roles, also includes the per-element glass-role table
   fields     field-of-view definitions from chief.fields[] (or configs[].fields[]
@@ -1772,7 +1775,7 @@ Options:
   --curvature                    show curvature instead of radius
   --computed-aperture            for surfaces: show the computed_diameter
                                  column (the last fit result)
-  --all-glasses                 for glasses: show all glasses, including
+  --all-glasses                 for glass: show all glasses, including
                                  glass_catalog entries not used by any surface
   --roles                        for paraxial: also show element roles table
   --summary                      for rays: show only summary (no per-surface detail)
@@ -1800,7 +1803,7 @@ Material column: AIR, resolved catalog glass name (+ manufacturer when known),
 inline model glass as nd:vd, or the raw key when it does not resolve in the
 catalog.
 
-glasses columns: Name, Mfr (only when a glass carries a manufacturer), Type,
+glass columns: Name, Mfr (only when a glass carries a manufacturer), Type,
 nd and vd (the d-line index and Abbe number: stored values when present,
 computed from the dispersion data otherwise; vd is "-" for constant-index
 glasses), and one n column per collected wavelength (longest first).
@@ -1821,7 +1824,7 @@ Examples:
   rayweave list < lens.yaml
   rayweave list --config wide < lens.yaml
   rayweave list --curvature --format csv < lens.yaml
-  rayweave list surfaces glasses < lens.yaml
+  rayweave list surfaces glass < lens.yaml
   rayweave list paraxial < lens.yaml
   rayweave list paraxial --roles < lens.yaml
   rayweave escape --log run.jsonl < lens.yaml > out.yaml
@@ -2021,7 +2024,7 @@ Sub-commands:
   merge    union the candidates of several sweep result documents
 
 Run 'rayweave help glass rank|sweep|select|assign|merge' for the options of each
-task. The catalog listing is 'rayweave list glass' (formerly list glasses).
+task. The catalog listing is 'rayweave list glass'.
 `)
 	case "glass rank":
 		fmt.Print(`Usage: rayweave glass rank [options] < lens.yaml

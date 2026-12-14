@@ -30,7 +30,7 @@ func runGlassAssign(data []byte, args []string) {
 	}
 	sets := opts.Strings("set")
 	if len(sets) == 0 {
-		errExitf("Error: at least one --set SLOT=GLASS is required (list the slots with 'rayweave glass rank' or 'list glasses')")
+		errExitf("Error: at least one --set SLOT=GLASS is required (list the slots with 'rayweave glass rank' or 'list glass')")
 	}
 
 	doc := parseYAML[types.Output](data)

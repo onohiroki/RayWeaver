@@ -152,13 +152,13 @@ func TestGlassAssignPartial(t *testing.T) {
 		t.Errorf("EFL %.6f -> %.6f, want the design value restored", before, after)
 	}
 
-	// list seed renders the assignment next to the other seed sections.
-	listed := string(runCommand(t, []string{"rayweave", "list", "seed"}, func() {
+	// list glass renders the assignment next to the other glass sections.
+	listed := string(runCommand(t, []string{"rayweave", "list", "glass"}, func() {
 		runList(yamlBytes(t, out))
 	}))
 	for _, want := range []string{"Glass assignment (1 applied, 1 model):", "s3", "G2", "model slots: s1"} {
 		if !strings.Contains(listed, want) {
-			t.Errorf("list seed missing %q:\n%s", want, listed)
+			t.Errorf("list glass missing %q:\n%s", want, listed)
 		}
 	}
 }

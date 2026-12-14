@@ -89,7 +89,7 @@ func loadCatalogs(input *types.Input, glassDir ...string) (*glass.Catalog, *coat
 			// overwriting YAML tabulated entries with the same key
 			// so that ray-trace commands get the full formula data.
 			// The YAML tabulated entry stays in GlassCatalog.Entries
-			// for display by 'list glasses'.
+			// for display by 'list glass'.
 			if existing, ok := gc.Lookup(key); ok && existing.Type == g.Type {
 				continue
 			}

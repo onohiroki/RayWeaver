@@ -14,7 +14,7 @@ import (
 
 // glassRanked is one candidate of a slot with its catalog nd/vd and the
 // rank metric's distance. The document stores the candidate names only, so a
-// display path (`glass rank --verbose-format text`, `list glasses`)
+// display path (`glass rank --verbose-format text`, `list glass`)
 // rebuilds the numbers from the catalog at report time.
 type glassRanked struct {
 	Name   string

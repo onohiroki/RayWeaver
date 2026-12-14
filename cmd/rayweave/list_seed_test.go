@@ -64,34 +64,6 @@ seed_selection_result:
   count: 1
   seeds:
     - {file: /tmp/selected/start1.yaml, score: 0.4, family: 0, pattern: "+-+", variables: []}
-glass_sweep_result:
-  sampled: 10
-  evaluated: 10
-  feasible: 10
-  kept: 1
-  best_index: 3
-  combinations: 10
-  chunks: 1
-  candidates:
-    - {index: 3, score: 0.3, glasses: {s1: G1, s3: G2}, max_spot_rms: 0.2,
-       focal_length: 50, axial_color: 0.1, file: /tmp/glass/best3.yaml}
-glass_rank_result:
-  merit_cost:
-    before_merit: 0.002
-    after_merit: 0.138
-    cost: 0.136
-    cost_pct: 6800
-    pairs:
-      - {surface_id: 3, name: G2, from_nd: 1.56, from_vd: 34.6, to_nd: 1.58, to_vd: 40.8, distance: 0.07}
-glass_assign_result:
-  applied:
-    - {slot: s1, surface: 1, config: wide, bindings: [{config: wide, surface: 1}], glass: G1}
-  model_slots: [s3]
-glass_selection_result:
-  primary_index: 3
-  selected:
-    - {rank: 1, index: 3, score: 0.3, primary: true, glasses: {s1: G1, s3: G2},
-       file: /tmp/glass/selected3.yaml}
 `
 
 // TestListSeedText pins the compact table of the seed target: one summary per
@@ -108,15 +80,6 @@ func TestListSeedText(t *testing.T) {
 		"Seed sweep (2 chunks, 0 skipped, 200 samples, 4 feasible, 2 families, best score 0.4):",
 		"chunk  seeds  best score",
 		"Seed selection (1 seeds",
-		"Glass sweep (10 combinations, 10 evaluated, 1 kept, best 3):",
-		"s1 G1",
-		"best3.yaml",
-		"Glass rank (before 2.000000e-03, after 1.380000e-01, cost 1.360000e-01, 6800.000%):",
-		"G2",
-		"Glass assignment (1 applied, 1 model):",
-		"model slots: s3",
-		"Glass selection (1 selected, primary 3):",
-		"selected3.yaml",
 		"seed7.yaml",
 		"start1.yaml",
 	} {
@@ -141,7 +104,7 @@ func TestListSeedStructured(t *testing.T) {
 			} else if err := yaml.Unmarshal(out, &doc); err != nil {
 				t.Fatalf("yaml.Unmarshal: %v\n%s", err, out)
 			}
-			for _, key := range []string{"seed_result", "seed_sweep_result", "seed_selection_result", "glass_sweep_result", "glass_rank_result", "glass_assign_result", "glass_selection_result"} {
+			for _, key := range []string{"seed_result", "seed_sweep_result", "seed_selection_result"} {
 				if _, ok := doc[key]; !ok {
 					t.Errorf("%s missing %q:\n%s", format, key, out)
 				}
@@ -167,13 +130,6 @@ func TestListSeedCSV(t *testing.T) {
 		"Seed sweep chunks:",
 		"Seed selection:",
 		"Seed starts:",
-		"Glass sweep:",
-		"Glass candidates:",
-		"Glass rank:",
-		"Glass rank pairs:",
-		"Glass assignments:",
-		"Glass model slots:",
-		"Glass selection:",
 		"chunk,seeds,best_score",
 	} {
 		if !strings.Contains(out, want) {

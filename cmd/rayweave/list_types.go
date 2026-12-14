@@ -122,7 +122,7 @@ type GlassIndex struct {
 	Index        float64 `json:"index" yaml:"index"`
 }
 
-// GlassListRow is one row of the `list glasses` table. Type is the dispersion
+// GlassListRow is one row of the `list glass` table. Type is the dispersion
 // category (formula name for catalog glasses, "model", "constant", or
 // "tabulated"); empty for an unresolved key. ND/VD are the d-line index and
 // Abbe number (stored values when present, computed from the dispersion data
@@ -137,14 +137,14 @@ type GlassListRow struct {
 	Indices      []GlassIndex `json:"indices,omitempty" yaml:"indices,omitempty"`
 }
 
-// GlassModelRow is the nd/vd point of a seed-glass slot's model glass in
-// the `list glasses` candidates section.
+// GlassModelRow is the nd/vd point of a glass slot's model glass in
+// the `list glass` candidates section.
 type GlassModelRow struct {
 	ND float64 `json:"nd" yaml:"nd"`
 	VD float64 `json:"vd" yaml:"vd"`
 }
 
-// GlassCandidateRow is one candidate of a seed-glass slot: the catalog's
+// GlassCandidateRow is one candidate of a glass slot: the catalog's
 // nd/vd and the distance the rank metric assigned to it. Distance is
 // recomputed at list time because the document stores the names only; a name
 // the loaded catalog cannot resolve leaves it nil and ND/VD zero.
@@ -173,7 +173,7 @@ type GlassDiagnosticsRow struct {
 }
 
 // GlassSlotRow is one `optimization.glass.candidates[]` slot in the
-// `list glasses` structured output. This is a list-local shape with both yaml
+// `list glass` structured output. This is a list-local shape with both yaml
 // and json tags (types.GlassSlot carries yaml tags only, so JSON would use
 // Go field names). Metric is the metric the distances were computed with.
 type GlassSlotRow struct {
@@ -191,10 +191,16 @@ type GlassSlotRow struct {
 	Selected string `json:"selected,omitempty" yaml:"selected,omitempty"`
 }
 
-// glassesListOutput is the structured (yaml/json) shape of `list glasses`.
-type glassesListOutput struct {
-	Glasses         []GlassListRow `json:"glasses" yaml:"glasses"`
-	GlassCandidates []GlassSlotRow `json:"glass_candidates,omitempty" yaml:"glass_candidates,omitempty"`
+// glassListOutput is the structured (yaml/json) shape of `list glass`: the
+// catalog table, the ranked candidate slots and every glass campaign result
+// the document carries.
+type glassListOutput struct {
+	Glasses    []GlassListRow              `json:"glasses" yaml:"glasses"`
+	Candidates []GlassSlotRow              `json:"candidates,omitempty" yaml:"candidates,omitempty"`
+	Sweep      *types.GlassSweepResult     `json:"glass_sweep_result,omitempty" yaml:"glass_sweep_result,omitempty"`
+	Rank       *types.GlassRankResult      `json:"glass_rank_result,omitempty" yaml:"glass_rank_result,omitempty"`
+	Assign     *types.GlassAssignResult    `json:"glass_assign_result,omitempty" yaml:"glass_assign_result,omitempty"`
+	Selection  *types.GlassSelectionResult `json:"glass_selection_result,omitempty" yaml:"glass_selection_result,omitempty"`
 }
 
 // FieldListRow is one row of the `list fields` table. Input* fields come from

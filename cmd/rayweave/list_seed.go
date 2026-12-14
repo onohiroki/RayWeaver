@@ -19,13 +19,9 @@ import (
 // yaml tags only and mirroring their nested shape would duplicate dozens of
 // structs.
 type seedListOutput struct {
-	SeedResult       *types.SeedResult           `yaml:"seed_result,omitempty"`
-	SeedSweepResult  *types.SeedSweepResult      `yaml:"seed_sweep_result,omitempty"`
-	SeedSelection    *types.SeedSelectionResult  `yaml:"seed_selection_result,omitempty"`
-	GlassSweepResult *types.GlassSweepResult     `yaml:"glass_sweep_result,omitempty"`
-	GlassRankResult  *types.GlassRankResult      `yaml:"glass_rank_result,omitempty"`
-	GlassAssign      *types.GlassAssignResult    `yaml:"glass_assign_result,omitempty"`
-	GlassSelection   *types.GlassSelectionResult `yaml:"glass_selection_result,omitempty"`
+	SeedResult      *types.SeedResult          `yaml:"seed_result,omitempty"`
+	SeedSweepResult *types.SeedSweepResult     `yaml:"seed_sweep_result,omitempty"`
+	SeedSelection   *types.SeedSelectionResult `yaml:"seed_selection_result,omitempty"`
 }
 
 // listSeed renders the seed result sections a pipeline document carries. A
@@ -33,13 +29,9 @@ type seedListOutput struct {
 // a pipeline (`seed run | list seed`).
 func listSeed(output types.Output, format string) {
 	out := seedListOutput{
-		SeedResult:       output.SeedResult,
-		SeedSweepResult:  output.SeedSweepResult,
-		SeedSelection:    output.SeedSelection,
-		GlassSweepResult: output.GlassSweepResult,
-		GlassRankResult:  output.GlassRankResult,
-		GlassAssign:      output.GlassAssign,
-		GlassSelection:   output.GlassSelection,
+		SeedResult:      output.SeedResult,
+		SeedSweepResult: output.SeedSweepResult,
+		SeedSelection:   output.SeedSelection,
 	}
 	switch format {
 	case "yaml", "json":
@@ -72,18 +64,6 @@ func emitSeedListOutput(format string, out seedListOutput) {
 	}
 	if out.SeedSelection != nil {
 		doc["seed_selection_result"] = yamlValue(out.SeedSelection)
-	}
-	if out.GlassSweepResult != nil {
-		doc["glass_sweep_result"] = yamlValue(out.GlassSweepResult)
-	}
-	if out.GlassRankResult != nil {
-		doc["glass_rank_result"] = yamlValue(out.GlassRankResult)
-	}
-	if out.GlassAssign != nil {
-		doc["glass_assign_result"] = yamlValue(out.GlassAssign)
-	}
-	if out.GlassSelection != nil {
-		doc["glass_selection_result"] = yamlValue(out.GlassSelection)
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -153,9 +133,7 @@ func yamlScalar(n *yaml.Node) any {
 // printSeedText writes the compact form: one summary line per section, then
 // only the columns a reader needs to judge the run.
 func printSeedText(out seedListOutput, records []types.SeedRecord) {
-	if out.SeedResult == nil && out.SeedSweepResult == nil && out.SeedSelection == nil &&
-		out.GlassSweepResult == nil && out.GlassRankResult == nil && out.GlassAssign == nil &&
-		out.GlassSelection == nil {
+	if out.SeedResult == nil && out.SeedSweepResult == nil && out.SeedSelection == nil {
 		fmt.Println("Seed results: (none)")
 		return
 	}
@@ -167,72 +145,6 @@ func printSeedText(out seedListOutput, records []types.SeedRecord) {
 	}
 	if out.SeedSelection != nil {
 		printSeedSelectionText(out.SeedSelection)
-	}
-	if out.GlassSweepResult != nil {
-		writeGlassSweepReport(os.Stdout, out.GlassSweepResult)
-	}
-	if out.GlassRankResult != nil {
-		printGlassRankText(out.GlassRankResult)
-	}
-	if out.GlassAssign != nil {
-		printGlassAssignText(out.GlassAssign)
-	}
-	if out.GlassSelection != nil {
-		printGlassSelectionText(out.GlassSelection)
-	}
-}
-
-func printGlassRankText(r *types.GlassRankResult) {
-	if r == nil || r.MeritCost == nil {
-		return
-	}
-	m := r.MeritCost
-	fmt.Printf("Glass rank (before %.6e, after %.6e, cost %.6e, %.3f%%):\n",
-		m.BeforeMerit, m.AfterMerit, m.Cost, m.CostPct)
-	if len(m.Pairs) == 0 {
-		return
-	}
-	cols := []tableColumn{
-		{header: "surface", right: true},
-		{header: "glass"},
-		{header: "from nd", right: true},
-		{header: "from vd", right: true},
-		{header: "to nd", right: true},
-		{header: "to vd", right: true},
-		{header: "distance", right: true},
-	}
-	for _, p := range m.Pairs {
-		cols[0].cells = append(cols[0].cells, strconv.Itoa(p.SurfaceID))
-		cols[1].cells = append(cols[1].cells, p.Name)
-		cols[2].cells = append(cols[2].cells, seedNumber(p.FromND))
-		cols[3].cells = append(cols[3].cells, seedNumber(p.FromVD))
-		cols[4].cells = append(cols[4].cells, seedNumber(p.ToND))
-		cols[5].cells = append(cols[5].cells, seedNumber(p.ToVD))
-		cols[6].cells = append(cols[6].cells, seedNumber(p.Distance))
-	}
-	fmt.Print(renderTable(cols))
-}
-
-// printGlassAssignText renders the explicit assignments `glass assign`
-// applied and the slots it deliberately left as model glass.
-func printGlassAssignText(r *types.GlassAssignResult) {
-	fmt.Printf("Glass assignment (%s applied, %s model):\n",
-		formatCount(len(r.Applied)), formatCount(len(r.ModelSlots)))
-	if len(r.Applied) > 0 {
-		cols := []tableColumn{
-			{header: "slot"},
-			{header: "surface", right: true},
-			{header: "glass"},
-		}
-		for _, a := range r.Applied {
-			cols[0].cells = append(cols[0].cells, a.Slot)
-			cols[1].cells = append(cols[1].cells, strconv.Itoa(a.Surface))
-			cols[2].cells = append(cols[2].cells, a.Glass)
-		}
-		fmt.Print(renderTable(cols))
-	}
-	if len(r.ModelSlots) > 0 {
-		fmt.Printf("  model slots: %s\n", strings.Join(r.ModelSlots, ", "))
 	}
 }
 
@@ -380,44 +292,11 @@ func printSeedSelectionText(r *types.SeedSelectionResult) {
 	fmt.Print(renderTable(cols))
 }
 
-// printGlassSelectionText renders the combinations `glass select`
-// chose, with the lens file each one was written to. The primary row is the
-// combination applied to the document's surfaces.
-func printGlassSelectionText(r *types.GlassSelectionResult) {
-	fmt.Printf("Glass selection (%s selected, primary %d):\n", formatCount(len(r.Selected)), r.PrimaryIndex)
-	if len(r.Selected) == 0 {
-		return
-	}
-	cols := []tableColumn{
-		{header: "rank", right: true},
-		{header: "index", right: true},
-		{header: "score", right: true},
-		{header: "primary", right: true},
-		{header: "file"},
-	}
-	for _, s := range r.Selected {
-		primary := "-"
-		if s.Primary {
-			primary = "yes"
-		}
-		cols[0].cells = append(cols[0].cells, strconv.Itoa(s.Rank))
-		cols[1].cells = append(cols[1].cells, strconv.Itoa(s.Index))
-		cols[2].cells = append(cols[2].cells, seedNumber(s.Score))
-		cols[3].cells = append(cols[3].cells, primary)
-		cols[4].cells = append(cols[4].cells, seedFileLabel(s.File))
-	}
-	fmt.Print(renderTable(cols))
-	for _, s := range r.Selected {
-		fmt.Printf("       %s\n", glassComboText(s.Glasses))
-	}
-}
-
-// printSeedCSV writes the same sections as blank-line-separated blocks: a
 // summary block and one block per table.
 func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 	if out.SeedResult != nil {
 		r := out.SeedResult
-		printSeedCSVBlock("Seed result", []string{"key", "value"}, [][]string{
+		printCSVBlock("Seed result", []string{"key", "value"}, [][]string{
 			{"sampled", strconv.Itoa(r.Sampled)},
 			{"evaluated", strconv.Itoa(r.Evaluated)},
 			{"feasible", strconv.Itoa(r.Feasible)},
@@ -435,7 +314,7 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 					seedNumber(c.BestScore), seedNumber(c.Spread), c.Pattern,
 				})
 			}
-			printSeedCSVBlock("Seed families", []string{"family", "size", "best_index", "best_score", "spread", "pattern"}, rows)
+			printCSVBlock("Seed families", []string{"family", "size", "best_index", "best_score", "spread", "pattern"}, rows)
 		}
 		if len(r.Candidates) > 0 {
 			rows := make([][]string, 0, len(r.Candidates))
@@ -446,12 +325,12 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 					seedOptionalNumber(c.MinEdgeThickness), c.File,
 				})
 			}
-			printSeedCSVBlock("Seed candidates", []string{"index", "sample", "score", "family", "max_rms", "min_edge", "file"}, rows)
+			printCSVBlock("Seed candidates", []string{"index", "sample", "score", "family", "max_rms", "min_edge", "file"}, rows)
 		}
 	}
 	if out.SeedSweepResult != nil {
 		r := out.SeedSweepResult
-		printSeedCSVBlock("Seed sweep", []string{"key", "value"}, [][]string{
+		printCSVBlock("Seed sweep", []string{"key", "value"}, [][]string{
 			{"chunks", strconv.Itoa(r.Chunks)},
 			{"skipped", strconv.Itoa(r.Skipped)},
 			{"samples", strconv.FormatInt(r.Samples, 10)},
@@ -468,12 +347,12 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 			for _, c := range chunks {
 				rows = append(rows, []string{strconv.Itoa(c.chunk), strconv.Itoa(c.seeds), seedNumber(c.best)})
 			}
-			printSeedCSVBlock("Seed sweep chunks", []string{"chunk", "seeds", "best_score"}, rows)
+			printCSVBlock("Seed sweep chunks", []string{"chunk", "seeds", "best_score"}, rows)
 		}
 	}
 	if out.SeedSelection != nil {
 		r := out.SeedSelection
-		printSeedCSVBlock("Seed selection", []string{"key", "value"}, [][]string{
+		printCSVBlock("Seed selection", []string{"key", "value"}, [][]string{
 			{"count", strconv.Itoa(r.Count)},
 			{"fingerprint", r.Fingerprint},
 			{"max_score", seedOptionalNumber(r.MaxScore)},
@@ -487,109 +366,12 @@ func printSeedCSV(out seedListOutput, records []types.SeedRecord) {
 					seedOptionalNumber(s.Vig), seedOptionalNumber(s.Rim), s.Pattern, s.File,
 				})
 			}
-			printSeedCSVBlock("Seed starts", []string{"rank", "score", "family", "max_spot", "edge", "vig", "rim", "pattern", "file"}, rows)
+			printCSVBlock("Seed starts", []string{"rank", "score", "family", "max_spot", "edge", "vig", "rim", "pattern", "file"}, rows)
 		}
-	}
-	if out.GlassSweepResult != nil {
-		r := out.GlassSweepResult
-		printSeedCSVBlock("Glass sweep", []string{"key", "value"}, [][]string{
-			{"sampled", strconv.Itoa(r.Sampled)},
-			{"prefiltered", strconv.Itoa(r.Prefiltered)},
-			{"evaluated", strconv.Itoa(r.Evaluated)},
-			{"feasible", strconv.Itoa(r.Feasible)},
-			{"kept", strconv.Itoa(r.Kept)},
-			{"best_index", strconv.Itoa(r.BestIndex)},
-			{"combinations", strconv.Itoa(r.Combinations)},
-			{"chunks", strconv.Itoa(r.Chunks)},
-			{"skipped", strconv.Itoa(r.Skipped)},
-			{"out_dir", r.OutDir},
-		})
-		if len(r.Candidates) > 0 {
-			rows := make([][]string, 0, len(r.Candidates))
-			for _, c := range r.Candidates {
-				rows = append(rows, []string{
-					strconv.Itoa(c.Index), seedNumber(c.Score), seedNumber(c.MaxSpotRMS),
-					seedNumber(c.FocalLength), seedNumber(c.EFLBefore), seedNumber(c.EFLError),
-					seedNumber(c.LayoutChange), seedNumber(c.AxialColor), seedNumber(c.LateralColor),
-					seedNumber(c.ColorMetric), glassComboCSV(c.Glasses), c.File,
-				})
-			}
-			printSeedCSVBlock("Glass candidates",
-				[]string{"index", "score", "max_rms", "focal_length", "efl_before", "efl_error",
-					"layout_change", "axial_color", "lateral_color", "color_metric", "glasses", "file"}, rows)
-		}
-	}
-	if out.GlassRankResult != nil && out.GlassRankResult.MeritCost != nil {
-		m := out.GlassRankResult.MeritCost
-		printSeedCSVBlock("Glass rank", []string{"key", "value"}, [][]string{
-			{"before_merit", seedNumber(m.BeforeMerit)},
-			{"after_merit", seedNumber(m.AfterMerit)},
-			{"cost", seedNumber(m.Cost)},
-			{"cost_pct", seedNumber(m.CostPct)},
-		})
-		rows := make([][]string, 0, len(m.Pairs))
-		for _, p := range m.Pairs {
-			rows = append(rows, []string{
-				strconv.Itoa(p.SurfaceID), p.Name, seedNumber(p.FromND), seedNumber(p.FromVD),
-				seedNumber(p.ToND), seedNumber(p.ToVD), seedNumber(p.Distance),
-			})
-		}
-		printSeedCSVBlock("Glass rank pairs",
-			[]string{"surface", "glass", "from_nd", "from_vd", "to_nd", "to_vd", "distance"}, rows)
-	}
-	if out.GlassAssign != nil {
-		rows := make([][]string, 0, len(out.GlassAssign.Applied))
-		for _, a := range out.GlassAssign.Applied {
-			rows = append(rows, []string{a.Slot, strconv.Itoa(a.Surface), a.Glass})
-		}
-		printSeedCSVBlock("Glass assignments", []string{"slot", "surface", "glass"}, rows)
-		if len(out.GlassAssign.ModelSlots) > 0 {
-			rows := make([][]string, 0, len(out.GlassAssign.ModelSlots))
-			for _, slot := range out.GlassAssign.ModelSlots {
-				rows = append(rows, []string{slot})
-			}
-			printSeedCSVBlock("Glass model slots", []string{"slot"}, rows)
-		}
-	}
-	if out.GlassSelection != nil {
-		rows := make([][]string, 0, len(out.GlassSelection.Selected))
-		for _, s := range out.GlassSelection.Selected {
-			primary := ""
-			if s.Primary {
-				primary = "yes"
-			}
-			rows = append(rows, []string{
-				strconv.Itoa(s.Rank), strconv.Itoa(s.Index), seedNumber(s.Score),
-				primary, glassComboCSV(s.Glasses), s.File,
-			})
-		}
-		printSeedCSVBlock("Glass selection",
-			[]string{"rank", "index", "score", "primary", "glasses", "file"}, rows)
 	}
 }
 
-// glassComboCSV renders a combination as slot=glass pairs for one csv cell.
-func glassComboCSV(glasses map[string]string) string {
-	slots := make([]string, 0, len(glasses))
-	for slot := range glasses {
-		slots = append(slots, slot)
-	}
-	sort.Slice(slots, func(i, j int) bool {
-		ai, aok := glassSlotNumber(slots[i])
-		bi, bok := glassSlotNumber(slots[j])
-		if aok && bok && ai != bi {
-			return ai < bi
-		}
-		return slots[i] < slots[j]
-	})
-	parts := make([]string, 0, len(slots))
-	for _, slot := range slots {
-		parts = append(parts, slot+"="+glasses[slot])
-	}
-	return strings.Join(parts, ";")
-}
-
-func printSeedCSVBlock(title string, header []string, rows [][]string) {
+func printCSVBlock(title string, header []string, rows [][]string) {
 	fmt.Println(title + ":")
 	fmt.Println(strings.Join(quoteCSV(header), ","))
 	for _, row := range rows {
