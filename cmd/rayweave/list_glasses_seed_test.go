@@ -195,7 +195,7 @@ func TestListGlassesSeedCandidateUnresolved(t *testing.T) {
 func TestListGlassesSeedSelected(t *testing.T) {
 	dir := t.TempDir()
 	resultBody, _ := seedGlassSweepForSelect(t, dir, 3)
-	selected := runSeedGlassForTest(t, string(resultBody), "glass", "select", "--rank", "2")
+	selected := runSeedGlassForTest(t, string(resultBody), "select", "--rank", "2")
 	selectedBody, err := yaml.Marshal(selected)
 	if err != nil {
 		t.Fatal(err)

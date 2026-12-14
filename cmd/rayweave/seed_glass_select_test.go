@@ -15,14 +15,14 @@ import (
 // the result document plus its saved lens prefix.
 func seedGlassSweepForSelect(t *testing.T, dir string, keep int) ([]byte, *types.Output) {
 	t.Helper()
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "3")
+	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
 	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sweep := runSeedGlassForTest(t, string(body), "glass", "sweep",
+	sweep := runSeedGlassForTest(t, string(body), "sweep",
 		"--draws", "3", "--keep", strconv.Itoa(keep), "--save", filepath.Join(dir, "sweep"))
 	resultBody, err := yaml.Marshal(sweep)
 	if err != nil {
@@ -42,7 +42,7 @@ func TestSeedGlassSelectMatchesSweepSave(t *testing.T) {
 	index := res.Candidates[0].Index
 	sweepFile := res.Candidates[0].File
 
-	selected := runSeedGlassForTest(t, string(resultBody), "glass", "select",
+	selected := runSeedGlassForTest(t, string(resultBody), "select",
 		"--index", strconv.Itoa(index), "--save", filepath.Join(dir, "select"))
 	if selected.SeedGlassSelection == nil || len(selected.SeedGlassSelection.Selected) != 1 {
 		t.Fatalf("selection = %+v, want one entry", selected.SeedGlassSelection)
@@ -75,7 +75,7 @@ func TestSeedGlassSelectRank(t *testing.T) {
 	wantIndex := res.Candidates[1].Index
 	wantFile := res.Candidates[1].File
 
-	selected := runSeedGlassForTest(t, string(resultBody), "glass", "select", "--rank", "2")
+	selected := runSeedGlassForTest(t, string(resultBody), "select", "--rank", "2")
 	sel := selected.SeedGlassSelection
 	if sel == nil || len(sel.Selected) != 1 {
 		t.Fatalf("selection = %+v, want one entry", sel)
@@ -104,7 +104,7 @@ func TestSeedGlassSelectRank(t *testing.T) {
 func TestSeedGlassSelectSaveTop(t *testing.T) {
 	dir := t.TempDir()
 	resultBody, sweep := seedGlassSweepForSelect(t, dir, 3)
-	selected := runSeedGlassForTest(t, string(resultBody), "glass", "select",
+	selected := runSeedGlassForTest(t, string(resultBody), "select",
 		"--save-top", "2", "--save", filepath.Join(dir, "top"))
 	sel := selected.SeedGlassSelection
 	if sel == nil || len(sel.Selected) != 2 {
@@ -132,7 +132,7 @@ func TestSeedGlassSelectPrimaryOutsideTop(t *testing.T) {
 	dir := t.TempDir()
 	resultBody, sweep := seedGlassSweepForSelect(t, dir, 3)
 	wantPrimary := sweep.SeedGlassResult.Candidates[2].Index
-	selected := runSeedGlassForTest(t, string(resultBody), "glass", "select",
+	selected := runSeedGlassForTest(t, string(resultBody), "select",
 		"--rank", "3", "--save-top", "2", "--save", filepath.Join(dir, "top"))
 	sel := selected.SeedGlassSelection
 	if sel == nil || len(sel.Selected) != 3 {
@@ -160,7 +160,7 @@ func TestSeedGlassSelectPrimaryOutsideTop(t *testing.T) {
 func TestSeedGlassSelectDefaultBest(t *testing.T) {
 	dir := t.TempDir()
 	resultBody, sweep := seedGlassSweepForSelect(t, dir, 3)
-	selected := runSeedGlassForTest(t, string(resultBody), "glass", "select")
+	selected := runSeedGlassForTest(t, string(resultBody), "select")
 	sel := selected.SeedGlassSelection
 	if sel == nil || len(sel.Selected) != 1 {
 		t.Fatalf("selection = %+v, want one entry", sel)

@@ -114,7 +114,7 @@ optimization:`, 1)
 	}
 	want := snapDoc.OptResults.Snap
 
-	ranked := runSeedGlassForTest(t, input, "glass", "rank", "--count", "2", "--merit-cost")
+	ranked := runSeedGlassForTest(t, input, "rank", "--count", "2", "--merit-cost")
 	if ranked.SeedGlassRankResult == nil || ranked.SeedGlassRankResult.MeritCost == nil {
 		t.Fatalf("rank --merit-cost wrote no seed_glass_rank_result: %+v", ranked.SeedGlassRankResult)
 	}
@@ -143,7 +143,7 @@ optimization:`, 1)
 
 	// Without the flag the section stays absent, so existing rank output is
 	// unchanged.
-	plain := runSeedGlassForTest(t, input, "glass", "rank", "--count", "2")
+	plain := runSeedGlassForTest(t, input, "rank", "--count", "2")
 	if plain.SeedGlassRankResult != nil {
 		t.Errorf("rank without --merit-cost wrote %+v", plain.SeedGlassRankResult)
 	}

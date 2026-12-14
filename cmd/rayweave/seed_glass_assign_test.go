@@ -91,7 +91,7 @@ optimization:
 // the catalog glass and loses its nd/vd variables, the other keeps its model
 // glass and its variables, and the EFL repair leaves the design focal length.
 func TestSeedGlassAssignPartial(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "glass", "rank", "--count", "2")
+	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "rank", "--count", "2")
 	if ranked.Optimization == nil || ranked.Optimization.Seed == nil || ranked.Optimization.Seed.Glass == nil {
 		t.Fatal("rank wrote no optimization.seed.glass section")
 	}
@@ -107,7 +107,7 @@ func TestSeedGlassAssignPartial(t *testing.T) {
 	wl := 0.00058756
 	before := seedGlassEFL(t, ranked.Configs[0].Surfaces, wl, gc)
 
-	out := runSeedGlassForTest(t, string(rankedBytes), "glass", "assign", "--set", "s3=G2")
+	out := runSeedGlassForTest(t, string(rankedBytes), "assign", "--set", "s3=G2")
 	res := out.SeedGlassAssign
 	if res == nil {
 		t.Fatal("assign wrote no seed_glass_assign_result")
@@ -166,10 +166,10 @@ func TestSeedGlassAssignPartial(t *testing.T) {
 // TestSeedGlassAssignSave writes the same document to --save and adds the .yaml
 // extension for a bare path.
 func TestSeedGlassAssignSave(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "glass", "rank", "--count", "2")
+	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "rank", "--count", "2")
 	rankedBytes := yamlBytes(t, ranked)
 	path := filepath.Join(t.TempDir(), "assigned")
-	out := runSeedGlassForTest(t, string(rankedBytes), "glass", "assign", "--set", "s1=G1", "--save", path)
+	out := runSeedGlassForTest(t, string(rankedBytes), "assign", "--set", "s1=G1", "--save", path)
 	data, err := os.ReadFile(path + ".yaml")
 	if err != nil {
 		t.Fatalf("--save did not write the document: %v", err)
@@ -189,9 +189,9 @@ func TestSeedGlassAssignSave(t *testing.T) {
 // TestSeedGlassAssignPolicy checks the sweep section supplies the default EFL
 // policy and that the flags write back there.
 func TestSeedGlassAssignPolicy(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "glass", "rank", "--count", "2")
+	ranked := runSeedGlassForTest(t, seedGlassAssignYAML, "rank", "--count", "2")
 	rankedBytes := yamlBytes(t, ranked)
-	off := runSeedGlassForTest(t, string(rankedBytes), "glass", "assign", "--set", "s1=G1", "--adjust-efl", "false")
+	off := runSeedGlassForTest(t, string(rankedBytes), "assign", "--set", "s1=G1", "--adjust-efl", "false")
 	if off.Optimization.Seed.Glass.Sweep == nil || off.Optimization.Seed.Glass.Sweep.AdjustEFL == nil ||
 		*off.Optimization.Seed.Glass.Sweep.AdjustEFL {
 		t.Errorf("--adjust-efl false was not written back: %+v", off.Optimization.Seed.Glass.Sweep)

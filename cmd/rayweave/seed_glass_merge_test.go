@@ -14,16 +14,16 @@ import (
 // chunk ranges: chunk 1 covers indices 0..1, chunk 2 covers index 2.
 func seedGlassShards(t *testing.T, dir string) (string, string, types.Output, types.Output) {
 	t.Helper()
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "3")
+	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "3")
 	doc := ranked.Input
 	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2", "G3"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := runSeedGlassForTest(t, string(body), "glass", "sweep",
+	first := runSeedGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--chunk-start", "1")
-	second := runSeedGlassForTest(t, string(body), "glass", "sweep",
+	second := runSeedGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--chunk-start", "2")
 	firstBody, err := yaml.Marshal(first)
 	if err != nil {
@@ -49,7 +49,7 @@ func seedGlassShards(t *testing.T, dir string) (string, string, types.Output, ty
 func TestSeedGlassMerge(t *testing.T) {
 	dir := t.TempDir()
 	firstPath, secondPath, first, second := seedGlassShards(t, dir)
-	merged := runSeedGlassForTest(t, "", "glass", "merge", "--in", firstPath, "--in", secondPath)
+	merged := runSeedGlassForTest(t, "", "merge", "--in", firstPath, "--in", secondPath)
 	res := merged.SeedGlassResult
 	if res == nil {
 		t.Fatal("merge wrote no seed_glass_result")
@@ -78,12 +78,12 @@ func TestSeedGlassMerge(t *testing.T) {
 func TestSeedGlassSelectInMerges(t *testing.T) {
 	dir := t.TempDir()
 	firstPath, secondPath, first, second := seedGlassShards(t, dir)
-	merged := runSeedGlassForTest(t, "", "glass", "merge", "--in", firstPath, "--in", secondPath)
+	merged := runSeedGlassForTest(t, "", "merge", "--in", firstPath, "--in", secondPath)
 	if len(merged.SeedGlassResult.Candidates) < 3 {
 		t.Fatalf("merge candidates = %d, want 3", len(merged.SeedGlassResult.Candidates))
 	}
 	want := merged.SeedGlassResult.Candidates[2].Index
-	selected := runSeedGlassForTest(t, "", "glass", "select",
+	selected := runSeedGlassForTest(t, "", "select",
 		"--in", firstPath, "--in", secondPath, "--rank", "3")
 	sel := selected.SeedGlassSelection
 	if sel == nil || len(sel.Selected) != 1 {

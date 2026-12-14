@@ -14,14 +14,14 @@ import (
 // TestSeedGlassSweepFreezeFields runs the fixed-field CPU path and checks that
 // the policy is recorded and the candidates are scored.
 func TestSeedGlassSweepFreezeFields(t *testing.T) {
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "2")
+	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "2")
 	doc := ranked.Input
 	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := runSeedGlassForTest(t, string(body), "glass", "sweep",
+	out := runSeedGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--freeze-fields", "true", "--device", "cpu")
 	if out.Optimization == nil || out.Optimization.Seed == nil || out.Optimization.Seed.Glass == nil ||
 		out.Optimization.Seed.Glass.Sweep == nil || out.Optimization.Seed.Glass.Sweep.FreezeFields == nil ||
@@ -49,16 +49,16 @@ func TestSeedGlassSweepFreezeFieldsGPU(t *testing.T) {
 	}
 	dev.Close()
 
-	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "glass", "rank", "--count", "2")
+	ranked := runSeedGlassForTest(t, seedGlassTestYAML, "rank", "--count", "2")
 	doc := ranked.Input
 	doc.Optimization.Seed.Glass.Candidates[0].Glasses = []string{"G1", "G2"}
 	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cpu := runSeedGlassForTest(t, string(body), "glass", "sweep",
+	cpu := runSeedGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--freeze-fields", "true", "--device", "cpu")
-	gpu := runSeedGlassForTest(t, string(body), "glass", "sweep",
+	gpu := runSeedGlassForTest(t, string(body), "sweep",
 		"--draws", "2", "--keep", "2", "--freeze-fields", "true", "--device", "gpu")
 	if cpu.SeedGlassResult == nil || gpu.SeedGlassResult == nil {
 		t.Fatal("missing results")
