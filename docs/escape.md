@@ -63,8 +63,11 @@ Sub-commands:
   `N` is a position in the document's `minima` list, and the improved entry for
   that position (`minima_improvements`, when present) is applied, so the
   extracted lens is that minimum's final version. The minimum's pupil travels
-  with it: `entrance_pupil_*` variables are written into `chief.pupil` /
-  `chief.aperture`, so an extracted solution keeps the pupil it was found at.
+  with it: `entrance_pupil_axial_position` and `entrance_pupil_diameter`
+  variables are written into `chief.pupil` / `chief.aperture`, so an extracted
+  solution keeps the pupil it was found at. A `vergence` start is the
+  exception: it is a 1/mm value with no mm write-back on this path, so the
+  extracted document keeps the best solution's pupil.
 
 ### Diagnostics
 

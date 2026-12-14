@@ -1,10 +1,15 @@
 package main
 
 import (
+	"math"
+	"os"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/optimize"
+	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
+	"gopkg.in/yaml.v3"
 )
 
 // handoverFixture is a two-position zoom whose shared airspace variable binds
@@ -167,7 +172,7 @@ func TestSeedHandoverStop(t *testing.T) {
 			},
 		},
 	}
-	seedHandoverStop(in)
+	seedHandoverStop(in, nil)
 	if in.Chief.Pupil == nil || in.Chief.Pupil.Mode != types.PupilModeApertureStop || in.Chief.Pupil.StopSurface != 3 {
 		t.Fatalf("handover did not keep the physical stop: %+v", in.Chief.Pupil)
 	}
@@ -233,8 +238,8 @@ func TestSeedHandoverKeepsOnlyDrawnEPD(t *testing.T) {
 		},
 		Optimization: &types.OptimizationConfig{},
 	}
-	seedHandoverConstraints(in, 0.2)
-	seedHandoverConstraints(in, 0.2) // idempotent: no duplicate rim floors
+	seedHandoverConstraints(in, 0.2, 8.75)
+	seedHandoverConstraints(in, 0.2, 8.75) // idempotent: no duplicate rim floors
 
 	count := func(cfg types.Config, measure types.ConstraintMeasure) int {
 		n := 0
@@ -258,5 +263,47 @@ func TestSeedHandoverKeepsOnlyDrawnEPD(t *testing.T) {
 		if got := count(in.Configs[ci], types.MeasureRimGap); got != 1 {
 			t.Fatalf("config %s rim_gap constraints = %d, want 1", in.Configs[ci].ID, got)
 		}
+	}
+}
+
+// TestSeedHandoverEPD pins where the handover's entrance pupil comes from: the
+// document's own EPD as given, and an f-number or NA through the drawn config's
+// paraxial EFL. A document that states none of the three is an error rather
+// than a silently invented diameter.
+func TestSeedHandoverEPD(t *testing.T) {
+	data, err := os.ReadFile("testdata/seed_zoom_smoke.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input types.Input
+	if err := yaml.Unmarshal(data, &input); err != nil {
+		t.Fatal(err)
+	}
+	input.Chief = nil
+	gc, _ := openGlass(&input, "")
+	surface.Precompute(input.Configs[0].Surfaces)
+	efl := math.Abs(paraxial.Compute(types.System{Surfaces: input.Configs[0].Surfaces},
+		types.DefaultWavelength, gc, 0, nil).FocalLength)
+	if efl <= 0 {
+		t.Fatalf("the fixture has no finite EFL (%g)", efl)
+	}
+
+	if _, err := seedHandoverEPD(&input, gc); err == nil {
+		t.Fatal("a document that states no aperture resolved to an EPD")
+	}
+
+	input.Chief = &types.ChiefInput{Aperture: &types.ApertureConfig{EntrancePupilDiameter: 9}}
+	if epd, err := seedHandoverEPD(&input, gc); err != nil || epd != 9 {
+		t.Fatalf("stated EPD = %g (err %v), want 9", epd, err)
+	}
+
+	input.Chief.Aperture = &types.ApertureConfig{FNumber: 4}
+	if epd, err := seedHandoverEPD(&input, gc); err != nil || math.Abs(epd-efl/4) > 1e-9 {
+		t.Fatalf("f/4 EPD = %g (err %v), want EFL/4 = %g", epd, err, efl/4)
+	}
+
+	input.Chief.Aperture = &types.ApertureConfig{NumericalAperture: 0.1}
+	if epd, err := seedHandoverEPD(&input, gc); err != nil || math.Abs(epd-2*efl*0.1) > 1e-9 {
+		t.Fatalf("NA 0.1 EPD = %g (err %v), want 2·EFL·NA = %g", epd, err, 2*efl*0.1)
 	}
 }

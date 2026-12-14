@@ -83,6 +83,10 @@ Top-level sections (all except `metadata` may be `omitempty`):
 | `spectrum`          | `spectrum,omitempty`         | Continuous source spectrum (`curve`, `range` nm, `step`/`optimize_step` nm, `entries`) used by the `spectral` wavelength set. |
 | `metadata`          | `metadata,omitempty`         | Document identity & provenance (above). |
 | `gpu_adapters`      | `gpu_adapters,omitempty`     | WebGPU adapter list written by `seed --gpu-list`; machine information, not lens data or an optimisation setting. |
+| `seed_result`       | `seed_result,omitempty`      | Written by `seed run`: candidates, families, funnel and parameters. |
+| `seed_sweep_result` | `seed_sweep_result,omitempty`| Written by `seed sweep`: campaign totals and `out_dir`. |
+| `seed_candidates`   | `seed_candidates,omitempty`  | Written by `seed run` / `seed sweep`: the usable-seed records (`seed select` reads them). |
+| `seed_selection_result` | `seed_selection_result,omitempty` | Written by `seed select`: the handover list `escape --seeds` / `pso --seeds` reads. |
 | `optimization`      | `optimization,omitempty`     | Multi-config optimizer definition. |
 | `configs`           | `configs,omitempty`          | Lens surfaces, fields, wavelengths, ray paths (one or more), plus the per-config ray pipeline (`chief_rays`, `rays`, `results`) written by `chief --all-configs` and `trace`. |
 | `chief`             | `chief,omitempty`            | Chief-ray / pupil-grid parameters. |
@@ -136,7 +140,8 @@ to give `diameter` for fixed hardware.
 Output documents inline the full input (preserving every section and `metadata`)
 and append the computed result sections on top (e.g. `chief_rays`, `results`,
 `paraxial_result`, `zoom_summary`, `cam_result`, `global_result`,
-`stop_insert_result`, `gpu_adapters`, etc.), so a pipeline such as
+`stop_insert_result`, `gpu_adapters`, `seed_result`, `seed_sweep_result`,
+`seed_candidates`, `seed_selection_result`, etc.), so a pipeline such as
 `chief → trace → plot` stays pipe-compatible at every stage.
 
 The one result written *into* an input section rather than appended beside it is

@@ -74,7 +74,7 @@ func TestSeedCurrentKeysAccepted(t *testing.T) {
     confirm: keep
     device: {mode: auto, allow_software: false, adapter: ""}
     workers: 10
-    sweep: {chunks: 2, hours: 0, out: run, resume: true}
+    sweep: {chunks: 2, hours: 0, out: run, save: "c%d-s", resume: true}
     select: {n: 300, max_score: 5000, confirm: keep}
     output: {save: seed, log: run.jsonl, cpuprofile: "", memprofile: ""}
   glass: {manufacturer: [NIKON], count: 3, include_model: false, metric: ndvd}

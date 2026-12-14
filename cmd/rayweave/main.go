@@ -114,7 +114,7 @@ func errExitf(format string, args ...any) {
 // helpSubcommands lists the commands whose second word is a real sub-command
 // with its own help topic (seed sweep, escape extract, ...).
 var helpSubcommands = map[string]map[string]bool{
-	"seed":     {"run": true, "sweep": true, "select": true},
+	"seed":     {"run": true, "sweep": true, "merge": true, "select": true},
 	"glass":    {"rank": true, "sweep": true, "select": true, "assign": true, "merge": true},
 	"trace":    {"single": true},
 	"optimize": {"snap": true},

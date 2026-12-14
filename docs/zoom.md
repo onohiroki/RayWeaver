@@ -69,7 +69,7 @@ zoom_summary:
       total_track: 110.067           # first surface → image plane (mm)
       image_plane_z: 110.067         # reference-surface vertex Z, document frame
       min_rim_gap: 0.62              # tightest element-to-element rim clearance
-      min_rim_gap_surface: 6         # the pair's front surface
+      min_rim_gap_surface: 6         # rear surface of the pair's front element
       min_edge_thickness: 1.84       # tightest glass edge at the clear-aperture rim
       min_edge_thickness_surface: 3  # the element's front surface
       color:                         # when the config declares wavelengths
@@ -95,8 +95,8 @@ zoom_summary:
 |---|---|
 | `focal_length`, `entrance_pupil_diameter`, `image_space_f_number`, `inf_conj_image_space_f_number`, `total_track` | the values `paraxial_result` reports for that config's surfaces |
 | `image_plane_z` | the `reference_surface` vertex Z in the document frame — the same position `psf` / `focus` treat as the image plane |
-| `min_rim_gap`, `min_rim_gap_surface` | the tightest axial air clearance between adjacent elements at their shared clear-aperture rim (the `rim_gap` constraint measure), and the pair's front surface. A zoom whose positions share one element needs this positive at every position; the vertex thickness alone does not show it. |
-| `min_edge_thickness`, `min_edge_thickness_surface` | the tightest glass edge of the config's elements at their own clear-aperture rim (the `edge_thickness` measure, at the diameter each surface declares or was computed to), and that element's front surface. `seed` measures the same number on the lens it writes, warns below `gates.edge.min`, and records it on the candidate; a saved start can therefore be checked here. |
+| `min_rim_gap`, `min_rim_gap_surface` | the tightest axial air clearance between adjacent elements at their shared clear-aperture rim (the `rim_gap` constraint measure), and the **rear surface of the pair's front element** — the air surface the gap starts at, which is the id a `rim_gap` constraint names. A zoom whose positions share one element needs this positive at every position; the vertex thickness alone does not show it. |
+| `min_edge_thickness`, `min_edge_thickness_surface` | the tightest glass edge of the config's elements at their own clear-aperture rim (the `edge_thickness` measure, taken at `max(declared/computed rim, EPD/2)` so a prescribed pupil wider than the element is included), and that element's front surface. `seed` measures the same number on the lens it writes, warns below `gates.edge.min`, and records it on the candidate; a saved start can therefore be checked here. |
 | `fields[].angle_deg`, `image_height` | the field's angle and the chief ray's image-plane height (mm) |
 | `fields[].spot_rms` | RMS spot radius at the reference surface (mm), over the grid rays that reached it — the same statistic as `chief_rays[].spot_stats.rms_r` |
 | `color` | the config's `paraxial_result.color`: axial colour, secondary spectrum and weighted white EFL/BFL, when it declares wavelengths |

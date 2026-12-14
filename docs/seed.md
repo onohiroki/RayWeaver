@@ -16,9 +16,8 @@ rayweave seed                                     # usage error
 ```
 
 A bare `rayweave seed` is an error: the option surface is wide enough that the
-task has to be named. The design rationale is in
-[seed-redesign.md](seed-redesign.md); the varifocal workflow it was built for is
-written up in [methods/varifocal-seed.md](methods/varifocal-seed.md).
+task has to be named. The varifocal workflow it was built for is written up in
+[methods/varifocal-seed.md](methods/varifocal-seed.md).
 
 ## `seed run`
 
@@ -74,7 +73,7 @@ optimization:
     gates:
       efl: {tolerance: 0.01, by_config: {tele: 0.05}}
       epd: {tolerance: 0.05, stop_margin: 1.0}
-      vignetting: {min: 0.5}  # warn when the saved lens clips more (no gate)
+      vignetting: {min: 0.5}  # save gate: below it the seed is not written
       margin: 0                # gate boundary allowance (the device screen uses 0.1)
       track: {max: 300}
       gap: {min: 0.2, max: 100}
@@ -108,10 +107,11 @@ optimization:
 
 There is **no backward compatibility**. A document that still uses the old flat
 keys (`samples`, `top_n`, `mode`, `coarse_rays`, `rays`, `pass`, `confirm_keep`,
-`min_throughput`, `thickness_repair`, …) is rejected by `seed` with a message
-naming the replacement. Other commands still parse the document; only `seed` owns
-this section, so the check is local to the command rather than a global
-`KnownFields`. An unknown key is also an error.
+`min_throughput`, `thickness_repair`, …) is rejected by `seed run` and by every
+`sweep` chunk with a message naming the replacement. Other commands still parse
+the document; only the drawing commands own this section, so the check is local
+to them rather than a global `KnownFields`, and `seed select` / `seed merge`
+read a campaign document without it. An unknown key is also an error.
 
 `gates.throughput` was removed: the evaluation no longer clips on apertures (see
 *What a sample goes through*), so a survival fraction is 1 unless a ray misses a
@@ -157,9 +157,12 @@ falls back to the CPU repair per sample, and `RAYWEAVE_SEED_CPU_PREP=1` forces i
 
 ## What a sample goes through
 
-1. **Draw** — one point of the active variable box of config 0. Variables that
-   target another config are kept in the document (they are the next stage's
-   design freedom) but never sampled.
+1. **Draw** — one point of the active variable box. Every variable whose
+   bounds are not pinned is drawn, including one that targets another config:
+   the sampler works on the optimiser's variable list, which does not carry the
+   owning config. Config 0 is the config the samples are *judged* on
+   (`draw_config`), which is why its variables are the ones a campaign is
+   usually built around.
 2. **Repair** (each step is skipped when it does not apply):
    - **closing curvature** — one curvature is solved from the drawn config's
      paraxial EFL, so every sample reaches its target focal length instead of
@@ -175,11 +178,14 @@ falls back to the CPU repair per sample, and `RAYWEAVE_SEED_CPU_PREP=1` forces i
      plane. Samples whose paraxial focus would form in front of the image
      plane, or cannot be placed on the image plane within the gap bounds, are
      rejected (`repair.paraxial`).
-3. **Stop** — a declared entrance-pupil plane becomes a real plane stop on the
-   sampled layout, and the cam then solves the remaining positions on that answer
-   (`repair.stop`). The stop is materialized first because it shifts the document
-   frame (a front stop becomes the new first surface), and the cam targets the
-   image plane's Z; the stop the pass gates is the stop the save writes.
+3. **Stop** (opt-in) — with `repair.stop.materialize: true` (or
+   `--stop-materialize true`) a declared entrance-pupil plane becomes a real
+   plane stop on the sampled layout, and the cam then solves the remaining
+   positions on that answer. The default is **off**: the document keeps its
+   virtual pupil. When it is on, the stop is materialized first because it
+   shifts the document frame (a front stop becomes the new first surface), and
+   the cam targets the image plane's Z; the stop the pass gates is the stop the
+   save writes.
 4. **Gates** — `gates.*`: EFL (per config), entrance-pupil diameter, total
 track, airspace bounds, glass edge, back focal distance (per config), and the
 real-ray gate (`gates.ray_configs` restricts it). `gates.margin` (default 0)
@@ -336,7 +342,9 @@ seed_result:
   sampled: 10000
   evaluated: 10000
   feasible: 431
-  kept: 10
+  selected: 10              # kept by the family selection
+  kept: 10                  # and surviving the save filter
+  save_rejected: {rim: 2}   # kept seeds the save dropped, by gate
   best_index: 0
   first_feasible_index: 5
   candidate_count: 431
@@ -345,11 +353,11 @@ seed_result:
     paraxial: 812
     rays: 500
     feasible: 431
-  rejected:
-    efl:config3: 9211
-    rays:config1/4: 551
-    track:config1: 39
-    rim:tele/2: 12
+  rejected:                 # the coarse gate family, not the config/field
+    efl: 9211
+    rays: 551
+    track: 39
+    rim: 12
   params:
     sampler: sobol
     box: bounds
@@ -362,12 +370,16 @@ seed_result:
     vignetting_mode: drop
     field_aim: solve
     gate_margin: 0
-    min_vignetting: 0.5       # the save warns below it; not a gate
+    min_vignetting: 0.5       # save gate: below it the seed is not written
     device_confirm_band: 0.1  # a screen miss within this band goes to the CPU
-    device_screen_margin: 1.10 # how far outside a limit the screen rejects
-    device_screen_rings: 3    # the screen's pupil grid (rings x spokes + 1)
-    device_screen_spokes: 8
-    device_confirm_field: true # hand a missed field height/chief to the CPU
+    screen_rings: 3           # the screen's pupil grid (rings x spokes + 1);
+    screen_spokes: 8          # written only when set, so a default run has 0/0
+    device: metal             # the effective device, and why it was chosen
+    device_requested: auto
+    device_reason: "Apple M4 (Apple, discrete)"
+    hardware_gpu: true
+    adapter: Apple M4
+    stop_materialized: false
     efl_tolerance: 0.01
     epd_tolerance: 0.05
     stop_margin: 1.0
@@ -383,7 +395,7 @@ seed_result:
     min_samples: 9
     allow_single_cluster: true
     whitening: true
-    draw_config: wide         # config 0: what the samples drew
+    draw_config: wide         # config 0: the config the samples are judged on
     confirm: keep
     workers: 10
   clusters:
@@ -400,6 +412,7 @@ seed_result:
   candidates:
     - index: 0
       sample_index: 25853
+      usable: true            # written only for a usable (i.e. normal) seed
       score: 293.164
       cluster: 0
       membership: 0.91
@@ -421,15 +434,23 @@ seed_result:
       min_vignetting: 0.94      # prescribed-pupil survival of the written lens
       min_vignetting_config: tele
       min_vignetting_field: 2
+      stop_surface: 18          # the physical stop, when the save wrote one
+      stop_diameter: 13.75
+      cpu_reject: ""            # the gate the CPU confirmation missed, if any
       variables:
         - {name: s1_curvature, param: curvature, surf: 1, value: 0.00412}
       file: seed0.yaml          # only with --save (seed0.svg for --save seed.svg)
 ```
 
-`funnel` counts samples that passed each stage (`rays` is the real-ray grid), and
-`rejected` counts them by the gate that stopped them, so a run that finds no seed
-says why. A candidate saved with a glass edge under `gates.edge.min` says so on
-stderr (and in the log) and carries the number in `min_edge_thickness`.
+`funnel` counts samples that passed each stage (`rays` is the real-ray grid,
+`first_pass` the staged first pass when the document declares one), and
+`rejected` counts them by the gate family that stopped them (`efl`, `rays`,
+`track`, `rim`, `edge`, `vignetting`, …), so a run that finds no seed says why.
+A kept seed whose written lens lands under `gates.edge.min` is **not usable**:
+it is not saved and not recorded, and `seedUsable` reports it as the `edge`
+rejection. `save_rejected` counts the seeds the save dropped for a reason only
+the save can see (`rim`, `chief`, `height`, `beam`), which is the only place
+that reason survives.
 `best_index` is the position in `candidates[]` (0 = the best seed); the sampler
 position is `candidates[0].sample_index`. `candidates` lists the kept
 seeds; each is a start for `optimize` / `escape`, not a converged design.
@@ -534,11 +555,13 @@ stderr and the log are JSONL events. The stream is deliberately small:
 - a final `sweep` summary.
 
 stdout is the campaign document: the input, one `seed_candidates` flow-style
-line per usable seed, and a `seed_sweep_result` summary (including `out_dir`):
+line per usable seed, and a `seed_sweep_result` summary (including `out_dir`).
+`chunk` is the global chunk number, `chunk_index` the candidate's index within
+that chunk:
 
 ```yaml
 seed_candidates:
-  - {chunk: 3, sample_index: 5018312, score: 3283.98, saved_spot: 0.031, max_spot: 0.44,
+  - {chunk: 3, chunk_index: 4, sample_index: 5018312, score: 3283.98, saved_spot: 0.031, max_spot: 0.44,
      pattern: --++S++++, edge: 1.30, edge_at: wide/15, vig: 1, rim: 0.21, rim_at: tele/2,
      stop_surface: 18, stop_diameter: 13.75, pupil: -0.5,
      powers: [...], gaps: [...], x: [...],
@@ -634,6 +657,8 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
   and `optimization.seed.cluster` (and `glass_catalog.directory` /
   `glass_catalog.files`) when present; CLI options override, and only the
   options actually given are written back.
+  `--stop-materialize` is the exception: it selects what the handover does, and
+  is not written into the document.
 - `--max-score` drops the seeds above the cap before the family round-robin.
 - The **global family pass** is the seed's own rule applied once: the power
   pattern (with the stop's `S`) groups the candidates and HDBSCAN splits each
@@ -646,9 +671,9 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
 - `--confirm` runs the chief solver over every active config of each start, which
   is what `chief --all-configs` reports as an error. `keep` (default) records a
   failure in `selection.csv` and keeps the start; `drop` drops it and takes the
-  next start in family order. The candidate pool the confirmation walks is
-  twenty times the quota (bounded by the candidate count), because a start the
-  chief solver rejects is not a start the DLS can use.
+  next start in family order. The walk covers the family order the clustering
+  produced (every candidate, not a fixed multiple of the quota), because a start
+  the chief solver rejects is not a start the DLS can use.
 - The confirmation is **skipped when the handover does not materialize the
   stop**: the records are usable-only (the sweep judged every field of the
   written lens) and `stop.materialize: false` leaves the seed document as
@@ -672,8 +697,12 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
 stdout is the **handover document**: the rank-1 seed's prescription with
 
 - the physical stop kept rigid, a shared `stop_diameter` variable and a wide
-  `entrance_pupil_diameter` equality constraint at the document's own wide EPD
-  (8.75 mm in the r6 campaign, 12.5 mm at f/2.8; tele F-number free);
+  `entrance_pupil_diameter` equality constraint at the **document's own**
+  aperture: an `entrance_pupil_diameter` as given, or an `f_number` /
+  `numerical_aperture` resolved through the wide config's paraxial EFL. A
+  document that states none of the three cannot hand over a pupil, and
+  `seed select` stops with an error instead of inventing one (the tele
+  F-number stays free);
 - a `rim_gap >= 0.2` constraint (`inequality_lower`) on every internal air gap
   (the stop plane is excluded — it has no rim), applied to every position;
 - a `field_alive` guardrail per off-axis field (`target: 0.3`, `weight: 5000`,

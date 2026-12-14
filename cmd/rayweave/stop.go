@@ -926,6 +926,7 @@ func dropEntrancePupilVariables(opt *types.OptimizationConfig) []string {
 			return true
 		}
 		return t.Param == "entrance_pupil_axial_position" || t.Param == "entrance_pupil_diameter" ||
+			t.Param == types.PupilVergenceParam ||
 			t.Param == "pupil_model_axial_position" || t.Param == "pupil_model_diameter"
 	}
 	var removed []string

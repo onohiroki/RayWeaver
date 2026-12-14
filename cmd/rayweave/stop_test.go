@@ -276,3 +276,21 @@ func TestDropEntrancePupilVariables(t *testing.T) {
 		t.Errorf("links = %+v, want only link_c", opt.VariableLinks)
 	}
 }
+
+// TestDropEntrancePupilVariablesCoversVergence pins the flat spelling: the
+// stated pupil is replaced by the physical stop, so a variable that targets the
+// flat entrance_pupil_vergence must be removed like the axial-position and
+// diameter ones, not left dangling.
+func TestDropEntrancePupilVariablesCoversVergence(t *testing.T) {
+	opt := &types.OptimizationConfig{Variables: []types.OptimizationVariable{
+		{Name: "vg", Active: true, Target: types.VariableTarget{Param: types.PupilVergenceParam}},
+		{Name: "keep", Active: true, Target: types.VariableTarget{Type: "surface", ID: 2, Param: "curvature"}},
+	}}
+	removed := dropEntrancePupilVariables(opt)
+	if len(removed) != 1 || removed[0] != "vg" {
+		t.Fatalf("removed = %v, want [vg]", removed)
+	}
+	if len(opt.Variables) != 1 || opt.Variables[0].Name != "keep" {
+		t.Fatalf("variables = %+v, want only keep", opt.Variables)
+	}
+}

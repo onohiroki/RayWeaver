@@ -268,7 +268,7 @@ type seedSampleResult struct {
 
 // seedKeyTree is the optimization.seed schema this command owns. A key that is
 // not in it is an error rather than a silent no-op: the section was regrouped
-// (docs/seed-redesign.md), and a document written for the old flat layout must
+// (docs/seed.md), and a document written for the old flat layout must
 // say so instead of running with half of its settings dropped.
 var seedKeyTree = map[string]any{
 	"draws": nil, "keep": nil, "sampler": nil, "box": nil, "jitter": nil,
@@ -306,7 +306,7 @@ var seedKeyTree = map[string]any{
 	},
 	"device": map[string]any{"mode": nil, "allow_software": nil, "adapter": nil, "confirm_band": nil, "screen_rings": nil, "screen_spokes": nil, "confirm_field": nil, "screen_margin": nil},
 	"select": map[string]any{"n": nil, "max_score": nil, "confirm": nil},
-	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "resume": nil, "chunk_start": nil, "save": nil},
+	"sweep":  map[string]any{"chunks": nil, "hours": nil, "out": nil, "save": nil, "resume": nil, "chunk_start": nil},
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
 }
 
@@ -482,16 +482,16 @@ func runSeedCommand(data []byte) {
 }
 
 func seedUsage() {
-	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|select|merge [options] < system.yaml
+	fmt.Fprint(os.Stderr, `usage: rayweave seed run|sweep|merge|select [options] < system.yaml
 
   run     draw once, repair and gate the samples, and write the augmented
           document to stdout
-  sweep   draw a sequence of chunks and write result-cN.yaml, cN-sM.yaml (or
-          cN-sM.svg with --save ...svg) and campaign.log under --out
+  sweep   draw a sequence of chunks and write cN-sM.yaml (or cN-sM.svg with
+          --save ...svg) and campaign.jsonl under --out
+  merge   join several campaign documents into one (--in FILE, repeatable)
   select  cluster a sweep's seeds globally and write the handover document
-  merge   union the usable seeds of several sweep result documents
 
-Run 'rayweave help seed run|sweep|select|merge' for the detailed options.
+Run 'rayweave help seed run|sweep|merge|select' for the detailed options.
 `)
 }
 
@@ -638,14 +638,34 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	if input.Chief == nil {
 		input.Chief = &types.ChiefInput{}
 	}
+	sc := resolveSeedConfig(&input, opts)
+	if err := validateSeedConfig(sc); err != nil {
+		errExitf("Error: %v", err)
+	}
+	// The output paths are document settings as well
+	// (optimization.seed.output); a flag that was given wins over the document,
+	// as everywhere else. They are not written back: they name files of this
+	// run, not an optimisation setting.
+	outPaths := types.SeedOutputConfig{}
+	if sc.Output != nil {
+		outPaths = *sc.Output
+	}
+	pick := func(flag, doc string) string {
+		if flag != "" {
+			return flag
+		}
+		return doc
+	}
+	cpuProfile := pick(opts.String("cpuprofile"), outPaths.CPUProfile)
+	memProfile := pick(opts.String("memprofile"), outPaths.MemProfile)
 	// Profiles are opt-in measurement tools: they cover the sampling loop and
 	// the clustering, which is what a GPU decision needs.
-	stopCPU := startCPUProfile(opts.String("cpuprofile"))
-	defer writeMemGorProfiles(opts.String("memprofile"), "")
+	stopCPU := startCPUProfile(cpuProfile)
+	defer writeMemGorProfiles(memProfile, "")
 	defer stopCPU()
 	// --log keeps a copy of the progress stream beside the stderr one, so a
 	// campaign chunk's log does not depend on how its stderr was captured.
-	if logPath := opts.String("log"); logPath != "" {
+	if logPath := pick(opts.String("log"), outPaths.Log); logPath != "" {
 		lf, err := os.Create(logPath)
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -653,10 +673,6 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		defer lf.Close()
 		errLogWriter = lf
 		defer func() { errLogWriter = nil }()
-	}
-	sc := resolveSeedConfig(&input, opts)
-	if err := validateSeedConfig(sc); err != nil {
-		errExitf("Error: %v", err)
 	}
 	// Resolve the execution device once, before the draw. A named device that
 	// cannot be honoured is an error; `auto` reports what it found. The
@@ -739,7 +755,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		errExitf("Error: every optimization variable is pinned (Min == Max)")
 	}
 	if sc.Sampler == "sobol" && len(bounds) > seed.SobolMaxDim {
-		errExitf("Error: Sobol supports %d dimensions; the document has %d active variables (use --mode uniform)", seed.SobolMaxDim, len(bounds))
+		errExitf("Error: Sobol supports %d dimensions; the document has %d active variables (use --sampler uniform)", seed.SobolMaxDim, len(bounds))
 	}
 
 	// Gate targets: EFL from the cam targets (or an efl constraint), EPD from
@@ -798,7 +814,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	repairEFL, repairBFL := 0.0, 0.0
 	if sc.Repair.Paraxial != nil && sc.Repair.Paraxial.Enabled {
 		if len(configs) != 1 {
-			errExitf("Error: optimization.seed.paraxial_repair needs a single active config (got %d)", len(configs))
+			errExitf("Error: optimization.seed.repair.paraxial needs a single active config (got %d)", len(configs))
 		}
 		repairGapSurfaceID = sc.Repair.Paraxial.GapSurface
 		for _, i := range active {
@@ -809,7 +825,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			}
 		}
 		if repairGap < 0 {
-			errExitf("Error: optimization.seed.paraxial_repair.gap_surface %d has no active thickness variable", repairGapSurfaceID)
+			errExitf("Error: optimization.seed.repair.paraxial.gap_surface %d has no active thickness variable", repairGapSurfaceID)
 		}
 		pickCurv := func(i int) {
 			repairCurv = []int{i}
@@ -832,17 +848,17 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			}
 		}
 		if len(repairCurv) == 0 {
-			errExitf("Error: optimization.seed.paraxial_repair needs active curvature variables")
+			errExitf("Error: optimization.seed.repair.paraxial needs active curvature variables")
 		}
 		repairEFL = eflTargets[configs[0].ID]
 		if repairEFL <= 0 {
-			errExitf("Error: optimization.seed.paraxial_repair needs an EFL target")
+			errExitf("Error: optimization.seed.repair.paraxial needs an EFL target")
 		}
 		if sc.Gates.BackFocus != nil {
 			repairBFL = sc.Gates.BackFocus.Target
 		}
 		if repairBFL <= 0 {
-			errExitf("Error: optimization.seed.paraxial_repair needs optimization.seed.back_focus.target")
+			errExitf("Error: optimization.seed.repair.paraxial needs optimization.seed.gates.back_focus.target")
 		}
 		repairIters = sc.Repair.Paraxial.Iterations
 		if repairIters <= 0 {
@@ -878,7 +894,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			}
 		}
 		if !found {
-			errExitf("Error: optimization.seed.ray_gate_configs names %q, which is not an active config", id)
+			errExitf("Error: optimization.seed.gates.ray_configs names %q, which is not an active config", id)
 		}
 	}
 
@@ -1946,7 +1962,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 
 	// Save every kept seed (the best is also written into the document below).
 	saveStem, saveExt := "", ""
-	if stem := opts.String("save"); stem != "" {
+	if stem := pick(opts.String("save"), outPaths.Save); stem != "" {
 		saveExt = path.Ext(stem)
 		if saveExt == "" {
 			saveExt = ".yaml"
@@ -3738,11 +3754,17 @@ func resolveSeedConfig(input *types.Input, o *clispec.Options) types.SeedConfig 
 	gap.Min = seedFloat(o, "min-gap", gap.Min, 0.05)
 	gap.Max = seedFloat(o, "max-gap", gap.Max, 0)
 	gates.Gap = &gap
-	edge := types.SeedMinGate{}
-	if gates.Edge != nil {
+	// The floor is off when the group is present with min: 0, and defaults to
+	// 0.1 when the group is absent -- the same distinction gates.rim makes.
+	// seedFloat cannot express it: it reads an explicit 0 as "unset".
+	edge := types.SeedMinGate{Min: 0.1}
+	haveEdge := gates.Edge != nil
+	if haveEdge {
 		edge = *gates.Edge
 	}
-	edge.Min = seedFloat(o, "min-edge", edge.Min, 0.1)
+	if o.Set("min-edge") {
+		edge.Min = o.Float("min-edge")
+	}
 	gates.Edge = &edge
 	rim := types.SeedMinGate{Min: 0.2}
 	if gates.Rim != nil {
@@ -4317,7 +4339,8 @@ func runSeedSweep(data []byte, args []string) {
 	hours := opts.Float("hours")
 	chunkStart := opts.Int("chunk-start")
 	saveTemplate := opts.String("save")
-	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Sweep != nil && input.Optimization.Seed.Sweep.Save != "" {
+	if !opts.Set("save") && input.Optimization != nil && input.Optimization.Seed != nil &&
+		input.Optimization.Seed.Sweep != nil && input.Optimization.Seed.Sweep.Save != "" {
 		saveTemplate = input.Optimization.Seed.Sweep.Save
 	}
 	if input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Sweep != nil {
@@ -4333,6 +4356,9 @@ func runSeedSweep(data []byte, args []string) {
 		}
 		if !opts.Set("chunk-start") {
 			chunkStart = sweep.ChunkStart
+		}
+		if !opts.Set("resume") && sweep.Resume != nil {
+			resume = *sweep.Resume
 		}
 	}
 	if appendN < 0 {
@@ -4353,7 +4379,13 @@ func runSeedSweep(data []byte, args []string) {
 	if out == "" {
 		errExitf("Error: seed sweep needs --out DIR")
 	}
+	// --log, then the document's optimization.seed.output.log, then the
+	// campaign's own file. The sweep's own save prefix lives in
+	// optimization.seed.sweep.save, not in the output group.
 	logPath := opts.String("log")
+	if logPath == "" && input.Optimization != nil && input.Optimization.Seed != nil && input.Optimization.Seed.Output != nil {
+		logPath = input.Optimization.Seed.Output.Log
+	}
 	if logPath == "" {
 		logPath = filepath.Join(out, "campaign.jsonl")
 	}

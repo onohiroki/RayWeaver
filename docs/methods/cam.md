@@ -74,8 +74,9 @@ the tele position (`TestSolveFamilyIsPathDependent` pins the property on the
 test fixture). The point the solver reports is therefore one member of that
 family, not a unique answer, and which member it is depends on the iteration's
 path — the same property that keeps the device cam kernel from reproducing the
-CPU's layout ([seed-gpu-parity.md](../seed-gpu-parity.md)), and the reason the
-seed solves the cam on the CPU only.
+CPU's layout ([seed-gpu-parity.md](../seed-gpu-parity.md)), and why the seed caps
+that kernel at six airspaces: a document that moves more (the 35-70 mm
+campaign's eight) is cammed on the CPU in the prep batch.
 
 ## 3. Two ways the geometry fights back
 

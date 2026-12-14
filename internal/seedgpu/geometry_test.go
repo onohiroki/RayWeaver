@@ -13,7 +13,8 @@ import (
 )
 
 // zoomFixture is the 35-70 mm six-element zoom every kernel is compared on.
-// It is the sample document's own geometry, kept here so the kernel tests do not
+// It is a test fixture in its own right — the only tracked 35-70 mm sample is a
+// different, eight-element prescription — kept here so the kernel tests do not
 // depend on the sample directory.
 const zoomFixture = "testdata/seed-zoom-35-70-6e.yaml"
 

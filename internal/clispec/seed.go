@@ -51,7 +51,7 @@ var Seed = Spec{Command: "seed", Flags: []Flag{
 	{Name: "stop-margin", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.gates.epd.stop_margin",
 		Help: "multiply the EPD-repaired stop diameter (default 1.0; >1 opens the stop)"},
 	{Name: "min-vignetting", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.gates.vignetting.min",
-		Help: "warn when the saved lens's prescribed-pupil survival is below this (default 0.5; 0 = report every seed)"},
+		Help: "save gate: a seed whose written lens keeps less than this fraction of the prescribed pupil is not written (default 0.5; 0 = no gate)"},
 	{Name: "gate-margin", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.gates.margin",
 		Help: "how far outside a limit a gate must sit before it rejects, as a fraction (default 0; the device screen uses 0.1)"},
 	{Name: "max-track", Kind: Float, Role: RoleSetting, YAML: "optimization.seed.gates.track.max",
@@ -233,7 +233,7 @@ var SeedSweep = Spec{Command: "seed-sweep", Flags: []Flag{
 	{Name: "verbose", Kind: Bool, Role: RoleAction,
 		Help: "per-chunk summaries on stderr"},
 	{Name: "log", Kind: String, Role: RoleOutput,
-		Help: "campaign log file (default OUT/campaign.log)"},
+		Help: "campaign log file (default OUT/campaign.jsonl)"},
 	GlassDirFlag,
 	GlassFileFlag,
 }}

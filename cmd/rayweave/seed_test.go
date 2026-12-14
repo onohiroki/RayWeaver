@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -683,5 +684,71 @@ func TestSeedZoomHandover(t *testing.T) {
 	}
 	if teleThickness < tele.Min || teleThickness > tele.Max {
 		t.Fatalf("tele gap %v is outside its variable box %v..%v", teleThickness, tele.Min, tele.Max)
+	}
+}
+
+// TestSeedEdgeGateDisablesFromYAML pins the manual's "0 = no gate" for the
+// glass-edge floor: the group's presence carries the explicit 0, while an
+// absent group keeps the 0.1 mm default (seedFloat alone would read 0 as unset
+// and silently restore the floor).
+func TestSeedEdgeGateDisablesFromYAML(t *testing.T) {
+	bind := func() *clispec.Options {
+		o := clispec.Bind(clispec.Seed, flag.NewFlagSet("seed", flag.ContinueOnError))
+		if err := o.Parse(nil); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+
+	off := types.Input{Optimization: &types.OptimizationConfig{Seed: &types.SeedConfig{
+		Gates: &types.SeedGatesConfig{Edge: &types.SeedMinGate{Min: 0}},
+	}}}
+	if sc := resolveSeedConfig(&off, bind()); sc.Gates.Edge == nil || sc.Gates.Edge.Min != 0 {
+		t.Fatalf("gates.edge.min: 0 resolved to %+v, want 0 (no gate)", sc.Gates.Edge)
+	}
+
+	absent := types.Input{Optimization: &types.OptimizationConfig{Seed: &types.SeedConfig{}}}
+	if sc := resolveSeedConfig(&absent, bind()); sc.Gates.Edge == nil || sc.Gates.Edge.Min != 0.1 {
+		t.Fatalf("absent gates.edge resolved to %+v, want the 0.1 default", sc.Gates.Edge)
+	}
+}
+
+// seedDocWithSettings inserts keys under optimization.seed of the smoke
+// document, which carries none.
+func seedDocWithSettings(settings string) string {
+	return strings.Replace(seedSmokeYAML, "\noptimization:\n", "\noptimization:\n  seed:\n"+settings, 1)
+}
+
+// TestSeedOutputSettingsFromDocument pins optimization.seed.output: save, log
+// and the two profiles are document settings, and a flag that was given wins
+// over them.
+func TestSeedOutputSettingsFromDocument(t *testing.T) {
+	dir := t.TempDir()
+	save := filepath.Join(dir, "seed")
+	log := filepath.Join(dir, "run.jsonl")
+	cpu := filepath.Join(dir, "cpu.pprof")
+	mem := filepath.Join(dir, "mem.pprof")
+	doc := seedDocWithSettings("    output:\n" +
+		"      save: " + save + "\n" +
+		"      log: " + log + "\n" +
+		"      cpuprofile: " + cpu + "\n" +
+		"      memprofile: " + mem + "\n")
+
+	out := runSeedForTest(t, doc, "--draws", "16", "--keep", "2", "--device", "cpu")
+	if out.SeedResult == nil || len(out.SeedResult.Candidates) == 0 {
+		t.Fatal("the run kept no candidates")
+	}
+	for _, path := range []string{save + "0.yaml", log, cpu, mem} {
+		if fi, err := os.Stat(path); err != nil || fi.Size() == 0 {
+			t.Fatalf("%s was not written from the document (err %v)", path, err)
+		}
+	}
+
+	// A flag beats the document: --save names the prefix, the document's file
+	// set stays untouched.
+	cli := filepath.Join(dir, "cli")
+	runSeedForTest(t, doc, "--draws", "16", "--keep", "2", "--device", "cpu", "--save", cli)
+	if _, err := os.Stat(cli + "0.yaml"); err != nil {
+		t.Fatalf("--save did not win over the document: %v", err)
 	}
 }
