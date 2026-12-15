@@ -36,7 +36,7 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `psf-mtf-demo.yaml` | PSF/OTF/MTF demo input: the US2645157 triplet after the escape-function global optimiser **plus a DLS re-optimisation with the 16° `wavefront_astigmatism` merit (w16=14000) and the 24° spot terms at w24=0.05** (the same recipe `escape-demo.bash` runs, whose current refinement uses w24=0.11). Cleaned copy — only the sections `psf` consumes (glass_catalog / configs / chief) are kept. Three fields (0/16/24 deg), reference surface 8; best-focus evaluation is the default so the aberrated off-axis fields are measured at their own focus. Reports MTF up to `psf.mtf_config.max_frequency` (200 c/mm). The 0° field is nearly diffraction-limited (Strehl ≈ 0.99, MTF50 ≈ 104 c/mm); the 16° field reaches Strehl ≈ 0.62 (MTF50 ≈ 70 c/mm); the 24° field stays at Strehl ≈ 0.59 (MTF50 ≈ 51 c/mm) — a monotone 0° > 16° > 24° profile meeting 0.9/0.6/0.5. |
 | `psf-mtf-demo.bash` | PSF + OTF + MTF demo. Default lens `psf-mtf-demo.yaml` (0/16/24 deg): a single `rayweave psf` run (RCP+LCP, `--max-freq 200` cap, best-focus default) computes the image-plane PSF and the FFT-derived OTF/MTF per field, then prints a Strehl / FWHM / EE50 / Airy / MTF50-30-10 table (`<stem>-result.txt`), draws the vertically stacked pseudo-colour PSF maps with `graph psf` (`<stem>-psf.png`), the per-field sagittal/tangential MTF curves with `graph mtf` (`<stem>-mtf.png`), and the overlaid peak-row intensity profiles with `graph psf --psf-profile` (`<stem>-radial.png`). `--lens 6elements` (or any YAML path) switches the lens — the MTF cap keeps working via `--max-freq`, which overrides `psf.mtf_config.max_frequency` even when the chosen YAML has no `psf:` section. |
 | `wavefront-demo.bash` | Wavefront analysis of the US2645157 triplet (0/16/24°, d line) in one `rayweave wavefront` pass: paraboloid fit (defocus / astigmatism / tilt), best-focus sphere, stabilized Fringe-Zernike decomposition and the statistics per field, OPD line graphs (`graph opd`, `<stem>-opd.png`) and pseudo-colour OPD maps (`graph opd-map`, `<stem>-opd-map.png`), and the **best-focus correction** (apply `--best-focus`, re-analyse, the defocus vanishes; `--defocus` also draws `<stem>-opd-map-after.png`). `--lens 6elements` switches to the 4-field 6-element lens; `--defocus D` (needs `yq`) shifts the image plane by +D mm first so the correction is dramatic. `--clean` removes every artifact it generated. |
-| `glass-optimize-demo.bash` | Glass optimisation demo using `glass-optimize-demo.yaml`. |
+| `glass-optimize-demo.bash` | Glass-role rebalancing demo on `glass-optimize-demo.yaml`: one `optimize` run with a smooth `merit_schedule` from colour-only (`color_first`) to full merit (`full`) with the geometry frozen and only the two glass elements' nd/vd as variables. Reports the schedule state, glass before/after and S3/S6 crown-flint role gates, prints spot RMS before/after, and draws before/after PNG raytrace diagrams. |
 | `polychromatic-4wl.yaml` | Four-wavelength (d/F/C/g, weights 1/1/1/0.5) polychromatic sample on a simple singlet. Carries a white spot + axial/secondary colour merit, a `wavelength_set: design` white back-focus solve, a D65 `spectrum` section (for `--wavelength-set spectral`) and one curvature variable for a short optimisation. |
 | `polychromatic-demo.bash` | Four-wavelength workflow on `polychromatic-4wl.yaml` (override with `--lens PATH`): `paraxial --wavelength-set design` (per-λ EFL/BFL, axial colour, secondary spectrum), `chief` (per-λ chief height, white spot RMS and lateral colour), a design-weighted white PSF at the wavelength-weighted white best focus (`psf --wavelength-set design --focus-plane white`), the `focus mtf` file-vs-white plane comparison, and a short `optimize` run reporting the white back focus and per-wavelength summary. `--clean` removes its five generated YAML files. |
 | `glass-color-demo.bash` | Power-preserving glass chromatic optimisation on the swapped-crown/flint triplet (`glass-color-demo.yaml`). `optimize --glass-variables --power-solve --power-solve-surfaces 2,4,7` auto-creates nd/vd variables for every element (the merit is left unchanged) while each element's thin-lens power is pinned by the hard solve, so a lower merit is a genuine glass rebalance rather than a de-collimation. Prints the element powers from `paraxial element_roles` before/after (they must match), the before/after LCA/TCA and the echoed `power_solve` write-back. `--clean` removes the generated YAML/logs. |
@@ -151,11 +151,11 @@ With `--lens 6elements` (or another lens path) the same files use the stem
 
 | File | Description |
 |---|---|
-| `glass-optimize-result.yaml` | Optimised system YAML (surface curvatures, glass nd/vd, thicknesses). |
-| `glass-optimize-log.jsonl` | Per-iteration optimisation log (merit, status, variable deltas). |
-| `glass-optimize-init.svg` | SVG raytrace diagram before optimisation. |
-| `glass-optimize-opt.svg` | SVG raytrace diagram after optimisation. |
-| `glass-spot-f0.png` | Spot diagram for field 0° (on-axis), before vs after, 4-wavelength overlay. |
+| `glass-optimize-result.yaml` | Optimised system YAML (glass nd/vd and updated surfaces). |
+| `glass-optimize-log.jsonl` | Per-iteration optimisation log (merit, status, variable deltas, `weights` schedule events). |
+| `glass-optimize-stderr.txt` | Optimizer stderr (verbose progress/events). |
+| `glass-optimize-demo-result.txt` | Spot RMS before/after table, interpreter notes and gate results. |
+| `glass-optimize-init.png` / `glass-optimize-opt.png` | PNG raytrace diagrams before/after optimisation (`plot`). |
 
 ### Output of `asphere-optimize-demo.bash`
 
@@ -174,8 +174,6 @@ With `--lens 6elements` (or another lens path) the same files use the stem
 | `us2645157-scaled50.yaml` | The 25 mm triplet uniformly scaled to EFL = 50 mm. |
 | `us2645157-scaled50.svg` | Raytrace diagram of the scaled system. |
 | `scale-demo-result.txt` | EFL / f-number before and after scaling. |
-| `glass-spot-f1.png` | Spot diagram for field 1 (10°), before vs after, 4-wavelength overlay. |
-| `glass-spot-f2.png` | Spot diagram for field 2 (16°), before vs after, 4-wavelength overlay. |
 
 ### Output of `schmidt-demo.bash`
 
@@ -269,13 +267,15 @@ bash samples/ghost-demo.bash
 4. **PNG diagrams** — `chief --clear-aperture --ray-fan | chief --marginal-rays
    | trace | plot` draws the degraded start, the old optimum and the new optimum.
 
-## What `glass-optimize-demo.bash` does1. **DLS optimisation** — `rayweave optimize` runs damped least-squares (DLS) on the 3-lens system, varying curvatures (6), glass nd/vd pairs (3 × 2), and air gaps (2) — 14 variables total. Log saved as `glass-optimize-log.jsonl`.
+## What `glass-optimize-demo.bash` does
 
-2. **Results summary** — Displays before/after glass values, surface curvatures and diameters, plus diffraction-limit comparison (Airy disk radius vs RMS spot radius).
+1. **DLS optimisation** — `rayweave optimize` runs one damped least-squares pass on `glass-optimize-demo.yaml` with the geometry frozen and only the two glass elements' nd/vd as variables. The `optimization.merit_schedule` starts in the colour-only `color_first` mode and blends to `full` (spot RMS + colour) as the colour errors collapse. Log saved as `glass-optimize-log.jsonl`.
 
-3. **SVG raytrace diagrams** — Two SVG diagrams (`init` and `opt`) generated via `chief --clear-aperture | chief --marginal-rays | trace | plot`.
+2. **Results summary** — Prints the schedule state (active mode, mode changes, final weights), the glass nd/vd before/after on surfaces 3 and 6, and the per-field spot RMS before/after table; gates check S3 crown/flint role, S6 crown role, on-axis RMS improvement and that the run ended in `full` mode.
 
-4. **Multi-wavelength spot diagrams** — For each of 4 wavelengths (g/F/d/C), `rayweave chief --wl <wl>` traces a hexagonal pupil grid. Grid-point `image_x`/`image_y` coordinates are extracted with `rayweave query --csv` and rendered by gnuplot as a before-vs-after comparison with colour-coded wavelength overlay.
+3. **PNG raytrace diagrams** — Two PNG diagrams (`init` and `opt`) generated via `chief --clear-aperture | chief --marginal-rays | trace | plot`.
+
+The PNG diagrams are written even when a gate fails; the script then still exits 1 to report the failed gate.
 
 ## Notes
 
