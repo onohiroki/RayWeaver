@@ -2282,6 +2282,19 @@ Extracts local minimum N from a PSO result document as a clean lens YAML.
 Options:
   --index N  minimum index (0-based) to extract
 `)
+	case "version":
+		fmt.Print(`Usage: rayweave version
+       rayweave --version
+
+Prints the RayWeaver version and the git revision embedded at build time, for
+example:
+
+  rayweave 0.1.0+ed0c5a7d2a1c
+
+A plain ` + "`go build`" + ` records the VCS revision automatically; a dirty working
+tree is marked with .dirty. Override the version or revision with
+-ldflags "-X main.Version=... -X main.Commit=...".
+`)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml
 Strips calculation results from a pipeline document, keeping only
@@ -2337,6 +2350,7 @@ Subcommands:
   query      YAML/JSONL selector with in-memory edits
   clean      Strip calculation results, keeping only configuration
   list       Read-only listing of system data (surfaces, glass, rays)
+  version    Print the build version and embedded commit hash
 
 Use "rayweave help <subcommand>" or "rayweave <subcommand> --help"
   for detailed options and YAML structure.

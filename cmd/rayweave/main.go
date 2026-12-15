@@ -157,6 +157,10 @@ func helpTopic(words []string) string {
 	return topic
 }
 
+func printVersion() {
+	fmt.Printf("rayweave %s\n", versionText())
+}
+
 func main() {
 	args := os.Args[1:]
 
@@ -184,6 +188,20 @@ func main() {
 			printHelp(helpTopic(args[:i+1]))
 			return
 		}
+	}
+
+	// Version is a no-stdin command. It accepts both `rayweave version` and
+	// `rayweave --version` (the latter before any subcommand parsing).
+	if args[0] == "version" {
+		if len(args) > 1 {
+			errExitf("Error: version takes no arguments")
+		}
+		printVersion()
+		return
+	}
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "-version") {
+		printVersion()
+		return
 	}
 
 	// Parse optimize-specific flags before stdin reading

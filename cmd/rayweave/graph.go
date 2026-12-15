@@ -414,11 +414,8 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		meta = svgmeta.PlotMeta{
 			SchemaVersion:   1,
 			CreatedAt:       createdAt,
-			RayweaveVersion: Version,
+			RayweaveVersion: versionText(),
 			Attrs:           map[string]string{},
-		}
-		if Version == "" {
-			meta.RayweaveVersion = "dev"
 		}
 		for k, v := range attrs {
 			meta.Attrs[k] = v

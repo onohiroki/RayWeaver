@@ -36,6 +36,16 @@ go build -o rwrun ./cmd/rwrun/            # optional: detached long runs
 go build -o rayweave-mcp ./cmd/rayweave-mcp/   # optional: MCP server for agents
 ```
 
+`go build` embeds the git revision from Go's VCS build info, and
+`rayweave --version` / `rayweave version` prints it with the version number:
+
+```sh
+./rayweave --version        # e.g. rayweave 0.1.0+ed0c5a7d2a1c
+```
+
+A dirty working tree is marked `.dirty`; `-ldflags "-X main.Version=... -X
+main.Commit=..."` overrides either part.
+
 The engine's dependencies are listed in `go.mod` and fetched through the
 module cache: `gopkg.in/yaml.v3` (the YAML pipeline format),
 `golang.org/x/image` (fonts/PNG), the gogpu renderer/WebGPU stack

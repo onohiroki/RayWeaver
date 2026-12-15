@@ -464,7 +464,7 @@ func encodeMinimumSVG(panels []render.Panel, docYAML []byte) ([]byte, error) {
 	}
 	meta := svgmeta.PlotMeta{
 		SchemaVersion:   1,
-		RayweaveVersion: Version,
+		RayweaveVersion: versionText(),
 		Attrs: map[string]string{
 			"lens-width":   "1.5",
 			"ray-width":    "1.5",
@@ -473,9 +473,6 @@ func encodeMinimumSVG(panels []render.Panel, docYAML []byte) ([]byte, error) {
 			"fan-rays":     "11",
 			"invalid-rays": "hide",
 		},
-	}
-	if Version == "" {
-		meta.RayweaveVersion = "dev"
 	}
 	var svg string
 	if len(panels) == 1 {
