@@ -1,4 +1,4 @@
-# `rayweave graph` — aberration, MTF, PSF and OPD graphs
+# `rayweave graph` — aberration, MTF, PSF, OPD and element-powers graphs
 
 Draws a graph sheet as SVG (default) or PNG from data in the document (spot
 diagrams, transverse ray fans, longitudinal aberration) or from the
@@ -22,11 +22,12 @@ rayweave graph <kind> [options] < input.yaml
 | `psf` | `psf --yaml` files (`grid` + `intensity`) | vertically stacked square pseudo-colour PSF maps with a colour bar |
 | `opd` | `wavefront --yaml` files (`map`) | residual OPD line graphs: meridional (Y slice) and sagittal (X slice) against normalized pupil, like transverse |
 | `opd-map` | `wavefront --yaml` files (`map`) | vertically stacked square pseudo-colour OPD maps with a diverging blue-white-red colour bar |
+| `element-powers` | `global_result` features, `seed_result.candidates`, or `seed_candidates` (existing data only; no computation) | element-power fingerprints offset from each candidate's log10-merit baseline |
 | `sheet` | computed from `spot_result` + `chief_rays` | spot, transverse and longitudinal sections on one A4-landscape page |
 
 Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `psf-map` /
 `psf-diagram`, `opd-line` / `wavefront-line`, `opd-heatmap` / `wavefront-map`,
-`all` / `overview` / `a4` (sheet).
+`powers` / `element-powers-chart`, `all` / `overview` / `a4` (sheet).
 
 ## Output and automatic computation
 
@@ -89,6 +90,7 @@ SVG like the source document when sharing it.
 | `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
 | `--psf-file FILE` | reuse a `psf --yaml` file for `graph psf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
 | `--wavefront-file FILE` | reuse a `wavefront --yaml` file for `graph opd` / `graph opd-map` (repeatable; default: existing `wavefront_result.fields[].output_file`, else compute) |
+| `--powers-limit N` | maximum element-powers series to plot for `graph element-powers` (default 20; `0` = all; best N by merit/score are kept) |
 | `--mtf-x-axis frequency\|field-angle` | MTF horizontal axis (default `frequency`) |
 | `--mtf-field-axis auto\|image-height\|field-angle` | field coordinate for `--mtf-x-axis field-angle` (default `auto`: image height when available) |
 | `--frequencies "10,20"` | spatial frequencies in cycles/mm for the field-angle mode (default 10; repeatable/comma-separated) |
@@ -265,6 +267,38 @@ warning.
 
 ```sh
 rayweave chief --ray-fan < lens.yaml | rayweave graph longitudinal -o long.svg
+```
+
+## Element powers chart
+
+`graph element-powers` (aliases `powers`, `element-powers-chart`) draws the
+thin-lens power fingerprint of each candidate as a line over the element index
+(`1..N`), offset from its merit baseline:
+
+- vertical coordinate = `log10(merit) + 6 × element power (1/mm)`;
+- a faint horizontal rule marks each candidate's `log10(merit)` baseline
+  (higher is better);
+- one line per candidate, best merit/score first; legend labels are `min N`
+  (global minima) or `seed N` (seed candidates), ranked by merit/score;
+- `--powers-limit N` keeps the best `N` series (default 20; `0` = all) and the
+  subtitle records when series were truncated.
+
+Unlike the other graph kinds this chart **does not compute data**: the input
+document must already carry element powers, and a document without them is an
+error. Sources are tried in this order:
+
+1. `global_result.minima[].features[].element_powers` — `escape` and `pso`
+   results (improved minima substituted, ranked by effective merit; with
+   `--config ID` the matching config feature is used, else the first one);
+2. `seed_result.candidates[].element_powers` — a `rayweave seed` result
+   (ranked by `score`);
+3. `seed_candidates[].powers` — a `seed sweep` / `seed merge` campaign
+   document (ranked by `score`).
+
+```sh
+rayweave escape < lens.yaml | rayweave graph element-powers -o powers.png
+rayweave pso    < lens.yaml | rayweave graph element-powers -o powers.png
+rayweave seed   < lens.yaml | rayweave graph element-powers -o seed-powers.png
 ```
 
 ## A4 landscape sheet

@@ -265,7 +265,9 @@ func computeLayout(g *graph.Graph) layout {
 		}
 	}
 	pw := 0.0
-	if g.Portrait {
+	if g.Wide {
+		pw = avail
+	} else if g.Portrait {
 		// Keep each panel taller than wide: cap the width so one/two panels
 		// do not become huge horizontal strips, then make the height 1.3×.
 		maxW := 420.0
@@ -289,6 +291,8 @@ func computeLayout(g *graph.Graph) layout {
 	switch {
 	case square:
 		ph = pw
+	case g.Wide:
+		ph = 420
 	case g.Portrait:
 		ph = pw * 1.3
 	}
@@ -296,7 +300,11 @@ func computeLayout(g *graph.Graph) layout {
 	// Header: title, subtitle, optional legend and pseudo-colour scale.
 	panelsTop := subtitleBaseline + 18
 	if len(g.Legend) > 0 {
-		panelsTop += 20
+		rows := 1
+		if fonts, err := newFontSet(); err == nil {
+			rows = (&painter{fonts: fonts}).legendLineCount(g.Legend, avail)
+		}
+		panelsTop += 20 + float64(rows-1)*15
 	}
 	if g.Colorbar != nil {
 		panelsTop += 34
@@ -355,8 +363,11 @@ func draw(rec *recording.Recorder, g *graph.Graph, lay layout) error {
 	p.text(center, y, g.Subtitle, fonts.subtitle, mutedColor, anchorCenter)
 	y += 20
 	if len(g.Legend) > 0 {
-		p.legend(y, g.Legend)
+		rows := p.legendAtMax(center, y, g.Legend, float64(lay.width)-2*marginX)
 		y += 20
+		if rows > 1 {
+			y += float64(rows-1) * 15
+		}
 	}
 	if g.Colorbar != nil {
 		p.colorbar(center, y, g.Colorbar)
@@ -871,10 +882,6 @@ func (p *painter) drawReference(ref graph.Reference, mapX, mapY func(float64) fl
 	p.ring(mapX(ref.Center.X), mapY(ref.Center.Y), ref.Radius*scale, ref.Color, ref.Width, ref.Dash)
 }
 
-func (p *painter) legend(centerY float64, items []graph.LegendItem) {
-	p.legendAt(float64(p.rec.Width())/2, centerY, items)
-}
-
 func (p *painter) legendAt(centerX, centerY float64, items []graph.LegendItem) {
 	p.legendAtMax(centerX, centerY, items, 0)
 }
@@ -903,7 +910,7 @@ func (p *painter) legendLineCount(items []graph.LegendItem, maxW float64) int {
 	return lines
 }
 
-func (p *painter) legendAtMax(centerX, centerY float64, items []graph.LegendItem, maxW float64) {
+func (p *painter) legendAtMax(centerX, centerY float64, items []graph.LegendItem, maxW float64) int {
 	widths := p.legendItemWidths(items)
 	// Split into rows; maxW <= 0 keeps everything on one row.
 	var rows [][]int
@@ -944,6 +951,7 @@ func (p *painter) legendAtMax(centerX, centerY float64, items []graph.LegendItem
 			x += widths[i]
 		}
 	}
+	return len(rows)
 }
 
 func (p *painter) cross(x, y, half float64, col color.NRGBA, width float64, dash []float64) {

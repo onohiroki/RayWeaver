@@ -48,6 +48,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	if kind != graph.KindOPD && kind != graph.KindOPDMap && opts.Set("wavefront-file") {
 		errOut("Warning: --wavefront-file is only used by 'graph opd' and 'graph opd-map'; ignored")
 	}
+	if kind != graph.KindElementPowers && opts.Set("powers-limit") {
+		errOut("Warning: --powers-limit is only used by 'graph element-powers'; ignored")
+	}
 	if kind != graph.KindLongitudinal && kind != graph.KindSheet && opts.Set("field-samples") {
 		errOut("Warning: --field-samples is only used by 'graph longitudinal' and 'graph sheet'; ignored")
 	}
@@ -120,7 +123,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	// embedded SVG then carry.
 	wanted := opts.Ints("fields")
 	autoComputed := false
-	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindSpot && !hasChiefGraphData(output, idx, kind, wanted)
+	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindElementPowers && kind != graph.KindSpot && !hasChiefGraphData(output, idx, kind, wanted)
 	if needsChief {
 		errOut("Warning: %s data missing; computing it with chief from the document", kind)
 		if err := autoComputeChief(&output, kind, idx, opts); err != nil {
@@ -327,6 +330,23 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		} else {
 			g, err = graph.OPDMap(wf, gopts)
 		}
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+	case graph.KindElementPowers:
+		limit := opts.Int("powers-limit")
+		if limit < 0 {
+			errExitf("Error: --powers-limit must be >= 0")
+		}
+		configID := ""
+		if opts.String("config") != "" && idx >= 0 && idx < len(output.Configs) {
+			configID = output.Configs[idx].ID
+		}
+		series, source, err := extractElementPowerSeries(output, configID, limit)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		g, err = graph.ElementPowers(series, gopts, source)
 		if err != nil {
 			errExitf("Error: %v", err)
 		}

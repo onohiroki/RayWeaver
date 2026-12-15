@@ -1,7 +1,7 @@
 package clispec
 
 // Graph is the common flag surface of `rayweave graph <kind>`. The kind is a
-// positional sub-sub-command (spot, transverse, longitudinal, mtf, psf, opd, opd-map), not a flag.
+// positional sub-sub-command (spot, transverse, longitudinal, mtf, psf, opd, opd-map, element-powers), not a flag.
 var Graph = Spec{Command: "graph", Flags: []Flag{
 	{Name: "output", Short: "o", Kind: String, Role: RoleOutput, MCPSkip: true,
 		Help: "output file (.svg or .png); stdout then carries the pipeline YAML"},
@@ -19,6 +19,8 @@ var Graph = Spec{Command: "graph", Flags: []Flag{
 		Help: "reuse a psf --yaml file for graph psf (repeatable; default: psf_results[].output_file)"},
 	{Name: "wavefront-file", Kind: StringList, Role: RoleSetting, Repeat: true,
 		Help: "reuse a wavefront --yaml file for graph opd / opd-map (repeatable; default: wavefront_result.fields[].output_file)"},
+	{Name: "powers-limit", Kind: Int, Default: 20, Role: RoleOutput,
+		Help: "maximum element-powers series to plot for graph element-powers (default 20; 0 = all)"},
 	{Name: "mtf-x-axis", Kind: String, Default: "frequency", Role: RoleOutput,
 		Help: "graph mtf horizontal axis: frequency (default) | field-angle"},
 	{Name: "mtf-field-axis", Kind: String, Default: "auto", Role: RoleOutput,

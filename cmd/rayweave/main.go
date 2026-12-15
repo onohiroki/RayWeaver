@@ -123,6 +123,7 @@ var helpSubcommands = map[string]map[string]bool{
 		"psf": true, "psf-map": true, "psf-diagram": true,
 		"opd": true, "opd-line": true, "wavefront-line": true,
 		"opd-map": true, "opd-heatmap": true, "wavefront-map": true,
+		"element-powers": true, "powers": true, "element-powers-chart": true,
 		"sheet": true, "all": true, "overview": true, "a4": true,
 	},
 }
@@ -235,7 +236,7 @@ func main() {
 	graphKind := ""
 	if subcommand == "graph" {
 		if len(args) < 2 {
-			errExitf("Error: graph needs a kind: spot | transverse | longitudinal | mtf | psf | opd | opd-map. Run 'rayweave help graph'.")
+			errExitf("Error: graph needs a kind: spot | transverse | longitudinal | mtf | psf | opd | opd-map | element-powers. Run 'rayweave help graph'.")
 		}
 		kind, err := graph.ParseKind(args[1])
 		if err != nil {

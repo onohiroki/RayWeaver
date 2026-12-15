@@ -10,14 +10,15 @@ import "image/color"
 type Kind string
 
 const (
-	KindSpot         Kind = "spot"
-	KindTransverse   Kind = "transverse"
-	KindLongitudinal Kind = "longitudinal"
-	KindMTF          Kind = "mtf"
-	KindPSF          Kind = "psf"
-	KindOPD          Kind = "opd"
-	KindOPDMap       Kind = "opd-map"
-	KindSheet        Kind = "sheet"
+	KindSpot          Kind = "spot"
+	KindTransverse    Kind = "transverse"
+	KindLongitudinal  Kind = "longitudinal"
+	KindMTF           Kind = "mtf"
+	KindPSF           Kind = "psf"
+	KindOPD           Kind = "opd"
+	KindOPDMap        Kind = "opd-map"
+	KindElementPowers Kind = "element-powers"
+	KindSheet         Kind = "sheet"
 )
 
 // ParseKind accepts a sub-command word and its documented aliases.
@@ -37,6 +38,8 @@ func ParseKind(s string) (Kind, error) {
 		return KindOPD, nil
 	case string(KindOPDMap), "opd-heatmap", "wavefront-map":
 		return KindOPDMap, nil
+	case string(KindElementPowers), "powers", "element-powers-chart":
+		return KindElementPowers, nil
 	case string(KindSheet), "all", "overview", "a4":
 		return KindSheet, nil
 	default:
@@ -48,7 +51,7 @@ func ParseKind(s string) (Kind, error) {
 type UnknownKindError struct{ Value string }
 
 func (e *UnknownKindError) Error() string {
-	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal, mtf, psf, opd, opd-map or sheet)"
+	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal, mtf, psf, opd, opd-map, element-powers or sheet)"
 }
 
 // Point is one sample in data coordinates.
@@ -207,6 +210,9 @@ type Graph struct {
 	Columns int
 	// Portrait asks the single-graph layout to make panels taller than wide.
 	Portrait bool
+	// Wide stretches a single-panel chart across the canvas width with a
+	// taller panel (used by the element-powers chart).
+	Wide     bool
 	Colorbar *Colorbar
 	Legend   []LegendItem
 	Panels   []Panel

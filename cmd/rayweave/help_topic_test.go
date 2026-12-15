@@ -32,6 +32,7 @@ func TestHelpTopic(t *testing.T) {
 		{[]string{"graph", "psf"}, "graph psf"},
 		{[]string{"graph", "opd"}, "graph opd"},
 		{[]string{"graph", "opd-map"}, "graph opd-map"},
+		{[]string{"graph", "element-powers"}, "graph element-powers"},
 		{[]string{"graph", "spot", "--width", "900"}, "graph spot"},
 		{[]string{"graph", "bogus"}, "graph"},
 		{[]string{"graph", "sheet"}, "graph sheet"},

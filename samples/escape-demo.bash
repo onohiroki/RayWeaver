@@ -39,8 +39,9 @@ set -euo pipefail
 #      triplet                 : escape extract --index N pulls one full
 #                                local-minimum system out
 #   4. plot                    : diagrams of the initial and best systems
-#   5. element-powers chart    : a PNG showing every local minimum's
-#                                element_powers offset from a merit baseline
+#   5. element-powers chart    : graph element-powers draws every local
+#                                minimum's element_powers offset from a merit
+#                                baseline (no gnuplot needed)
 #   The 6-element init uses inline model glasses (nd/vd per element) so the
 #   escape optimises each element's glass independently; the minima summary
 #   prints the per-element vd (a '.' marks a crown/flint role flip across 45)
@@ -117,7 +118,6 @@ if [ "$CLEAN" = true ]; then
   rm -f "$OUTDIR"/escape-demo-init.png "$OUTDIR"/escape-demo-best.png "$OUTDIR"/escape-demo-min1.png "$OUTDIR"/escape-demo-min1.yaml
   rm -f "$OUTDIR"/escape-demo-best.yaml "$OUTDIR"/escape-demo-psf.yaml
   rm -f "$OUTDIR"/escape-demo-element-powers.png "$OUTDIR"/escape-demo-6elements-element-powers.png
-  rm -f "$OUTDIR"/escape-demo-element-powers.dat "$OUTDIR"/escape-demo-6elements-element-powers.dat
   rm -f "$OUTDIR"/escape-demo-6elements-result.yaml "$OUTDIR"/escape-demo-6elements-result.txt
   rm -f "$OUTDIR"/escape-demo-6elements-escape-list.yaml
   rm -f "$OUTDIR"/escape-demo-6elements-progress.jsonl
@@ -190,72 +190,6 @@ EOF
 fi
 }
 trap append_interpretation EXIT
-
-# ── Element-powers chart: one offset line per local minimum ──
-# Reads the `list global --format yaml` listing and draws a PNG whose vertical
-# axis is merit (log scale); each minimum's element_powers are a polyline
-# offset from its merit baseline. Requires gnuplot (fallback to
-# /opt/homebrew/bin) and the rayweave binary (RAYWEAVE). Silently returns when
-# gnuplot is absent.
-plot_element_powers() {
-  local out="$1"
-  local data="$OUTDIR/${PREFIX}element-powers.dat"
-  local gnuplot="${GNUPLOT:-$(command -v gnuplot || true)}"
-  if [[ -z "$gnuplot" && -x /opt/homebrew/bin/gnuplot ]]; then
-    gnuplot=/opt/homebrew/bin/gnuplot
-  fi
-  if [[ -z "$gnuplot" ]]; then
-    echo "  (element-powers chart skipped: gnuplot not available)"
-    return 0
-  fi
-
-  local nmin nel
-  # $LIST is `list global --format yaml`: rows ranked by merit, so i is both
-  # the chart's series index and the rank. query --len reports -1 when the key
-  # is absent, hence the -le 0 guards.
-  nmin=$("$RAYWEAVE" query --len minima < "$LIST" 2>/dev/null || echo 0)
-  if [[ -z "$nmin" || "$nmin" -le 0 ]]; then
-    echo "  (element-powers chart skipped: no minima in list)"
-    return 0
-  fi
-  nel=$("$RAYWEAVE" query --len 'minima[0].element_powers[0]' < "$LIST" 2>/dev/null || echo 6)
-  if [[ -z "$nel" || "$nel" -le 0 ]]; then nel=6; fi
-
-  # One row per (minimum, element): idx merit element_index power
-  : > "$data"
-  local i e merit p
-  for ((i=0; i<nmin; i++)); do
-    merit=$("$RAYWEAVE" query -r "minima[$i].merit" < "$LIST")
-    for ((e=0; e<nel; e++)); do
-      p=$("$RAYWEAVE" query -r "minima[$i].element_powers[0][$e]" < "$LIST")
-      echo "$i $merit $e $p" >> "$data"
-    done
-  done
-
-  GNUTERM=pngcairo "$gnuplot" <<GPLOT 2>/dev/null
-  set terminal pngcairo size 1100,750
-  set output "$out"
-
-  set xlabel "element index"
-  set ylabel "merit (log scale)"
-  set title "A: local minima by merit — element_powers as offset lines from the merit baseline"
-  set key outside right
-  set grid ytics
-
-  set xrange [-0.5:"$((nel-1)).5"]
-  set xtics 0,1,$((nel-1))
-
-  SCALE = 6.0
-  # merit baseline for each minimum: log10(merit), drawn as a faint rule
-  plot for [i=0:$((nmin-1))] \
-    "$data" using 3:(log10(\$2) + \$4*SCALE) every ::i*$nel::(i*$nel+$nel-1) \
-      with linespoints pt 7 ps 1.2 lw 2 title sprintf("min %d", i), \
-    for [i=0:$((nmin-1))] \
-    "$data" using 3:(log10(\$2)) every ::i*$nel::(i*$nel+$nel-1) \
-      with lines lc rgb "#888888" lw 0.5 notitle
-GPLOT
-  echo "Written: $out"
-}
 
 echo "=== Escape demo: global optimisation of the $LENS_NAME ==="
 echo
@@ -401,7 +335,8 @@ $RAYWEAVE chief --clear-aperture --ray-fan < "$OUTDIR/${PREFIX}best.yaml" | $RAY
 echo "Written: $OUTDIR/${PREFIX}best.png"
 
 echo "=== Element-powers chart ==="
-plot_element_powers "$OUTDIR/${PREFIX}element-powers.png"
+$RAYWEAVE graph element-powers -o "$OUTDIR/${PREFIX}element-powers.png" < "$RESULT" > /dev/null
+echo "Written: $OUTDIR/${PREFIX}element-powers.png"
 
 if [[ -n "$SAVE_BASE" ]]; then
   echo "=== Saved local minima (--save) ==="

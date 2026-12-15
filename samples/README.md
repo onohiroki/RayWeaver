@@ -50,7 +50,7 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `schmidt-demo.bash` | Folded-Schmidt demo: chief rays, per-field spot RMS, paraxial analysis (EFL / f/# / pupil / track), and SVG/PNG raytrace diagrams. |
 | `ghost-demo.bash` | Ghost-ray demo on the optimised double-Gauss (`doublegauss-ghost.yaml`): re-adjusts the lens effective diameters with `chief --clear-aperture --clear-aperture-rays 1024 --preserve-rays`, traces the ghost path and a normal reference ray through the re-sized system, prints the per-surface interaction / Fresnel-intensity table with the accumulated ghost intensity, and draws an SVG diagram. |
 | `vignette-demo.bash` | Physical stop + iterative vignetting / clear-diameter fit on the optimized double-Gauss with oversized computed reports (`vignette-demo.yaml`): `chief` (the f/2.8 stop's paraxial entrance/exit pupil) → `trace` + `plot` of the before state → `vignette` (3 passes shrinking the fit-managed clear diameters to the surviving-beam envelope and applying `min_glass_path`) → `chief --marginal-rays` + `trace` + `plot` of the settled system, plus the per-field vignetting/pupil/diameter report. |
-| `escape-demo.bash` | Escape-function global-optimisation demo. Default lens: degraded US2645157 triplet (`escape-demo.yaml`); `--lens 6elements` runs the escape optimiser on `escape-6elements-init.yaml` (37 variables, stated entrance pupil, spot merit, 4 cycles). Lists every discovered minimum with its `features[].element_powers` fingerprint, extracts the best with `escape extract`, then **reports** the per-field best-focus PSF Strehl of that minimum (RCP+LCP, d line) as a table with an `OK`/`BELOW 0.5` flag — the demo does **not** refine, so the flag is informational: a 4-cycle spot-merit run typically reports below 0.5 at every field, and reaching the ≥ 0.5 target needs a full run (a 30-cycle escape run with this merit reports 0.76-0.84). It also draws the initial/best diagrams and the element-powers chart, and a gate checks that the glass actually changed between minima. |
+| `escape-demo.bash` | Escape-function global-optimisation demo. Default lens: degraded US2645157 triplet (`escape-demo.yaml`); `--lens 6elements` runs the escape optimiser on `escape-6elements-init.yaml` (37 variables, stated entrance pupil, spot merit, 4 cycles). Lists every discovered minimum with its `features[].element_powers` fingerprint, extracts the best with `escape extract`, then **reports** the per-field best-focus PSF Strehl of that minimum (RCP+LCP, d line) as a table with an `OK`/`BELOW 0.5` flag — the demo does **not** refine, so the flag is informational: a 4-cycle spot-merit run typically reports below 0.5 at every field, and reaching the ≥ 0.5 target needs a full run (a 30-cycle escape run with this merit reports 0.76-0.84). It also draws the initial/best diagrams and the element-powers chart (`graph element-powers`), and a gate checks that the glass actually changed between minima. |
 
 ## External dependencies
 
@@ -58,11 +58,11 @@ The demo scripts depend only on the `rayweave` binary (built with `go build
 -o rayweave ./cmd/rayweave` from the repository root) and POSIX shell
 utilities. YAML/JSONL parsing and numeric comparison use the built-in
 `rayweave query` subcommand (see `docs/query.md`). Spot diagrams, aberration
-graphs, PSF maps, MTF curves and OPD graphs (line and pseudo-colour maps) are
-drawn by `rayweave graph` and need no external plotting tool. `gnuplot`
-remains optional only for the specialized charts that `graph` does not draw
-yet: the radial PSF profile overlay in `psf-mtf-demo.bash`, the asphere
-diagnostic charts, the escape element-powers chart and the glass merit-weight
+graphs, PSF maps, MTF curves, OPD graphs (line and pseudo-colour maps) and the
+element-powers chart are drawn by `rayweave graph` and need no external
+plotting tool. `gnuplot` remains optional only for the specialized charts that
+`graph` does not draw yet: the radial PSF profile overlay in
+`psf-mtf-demo.bash`, the asphere diagnostic charts and the glass merit-weight
 transition. If it is not installed, the scripts print a message and skip
 those charts. `yq` is optional too and only needed by specific options —
 `asphere-demo.bash --epd` / `--fno` (resizing the stop's fixed aperture) and

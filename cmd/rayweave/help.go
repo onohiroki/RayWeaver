@@ -592,6 +592,8 @@ Warnings (stderr, exit 0, rendering continues):
 		printGraphHelp("opd")
 	case "graph opd-map", "graph opd-heatmap", "graph wavefront-map":
 		printGraphHelp("opd-map")
+	case "graph element-powers", "graph powers", "graph element-powers-chart":
+		printGraphHelp("element-powers")
 	case "graph sheet", "graph all", "graph overview", "graph a4":
 		printGraphHelp("sheet")
 	case "vignette":
@@ -2334,6 +2336,26 @@ wavefront in memory.
   rayweave graph opd-map --wavefront-file wf_0.yaml < result.yaml
 
 ` + graphCommonHelp)
+	case "element-powers":
+		fmt.Print(`Usage: rayweave graph element-powers [--powers-limit N] [options] < result.yaml
+
+Draws element-powers fingerprints from data already in the input document
+(no automatic computation; missing data is an error). Sources in order:
+  - global_result.minima[].features[].element_powers (escape / PSO minima),
+    ranked by merit;
+  - seed_result.candidates[].element_powers (rayweave seed), ranked by score;
+  - seed_candidates[].powers (seed sweep campaign), ranked by score.
+
+One line is drawn per candidate over element index 1..N; the vertical
+coordinate is log10(merit) + 6 × element power (1/mm), with a faint horizontal
+rule at each candidate's log10(merit) baseline (higher is better).
+--powers-limit N keeps the best N series (default 20; 0 = all).
+
+  rayweave escape < lens.yaml | rayweave graph element-powers -o powers.png
+  rayweave pso < lens.yaml | rayweave graph element-powers -o powers.png
+  rayweave seed < lens.yaml | rayweave graph element-powers -o seed-powers.png
+
+` + graphCommonHelp)
 	default:
 		fmt.Print(`Usage: rayweave graph <kind> [options] < input.yaml
 
@@ -2346,10 +2368,12 @@ Draws a graph sheet as SVG (default) or PNG. The kind is required:
   psf           vertically stacked pseudo-colour PSF maps
   opd           residual OPD line graphs (meridional / sagittal like transverse)
   opd-map       vertically stacked pseudo-colour OPD maps (like psf)
+  element-powers  element-power fingerprints from escape/pso/seed results
   sheet         spot + transverse + longitudinal on one A4-landscape page
 
 Aliases: spot-diagram, ray-fan / fan, long, mtf-curve, psf-map / psf-diagram,
-opd-line / wavefront-line, opd-heatmap / wavefront-map, all / overview / a4.
+opd-line / wavefront-line, opd-heatmap / wavefront-map, powers /
+element-powers-chart, all / overview / a4.
 
   rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
   rayweave chief < lens.yaml | rayweave graph spot -o spot.png
@@ -2373,6 +2397,7 @@ const graphCommonHelp = `Options:
   --psf-file FILE              reuse a psf --yaml file for graph psf (repeatable)
   --wavefront-file FILE        reuse a wavefront --yaml file for graph opd /
                                opd-map (repeatable)
+  --powers-limit N             element-powers series limit (default 20; 0 = all)
   --mtf-x-axis MODE            graph mtf horizontal axis: frequency (default)
                                or field-angle
   --mtf-field-axis MODE        field-angle x axis: auto | image-height | field-angle
@@ -2392,7 +2417,9 @@ grid/fan data, runs psf when graph mtf or graph psf has no usable --mtf-file
 / --psf-file / psf_results[].output_file, and runs wavefront when graph opd or
 opd-map has no usable --wavefront-file / wavefront_result.fields[].output_file.
 The computed document is what stdout carries with -o and what the stdout SVG
-embeds. Graphs are single-config: use --config.
+embeds. graph element-powers never computes data: the input must already carry
+element_powers (escape/pso global_result, seed_result or seed_candidates), and
+a document without it is an error. Graphs are single-config: use --config.
 `
 
 // printSpotHelp prints the spot data-command manual.
