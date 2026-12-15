@@ -155,3 +155,136 @@ func psfPanelNote(f PSFField) string {
 	}
 	return strings.Join(parts, " | ")
 }
+
+// PSFProfiles builds the 1D overlay chart drawn by `graph psf --psf-profile`:
+// for every PSF result it takes the horizontal grid row containing that
+// result's peak intensity and plots intensity against x relative to the grid
+// centre (µm), one line per result. The intensity grid is the normalised-energy
+// PSF, so peak heights remain comparable between fields.
+func PSFProfiles(fields []PSFField, opts Options) (*Graph, error) {
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("no PSF results to draw")
+	}
+	sorted := append([]PSFField(nil), fields...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if sorted[i].Index != sorted[j].Index {
+			return sorted[i].Index < sorted[j].Index
+		}
+		wi, wj := sorted[i].WavelengthMM, sorted[j].WavelengthMM
+		if (wi <= 0) != (wj <= 0) {
+			return wj <= 0
+		}
+		if math.Abs(wi-wj) > 1e-12 {
+			return wi < wj
+		}
+		if sorted[i].SpectralCurve != sorted[j].SpectralCurve {
+			return sorted[i].SpectralCurve < sorted[j].SpectralCurve
+		}
+		return sorted[i].Polarization < sorted[j].Polarization
+	})
+
+	g := &Graph{
+		Kind:     KindPSF,
+		Title:    "PSF peak profiles",
+		Subtitle: opts.heading() + " | intensity along the peak row | x relative to grid centre (um)",
+		Width:    opts.width(),
+		Columns:  1,
+		Wide:     true,
+		Meta:     map[string]string{"graph": string(KindPSF), "psf-view": "profile"},
+	}
+
+	panel := Panel{
+		Title: "PSF peak-row profiles",
+		XAxis: Axis{Label: "x", Unit: "um"},
+		YAxis: Axis{Label: "intensity"},
+	}
+	maxHalf := 0.0
+	yMax := 0.0
+	for _, f := range sorted {
+		grid := f.Grid
+		if grid.NX <= 0 || grid.NY <= 0 {
+			return nil, fmt.Errorf("field %d: PSF grid has no dimensions", f.Index+1)
+		}
+		if len(grid.Intensity) != grid.NX*grid.NY {
+			return nil, fmt.Errorf("field %d: PSF intensity has %d values, want %d×%d", f.Index+1, len(grid.Intensity), grid.NX, grid.NY)
+		}
+		peak := math.Inf(-1)
+		peakRow := -1
+		for j := 0; j < grid.NY; j++ {
+			for i := 0; i < grid.NX; i++ {
+				v := grid.Intensity[j*grid.NX+i]
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					continue
+				}
+				if v > peak {
+					peak = v
+					peakRow = j
+				}
+			}
+		}
+		if peakRow < 0 {
+			return nil, fmt.Errorf("field %d: PSF has no finite intensity", f.Index+1)
+		}
+		xc := grid.X0 + float64(grid.NX)*grid.DX/2
+		pts := make([]Point, 0, grid.NX)
+		for i := 0; i < grid.NX; i++ {
+			v := grid.Intensity[peakRow*grid.NX+i]
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			x := (grid.X0 + (float64(i)+0.5)*grid.DX - xc) * 1000 // mm -> um
+			pts = append(pts, Point{X: x, Y: v})
+			if v > yMax {
+				yMax = v
+			}
+			if a := math.Abs(x); a > maxHalf {
+				maxHalf = a
+			}
+		}
+		if len(pts) < 2 {
+			continue
+		}
+		idx := len(panel.Series)
+		col := spotPalette[idx%len(spotPalette)]
+		label := psfProfileLabel(f)
+		panel.Series = append(panel.Series, Series{
+			Label: label, Color: col, Width: 1.8, Points: pts,
+		})
+		g.Legend = append(g.Legend, LegendItem{Label: label, Color: col, Symbol: LegendLine})
+		if half := float64(grid.NX) * grid.DX * 1000 / 2; half > maxHalf {
+			maxHalf = half
+		}
+	}
+	if len(panel.Series) == 0 {
+		return nil, fmt.Errorf("PSF grids have no profile rows to draw")
+	}
+	if yMax <= 0 {
+		yMax = 1
+	}
+	panel.XAxis = symmetricAxis(maxHalf, "x", "um")
+	panel.YAxis = Axis{
+		Label: "intensity", Min: 0, Max: yMax * 1.05,
+		Ticks: linearTicks(0, yMax*1.05, 4),
+	}
+	panel.Note = fmt.Sprintf("%d curves | peak row of each PSF grid", len(panel.Series))
+	g.Panels = append(g.Panels, panel)
+	return g, nil
+}
+
+func psfProfileLabel(f PSFField) string {
+	label := fmt.Sprintf("Field %d: %s", f.Index+1, formatAngle(f.Angle))
+	var parts []string
+	switch {
+	case f.SpectralCurve != "":
+		parts = append(parts, f.SpectralCurve)
+	case f.WavelengthMM > 0:
+		parts = append(parts, wavelengthNM(f.WavelengthMM))
+	}
+	if f.Polarization != "" && f.Polarization != "RCP" {
+		parts = append(parts, f.Polarization)
+	}
+	if len(parts) > 0 {
+		label += ", " + strings.Join(parts, " ")
+	}
+	return label
+}

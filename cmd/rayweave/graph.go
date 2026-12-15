@@ -45,6 +45,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	if kind != graph.KindPSF && opts.Set("psf-file") {
 		errOut("Warning: --psf-file is only used by 'graph psf'; ignored")
 	}
+	if kind != graph.KindPSF && opts.Set("psf-profile") {
+		errOut("Warning: --psf-profile is only used by 'graph psf'; ignored")
+	}
 	if kind != graph.KindOPD && kind != graph.KindOPDMap && opts.Set("wavefront-file") {
 		errOut("Warning: --wavefront-file is only used by 'graph opd' and 'graph opd-map'; ignored")
 	}
@@ -302,7 +305,11 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
-		g, err = graph.PSF(psfFields, gopts)
+		if opts.Bool("psf-profile") {
+			g, err = graph.PSFProfiles(psfFields, gopts)
+		} else {
+			g, err = graph.PSF(psfFields, gopts)
+		}
 		if err != nil {
 			errExitf("Error: %v", err)
 		}

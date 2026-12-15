@@ -34,7 +34,7 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `run-demo.bash` | End-to-end demo script using `us2645157.yaml`. |
 | `optimize-demo.bash` | DLS optimisation of the degraded US2645157 triplet, comparing the `spot_rms`-only merit against the off-axis spot merit kinds: per-field spot RMS before/old/new (chief), the new-merit final values from the `--log` breakdown, and PNG diagrams. |
 | `psf-mtf-demo.yaml` | PSF/OTF/MTF demo input: the US2645157 triplet after the escape-function global optimiser **plus a DLS re-optimisation with the 16° `wavefront_astigmatism` merit (w16=14000) and the 24° spot terms at w24=0.05** (the same recipe `escape-demo.bash` runs, whose current refinement uses w24=0.11). Cleaned copy — only the sections `psf` consumes (glass_catalog / configs / chief) are kept. Three fields (0/16/24 deg), reference surface 8; best-focus evaluation is the default so the aberrated off-axis fields are measured at their own focus. Reports MTF up to `psf.mtf_config.max_frequency` (200 c/mm). The 0° field is nearly diffraction-limited (Strehl ≈ 0.99, MTF50 ≈ 104 c/mm); the 16° field reaches Strehl ≈ 0.62 (MTF50 ≈ 70 c/mm); the 24° field stays at Strehl ≈ 0.59 (MTF50 ≈ 51 c/mm) — a monotone 0° > 16° > 24° profile meeting 0.9/0.6/0.5. |
-| `psf-mtf-demo.bash` | PSF + OTF + MTF demo. Default lens `psf-mtf-demo.yaml` (0/16/24 deg): a single `rayweave psf` run (RCP+LCP, `--max-freq 200` cap, best-focus default) computes the image-plane PSF and the FFT-derived OTF/MTF per field, then prints a Strehl / FWHM / EE50 / Airy / MTF50-30-10 table (`<stem>-result.txt`), draws the vertically stacked pseudo-colour PSF maps with `graph psf` (`<stem>-psf.png`), the per-field sagittal/tangential MTF curves with `graph mtf` (`<stem>-mtf.png`), and an optional radial-profile overlay PNG (requires gnuplot). `--lens 6elements` (or any YAML path) switches the lens — the MTF cap keeps working via `--max-freq`, which overrides `psf.mtf_config.max_frequency` even when the chosen YAML has no `psf:` section. |
+| `psf-mtf-demo.bash` | PSF + OTF + MTF demo. Default lens `psf-mtf-demo.yaml` (0/16/24 deg): a single `rayweave psf` run (RCP+LCP, `--max-freq 200` cap, best-focus default) computes the image-plane PSF and the FFT-derived OTF/MTF per field, then prints a Strehl / FWHM / EE50 / Airy / MTF50-30-10 table (`<stem>-result.txt`), draws the vertically stacked pseudo-colour PSF maps with `graph psf` (`<stem>-psf.png`), the per-field sagittal/tangential MTF curves with `graph mtf` (`<stem>-mtf.png`), and the overlaid peak-row intensity profiles with `graph psf --psf-profile` (`<stem>-radial.png`). `--lens 6elements` (or any YAML path) switches the lens — the MTF cap keeps working via `--max-freq`, which overrides `psf.mtf_config.max_frequency` even when the chosen YAML has no `psf:` section. |
 | `wavefront-demo.bash` | Wavefront analysis of the US2645157 triplet (0/16/24°, d line) in one `rayweave wavefront` pass: paraboloid fit (defocus / astigmatism / tilt), best-focus sphere, stabilized Fringe-Zernike decomposition and the statistics per field, OPD line graphs (`graph opd`, `<stem>-opd.png`) and pseudo-colour OPD maps (`graph opd-map`, `<stem>-opd-map.png`), and the **best-focus correction** (apply `--best-focus`, re-analyse, the defocus vanishes; `--defocus` also draws `<stem>-opd-map-after.png`). `--lens 6elements` switches to the 4-field 6-element lens; `--defocus D` (needs `yq`) shifts the image plane by +D mm first so the correction is dramatic. `--clean` removes every artifact it generated. |
 | `glass-optimize-demo.bash` | Glass optimisation demo using `glass-optimize-demo.yaml`. |
 | `polychromatic-4wl.yaml` | Four-wavelength (d/F/C/g, weights 1/1/1/0.5) polychromatic sample on a simple singlet. Carries a white spot + axial/secondary colour merit, a `wavelength_set: design` white back-focus solve, a D65 `spectrum` section (for `--wavelength-set spectral`) and one curvature variable for a short optimisation. |
@@ -61,10 +61,9 @@ utilities. YAML/JSONL parsing and numeric comparison use the built-in
 graphs, PSF maps, MTF curves, OPD graphs (line and pseudo-colour maps) and the
 element-powers chart are drawn by `rayweave graph` and need no external
 plotting tool. `gnuplot` remains optional only for the specialized charts that
-`graph` does not draw yet: the radial PSF profile overlay in
-`psf-mtf-demo.bash`, the asphere diagnostic charts and the glass merit-weight
-transition. If it is not installed, the scripts print a message and skip
-those charts. `yq` is optional too and only needed by specific options —
+`graph` does not draw yet: the asphere diagnostic charts and the glass
+merit-weight transition. If it is not installed, the scripts print a message
+and skip those charts. `yq` is optional too and only needed by specific options —
 `asphere-demo.bash --epd` / `--fno` (resizing the stop's fixed aperture) and
 `wavefront-demo.bash --defocus D`. No Python and no other external tools are
 used, and every script accepts `--clean` to delete exactly the files it
@@ -123,7 +122,7 @@ generated.
 | `psf-mtf-demo_<i>.csv` / `psf-mtf-demo_<i>.yaml` | Per-field intensity map CSV and full PSF/MTF YAML grid (index-suffixed). |
 | `psf-mtf-demo-psf.png` | Vertically stacked pseudo-colour PSF maps, largest field at the top, drawn by `graph psf`. |
 | `psf-mtf-demo-mtf.png` | Per-field sagittal (solid) / tangential (dashed) MTF curves, drawn by `graph mtf`. |
-| `psf-mtf-demo-radial.png` | Radial PSF profile overlay through the peak (optional; requires gnuplot). |
+| `psf-mtf-demo-radial.png` | Overlaid 1D PSF intensity profiles along each result's peak row, drawn by `graph psf --psf-profile`. |
 
 With `--lens 6elements` (or another lens path) the same files use the stem
 `psf-mtf-demo-6elements` (or `psf-mtf-demo` for an explicit path).

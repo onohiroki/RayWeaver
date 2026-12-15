@@ -89,6 +89,7 @@ SVG like the source document when sharing it.
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
 | `--psf-file FILE` | reuse a `psf --yaml` file for `graph psf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
+| `--psf-profile` | with `graph psf`, draw 1D peak-row intensity profiles instead of the 2D pseudo-colour maps |
 | `--wavefront-file FILE` | reuse a `wavefront --yaml` file for `graph opd` / `graph opd-map` (repeatable; default: existing `wavefront_result.fields[].output_file`, else compute) |
 | `--powers-limit N` | maximum element-powers series to plot for `graph element-powers` (default 20; `0` = all; best N by merit/score are kept) |
 | `--mtf-x-axis frequency\|field-angle` | MTF horizontal axis (default `frequency`) |
@@ -163,6 +164,15 @@ rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
 rayweave graph psf --psf-file psf-0.yaml --psf-file psf-1.yaml < result.yaml
 rayweave graph psf < lens.yaml > psf.svg   # computes the grids when absent
 ```
+
+`graph psf --psf-profile` replaces the maps with a 1D overlay chart: for each
+PSF result it takes the horizontal grid row through that result's intensity
+peak and plots intensity against `x` relative to the grid centre in µm. All
+results are overlaid in one wide panel, one line per PSF result (the legend
+names field, wavelength or spectral curve and non-RCP polarization); the
+intensity is the PSF grid's normalised-energy intensity, so peak heights stay
+comparable between fields. It reads the same `--psf-file` / `psf_results`
+grids (or computes them in memory when absent).
 
 ## OPD graphs
 

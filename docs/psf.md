@@ -222,6 +222,9 @@ rayweave psf --best-focus < lens.yaml
 # Draw the PSF grids (full --yaml files) as vertically stacked pseudo-colour maps
 rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
 
+# Overlay the 1D intensity profiles along each PSF's peak row
+rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf --psf-profile -o psf-profiles.png
+
 # Best-focus via the input YAML section (equivalent)
 rayweave psf < psf-bestfocus.yaml
 

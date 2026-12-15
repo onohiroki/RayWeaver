@@ -90,3 +90,28 @@ func TestAttachPSFImageHeightsMatchesAngle(t *testing.T) {
 		t.Errorf("16 deg field = %+v, want index 1 and height 7", got[1])
 	}
 }
+
+func TestRunGraphPSFProfile(t *testing.T) {
+	dir := t.TempDir()
+	f0 := writeMinimalPSFFile(t, dir, "f0.yaml", 0, 0, 0.96)
+	f1 := writeMinimalPSFFile(t, dir, "f1.yaml", 2, 24, 0.17)
+	doc := `configs:
+  - id: c0
+    surfaces:
+` + camSurfaceYAML
+	out := filepath.Join(dir, "profiles.svg")
+	oldArgs := os.Args
+	os.Args = []string{"rayweave", "graph", "psf", "--psf-profile", "--psf-file", f0, "--psf-file", f1, "-o", out}
+	defer func() { os.Args = oldArgs }()
+	captureStdout(t, func() { runGraph([]byte(doc), "psf", nil) })
+	svgData, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg := string(svgData)
+	for _, want := range []string{"PSF peak profiles", "PSF peak-row profiles", "Field 3: 24.0 deg, 587.6 nm", "Field 1: 0 deg, 587.6 nm"} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("PSF profile SVG missing %q", want)
+		}
+	}
+}

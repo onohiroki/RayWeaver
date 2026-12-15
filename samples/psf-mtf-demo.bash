@@ -16,8 +16,8 @@ set -euo pipefail
 #   2. draws vertically stacked pseudo-colour PSF maps with `graph psf`
 #      (<stem>-psf.png),
 #   3. draws the per-field MTF curves with `graph mtf` (<stem>-mtf.png),
-#   4. draws one radial-profile overlay PNG (all fields through their peak;
-#      optional, requires gnuplot).
+#   4. draws one radial-profile overlay PNG (1D peak-row profiles overlaid by
+#      `graph psf --psf-profile`; no gnuplot needed).
 #
 # The default lens is the escape-optimised US2645157 triplet with three fields
 # (0/16/24 deg) so the center and the peripheral fields are evaluated together
@@ -186,12 +186,6 @@ if [[ -z "${RAYWEAVE:-}" ]]; then
   fi
 fi
 
-# Locate gnuplot (optional: only the radial-profile chart still needs it).
-GNUPLOT="${GNUPLOT:-$(command -v gnuplot || true)}"
-if [[ -z "$GNUPLOT" && -x /opt/homebrew/bin/gnuplot ]]; then
-  GNUPLOT=/opt/homebrew/bin/gnuplot
-fi
-
 # 1. Single PSF+OTF+MTF pass, RCP+LCP, MTF capped at --max-freq. --csv writes
 #    one index-suffixed intensity map per field; --yaml writes the full
 #    structured result (including the sagittal/tangential OTF/MTF curves) per
@@ -250,51 +244,8 @@ $RAYWEAVE graph mtf -o "$OUTDIR/$STEM-mtf.png" < "$RESULT_YAML" > /dev/null
 echo "Written: $OUTDIR/$STEM-mtf.png"
 echo
 
-# 5. Radial-profile overlay (optional; current graph kinds do not include a
-#    radial PSF profile chart, so this one still uses gnuplot).
-if [[ -z "$GNUPLOT" ]]; then
-  echo "(radial-profile chart skipped: gnuplot not available)"
-  exit 0
-fi
-
-COLORS=("#1f77b4" "#d62728" "#2ca02c" "#ff7f0e" "#9467bd")
-ANGLES=()
-for ((i = 0; i < NF; i++)); do
-  ang=$($RAYWEAVE query -r "psf_results[$i].field_angle" < "$RESULT_YAML")
-  ANGLES+=("$ang")
-done
-
-# Extract the row through the intensity peak as a radial (x, intensity)
-# profile.
-extract_radial() {
-  local csv=$1 out=$2
-  local py
-  py=$(awk -F, 'NR>1 && NF>=3 && $3+0==$3 { if (m=="" || $3>m) { m=$3; py=$2 } } END { print py }' "$csv")
-  awk -F, -v py="$py" '$2==py { print $1","$3 }' "$csv" > "$out"
-}
-for ((i = 0; i < NF; i++)); do
-  extract_radial "${CSV_BASE}_${i}.csv" "$RADIAL_BASE"_${i}.csv
-done
-
-radial_plots=()
-for ((i = 0; i < NF; i++)); do
-  c="${COLORS[$((i % ${#COLORS[@]}))]}"
-  radial_plots+=("'${RADIAL_BASE}_${i}.csv' u 1:2 with lines lw 2 lc rgb '${c}' title '${ANGLES[$i]}°'")
-done
-RADIAL_SPEC=$(IFS=','; printf '%s' "${radial_plots[*]}")
-
-if [[ -n "$RADIAL_SPEC" ]]; then
-  export GNUTERM=pngcairo
-  "$GNUPLOT" <<GPLOT 2>/dev/null
-    set terminal pngcairo size 900,500
-    set output "$OUTDIR/$STEM-radial.png"
-    set datafile separator ","
-    set title "PSF radial profile through the peak ($LENS_NAME, RCP+LCP)"
-    set xlabel "x (mm)"
-    set ylabel "intensity (normalised)"
-    set key top right
-    set grid xtics ytics lc rgb "#d0d0d0"
-    plot $RADIAL_SPEC
-GPLOT
-  echo "Written: $OUTDIR/$STEM-radial.png"
-fi
+# 5. Radial-profile overlay: 1D intensity profiles along each PSF's peak row,
+#    drawn by graph psf --psf-profile from the same --yaml grids.
+echo "=== PSF peak profiles (graph psf --psf-profile) ==="
+$RAYWEAVE graph psf --psf-profile -o "$OUTDIR/$STEM-radial.png" < "$RESULT_YAML" > /dev/null
+echo "Written: $OUTDIR/$STEM-radial.png"

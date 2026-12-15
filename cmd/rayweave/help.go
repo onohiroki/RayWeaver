@@ -2294,8 +2294,14 @@ Full grids are read from psf --yaml files: --psf-file when given, else
 psf_results[].output_file. When neither is available, graph computes the PSF
 from the document with psf (psf: settings still apply; grids stay in memory).
 
+--psf-profile draws 1D peak-row profiles instead of the 2D maps: for every
+result the horizontal grid row through its intensity peak is plotted as
+intensity against x relative to the grid centre (µm), all results overlaid
+with one legend entry each (field, wavelength/spectral curve, polarization).
+
   rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
   rayweave graph psf --psf-file psf-0.yaml --psf-file psf-1.yaml < result.yaml
+  rayweave graph psf --psf-profile -o psf-profiles.png < result.yaml
 
 ` + graphCommonHelp)
 	case "opd":
@@ -2395,6 +2401,7 @@ const graphCommonHelp = `Options:
                                image-height or field-angle
   --mtf-file FILE              reuse a psf --yaml file for graph mtf (repeatable)
   --psf-file FILE              reuse a psf --yaml file for graph psf (repeatable)
+  --psf-profile                 graph psf: 1D peak-row profiles instead of maps
   --wavefront-file FILE        reuse a wavefront --yaml file for graph opd /
                                opd-map (repeatable)
   --powers-limit N             element-powers series limit (default 20; 0 = all)

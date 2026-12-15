@@ -17,6 +17,8 @@ var Graph = Spec{Command: "graph", Flags: []Flag{
 		Help: "reuse a psf --yaml file for graph mtf (repeatable; default: psf_results[].output_file)"},
 	{Name: "psf-file", Kind: StringList, Role: RoleSetting, Repeat: true,
 		Help: "reuse a psf --yaml file for graph psf (repeatable; default: psf_results[].output_file)"},
+	{Name: "psf-profile", Kind: Bool, Role: RoleOutput,
+		Help: "graph psf: draw 1D peak-row profiles instead of 2D pseudo-colour maps"},
 	{Name: "wavefront-file", Kind: StringList, Role: RoleSetting, Repeat: true,
 		Help: "reuse a wavefront --yaml file for graph opd / opd-map (repeatable; default: wavefront_result.fields[].output_file)"},
 	{Name: "powers-limit", Kind: Int, Default: 20, Role: RoleOutput,

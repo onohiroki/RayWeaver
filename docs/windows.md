@@ -199,9 +199,9 @@ PowerShell. Three ways to run them:
    which is exactly what the scripts do internally.
 
 `gnuplot` is only needed for the optional specialized charts the demos have
-not moved to `rayweave graph` yet (asphere diagnostics, glass merit-weight
-transition and the PSF radial profile); the demos skip them with a message when
-it is absent. `yq` is used only by `asphere-demo.bash --epd`.
+not moved to `rayweave graph` yet (asphere diagnostics and glass merit-weight
+transition); the demos skip them with a message when it is absent. `yq` is
+used only by `asphere-demo.bash --epd`.
 
 ## Encoding
 
