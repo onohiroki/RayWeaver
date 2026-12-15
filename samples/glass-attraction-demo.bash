@@ -1,5 +1,5 @@
 #!/bin/bash
-set -uo pipefail
+set -euo pipefail
 
 # =============================================================================
 # glass-attraction-demo.bash — base vs glass-attraction comparison

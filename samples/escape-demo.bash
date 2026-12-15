@@ -167,7 +167,9 @@ cat >> "$RESULT_FILE" <<EOF
   lens element at the d-line — a fingerprint for comparing the minima against
   each other.
 - The per-field PSF Strehl at best focus is printed in the verification table
-  above; the demo gates on every field reaching >= 0.5.
+  above as an informational OK/BELOW 0.5 flag: the demo does not refine, so a
+  4-cycle spot-merit run typically reports below 0.5 (reaching the target needs
+  a full run).
 - If the best merit is only marginally better than a plain local DLS run,
   the merit landscape is effectively single-modal and escape is unnecessary.
 - The double-Gauss glass surfaces are inline model glasses: each element's

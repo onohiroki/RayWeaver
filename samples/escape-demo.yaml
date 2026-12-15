@@ -14,10 +14,10 @@ metadata:
     only the spot_rms backbone plus one spot_rms_worst term per field to
     preserve multiple local minima (5 found). The escape then robustly finds
     the well-corrected basin (0/16/24 deg Strehl ~0.99/~0.11/~0.63 — the 24°
-    outer field is already >= 0.5). escape-demo.bash refines that best with a
-    wavefront_astigmatism merit (w16=14000, w24=6500, 24° spot terms w=0.11,
-    512-ray grid) so every field reaches Strehl >= 0.5 (~0.97/~0.51/~0.63),
-    and then verifies the profile with `rayweave psf --best-focus`.
+    outer field is already >= 0.5). escape-demo.bash reports the per-field
+    best-focus Strehl of the extracted best minimum with
+    `rayweave psf --best-focus`; it does not refine, so a 4-cycle spot-merit
+    run typically reports below 0.5 (a full 30-cycle run reaches 0.76-0.84).
     Feed to `rayweave escape` to get global_result.minima[]; the bash script
     wraps it with --verbose + JSONL progress.
 chief:

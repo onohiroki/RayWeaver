@@ -14,15 +14,15 @@ This directory contains sample optical system data and demo scripts for the
 | `optimize-demo.yaml` | SK18/SF12 triplet with a declared curvature-variable `optimization` section and a `weighted_sum` / `spot_rms` merit. Kept as an input sample; no demo script reads it (`optimize-demo.bash` uses `us2645157-degraded*.yaml`). |
 | `escape-demo.yaml` | Degraded US2645157 triplet (fit-managed surfaces: no fixed diameters) with the escape-function merit: `spot_rms` + `spot_rms_worst` per field (weights 2.0/1.0/0.5 on `spot_rms` and 0.5/0.3 on `spot_rms_worst` for 16°/24°) — a pure **spot** merit (no wavefront term). It carries an `optimization.pso`
 section with the same cycle budget, so the same file drives `rayweave pso` as
-well (no bump geometry: PSO never deforms the merit). The full off-axis set (`spot_rms_t`/`_s`/`spot_rms_weighted`/`spot_ee_radius`) collapses the escape landscape to a single basin, so it is kept out of the escape merit to preserve multiple local minima (5 found). The escape then robustly finds the well-corrected landscape (0/16/24° Strehl ~0.99/~0.11/~0.63: the 24° outer field is already ≥ 0.5). `escape-demo.bash` DLS-refines that best with a `wavefront_astigmatism` merit (w16=14000, w24=6500, 24° spot terms w=0.11, 512-ray grid) so every field reaches best-focus Strehl ≥ 0.5 (~0.97/~0.51/~0.63). |
+well (no bump geometry: PSO never deforms the merit). The full off-axis set (`spot_rms_t`/`_s`/`spot_rms_weighted`/`spot_ee_radius`) collapses the escape landscape to a single basin, so it is kept out of the escape merit to preserve multiple local minima (5 found). The escape then robustly finds the well-corrected landscape (0/16/24° Strehl ~0.99/~0.11/~0.63: the 24° outer field is already ≥ 0.5). `escape-demo.bash` does not refine the extracted best minimum; it reports its per-field best-focus Strehl (`rayweave psf --best-focus`). |
 | `ar-coating.yaml` | Single-layer MgF2 anti-reflection coating on N-SK16 glass, quarter-wave at 550 nm. |
 | `dielectric-mirror.yaml` | 9-layer quarter-wave Bragg reflector (SiO2/TiO2) on glass, design wavelength 550 nm. |
-| `glass-optimize-demo.yaml` | 3-lens 7-surface system with glass-model variables (nd/vd) intended for DLS optimisation. 3 fields (0°, 10°, 16°), 4 wavelengths (g/F/d/C). |
+| `glass-optimize-demo.yaml` | 3-lens 7-surface system with glass-model variables (nd/vd) intended for DLS optimisation. 3 fields (0°/16°/24°), 4 wavelengths (g/F/d/C). |
 | `glass-color-demo.yaml` | The US2645157 Cooke triplet with the flint/crown glasses **swapped** (the negative element carries a crown, the positive one a flint), so the axial + lateral colour is obvious. Declares the colour merit explicitly (`longitudinal_color` + per-field `lateral_color`); the script adds the nd/vd glass variables with `--glass-variables` and pins the element powers with `--power-solve`, so a lower merit is a true glass rebalance. |
 | `multi-config-zoom.yaml` | 3-config zoom demo. Uses `entrance_pupil_diameter` **equality** constraints (now supported), `edge_thickness` with the `back_surface` field, and vignetting constraints. |
 | `multi-config-zoom-demo.bash` | Multi-config zoom under hard engineering gates: DLS with an EPD equality constraint (20 mm), a per-field vignetting floor (`VF ≥ 0.5`) and the on-axis spot-RMS merit. Prints before/after RMS + vignetting factor per config/field, EFL and EPD per config, and the ray-overlaid layouts; every config must pass all gates. |
 | `simple-zoom.yaml` | 3-config zoom with fuzzy image-height / incident-angle constraints and `ray_paths` (render-only metadata). |
-| `simple-zoom-demo.bash` | Multi-config (shared-variable) zoom optimisation: one set of shared variables plus per-config local air gaps over wide/mid/tele. Runs `optimize --verbose --log`, then reports before/after EFL and on-axis RMS per config (gate: RMS < 0.3 mm each), draws the per-config ray-overlaid layouts, draws the before/after **multi-config layouts** (`chief --all-configs | trace | plot --multi-config`: all three positions in one PNG at a shared scale, image planes aligned, each with its own rays) and checks the lens air gap never falls below 5 mm. |
+| `simple-zoom-demo.bash` | Multi-config (shared-variable) zoom optimisation: one set of shared variables plus per-config local air gaps over wide/mid/tele. Runs `optimize --verbose --log`, then reports before/after EFL and on-axis RMS per config (gate: RMS < 0.5 mm each), draws the per-config ray-overlaid layouts, draws the before/after **multi-config layouts** (`chief --all-configs | trace | plot --multi-config`: all three positions in one PNG at a shared scale, image planes aligned, each with its own rays) and checks the lens air gap never falls below 5 mm. |
 | `asphere-optimize.yaml` | Singlet whose first surface is `asphere_polynomial`; optimizes `conic` and `a4`/`a6` coefficients (asphere variables). |
 | `asphere-optimize-spherical.yaml` | The same singlet with **only curvature** variables (no `conic`/`a4`/`a6`) and no `pass_through` — a spherical-only optimisation input. It is a standalone variant: `asphere-optimize-demo.bash` runs its spherical stage on `asphere-optimize.yaml` with `--exclude-param conic,a4,a6,...` and writes `asphere-optimize-spherical-result.yaml`. |
 | `asphere-demo-init.yaml` | Optimised 6-element double-Gauss (f/2.8 50 mm) whose curvatures carry **no** aspherical correction — the all-spherical baseline for `asphere-demo.bash`. |
@@ -33,19 +33,19 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 | `vignette-demo.yaml` | Optimised double-Gauss whose fit-managed surfaces carry a deliberately oversized `computed_diameter` of 36 mm so the beam only fills the centre of each element. `rayweave vignette` shrinks them to the surviving-beam envelope (2× extent + clearance) with `min_glass_path: 0.5`, settling per-field vignetting; surfaces 7 (f/2.8 stop, D=17.5) and 14 (image, D=44) are fixed and never re-sized. `chief.pupil.stop_surface: 7` (the f/2.8 stop) defines the pupil; its paraxial image is the entrance pupil. |
 | `run-demo.bash` | End-to-end demo script using `us2645157.yaml`. |
 | `optimize-demo.bash` | DLS optimisation of the degraded US2645157 triplet, comparing the `spot_rms`-only merit against the off-axis spot merit kinds: per-field spot RMS before/old/new (chief), the new-merit final values from the `--log` breakdown, and PNG diagrams. |
-| `psf-mtf-demo.yaml` | PSF/OTF/MTF demo input: the US2645157 triplet after the escape-function global optimiser **plus a DLS re-optimisation with the 16° `wavefront_astigmatism` merit (w16=14000) and the 24° spot terms at w24=0.05** (the same recipe `escape-demo.bash` runs, whose current refinement uses w24=0.11). Cleaned copy — only the sections `psf` consumes (glass_catalog / configs / chief) are kept. Three fields (0/16/24 deg), reference surface 8; best-focus evaluation is the default so the aberrated off-axis fields are measured at their own focus. Reports MTF up to `psf.mtf_config.max_frequency` (200 c/mm). The 0° field is nearly diffraction-limited (Strehl ≈ 0.99, MTF50 ≈ 104 c/mm); the 16° field reaches Strehl ≈ 0.62 (MTF50 ≈ 70 c/mm); the 24° field stays at Strehl ≈ 0.59 (MTF50 ≈ 51 c/mm) — a monotone 0° > 16° > 24° profile meeting 0.9/0.6/0.5. |
+| `psf-mtf-demo.yaml` | PSF/OTF/MTF demo input: the US2645157 triplet after the escape-function global optimiser **plus a DLS re-optimisation with the 16° `wavefront_astigmatism` merit (w16=14000) and the 24° spot terms at w24=0.05**. Cleaned copy — only the sections `psf` consumes (glass_catalog / configs / chief) are kept. Three fields (0/16/24 deg), reference surface 8; best-focus evaluation is the default so the aberrated off-axis fields are measured at their own focus. Reports MTF up to `psf.mtf_config.max_frequency` (200 c/mm). The 0° field is nearly diffraction-limited (Strehl ≈ 0.99, MTF50 ≈ 104 c/mm); the 16° field reaches Strehl ≈ 0.62 (MTF50 ≈ 70 c/mm); the 24° field stays at Strehl ≈ 0.59 (MTF50 ≈ 51 c/mm) — a monotone 0° > 16° > 24° profile meeting 0.9/0.6/0.5. |
 | `psf-mtf-demo.bash` | PSF + OTF + MTF demo. Default lens `psf-mtf-demo.yaml` (0/16/24 deg): a single `rayweave psf` run (RCP+LCP, `--max-freq 200` cap, best-focus default) computes the image-plane PSF and the FFT-derived OTF/MTF per field, then prints a Strehl / FWHM / EE50 / Airy / MTF50-30-10 table (`<stem>-result.txt`), draws the vertically stacked pseudo-colour PSF maps with `graph psf` (`<stem>-psf.png`), the per-field sagittal/tangential MTF curves with `graph mtf` (`<stem>-mtf.png`), and the overlaid peak-row intensity profiles with `graph psf --psf-profile` (`<stem>-radial.png`). `--lens 6elements` (or any YAML path) switches the lens — the MTF cap keeps working via `--max-freq`, which overrides `psf.mtf_config.max_frequency` even when the chosen YAML has no `psf:` section. |
 | `wavefront-demo.bash` | Wavefront analysis of the US2645157 triplet (0/16/24°, d line) in one `rayweave wavefront` pass: paraboloid fit (defocus / astigmatism / tilt), best-focus sphere, stabilized Fringe-Zernike decomposition and the statistics per field, OPD line graphs (`graph opd`, `<stem>-opd.png`) and pseudo-colour OPD maps (`graph opd-map`, `<stem>-opd-map.png`), and the **best-focus correction** (apply `--best-focus`, re-analyse, the defocus vanishes; `--defocus` also draws `<stem>-opd-map-after.png`). `--lens 6elements` switches to the 4-field 6-element lens; `--defocus D` (needs `yq`) shifts the image plane by +D mm first so the correction is dramatic. `--clean` removes every artifact it generated. |
-| `glass-optimize-demo.bash` | Glass-role rebalancing demo on `glass-optimize-demo.yaml`: one `optimize` run with a smooth `merit_schedule` from colour-only (`color_first`) to full merit (`full`) with the geometry frozen and only the two glass elements' nd/vd as variables. Reports the schedule state, glass before/after and S3/S6 crown-flint role gates, prints spot RMS before/after, and draws before/after PNG raytrace diagrams. |
+| `glass-optimize-demo.bash` | Glass-role rebalancing demo on `glass-optimize-demo.yaml`: one `optimize` run with a smooth `merit_schedule` from colour-only (`color_first`) to full merit (`full`) with the geometry frozen and only the two glass elements' nd/vd as variables. Reports the schedule state, glass before/after and S3/S6 glass-role gates (S3.vd < 45, S6.vd > 35), prints spot RMS before/after, and draws before/after PNG raytrace diagrams. |
 | `polychromatic-4wl.yaml` | Four-wavelength (d/F/C/g, weights 1/1/1/0.5) polychromatic sample on a simple singlet. Carries a white spot + axial/secondary colour merit, a `wavelength_set: design` white back-focus solve, a D65 `spectrum` section (for `--wavelength-set spectral`) and one curvature variable for a short optimisation. |
 | `polychromatic-demo.bash` | Four-wavelength workflow on `polychromatic-4wl.yaml` (override with `--lens PATH`): `paraxial --wavelength-set design` (per-λ EFL/BFL, axial colour, secondary spectrum), `chief` (per-λ chief height, white spot RMS and lateral colour), a design-weighted white PSF at the wavelength-weighted white best focus (`psf --wavelength-set design --focus-plane white`), the `focus mtf` file-vs-white plane comparison, and a short `optimize` run reporting the white back focus and per-wavelength summary. `--clean` removes its five generated YAML files. |
-| `glass-color-demo.bash` | Power-preserving glass chromatic optimisation on the swapped-crown/flint triplet (`glass-color-demo.yaml`). `optimize --glass-variables --power-solve --power-solve-surfaces 2,4,7` auto-creates nd/vd variables for every element (the merit is left unchanged) while each element's thin-lens power is pinned by the hard solve, so a lower merit is a genuine glass rebalance rather than a de-collimation. Prints the element powers from `paraxial element_roles` before/after (they must match), the before/after LCA/TCA and the echoed `power_solve` write-back. `--clean` removes the generated YAML/logs. |
+| `glass-color-demo.bash` | Power-preserving glass chromatic optimisation on the swapped-crown/flint triplet (`glass-color-demo.yaml`). `optimize --glass-variables --power-solve --power-solve-surfaces 2,4,7` auto-creates nd/vd variables for every element (the merit is left unchanged) while each element's thin-lens power is pinned by the hard solve, so a lower merit is a genuine glass rebalance rather than a de-collimation. Prints the element powers from `paraxial element_roles` before/after (they must match), the echoed `power_solve` write-back and the `opt_results` summary. `--clean` removes the generated YAML/log. |
 | `glass-attraction-demo.yaml` | Self-contained Cooke triplet with inline 12-glass catalog, S3/S6 nd/vd variables, glass_attraction enabled. 3 fields (0/16/24 deg), g/F/d/C wavelengths. |
 | `glass-attraction-demo.bash` | Base vs glass-attraction comparison. Two DLS runs (base + attraction), compares nd/vd, spot RMS, and displays `opt_results.glass_attraction` diagnostics. `--rank` also runs `glass rank --merit-cost` and reports the nearest-catalog optical-merit cost. |
 | `scale-demo.bash` | Demonstrates the `scale` subcommand: resizes the 25 mm triplet to a 50 mm standard (EFL exact, f/# preserved). |
 | `6elements-optimization-demo.bash` | AI-assisted design demonstration: optimises the 6-element symmetric lens with 256 rays / 500 iterations (48 variables including glass nd/vd). Reports spot RMS / EFL / f-number / distortion before and after, draws raytrace diagrams, and checks the on-axis RMS stays below 0.1 mm. |
 | `asphere-optimize-demo.bash` | Asphere-optimisation demo using `asphere-optimize.yaml`: optimizes `conic`/`a4`/`a6` and reports the coefficients before/after in the result file. |
-| `asphere-demo.bash` | Adds one asphere to an optimised all-spherical double-Gauss (`asphere-demo-init.yaml`): per-case surface ranking → **before/after OPD-overlap chart** → spot-RMS validation of the fitted coefficients → `--apply` → spot RMS before/after → PNG diagrams and a per-case gate. Runs the full-aperture case always; when a stop is requested it also runs a stopped-down variant (`--epd X` as a fraction of the full pupil for `0 < X < 1`, an absolute mm diameter for `X ≥ 1`, or `--fno N`; surface 7's fixed aperture is resized via `yq`), and `--chart` adds the OPD-overlap / focus-footprint / field-defocus diagnostics. `--clean` removes every tagged `-epd*` / `-fno*` artifact. |
+| `asphere-demo.bash` | Adds one asphere to an optimised all-spherical double-Gauss (`asphere-demo-init.yaml`): per-case surface ranking → **before/after OPD-overlap chart** → spot-RMS validation of the fitted coefficients → `--apply` → spot RMS before/after → PNG diagrams and a per-case gate. Runs the full-aperture case always; when a stop is requested it also runs a stopped-down variant (`--epd X` as a fraction of the full pupil for `0 < X < 1`, an absolute mm diameter for `X ≥ 1`, or `--fno N`; surface 7's fixed aperture is resized via `yq`), and `--chart` adds the OPD-overlap / focus-footprint / field-defocus diagnostics. `--clean` removes every generated `asphere-demo-*` artifact (tracked inputs are kept). |
 | `schmidt-flattener.yaml` | Folded Schmidt camera: corrector plate + spherical primary + 2-element field flattener. Demonstrates the **fold model** — positive thicknesses only, the fold is carried by the primary's `decenter: [{tilt: [0, 180, 0], scope: both}]` plus a top-level `reflect: true`. Physical Z: corrector/stop at 0, primary at 800, flat sensor at 400 (EFL≈386, F/1.93, D=200). |
 | `schmidt-demo.bash` | Folded-Schmidt demo: chief rays, per-field spot RMS, paraxial analysis (EFL / f/# / pupil / track), and SVG/PNG raytrace diagrams. |
 | `ghost-demo.bash` | Ghost-ray demo on the optimised double-Gauss (`doublegauss-ghost.yaml`): re-adjusts the lens effective diameters with `chief --clear-aperture --clear-aperture-rays 1024 --preserve-rays`, traces the ghost path and a normal reference ray through the re-sized system, prints the per-surface interaction / Fresnel-intensity table with the accumulated ghost intensity, and draws an SVG diagram. |
@@ -65,8 +65,8 @@ built-in `rayweave query` subcommand (see `docs/query.md`).
 The only optional external plotting tool is `gnuplot`, used solely by
 `asphere-demo.bash --chart` for its diagnostic charts when available (skipped
 with a message when absent); all other demos and figures need none. `yq` is
-optional and only needed by `asphere-demo.bash --epd` / `--fno` and
-`wavefront-demo.bash --defocus D`. No Python and no other external tools are
+optional and needed only by `asphere-demo.bash --epd` / `--fno` / `--chart`
+and `wavefront-demo.bash --defocus D`. No Python and no other external tools are
 used, and every script accepts `--clean` to delete exactly the files it
 generated.
 
@@ -143,6 +143,7 @@ With `--lens 6elements` (or another lens path) the same files use the stem
 | File | Description |
 |---|---|
 | `6elements-result.yaml` | Optimised 6-element symmetric lens system YAML. |
+| `6elements-vignette.yaml` | Optimised system after `vignette` settles per-field vignetting and records the beam footprint. |
 | `6elements-log.jsonl` | Per-iteration log plus `{"event":"breakdown"}` merit decomposition (256 rays × 500 iters). |
 | `6elements-optimization-result.txt` | Spot RMS, EFL, f-number, and distortion before/after, plus threshold check (on-axis < 0.1 mm). |
 | `6elements-init.png` | Raytrace diagram before optimisation. |
@@ -152,7 +153,7 @@ With `--lens 6elements` (or another lens path) the same files use the stem
 
 | File | Description |
 |---|---|
-| `glass-optimize-result.yaml` | Optimised system YAML (glass nd/vd and updated surfaces). |
+| `glass-optimize-result.yaml` | Optimised system YAML (glass nd/vd updated; geometry frozen). |
 | `glass-optimize-log.jsonl` | Per-iteration optimisation log (merit, status, variable deltas, `weights` schedule events). |
 | `glass-optimize-stderr.txt` | Optimizer stderr (verbose progress/events). |
 | `glass-optimize-demo-result.txt` | Spot RMS before/after table, interpreter notes and gate results. |
@@ -164,9 +165,11 @@ With `--lens 6elements` (or another lens path) the same files use the stem
 |---|---|
 | `asphere-optimize-result.yaml` | Optimised system YAML (asphere coefficients, curvatures). |
 | `asphere-optimize-log.jsonl` | Per-iteration optimisation log (merit, status) plus a `{"event":"breakdown"}` line with the per-term merit contributions. |
+| `asphere-optimize-spherical-result.yaml` / `asphere-optimize-spherical-log.jsonl` | Stage-1 spherical-only optimisation result and log (curvatures only, asphere coefficients excluded). |
 | `asphere-optimize-demo-result.txt` | Two-stage comparison: asphere coefficients (before / spherical-opt / asphere-opt), spot RMS and OPD RMS (before / spherical / asphere), and threshold check. |
 | `asphere-optimize-init.png` | Raytrace diagram before optimisation. |
-| `asphere-optimize-opt.png` | Raytrace diagram after optimisation. |
+| `asphere-optimize-spherical.png` | Raytrace diagram after the spherical-only stage. |
+| `asphere-optimize-opt.png` | Raytrace diagram after the aspheric stage. |
 
 ### Output of `scale-demo.bash`
 
@@ -185,13 +188,31 @@ With `--lens 6elements` (or another lens path) the same files use the stem
 | `schmidt-demo-result.txt` | Per-field spot RMS and paraxial summary. |
 | `schmidt.svg` / `schmidt.png` | Folded-layout raytrace diagram (beam to primary at 800, back to sensor at 400). |
 
+### Output of `glass-attraction-demo.bash`
+
+| File | Description |
+|---|---|
+| `glass-attraction-base-result.yaml` / `glass-attraction-attr-result.yaml` | Optimised system for the base (zero-weight attraction) and attraction runs. |
+| `glass-attraction-base-log.jsonl` / `glass-attraction-attr-log.jsonl` | Per-iteration optimisation logs of the two runs. |
+| `glass-attraction-base-stderr.txt` / `glass-attraction-attr-stderr.txt` | Optimizer stderr (verbose progress) of the two runs. |
+| `glass-attraction-demo-result.txt` | nd/vd, nearest catalog glass and spot RMS comparison, diagnostics and gate results. |
+| `glass-attraction-init.png` / `-base.png` / `-attr.png` | Raytrace diagrams of the initial, base and attraction systems. |
+| `--rank` in addition: `glass-attraction-base-rank.yaml` / `glass-attraction-attr-rank.yaml` (+ `-rank-stderr.txt`) | `glass rank --merit-cost` output and stderr for the two results. |
+
+### Output of `glass-color-demo.bash`
+
+| File | Description |
+|---|---|
+| `glass-color-after.yaml` | Optimised system with the power-preserving glass variables applied. |
+| `glass-color-log.jsonl` | Per-iteration optimisation log. |
+
 ### Output of `ghost-demo.bash`
 
 | File | Description |
 |---|---|
-| `doublegauss-ghost-trace-result.yaml` | System with re-adjusted effective diameters plus the traced rays: the ghost path and the normal reference path, with per-surface interaction, direction, OPL and Fresnel intensity. |
-| `ghost-demo-result.txt` | Per-surface trace table for both rays, ghost relative intensity (product of the two Fresnel reflectances), and cumulative intensity. |
-| `doublegauss-ghost.svg` | Raytrace diagram of the re-sized lens showing the ghost ray doubling back through surface 3. |
+| `ghost-demo-dbg-trace-result.yaml` | System with re-adjusted effective diameters plus the traced rays: the ghost path and the normal reference path, with per-surface interaction, direction, OPL and Fresnel intensity. |
+| `ghost-demo-dbg-result.txt` | Per-surface trace table for both rays, ghost relative intensity (product of the two Fresnel reflectances), and cumulative intensity. |
+| `ghost-demo-dbg.svg` | Raytrace diagram of the re-sized lens showing the ghost ray doubling back through surface 3. |
 
 ## Run the demos
 
@@ -217,7 +238,7 @@ cd samples && bash run-demo.bash
 # Point at a specific binary explicitly
 RAYWEAVE=/path/to/rayweave bash samples/run-demo.bash
 
-# Glass optimisation demo (runs DLS, generates SVGs + spot diagrams)
+# Glass optimisation demo (runs DLS, generates PNG diagrams and a gate report)
 bash samples/glass-optimize-demo.bash
 
 # Optimise demo: old (spot_rms-only) vs new (off-axis spot merit kinds)
@@ -283,5 +304,5 @@ The PNG diagrams are written even when a gate fails; the script then still exits
 - All units are millimetres (thicknesses, radii, coordinates, wavelengths).
 - Surface 0 (object plane) is implicit.
 - In `us2645157.yaml` the stop is on surface 5. ZEMAX DIAM values are semi-diameters; the YAML stores full diameters.
-- The glass optimisation demo starts with deliberately wrong glass values (model2 and model3 are swapped) to demonstrate DLS convergence.
+- The glass optimisation demo starts with the flint and crown glasses swapped on surfaces 3 and 6 (SK18 on the negative element, SF12 on the positive) to demonstrate DLS convergence.
 - Ghost paths are expressed as explicit surface-ID sequences in `rays[].path` (and `chief.fields[].path`): a direction reversal in the sequence means reflection at that surface, a continuous ascent/descent means refraction. Backward (reversed-direction) refraction through a surface uses the physically correct incident/emergent media; path-encoded reflections at lens surfaces report the Fresnel reflectance (ideal `intensity = 1.0` is reserved for fold-mirror surfaces).

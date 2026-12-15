@@ -11,8 +11,8 @@ prebuilt binaries; build from source with the Go toolchain.
 - **Go 1.26.4 or newer** (see [Installing Go](#installing-go-on-windows)).
   Slightly older Go (1.21+) also works: when `go build` runs, the toolchain
   mechanism downloads 1.26.4 automatically (network required the first time).
-- No other build tools; `gopkg.in/yaml.v3` and `golang.org/x/image` are fetched
-  by `go build`.
+- No other build tools; the module dependencies in `go.mod` are fetched by
+  `go build`.
 - Git Bash / MSYS2 / WSL are **only** needed to run the `samples/*.bash` demo
   scripts; the core CLI runs fine from any shell.
 
@@ -72,7 +72,7 @@ go build -o rayweaver.exe ./cmd/rayweaver/
 The result is a native PE executable. For the bash demo scripts the binary is
 looked up as `rayweaver` (no extension) — either build without the extension
 (`go build -o rayweaver ./cmd/rayweaver/`; Windows runs an extensionless PE
-fine) or point `RAYWEAVER` at the `.exe` explicitly.
+fine) or point `RAYWEAVE` at the `.exe` explicitly.
 
 ## MCP server and `rwrun`
 
@@ -186,9 +186,9 @@ PowerShell. Three ways to run them:
 1. **Git Bash** (ships with Git for Windows) or **MSYS2**:
    `bash samples/run-demo.bash`. The scripts resolve their own directory and
    locate the binary as `rayweaver` (no extension); build extensionless or set
-   `RAYWEAVER`:
+   `RAYWEAVE`:
    ```bash
-   RAYWEAVER="C:\path\to\rayweaver.exe" bash samples/run-demo.bash
+   RAYWEAVE="C:\path\to\rayweaver.exe" bash samples/run-demo.bash
    ```
 2. **WSL** — the scripts are Linux-native. Build the Linux binary and keep the
    input data inside the WSL filesystem:
@@ -198,7 +198,9 @@ PowerShell. Three ways to run them:
    the root [README](../README.md#pipeline-examples) ("Pipeline examples"),
    which is exactly what the scripts do internally.
 
-`yq` is used only by `asphere-demo.bash --epd`.
+`yq` is optional and used only by YAML-editing demo options:
+`asphere-demo.bash --epd` / `--fno` / `--chart` and `wavefront-demo.bash
+--defocus D`.
 
 ## Encoding
 
