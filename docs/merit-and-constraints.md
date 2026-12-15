@@ -161,7 +161,7 @@ optimization:
 | `optimization.merit_normalization` | off | Per-kind residual scaling (see [§4.3](#43-weight-normalization)) |
 | `optimization.degenerate` | see [§6](#6-degenerate-penalties) | Bounded penalties for unevaluable terms |
 | `optimization.wavefront_reference` | `best_focus` | `best_focus` or `image_plane`: the OPD reference of the wavefront terms (see [§3.4](#34-wavefront-kinds)) |
-| `optimization.diffraction_mtf` | see [§3.8](#38-contrast--mtf-kinds) | Sampling of the `diffraction_mtf_*` kinds |
+| `optimization.diffraction_mtf` | see [§3.9](#39-contrast--mtf-kinds) | Sampling of the `diffraction_mtf_*` kinds |
 | `optimization.merit_schedule` | – | Mode blending (see [§5](#5-conditional-merit-schedule)) |
 | `optimization.wavelength_normalization` | `sum` | How a `wavelength_set` expansion weights its terms: `sum` normalises the set to Σw = 1; `none` keeps the raw weights (ZEMAX `WWGT`) |
 

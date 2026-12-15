@@ -22,9 +22,9 @@ set -euo pipefail
 # glass.
 #
 # Outputs (all alongside this script):
-#   - glass-color-before.yaml / optimized pipe output
-#   - before/after element powers (paraxial element_roles) — should match
-#   - before/after LCA (longitudinal color, ~Delta EFL) and TCA (mm)
+#   - glass-color-after.yaml (optimized pipeline output) and
+#     glass-color-log.jsonl (per-iteration log)
+#   - before/after element powers (paraxial element_roles) — must match
 # =============================================================================
 
 # Resolve the script's own directory so it runs from any CWD.
@@ -39,13 +39,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 YAML="$SCRIPT_DIR/glass-color-demo.yaml"
-BEFORE="$SCRIPT_DIR/glass-color-before.yaml"
 AFTER="$SCRIPT_DIR/glass-color-after.yaml"
 LOG="$SCRIPT_DIR/glass-color-log.jsonl"
 
 if [ "$CLEAN" = true ]; then
   echo "=== Cleaning up generated files ==="
-  rm -f "$BEFORE" "$AFTER" "$LOG"
+  rm -f "$AFTER" "$LOG"
   echo "  Removed generated files"
   exit 0
 fi

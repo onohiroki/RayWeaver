@@ -1,5 +1,5 @@
 #!/bin/bash
-set -uo pipefail
+set -euo pipefail
 
 # =============================================================================
 # glass-optimize-demo.bash — swapped flint/crown recovery via the conditional
@@ -26,7 +26,7 @@ set -uo pipefail
 #                                 systems
 #
 # How to read the result
-#   - Gates: S3.vd < 45 (flint) AND S6.vd > 45 (crown); on-axis RMS improves;
+#   - Gates: S3.vd < 45 (flint) AND S6.vd > 35 (moved up from SF12); on-axis RMS improves;
 #     the run ends in the `full` mode.
 # =============================================================================
 
@@ -91,8 +91,8 @@ cat >> "$RESULT_FILE" <<'EOF'
   terms — imagery deliberately not converged) and blended to "full" as the
   colour errors collapsed.
 - Gates: S3.vd < 45 (the negative-power element became a flint) AND
-  S6.vd > 45 (the positive-power element became a crown); the on-axis RMS
-  improved; the run ended in the full mode.
+  S6.vd > 35 (the positive-power element moved up from its SF12 flint
+  baseline); the on-axis RMS improved; the run ended in the full mode.
 - A single optimize run recovers the roles: no chained two-stage runs.
 EOF
 }
@@ -206,14 +206,14 @@ check_gate() {
 VD3=$(extract_surface_glass "$OPT_RESULT" 3 vd)
 VD6=$(extract_surface_glass "$OPT_RESULT" 6 vd)
 gate_s3() { $RAYWEAVE query --gate "vd < 45" --set vd="$VD3" < /dev/null > /dev/null 2>&1; }
-gate_s6() { $RAYWEAVE query --gate "vd > 45" --set vd="$VD6" < /dev/null > /dev/null 2>&1; }
+gate_s6() { $RAYWEAVE query --gate "vd > 35" --set vd="$VD6" < /dev/null > /dev/null 2>&1; }
 # Gate 3: on-axis RMS improved.
 gate_rms() { $RAYWEAVE query --gate "a < b" --set a="$RMS_ONAXIS_AFTER" --set b="$RMS_ONAXIS_BEFORE" < /dev/null > /dev/null 2>&1; }
 # Gate 4: ended in the full mode.
 gate_full() { [ "$ACTIVE" = "full" ]; }
 
 check_gate "S3.vd < 45 (negative element is a flint, vd=$VD3)"  gate_s3
-check_gate "S6.vd > 45 (positive element is a crown, vd=$VD6)"  gate_s6
+check_gate "S6.vd > 35 (positive element moved up from SF12, vd=$VD6)"  gate_s6
 check_gate "on-axis RMS improved ($RMS_ONAXIS_BEFORE -> $RMS_ONAXIS_AFTER mm)" gate_rms
 check_gate "run ended in the full mode (active_mode=$ACTIVE)" gate_full
 

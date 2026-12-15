@@ -160,7 +160,7 @@ glass_assign_result:
   model_slots: [s5]
 ```
 
-**`glass sweep`** walks the Cartesian product of the slots' lists (6551
+**`glass sweep`** walks the Cartesian product of the slots' lists (65,536
 combinations for eight slots × four glasses, for example). A combination is
 scored by the field-, config- and wavelength-weighted spot RMS squared over the
 reference config's design wavelengths (the first five, with their weights;
@@ -214,7 +214,7 @@ glass_sweep_result:
   feasible: 800
   kept: 10
   best_index: 217
-  combinations: 6551
+  combinations: 65536
   chunks: 4
   out_dir: /abs/path/glass-camp
   prepare_seconds: 0.2
