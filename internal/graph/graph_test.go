@@ -163,6 +163,64 @@ func TestSpotGraph(t *testing.T) {
 	}
 }
 
+func TestSpotStopChiefCrosshair(t *testing.T) {
+	r := spotResult()
+	stopChief := types.Vec3{Y: 9.002} // centroid is 9.003 mm -> -1 um
+	r.Fields[0].StopChiefImage = &stopChief
+	g, err := SpotFromResult(r, Options{})
+	if err != nil {
+		t.Fatalf("SpotFromResult: %v", err)
+	}
+	p := g.Panels[0]
+	if len(p.Crosshairs) != 3 {
+		t.Fatalf("crosshairs = %+v, want paraxial + stop chief + centroid", p.Crosshairs)
+	}
+	sc := p.Crosshairs[1]
+	if sc.Color != ColorStopChief || len(sc.Dash) != 0 || sc.Width >= p.Crosshairs[2].Width {
+		t.Errorf("stop-chief crosshair = %+v, want thin solid %+v", sc, ColorStopChief)
+	}
+	if math.Abs(sc.Center.Y-(-1)) > 1e-6 {
+		t.Errorf("stop-chief crosshair y = %v um, want -1", sc.Center.Y)
+	}
+	foundLegend := false
+	for _, it := range g.Legend {
+		if it.Label == "stop-centre chief" && it.Color == ColorStopChief {
+			foundLegend = true
+		}
+	}
+	if !foundLegend {
+		t.Errorf("legend = %+v, want stop-centre chief entry", g.Legend)
+	}
+}
+
+func TestSpotSharedScale(t *testing.T) {
+	r := spotResult()
+	f0 := r.Fields[0]
+	big := f0
+	big.FieldIndex = 1
+	big.FieldAngle = 20
+	big.ImageHeight = types.Vec3{Y: 10}
+	big.Wavelengths = []types.SpotWavelengthResult{{
+		Value: 0.00058756, Label: "d", Weight: 1,
+		SpotStats: types.SpotStats{Centroid: types.Vec3{Y: 10}, RMS_R: 0.01},
+		Points:    []types.SpotPoint{{X: 0, Y: 10.01}},
+	}}
+	r.Fields = []types.SpotFieldResult{f0, big}
+	g, err := SpotFromResult(r, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Panels) != 2 {
+		t.Fatalf("panels = %d, want 2", len(g.Panels))
+	}
+	if g.Panels[0].XAxis.Max != g.Panels[1].XAxis.Max || g.Panels[0].YAxis.Max != g.Panels[1].YAxis.Max {
+		t.Errorf("spot axes differ: %v vs %v", g.Panels[0].XAxis, g.Panels[1].XAxis)
+	}
+	if g.Panels[0].ScaleBar.Length != g.Panels[1].ScaleBar.Length {
+		t.Errorf("scale bars differ: %v vs %v", g.Panels[0].ScaleBar, g.Panels[1].ScaleBar)
+	}
+}
+
 func TestSpotOrdersByImageHeight(t *testing.T) {
 	fields := []Field{
 		{Index: 0, Chief: fanChiefAt(0, 0)},
@@ -320,6 +378,27 @@ func TestTransverseMultiWavelengthColours(t *testing.T) {
 	}
 }
 
+func TestTransverseSharedScale(t *testing.T) {
+	big := fanChief(16)
+	for i := range big.RayFan.Meridional {
+		big.RayFan.Meridional[i].EY *= 10
+	}
+	fields := []Field{
+		{Index: 0, Chief: fanChief(0)},
+		{Index: 1, Chief: big},
+	}
+	g, err := Transverse(fields, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := g.Panels[0].YAxis
+	for i, p := range g.Panels {
+		if p.YAxis.Min != first.Min || p.YAxis.Max != first.Max {
+			t.Errorf("panel %d Y axis = %v..%v, want shared %v..%v", i, p.YAxis.Min, p.YAxis.Max, first.Min, first.Max)
+		}
+	}
+}
+
 func TestTransverseOrdersLargestFieldFirst(t *testing.T) {
 	fields := []Field{
 		{Index: 0, Chief: fanChief(0)},
@@ -375,6 +454,9 @@ func TestLongitudinalGraph(t *testing.T) {
 	}
 	if len(field.Series) != 2 {
 		t.Fatalf("field series = %d, want tangential + sagittal", len(field.Series))
+	}
+	if sph.XAxis.Min != field.XAxis.Min || sph.XAxis.Max != field.XAxis.Max {
+		t.Errorf("focus x axes differ: spherical %v..%v field %v..%v", sph.XAxis.Min, sph.XAxis.Max, field.XAxis.Min, field.XAxis.Max)
 	}
 	for _, s := range field.Series {
 		for _, pt := range s.Points {
@@ -804,6 +886,22 @@ func TestPSFGraphStacksByImageHeight(t *testing.T) {
 	}
 	if g.Panels[0].XAxis.Min != -1 || g.Panels[0].XAxis.Max != 1 {
 		t.Errorf("x axis = %+v, want [-1,1]", g.Panels[0].XAxis)
+	}
+}
+
+func TestPSFMapSharedAxes(t *testing.T) {
+	small := PSFGrid{NX: 2, NY: 2, X0: -0.001, Y0: -0.001, DX: 0.001, DY: 0.001, Intensity: []float64{0, 0, 0, 1}}
+	large := PSFGrid{NX: 2, NY: 2, X0: -0.005, Y0: -0.005, DX: 0.005, DY: 0.005, Intensity: []float64{0, 0, 0, 1}}
+	fields := []PSFField{
+		{Index: 0, Angle: 0, Grid: small},
+		{Index: 1, Angle: 20, Grid: large},
+	}
+	g, err := PSF(fields, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Panels[0].XAxis.Max != g.Panels[1].XAxis.Max || g.Panels[0].XAxis.Max != 5 {
+		t.Errorf("PSF map axes differ: %v vs %v, want shared 5 um", g.Panels[0].XAxis, g.Panels[1].XAxis)
 	}
 }
 

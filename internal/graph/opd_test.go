@@ -40,6 +40,11 @@ func TestOPDLineGraph(t *testing.T) {
 	if !strings.HasPrefix(g.Panels[0].Title, "Field 3: 24.0 deg") || !strings.Contains(g.Panels[0].Title, "meridional") {
 		t.Errorf("panel 0 = %q, want Field 3 meridional first", g.Panels[0].Title)
 	}
+	for i := 1; i < len(g.Panels); i++ {
+		if g.Panels[i].YAxis.Min != g.Panels[0].YAxis.Min || g.Panels[i].YAxis.Max != g.Panels[0].YAxis.Max {
+			t.Errorf("OPD panel %d Y axis = %v..%v, want shared with panel 0", i, g.Panels[i].YAxis.Min, g.Panels[i].YAxis.Max)
+		}
+	}
 	if !strings.Contains(g.Panels[1].Title, "sagittal") {
 		t.Errorf("panel 1 = %q, want sagittal", g.Panels[1].Title)
 	}
@@ -110,9 +115,12 @@ func TestOPDMapGraph(t *testing.T) {
 	if math.Abs(maxAbs-1) > 1e-9 {
 		t.Errorf("normalized max = %v, want 1", maxAbs)
 	}
-	// Equal x/y axes (larger half extent for both), unit mm.
+	// Equal x/y axes (larger half extent for both), unit mm; shared across panels.
 	if p.XAxis.Unit != "mm" || p.XAxis.Min != -p.XAxis.Max || p.XAxis.Min != p.YAxis.Min {
 		t.Errorf("axes = x[%v,%v] y[%v,%v] unit %q", p.XAxis.Min, p.XAxis.Max, p.YAxis.Min, p.YAxis.Max, p.XAxis.Unit)
+	}
+	if g.Panels[1].XAxis.Max != p.XAxis.Max || g.Panels[1].YAxis.Max != p.YAxis.Max {
+		t.Errorf("OPD map axes differ: %v vs %v", p.XAxis, g.Panels[1].XAxis)
 	}
 	if !strings.Contains(p.Note, "Strehl 0.900") || !strings.Contains(p.Note, "RMS 0.1 λ") {
 		t.Errorf("note = %q", p.Note)

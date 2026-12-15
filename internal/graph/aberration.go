@@ -39,6 +39,10 @@ type Options struct {
 	FNumber      float64
 	// FieldAxis is used by Longitudinal; the other graphs ignore it.
 	FieldAxis FieldAxis
+	// ParaxialChiefHeight is the paraxial image height per unit tanθ of the
+	// chief ray through the current stop centre (mm). Longitudinal uses it as
+	// the distortion reference; 0 falls back to EFL/field-height reference.
+	ParaxialChiefHeight float64
 }
 
 func (o Options) width() int {
@@ -66,10 +70,12 @@ func (o Options) heading() string {
 var (
 	ColorMeridional = color.NRGBA{31, 119, 180, 255}
 	ColorSagittal   = color.NRGBA{214, 39, 40, 255}
-	ColorSpot       = color.NRGBA{31, 78, 121, 220}
-	ColorAiry       = color.NRGBA{140, 140, 140, 255}
-	ColorMTFSag     = color.NRGBA{31, 119, 180, 255}
-	ColorMTFTan     = color.NRGBA{214, 39, 40, 255}
+	// ColorStopChief is the thin solid crosshair of the stop-centre chief ray.
+	ColorStopChief = color.NRGBA{160, 160, 160, 255}
+	ColorSpot      = color.NRGBA{31, 78, 121, 220}
+	ColorAiry      = color.NRGBA{140, 140, 140, 255}
+	ColorMTFSag    = color.NRGBA{31, 119, 180, 255}
+	ColorMTFTan    = color.NRGBA{214, 39, 40, 255}
 )
 
 // SelectFields resolves 0-based chief_rays indexes into the panel order. An
@@ -196,7 +202,7 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 	g := &Graph{
 		Kind:     KindSpot,
 		Title:    "Spot diagrams",
-		Subtitle: opts.heading() + " | per-field scale | all wavelengths",
+		Subtitle: opts.heading() + " | shared scale | all wavelengths",
 		Width:    opts.width(),
 		Columns:  1,
 		Meta:     map[string]string{"graph": string(KindSpot)},
@@ -208,10 +214,21 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 			})
 		}
 	}
+	hasStopChief := false
+	for _, f := range result.Fields {
+		if f.StopChiefImage != nil {
+			hasStopChief = true
+			break
+		}
+	}
 	g.Legend = append(g.Legend,
 		LegendItem{Label: "centroid", Color: ColorCentroid, Symbol: LegendCross},
 		LegendItem{Label: "paraxial", Color: ColorParaxial, Symbol: LegendCross, Dash: []float64{2, 3}},
 	)
+	if hasStopChief {
+		g.Legend = append(g.Legend,
+			LegendItem{Label: "stop-centre chief", Color: ColorStopChief, Symbol: LegendCross})
+	}
 	if airy > 0 {
 		g.Subtitle += fmt.Sprintf(" | Airy radius %.3g um", airy)
 		g.Legend = append(g.Legend, LegendItem{Label: "Airy disk", Color: ColorAiry, Symbol: LegendRing, Dash: []float64{4, 3}})
@@ -224,6 +241,19 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 	sort.SliceStable(fields, func(i, j int) bool {
 		return spotFieldOrder(fields[i]) > spotFieldOrder(fields[j])
 	})
+	type spotPanelData struct {
+		f         types.SpotFieldResult
+		paraxial  Point
+		stopChief Point
+		series    []PointSeries
+		limit     float64
+	}
+	ref := result.ReferenceWavelength
+	if ref <= 0 {
+		ref = opts.WavelengthMM
+	}
+	var pdata []spotPanelData
+	sharedLimit := 0.0
 	for _, f := range fields {
 		centroid := spotCentroid(f, result.ReferenceWavelength, result.WeightsSpecified)
 		paraxial := Point{
@@ -231,11 +261,15 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 			Y: (f.ParaxialImage.Y - centroid.Y) * 1000,
 		}
 		limit := math.Max(airy, math.Max(math.Abs(paraxial.X), math.Abs(paraxial.Y)))
-		var series []PointSeries
-		ref := result.ReferenceWavelength
-		if ref <= 0 {
-			ref = opts.WavelengthMM
+		stopChief := Point{}
+		if f.StopChiefImage != nil {
+			stopChief = Point{
+				X: (f.StopChiefImage.X - centroid.X) * 1000,
+				Y: (f.StopChiefImage.Y - centroid.Y) * 1000,
+			}
+			limit = math.Max(limit, math.Max(math.Abs(stopChief.X), math.Abs(stopChief.Y)))
 		}
+		var series []PointSeries
 		for _, j := range spotDrawOrder(f.Wavelengths, ref) {
 			w := f.Wavelengths[j]
 			pts := make([]Point, 0, len(w.Points))
@@ -248,8 +282,15 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 			col := spotPalette[j%len(spotPalette)]
 			series = append(series, PointSeries{Label: wavelengthLabel(w), Color: col, Radius: 1.4, Points: pts})
 		}
-		axis := symmetricAxis(limit, "", "um")
-		half := axis.Max
+		sharedLimit = math.Max(sharedLimit, limit)
+		pdata = append(pdata, spotPanelData{f: f, paraxial: paraxial, stopChief: stopChief, series: series, limit: limit})
+	}
+
+	// One shared x/y range for every field panel so their spatial scales match.
+	axis := symmetricAxis(sharedLimit, "", "um")
+	half := axis.Max
+	for _, pd := range pdata {
+		f := pd.f
 		panel := Panel{
 			Title:      fmt.Sprintf("Field %d: %s", f.FieldIndex+1, formatAngle(f.FieldAngle)),
 			Note:       spotRMSNote(f, result.ReferenceWavelength),
@@ -258,12 +299,17 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 			Square:     true,
 			Background: BackgroundRings,
 			Rings:      []float64{half * 0.25, half * 0.5, half * 0.75, half},
-			Crosshairs: []Crosshair{
-				{Center: paraxial, Color: ColorParaxial, Width: 1, Dash: []float64{2, 3}},
-				{Center: Point{}, Color: ColorCentroid, Width: 1},
-			},
+			Crosshairs: func() []Crosshair {
+				crosshairs := []Crosshair{
+					{Center: pd.paraxial, Color: ColorParaxial, Width: 1, Dash: []float64{2, 3}},
+				}
+				if f.StopChiefImage != nil {
+					crosshairs = append(crosshairs, Crosshair{Center: pd.stopChief, Color: ColorStopChief, Width: 0.8})
+				}
+				return append(crosshairs, Crosshair{Center: Point{}, Color: ColorCentroid, Width: 1})
+			}(),
 			ScaleBar: &ScaleBar{Length: spotScaleLength(half), Label: ""},
-			Points:   series,
+			Points:   pd.series,
 		}
 		panel.ScaleBar.Label = fmt.Sprintf("%.3g um", panel.ScaleBar.Length)
 		if airy > 0 {
@@ -533,7 +579,7 @@ func Transverse(fields []Field, opts Options) (*Graph, error) {
 	g := &Graph{
 		Kind:     KindTransverse,
 		Title:    "Transverse ray aberration",
-		Subtitle: opts.heading() + " | x = normalized pupil | per-panel scale (um) | meridional and sagittal separate",
+		Subtitle: opts.heading() + " | x = normalized pupil | shared Y scale (um) | meridional and sagittal separate",
 		Width:    opts.width(),
 		Columns:  2,
 		Meta:     map[string]string{"graph": string(KindTransverse)},
@@ -542,6 +588,11 @@ func Transverse(fields []Field, opts Options) (*Graph, error) {
 		g.Legend = append(g.Legend, LegendItem{Label: label, Color: waveColors[i], Symbol: LegendLine})
 	}
 
+	type transPanel struct {
+		f      Field
+		curves []fanSeries
+	}
+	var tpanels []transPanel
 	for _, f := range sorted {
 		var curves []fanSeries
 		for wi, w := range waveLabels {
@@ -581,10 +632,23 @@ func Transverse(fields []Field, opts Options) (*Graph, error) {
 			}
 		}
 
+		tpanels = append(tpanels, transPanel{f: f, curves: curves})
+	}
+	// One shared Y scale for every field and orientation panel.
+	sharedLimit := 0.0
+	for _, tp := range tpanels {
+		for _, cs := range tp.curves {
+			sharedLimit = math.Max(sharedLimit, seriesMaxAbs(cs))
+		}
+	}
+	sharedY := symmetricAxis(sharedLimit, "", unit)
+	for _, tp := range tpanels {
+		f, curves := tp.f, tp.curves
 		addPanel := func(kind, suffix string) {
 			panel := Panel{
 				Title: fmt.Sprintf("Field %d: %s — %s", f.Index+1, formatAngle(f.Chief.FieldAngle), suffix),
 				XAxis: Axis{Label: "normalized pupil", Min: -1, Max: 1, Ticks: linearTicks(-1, 1, 4)},
+				YAxis: sharedY,
 			}
 			limit := 0.0
 			for _, cs := range curves {
@@ -596,7 +660,6 @@ func Transverse(fields []Field, opts Options) (*Graph, error) {
 				})
 				limit = math.Max(limit, seriesMaxAbs(cs))
 			}
-			panel.YAxis = symmetricAxis(limit, "", unit)
 			if limit > 0 {
 				panel.Note = fmt.Sprintf("max %.3g %s", limit, unit)
 			} else {

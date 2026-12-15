@@ -114,6 +114,9 @@ func TestRunSpot(t *testing.T) {
 	if !doc.SpotResult.WeightsSpecified {
 		t.Error("design weights were not reported")
 	}
+	if f.StopChiefImage == nil {
+		t.Error("stop_chief_image was not stored")
+	}
 	if !bytes.Contains(out, []byte("spot_result:")) {
 		t.Error("stdout has no spot_result section")
 	}

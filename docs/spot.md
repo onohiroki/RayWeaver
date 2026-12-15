@@ -35,6 +35,7 @@ spot_result:
       field_angle: 10
       image_height: [0, 8.9, 0]        # chief-ray image point, mm
       paraxial_image: [0, 8.7688, 0]   # Gaussian ideal image point, mm
+      stop_chief_image: [0, 8.901, 0]  # stop-centre chief-ray image point, mm
       wavelengths:
         - value: 0.00058756
           label: d
@@ -53,6 +54,10 @@ spot_result:
   wavelength (else the d-line) rather than the weight mean.
 - `image_height` is the chief-ray image point at the reference wavelength; the
   spot graph orders its panels by the largest image height first.
+- `stop_chief_image` is the reference-wavelength image point of the chief ray
+  defined as passing through the centre of the current aperture stop
+  (independent of `chief.chief_ray_definition` / vignetting decenter). Stored
+  results from before this field existed omit it until `spot` is re-run.
 - `paraxial_image` is the Gaussian ideal image point at the reference
   wavelength:
   - angle fields, and image-height fields via the solved field angle:
@@ -74,7 +79,9 @@ The chosen centroid is the panel origin. When several wavelengths are drawn,
 points are painted short-to-long with the reference wavelength last (front), so
 overlapping spots put the short wavelengths in the back, the long wavelengths
 in front, and the reference wavelength on top. The Gaussian `paraxial_image` is
-marked with dotted crosshairs relative to that origin.
+marked with light dotted crosshairs, the stop-centre chief ray
+(`stop_chief_image`) with thin solid light-grey crosshairs, and the centroid
+(origin) with darker solid crosshairs.
 
 ## Examples
 

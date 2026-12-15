@@ -188,6 +188,28 @@ func computeSpotResultForFields(output *types.Output, idx int, opts *clispec.Opt
 		}
 		result.Fields[i].ParaxialImage = gaussianImagePoint(fields[i], angle, pr)
 	}
+	// The chief ray defined as passing through the centre of the current
+	// aperture stop. This is independent of chief_ray_definition (centroid /
+	// entrance pupil / vignetting centre) and is drawn as a thin solid
+	// crosshair in the spot diagram.
+	if pupil.StopSurface > 0 {
+		stopTarget := &types.PassThroughTarget{Surface: pupil.StopSurface}
+		stopResults := chief.DetermineChiefRaysGridMode(
+			system, fields, input.Chief.ReferenceSurface, numRays,
+			gc, pol, wavelength, false, input.Chief.GridType,
+			stopTarget, nil, nil, &pupil,
+			input.Chief.NumRings, input.Chief.NumSpokes, "",
+		)
+		if len(stopResults) == len(result.Fields) {
+			for i := range result.Fields {
+				if !stopResults[i].ChiefRayReached {
+					continue
+				}
+				pos := stopResults[i].ImageHeight
+				result.Fields[i].StopChiefImage = &pos
+			}
+		}
+	}
 	input.Chief.NumRays = numRays
 	return result, nil
 }

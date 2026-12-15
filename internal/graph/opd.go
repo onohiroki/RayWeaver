@@ -59,11 +59,19 @@ func OPD(fields []WavefrontField, opts Options) (*Graph, error) {
 		Meta:     map[string]string{"graph": string(KindOPD)},
 	}
 
+	type opdPanelData struct {
+		f        WavefrontField
+		mer, sag []Point
+		baseNote string
+	}
+	var pdata []opdPanelData
+	sharedMax := 0.0
 	for _, f := range sorted {
 		mer, sag, maxAbs, err := opdProfiles(f, opts.WavelengthMM)
 		if err != nil {
 			return nil, err
 		}
+		sharedMax = math.Max(sharedMax, maxAbs)
 		wl := opdWavelength(f.WavelengthMM, opts.WavelengthMM)
 		rmsWaves := 0.0
 		if f.RMSMM > 0 {
@@ -73,6 +81,12 @@ func OPD(fields []WavefrontField, opts Options) (*Graph, error) {
 		if f.RMSMM > 0 {
 			baseNote += fmt.Sprintf(" | RMS %.3g λ", rmsWaves)
 		}
+		pdata = append(pdata, opdPanelData{f: f, mer: mer, sag: sag, baseNote: baseNote})
+	}
+	// All OPD line panels share one Y scale (waves).
+	sharedY := symmetricAxis(sharedMax, "", "waves")
+	for _, pd := range pdata {
+		f := pd.f
 		addPanel := func(suffix, orientation string, pts []Point) {
 			panel := Panel{
 				Title: fmt.Sprintf("Field %d: %s — %s", f.Index+1, formatAngle(f.Angle), suffix),
@@ -80,6 +94,7 @@ func OPD(fields []WavefrontField, opts Options) (*Graph, error) {
 					Label: "normalized pupil", Min: -1, Max: 1,
 					Ticks: linearTicks(-1, 1, 4),
 				},
+				YAxis: sharedY,
 			}
 			limit := 0.0
 			if len(pts) >= 2 {
@@ -90,17 +105,15 @@ func OPD(fields []WavefrontField, opts Options) (*Graph, error) {
 					limit = math.Max(limit, math.Abs(p.Y))
 				}
 			}
-			panel.YAxis = symmetricAxis(limit, "", "waves")
 			if limit > 0 {
-				panel.Note = fmt.Sprintf("%s | max %.3g λ", baseNote, limit)
+				panel.Note = fmt.Sprintf("%s | max %.3g λ", pd.baseNote, limit)
 			} else {
-				panel.Note = baseNote + " | no OPD data"
+				panel.Note = pd.baseNote + " | no OPD data"
 			}
 			g.Panels = append(g.Panels, panel)
 		}
-		addPanel("meridional OPD", "meridional", mer)
-		addPanel("sagittal OPD", "sagittal", sag)
-		_ = maxAbs
+		addPanel("meridional OPD", "meridional", pd.mer)
+		addPanel("sagittal OPD", "sagittal", pd.sag)
 	}
 	return g, nil
 }
@@ -150,6 +163,7 @@ func OPDMap(fields []WavefrontField, opts Options) (*Graph, error) {
 		Colorbar: &Colorbar{Label: "OPD / panel max", Min: -1, Max: 1, Palette: HeatmapDiverging},
 		Meta:     map[string]string{"graph": string(KindOPDMap)},
 	}
+	mapLimit := 0.0
 
 	for _, f := range sorted {
 		grid := f.Grid
@@ -208,6 +222,9 @@ func OPDMap(fields []WavefrontField, opts Options) (*Graph, error) {
 		// curved reference surface for off-axis fields, so use the larger half
 		// extent for both axes and leave the map in its true proportions.
 		limit := math.Max(halfW, halfH)
+		if limit > mapLimit {
+			mapLimit = limit
+		}
 		xAxis := Axis{
 			Label: "x", Unit: "mm",
 			Min: -limit, Max: limit,
@@ -238,6 +255,23 @@ func OPDMap(fields []WavefrontField, opts Options) (*Graph, error) {
 			Heatmap: hm,
 			Square:  true,
 		})
+	}
+	// All map panels share one spatial axis range (mm).
+	if mapLimit > 0 {
+		sharedAxis := Axis{
+			Label: "x", Unit: "mm",
+			Min: -mapLimit, Max: mapLimit,
+			Ticks: linearTicks(-mapLimit, mapLimit, 4),
+		}
+		sharedYAxis := Axis{
+			Label: "y", Unit: "mm",
+			Min: -mapLimit, Max: mapLimit,
+			Ticks: linearTicks(-mapLimit, mapLimit, 4),
+		}
+		for i := range g.Panels {
+			g.Panels[i].XAxis = sharedAxis
+			g.Panels[i].YAxis = sharedYAxis
+		}
 	}
 	return g, nil
 }

@@ -204,8 +204,9 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 		}
 	}
 
-	fieldAxis := symmetricAxis(fieldXMax, "focus", "mm")
-	sphAxis := symmetricAxis(sphXMax, "focus", "mm")
+	// The spherical and astigmatic-field panels both plot focus (mm) on x:
+	// share one scale between them. Distortion is a separate quantity.
+	focusAxis := symmetricAxis(math.Max(sphXMax, fieldXMax), "focus", "mm")
 	distAxis := symmetricAxis(distMax, "% distortion", "")
 
 	legend := []LegendItem{
@@ -243,7 +244,7 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 	g.Panels = append(g.Panels, Panel{
 		Title:  "Spherical aberration",
 		Note:   sphNote,
-		XAxis:  sphAxis,
+		XAxis:  focusAxis,
 		YAxis:  Axis{Label: "pupil height", Min: 0, Max: 1, Ticks: linearTicks(0, 1, 4)},
 		Series: sphPanelSeries,
 	})
@@ -262,7 +263,7 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 	g.Panels = append(g.Panels, Panel{
 		Title:  "Astigmatic field curves",
 		Note:   fieldNote,
-		XAxis:  fieldAxis,
+		XAxis:  focusAxis,
 		YAxis:  yAxis,
 		Series: panelFieldSeries,
 	})

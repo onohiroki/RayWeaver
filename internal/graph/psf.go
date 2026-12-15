@@ -76,13 +76,14 @@ func PSF(fields []PSFField, opts Options) (*Graph, error) {
 	g := &Graph{
 		Kind:     KindPSF,
 		Title:    "Point spread functions",
-		Subtitle: opts.heading() + " | pseudo-colour | intensity normalised per panel",
+		Subtitle: opts.heading() + " | pseudo-colour | intensity normalised per panel | shared spatial scale",
 		Width:    opts.width(),
 		Columns:  1,
 		Colorbar: &Colorbar{Label: "normalized intensity", Min: 0, Max: 1},
 		Meta:     map[string]string{"graph": string(KindPSF)},
 	}
 
+	mapHalf := 0.0
 	for _, f := range sorted {
 		grid := f.Grid
 		if grid.NX <= 0 || grid.NY <= 0 {
@@ -110,6 +111,9 @@ func PSF(fields []PSFField, opts Options) (*Graph, error) {
 		// Show coordinates relative to the grid centre in µm, like spot maps.
 		halfW := float64(grid.NX) * grid.DX * 1000 / 2
 		halfH := float64(grid.NY) * grid.DY * 1000 / 2
+		if half := math.Max(halfW, halfH); half > mapHalf {
+			mapHalf = half
+		}
 		hm := &Heatmap{
 			NX: grid.NX, NY: grid.NY,
 			X0: -halfW, Y0: -halfH,
@@ -117,15 +121,16 @@ func PSF(fields []PSFField, opts Options) (*Graph, error) {
 			Values: norm,
 			Min:    0, Max: 1,
 		}
+		common := math.Max(halfW, halfH)
 		xAxis := Axis{
 			Label: "x", Unit: "um",
-			Min: -halfW, Max: halfW,
-			Ticks: linearTicks(-halfW, halfW, 4),
+			Min: -common, Max: common,
+			Ticks: linearTicks(-common, common, 4),
 		}
 		yAxis := Axis{
 			Label: "y", Unit: "um",
-			Min: -halfH, Max: halfH,
-			Ticks: linearTicks(-halfH, halfH, 4),
+			Min: -common, Max: common,
+			Ticks: linearTicks(-common, common, 4),
 		}
 		g.Panels = append(g.Panels, Panel{
 			Title:   fmt.Sprintf("Field %d: %s", f.Index+1, formatAngle(f.Angle)),
@@ -135,6 +140,24 @@ func PSF(fields []PSFField, opts Options) (*Graph, error) {
 			Heatmap: hm,
 			Square:  true,
 		})
+	}
+	// All PSF maps share one spatial axis range (µm per pixel) so their sizes
+	// can be compared directly; the colour normalisation stays per panel.
+	if mapHalf > 0 {
+		sharedAxis := Axis{
+			Label: "x", Unit: "um",
+			Min: -mapHalf, Max: mapHalf,
+			Ticks: linearTicks(-mapHalf, mapHalf, 4),
+		}
+		sharedYAxis := Axis{
+			Label: "y", Unit: "um",
+			Min: -mapHalf, Max: mapHalf,
+			Ticks: linearTicks(-mapHalf, mapHalf, 4),
+		}
+		for i := range g.Panels {
+			g.Panels[i].XAxis = sharedAxis
+			g.Panels[i].YAxis = sharedYAxis
+		}
 	}
 	return g, nil
 }

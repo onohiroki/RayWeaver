@@ -2220,11 +2220,15 @@ type SpotWavelengthResult struct {
 // SpotFieldResult is one field's per-wavelength spot data. ParaxialImage is
 // the Gaussian ideal image point (mm) at the reference wavelength.
 type SpotFieldResult struct {
-	FieldIndex    int                    `yaml:"field_index"`
-	FieldAngle    float64                `yaml:"field_angle"`
-	ImageHeight   Vec3                   `yaml:"image_height,omitempty"`
-	ParaxialImage Vec3                   `yaml:"paraxial_image,omitempty"`
-	Wavelengths   []SpotWavelengthResult `yaml:"wavelengths"`
+	FieldIndex    int     `yaml:"field_index"`
+	FieldAngle    float64 `yaml:"field_angle"`
+	ImageHeight   Vec3    `yaml:"image_height,omitempty"`
+	ParaxialImage Vec3    `yaml:"paraxial_image,omitempty"`
+	// StopChiefImage is the reference-wavelength image point of the chief ray
+	// defined as passing through the centre of the current aperture stop
+	// (independent of chief.chief_ray_definition / vignetting decenter), mm.
+	StopChiefImage *Vec3                  `yaml:"stop_chief_image,omitempty"`
+	Wavelengths    []SpotWavelengthResult `yaml:"wavelengths"`
 }
 
 // SpotResult is the pipeline section produced by the `spot` subcommand. It
