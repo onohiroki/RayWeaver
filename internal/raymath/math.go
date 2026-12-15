@@ -160,8 +160,8 @@ func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType
 		if rings <= 0 || spokes <= 0 {
 			rings, spokes = ResolvePolarDims(numRays, rings, spokes)
 		}
-		var out []GridPoint
 		if explicitRings {
+			var out []GridPoint
 			out = append(out, GridPoint{X: 0, Y: 0, Area: 0}) // centre (chief ray)
 			for i := 0; i < rings; i++ {
 				r := (float64(i) + 1) / float64(rings+1) * apertureRadius
@@ -177,24 +177,65 @@ func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType
 					out = append(out, GridPoint{X: r * math.Cos(theta), Y: r * math.Sin(theta), Area: area})
 				}
 			}
-		} else {
-			for i := 0; i < rings; i++ {
-				r := (float64(i) + 0.5) / float64(rings) * apertureRadius
-				if outerRim {
-					// Mid-ring sampling (i+0.5)/rings already stops inside the rim;
-					// the rim variant shifts the outer half-ring onto the rim so the
-					// grid covers the full pupil diameter the kernel samples.
-					r = (float64(i) + 1) / float64(rings) * apertureRadius
-				}
-				area := r / apertureRadius
-				for j := 0; j < spokes; j++ {
-					theta := 2*math.Pi*(float64(j)+0.5)/float64(spokes) + rotationOffset
-					out = append(out, GridPoint{X: r * math.Cos(theta), Y: r * math.Sin(theta), Area: area})
-				}
-			}
+			return out
 		}
-		return out
+		return PolarGridMid(rings, spokes, apertureRadius, rotationOffset, outerRim)
 	}
+}
+
+// PolarGridMid returns a mid-ring polar grid of rings×spokes samples without a
+// centre ray: every ring i sits at (i+0.5)/rings·radius (or (i+1)/rings·radius
+// with outerRim), spokes are rotated by half a sector plus rotationOffset, and
+// each sample carries the cell weight r/radius. It is the explicit-dimension
+// counterpart of PupilGridOuter's legacy polar branch.
+func PolarGridMid(rings, spokes int, apertureRadius, rotationOffset float64, outerRim bool) []GridPoint {
+	if rings < 1 || spokes < 1 || apertureRadius <= 0 {
+		return nil
+	}
+	out := make([]GridPoint, 0, rings*spokes)
+	for i := 0; i < rings; i++ {
+		r := (float64(i) + 0.5) / float64(rings) * apertureRadius
+		if outerRim {
+			// Mid-ring sampling (i+0.5)/rings already stops inside the rim;
+			// the rim variant shifts the outer half-ring onto the rim so the
+			// grid covers the full pupil diameter the kernel samples.
+			r = (float64(i) + 1) / float64(rings) * apertureRadius
+		}
+		area := r / apertureRadius
+		for j := 0; j < spokes; j++ {
+			theta := 2*math.Pi*(float64(j)+0.5)/float64(spokes) + rotationOffset
+			out = append(out, GridPoint{X: r * math.Cos(theta), Y: r * math.Sin(theta), Area: area})
+		}
+	}
+	return out
+}
+
+// FanGrid returns numRays equally spaced samples along a line through the pupil
+// centre in the pupil plane. The outer rays sit at ±inset·radius along the
+// unit direction (dirX, dirY) (zero direction defaults to +Y). Every sample
+// carries uniform weight Area = 1. An odd count includes the centre ray.
+func FanGrid(numRays int, radius, inset, dirX, dirY float64) []GridPoint {
+	if numRays < 1 || radius <= 0 {
+		return nil
+	}
+	if inset <= 0 {
+		inset = 1
+	}
+	if norm := math.Hypot(dirX, dirY); norm > 0 {
+		dirX, dirY = dirX/norm, dirY/norm
+	} else {
+		dirX, dirY = 0, 1
+	}
+	if numRays == 1 {
+		return []GridPoint{{Area: 1}}
+	}
+	half := float64(numRays-1) / 2
+	out := make([]GridPoint, 0, numRays)
+	for i := 0; i < numRays; i++ {
+		off := (float64(i) - half) / half * inset * radius
+		out = append(out, GridPoint{X: dirX * off, Y: dirY * off, Area: 1})
+	}
+	return out
 }
 
 // ProjectOntoWavefront projects the launch point p onto the wavefront plane

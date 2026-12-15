@@ -50,6 +50,51 @@ func TestTraceReleaseReturnsAndClearsSlab(t *testing.T) {
 	Release(second)
 }
 
+// TestLaunchFan checks that Launch's fan path uses the fan grid in the pupil
+// frame around the requested centre and still applies the scalar OPL launch.
+func TestLaunchFan(t *testing.T) {
+	spec := LaunchSpec{
+		FanRays: 5, FanDirX: 0, FanDirY: 1, FanInset: 0.95,
+		ApertureRadius: 10, CentreX: 1, CentreY: 2, ZStart: -100,
+		RayDir: types.Vec3{Z: 1}, OPLMode: OPLScalar,
+	}
+	samples := Launch(spec)
+	if len(samples) != 5 {
+		t.Fatalf("fan launch = %d samples, want 5", len(samples))
+	}
+	wantOff := []float64{-9.5, -4.75, 0, 4.75, 9.5}
+	for i, s := range samples {
+		if s.PupilX != 0 || math.Abs(s.PupilY-wantOff[i]) > 1e-12 {
+			t.Errorf("sample %d pupil = (%v, %v), want (0, %v)", i, s.PupilX, s.PupilY, wantOff[i])
+		}
+		if s.Area != 1 {
+			t.Errorf("sample %d area = %v, want 1", i, s.Area)
+		}
+		if math.Abs(s.Origin.X-1) > 1e-12 || math.Abs(s.Origin.Y-(2+wantOff[i])) > 1e-12 || s.Origin.Z != -100 {
+			t.Errorf("sample %d origin = %+v, want (1, %v, -100)", i, s.Origin, 2+wantOff[i])
+		}
+	}
+}
+
+// TestLaunchExplicitPolarGrid checks that Launch's explicit mid-ring polar
+// grid launches rings×spokes samples with no centre ray.
+func TestLaunchExplicitPolarGrid(t *testing.T) {
+	spec := LaunchSpec{
+		GridRings: 3, GridSpokes: 4, ApertureRadius: 10,
+		CentreX: 1, CentreY: 2, ZStart: -100,
+		RayDir: types.Vec3{Z: 1}, OPLMode: OPLScalar,
+	}
+	samples := Launch(spec)
+	if len(samples) != 12 {
+		t.Fatalf("3×4 launch = %d samples, want 12", len(samples))
+	}
+	for i, s := range samples {
+		if s.Area <= 0 {
+			t.Errorf("sample %d has non-positive area %v", i, s.Area)
+		}
+	}
+}
+
 // TestLaunchRemapIntoEllipse checks the affine remap that re-lays a full
 // nominal grid over a measured effective (vignetted) pupil ellipse: the sample
 // count and order stay identical (so the grid is unchanged as a sampling of

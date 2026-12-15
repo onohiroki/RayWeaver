@@ -51,6 +51,16 @@ type GlassSweepConfig struct {
 	// FieldScale scales the declared image heights before the frozen angle is
 	// solved (default 1.0; 0.9 evaluates 90% of the declared field).
 	FieldScale float64 `yaml:"field_scale,omitempty"`
+	// FanRays replaces the 32-ray polar spot grid with a meridional fan of
+	// this many rays (odd N >= 3; 0 = grid, the default). The fan lies in the
+	// field azimuth's pupil plane (YZ for the default Y field direction) and
+	// requires FreezeFields.
+	FanRays int `yaml:"fan_rays,omitempty"`
+	// GridRings and GridSpokes replace the legacy 32-ray polar grid (5×5
+	// mid-ring samples) with an explicit rings×spokes mid-ring polar grid.
+	// Both must be set together and require FreezeFields.
+	GridRings  int `yaml:"grid_rings,omitempty"`
+	GridSpokes int `yaml:"grid_spokes,omitempty"`
 }
 
 // GlassSlot is one replaceable glass element (one nd/vd variable pair).
@@ -116,8 +126,14 @@ type GlassSweepResult struct {
 	CPUFallbacks   int     `yaml:"cpu_fallbacks,omitempty"`
 	// AdjustEFL and Refocus record the evaluation policy the sweep used, so
 	// `glass select` can rebuild a selected lens with the same geometry.
-	AdjustEFL   *bool              `yaml:"adjust_efl,omitempty"`
-	Refocus     *bool              `yaml:"refocus,omitempty"`
+	AdjustEFL *bool `yaml:"adjust_efl,omitempty"`
+	Refocus   *bool `yaml:"refocus,omitempty"`
+	// FanRays records the spot sampler: 0 = polar grid, N = N-ray fan.
+	FanRays int `yaml:"fan_rays,omitempty"`
+	// GridRings/GridSpokes record an explicit mid-ring polar grid override
+	// (both 0 = the legacy 32-ray polar grid).
+	GridRings   int                `yaml:"grid_rings,omitempty"`
+	GridSpokes  int                `yaml:"grid_spokes,omitempty"`
 	Wavelengths []WavelengthSample `yaml:"wavelengths,omitempty"`
 	Candidates  []GlassCandidate   `yaml:"candidates,omitempty"`
 }

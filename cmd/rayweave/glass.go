@@ -746,6 +746,9 @@ type glassChunk struct {
 	AdjustEFL   *bool                    `yaml:"adjust_efl,omitempty"`
 	Refocus     *bool                    `yaml:"refocus,omitempty"`
 	Prefilter   int                      `yaml:"prefilter,omitempty"`
+	FanRays     int                      `yaml:"fan_rays,omitempty"`
+	GridRings   int                      `yaml:"grid_rings,omitempty"`
+	GridSpokes  int                      `yaml:"grid_spokes,omitempty"`
 	Wavelengths []types.WavelengthSample `yaml:"wavelengths,omitempty"`
 	Candidates  []types.GlassCandidate   `yaml:"candidates,omitempty"`
 }
@@ -884,6 +887,7 @@ func runGlassSweep(data []byte, args []string) {
 	resume := true
 	adj := glassAdjust{adjust: true, refocus: false}
 	prefilter := 0
+	fanRays, gridRings, gridSpokes := 0, 0, 0
 	{
 		chunks = sw.Chunks
 		hours = sw.Hours
@@ -899,11 +903,27 @@ func runGlassSweep(data []byte, args []string) {
 			adj.refocus = *sw.Refocus
 		}
 		prefilter = sw.Prefilter
+		fanRays = sw.FanRays
+		gridRings = sw.GridRings
+		gridSpokes = sw.GridSpokes
 		chunkStart = sw.ChunkStart
 	}
 	if prefilter < 0 {
 		errExitf("Error: --prefilter must not be negative (got %d)", prefilter)
 	}
+	if fanRays < 0 || (fanRays > 0 && (fanRays < 3 || fanRays%2 == 0)) {
+		errExitf("Error: --fan-rays must be 0 or an odd integer >= 3 (got %d)", fanRays)
+	}
+	if gridRings < 0 || gridSpokes < 0 || (gridRings == 0) != (gridSpokes == 0) {
+		errExitf("Error: --grid-rings and --grid-spokes must be given together as positive integers (got %d, %d)", gridRings, gridSpokes)
+	}
+	if gridRings > 0 && (gridRings < 1 || gridSpokes < 2) {
+		errExitf("Error: --grid-rings must be >= 1 and --grid-spokes >= 2 (got %d x %d)", gridRings, gridSpokes)
+	}
+	if fanRays > 0 && gridRings > 0 {
+		errExitf("Error: --fan-rays and --grid-rings/--grid-spokes are mutually exclusive")
+	}
+	sampling := glassSampling{FanRays: fanRays, GridRings: gridRings, GridSpokes: gridSpokes}
 	appendN = opts.Int("append")
 	nodeIndex, nodeCount := opts.Int("node-index"), opts.Int("node-count")
 	verbose := opts.Bool("verbose")
@@ -953,7 +973,7 @@ func runGlassSweep(data []byte, args []string) {
 	// no longer name the same range, so the mismatch is an error, not a
 	// silently different result.
 	if appendN > 0 {
-		last := lastGlassChunk(outDir, adj, prefilter, wls)
+		last := lastGlassChunk(outDir, adj, prefilter, sampling, wls)
 		chunkStart = last + 1
 		chunks = appendN
 	}
@@ -999,6 +1019,9 @@ func runGlassSweep(data []byte, args []string) {
 	}
 	if sw.FieldScale > 0 {
 		fieldScale = sw.FieldScale
+	}
+	if sampling.custom() && !freezeFields {
+		errExitf("Error: --fan-rays and --grid-rings/--grid-spokes require --freeze-fields true (the fixed-angle scorer is used)")
 	}
 	var fixed *glassFixedFields
 	var dev *seedgpu.Device
@@ -1073,6 +1096,7 @@ func runGlassSweep(data []byte, args []string) {
 		"combinations": totalComb, "draws": per, "keep": keep, "chunks": chunks,
 		"hours": hours, "out": absOut, "workers": workers,
 		"adjust_efl": adj.adjust, "refocus": adj.refocus, "prefilter": prefilter,
+		"fan_rays": fanRays, "grid_rings": gridRings, "grid_spokes": gridSpokes,
 	}, "")
 
 	// Load finished chunks first: their candidates join the ranking and their
@@ -1080,7 +1104,7 @@ func runGlassSweep(data []byte, args []string) {
 	byIndex := map[int]glassEval{}
 	var loaded []glassChunk
 	if resume {
-		loaded = readGlassChunks(outDir, per, adj, prefilter, wls)
+		loaded = readGlassChunks(outDir, per, adj, prefilter, sampling, wls)
 	}
 	sum := types.GlassSweepResult{}
 	skipped := 0
@@ -1126,7 +1150,7 @@ func runGlassSweep(data []byte, args []string) {
 				fmt.Sprintf("stopping before chunk %d (hours budget)", global))
 			break
 		}
-		ch, combos := evaluateGlassChunk(input, ctxBase, gc, slots, names, wls, global, per, start, end, workers, keep, prefilter, adj, fixed, dev, stage.Load() >= 2, verbose)
+		ch, combos := evaluateGlassChunk(input, ctxBase, gc, slots, names, wls, global, per, start, end, workers, keep, prefilter, sampling, adj, fixed, dev, stage.Load() >= 2, verbose)
 		runChunks++
 		for _, c := range ch.Candidates {
 			byIndex[c.Index] = glassEvalFromCandidate(c)
@@ -1217,6 +1241,9 @@ func runGlassSweep(data []byte, args []string) {
 		ConfirmSeconds: sum.ConfirmSeconds,
 		GPUSystems:     sum.GPUSystems,
 		CPUFallbacks:   sum.CPUFallbacks,
+		FanRays:        fanRays,
+		GridRings:      gridRings,
+		GridSpokes:     gridSpokes,
 		Wavelengths:    wls,
 		Candidates:     outCands,
 	}
@@ -1247,10 +1274,11 @@ func runGlassSweep(data []byte, args []string) {
 // real-ray spot only on the prefilter survivors (or on all of them when the
 // prefilter is off, the default while the metric is being calibrated). At most
 // one chunk runs at a time, so the chunk file is the campaign's atomic unit.
-func evaluateGlassChunk(input types.Input, base *glassContext, gc *glass.Catalog, slots []types.GlassSlot, names [][]string, wls []types.WavelengthSample, global, per, start, end, workers, keep, prefilter int, adj glassAdjust, fixed *glassFixedFields, gpu *seedgpu.Device, abort bool, verbose bool) (glassChunk, int) {
+func evaluateGlassChunk(input types.Input, base *glassContext, gc *glass.Catalog, slots []types.GlassSlot, names [][]string, wls []types.WavelengthSample, global, per, start, end, workers, keep, prefilter int, sampling glassSampling, adj glassAdjust, fixed *glassFixedFields, gpu *seedgpu.Device, abort bool, verbose bool) (glassChunk, int) {
 	ch := glassChunk{
 		Chunk: global, Per: per, Draws: end - start, Start: start, End: end, Complete: !abort,
 		AdjustEFL: &adj.adjust, Refocus: &adj.refocus, Prefilter: prefilter,
+		FanRays: sampling.FanRays, GridRings: sampling.GridRings, GridSpokes: sampling.GridSpokes,
 		Wavelengths: append([]types.WavelengthSample(nil), wls...),
 	}
 	if abort {
@@ -1299,9 +1327,9 @@ func evaluateGlassChunk(input types.Input, base *glassContext, gc *glass.Catalog
 	if fixed != nil {
 		var fixedResults []glassScored
 		if gpu != nil {
-			fixedResults, ch.GPUSystems, ch.CPUFallbacks = scoreFixedLayoutsGPU(gpu, input, gc, lays, wls, fixed, workers, verbose)
+			fixedResults, ch.GPUSystems, ch.CPUFallbacks = scoreFixedLayoutsGPU(gpu, input, gc, lays, wls, fixed, workers, sampling, verbose)
 		} else {
-			fixedResults = scoreFixedLayoutsCPU(input, gc, lays, wls, fixed, workers, verbose)
+			fixedResults = scoreFixedLayoutsCPU(input, gc, lays, wls, fixed, workers, sampling, verbose)
 		}
 		for _, r := range fixedResults {
 			results = append(results, glassScored{idx: r.idx, ev: r.ev})
@@ -1357,7 +1385,9 @@ func glassChunkPath(outDir string, chunk int) string {
 // readGlassChunks loads the finished chunk files of a campaign. A chunk
 // whose recorded --draws differs from the current run cannot be reused: its
 // number would name a different range.
-func readGlassChunks(outDir string, draws int, adj glassAdjust, prefilter int, wls []types.WavelengthSample) []glassChunk {
+func readGlassChunks(outDir string, draws int, adj glassAdjust, prefilter int, sampling glassSampling, wls []types.WavelengthSample) []glassChunk {
+	// draws identifies the chunk range; prefilter/sampling/wavelengths identify
+	// the scoring policy recorded in each chunk file.
 	entries, err := os.ReadDir(outDir)
 	if err != nil {
 		return nil
@@ -1380,8 +1410,10 @@ func readGlassChunks(outDir string, draws int, adj glassAdjust, prefilter int, w
 			errExitf("Error: %s was produced with --draws %d but this run uses %d; rerun with the same chunk size or start a new --out", name, ch.Per, draws)
 		}
 		if ch.AdjustEFL == nil || ch.Refocus == nil || *ch.AdjustEFL != adj.adjust || *ch.Refocus != adj.refocus ||
-			ch.Prefilter != prefilter || !sameGlassWavelengths(ch.Wavelengths, wls) {
-			errExitf("Error: %s was produced under a different evaluation policy (adjust_efl/refocus/prefilter/wavelengths); start a new --out", name)
+			ch.Prefilter != prefilter || ch.FanRays != sampling.FanRays ||
+			ch.GridRings != sampling.GridRings || ch.GridSpokes != sampling.GridSpokes ||
+			!sameGlassWavelengths(ch.Wavelengths, wls) {
+			errExitf("Error: %s was produced under a different evaluation policy (adjust_efl/refocus/prefilter/fan_rays/grid_rings/grid_spokes/wavelengths); start a new --out", name)
 		}
 		out = append(out, ch)
 	}
@@ -1389,9 +1421,9 @@ func readGlassChunks(outDir string, draws int, adj glassAdjust, prefilter int, w
 	return out
 }
 
-func lastGlassChunk(outDir string, adj glassAdjust, prefilter int, wls []types.WavelengthSample) int {
+func lastGlassChunk(outDir string, adj glassAdjust, prefilter int, sampling glassSampling, wls []types.WavelengthSample) int {
 	last := 0
-	for _, ch := range readGlassChunks(outDir, 0, adj, prefilter, wls) {
+	for _, ch := range readGlassChunks(outDir, 0, adj, prefilter, sampling, wls) {
 		if ch.Chunk > last {
 			last = ch.Chunk
 		}

@@ -37,6 +37,70 @@ func TestGlassSweepFreezeFields(t *testing.T) {
 	}
 }
 
+// TestGlassSweepFanRays runs the fixed-angle CPU path with a 5-ray meridional
+// fan: the setting is written back, recorded in the result, and still scores
+// the combinations.
+func TestGlassSweepFanRays(t *testing.T) {
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "2")
+	doc := ranked.Input
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2"}
+	body, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runGlassForTest(t, string(body), "sweep",
+		"--draws", "2", "--keep", "2", "--freeze-fields", "true",
+		"--fan-rays", "5", "--device", "cpu")
+	if out.Optimization == nil || out.Optimization.Glass == nil ||
+		out.Optimization.Glass.Sweep == nil || out.Optimization.Glass.Sweep.FanRays != 5 {
+		t.Errorf("fan_rays was not written back: %+v", out.Optimization)
+	}
+	res := out.GlassSweepResult
+	if res == nil || len(res.Candidates) == 0 {
+		t.Fatalf("no candidates: %+v", res)
+	}
+	if res.FanRays != 5 {
+		t.Errorf("result fan_rays = %d, want 5", res.FanRays)
+	}
+	if res.Candidates[0].Score <= 0 || res.Candidates[0].MaxSpotRMS <= 0 {
+		t.Errorf("candidate score/max RMS = %v/%v, want > 0",
+			res.Candidates[0].Score, res.Candidates[0].MaxSpotRMS)
+	}
+}
+
+// TestGlassSweepGridRingsSpokes runs the fixed-angle CPU path with an explicit
+// 3×4 (12-ray) mid-ring polar grid: the settings are written back and
+// recorded, and the combinations are still scored.
+func TestGlassSweepGridRingsSpokes(t *testing.T) {
+	ranked := runGlassForTest(t, glassTestYAML, "rank", "--count", "2")
+	doc := ranked.Input
+	doc.Optimization.Glass.Candidates[0].Glasses = []string{"G1", "G2"}
+	body, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runGlassForTest(t, string(body), "sweep",
+		"--draws", "2", "--keep", "2", "--freeze-fields", "true",
+		"--grid-rings", "3", "--grid-spokes", "4", "--device", "cpu")
+	if out.Optimization == nil || out.Optimization.Glass == nil ||
+		out.Optimization.Glass.Sweep == nil ||
+		out.Optimization.Glass.Sweep.GridRings != 3 ||
+		out.Optimization.Glass.Sweep.GridSpokes != 4 {
+		t.Errorf("grid_rings/grid_spokes were not written back: %+v", out.Optimization)
+	}
+	res := out.GlassSweepResult
+	if res == nil || len(res.Candidates) == 0 {
+		t.Fatalf("no candidates: %+v", res)
+	}
+	if res.GridRings != 3 || res.GridSpokes != 4 {
+		t.Errorf("result grid = %d×%d, want 3×4", res.GridRings, res.GridSpokes)
+	}
+	if res.Candidates[0].Score <= 0 || res.Candidates[0].MaxSpotRMS <= 0 {
+		t.Errorf("candidate score/max RMS = %v/%v, want > 0",
+			res.Candidates[0].Score, res.Candidates[0].MaxSpotRMS)
+	}
+}
+
 // TestGlassSweepFreezeFieldsGPU compares the fixed-angle CPU and GPU paths:
 // the grids are the same, so only f32 rounding separates the scores.
 func TestGlassSweepFreezeFieldsGPU(t *testing.T) {
@@ -82,6 +146,66 @@ func TestGlassSweepFreezeFieldsGPU(t *testing.T) {
 	}
 	if cpu.GlassSweepResult.BestIndex != gpu.GlassSweepResult.BestIndex {
 		t.Errorf("best index CPU %d GPU %d", cpu.GlassSweepResult.BestIndex, gpu.GlassSweepResult.BestIndex)
+	}
+
+	fanCPU := runGlassForTest(t, string(body), "sweep",
+		"--draws", "2", "--keep", "2", "--freeze-fields", "true",
+		"--fan-rays", "5", "--device", "cpu")
+	fanGPU := runGlassForTest(t, string(body), "sweep",
+		"--draws", "2", "--keep", "2", "--freeze-fields", "true",
+		"--fan-rays", "5", "--device", "gpu")
+	if fanCPU.GlassSweepResult == nil || fanGPU.GlassSweepResult == nil {
+		t.Fatal("missing fan results")
+	}
+	if fanGPU.GlassSweepResult.GPUSystems == 0 {
+		t.Fatalf("GPU fan path did not run: %+v", fanGPU.GlassSweepResult)
+	}
+	fanBy := map[int]float64{}
+	for _, c := range fanCPU.GlassSweepResult.Candidates {
+		fanBy[c.Index] = c.Score
+	}
+	for _, g := range fanGPU.GlassSweepResult.Candidates {
+		want, ok := fanBy[g.Index]
+		if !ok {
+			t.Errorf("GPU fan candidate %d not in the CPU result", g.Index)
+			continue
+		}
+		if rel := math.Abs(g.Score-want) / math.Max(want, 1e-12); rel > 1e-3 {
+			t.Errorf("fan candidate %d score %v vs CPU %v (rel %.3g)", g.Index, g.Score, want, rel)
+		}
+	}
+	if fanCPU.GlassSweepResult.BestIndex != fanGPU.GlassSweepResult.BestIndex {
+		t.Errorf("fan best index CPU %d GPU %d", fanCPU.GlassSweepResult.BestIndex, fanGPU.GlassSweepResult.BestIndex)
+	}
+
+	gridCPU := runGlassForTest(t, string(body), "sweep",
+		"--draws", "2", "--keep", "2", "--freeze-fields", "true",
+		"--grid-rings", "3", "--grid-spokes", "4", "--device", "cpu")
+	gridGPU := runGlassForTest(t, string(body), "sweep",
+		"--draws", "2", "--keep", "2", "--freeze-fields", "true",
+		"--grid-rings", "3", "--grid-spokes", "4", "--device", "gpu")
+	if gridCPU.GlassSweepResult == nil || gridGPU.GlassSweepResult == nil {
+		t.Fatal("missing explicit-grid results")
+	}
+	if gridGPU.GlassSweepResult.GPUSystems == 0 {
+		t.Fatalf("GPU explicit-grid path did not run: %+v", gridGPU.GlassSweepResult)
+	}
+	gridBy := map[int]float64{}
+	for _, c := range gridCPU.GlassSweepResult.Candidates {
+		gridBy[c.Index] = c.Score
+	}
+	for _, g := range gridGPU.GlassSweepResult.Candidates {
+		want, ok := gridBy[g.Index]
+		if !ok {
+			t.Errorf("GPU grid candidate %d not in the CPU result", g.Index)
+			continue
+		}
+		if rel := math.Abs(g.Score-want) / math.Max(want, 1e-12); rel > 1e-3 {
+			t.Errorf("grid candidate %d score %v vs CPU %v (rel %.3g)", g.Index, g.Score, want, rel)
+		}
+	}
+	if gridCPU.GlassSweepResult.BestIndex != gridGPU.GlassSweepResult.BestIndex {
+		t.Errorf("grid best index CPU %d GPU %d", gridCPU.GlassSweepResult.BestIndex, gridGPU.GlassSweepResult.BestIndex)
 	}
 }
 

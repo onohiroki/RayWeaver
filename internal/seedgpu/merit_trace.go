@@ -150,7 +150,7 @@ struct Params {
     skipAperture: u32,
     skipGlassPath: u32,
     maxCoeffs: u32,
-    pad0: u32,
+    writeHeights: u32,
     pad1: u32,
 };
 
@@ -322,7 +322,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var n1: f32 = 1.0;
     var ok: bool = true;
     var zVertex: f32 = 0.0;
-    for (var k: u32 = 0u; k < P.nSurfs; k = k + 1u) { heights[ri * P.nSurfs + k] = -1.0; }
+    if (P.writeHeights != 0u) {
+        for (var k: u32 = 0u; k < P.nSurfs; k = k + 1u) { heights[ri * P.nSurfs + k] = -1.0; }
+    }
 
     for (var si: u32 = 0u; si < P.nSurfs; si = si + 1u) {
         let sv0 = surfV(sys, si, 0u);
@@ -383,7 +385,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
         let hit = lo + ld * t;
         let hh = sqrt(hit.x * hit.x + hit.y * hit.y);
-        heights[ri * P.nSurfs + si] = hh;
+        if (P.writeHeights != 0u) {
+            heights[ri * P.nSurfs + si] = hh;
+        }
 
         // Aperture check.
         let skipAp = P.skipAperture != 0u;
@@ -462,6 +466,19 @@ func validateMeritSystems(systems []MeritSystem) (int, error) {
 // submission/read-back cost when the DLS evaluates its Jacobian columns and the
 // escape workers run side by side.
 func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
+	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, true)
+}
+
+// TraceMeritBatchNoHeights is TraceMeritBatch without the per-surface height
+// read-back: the kernel skips writing heights, the host skips copying and
+// allocating them, and each MeritResult.Heights is nil. Glass sweeps only need
+// the image-plane ray verdicts, so skipping the nRays×nSurfs array removes most
+// of the read-back and per-ray allocation cost.
+func (d *Device) TraceMeritBatchNoHeights(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
+	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, false)
+}
+
+func (d *Device) traceMeritBatch(systems []MeritSystem, skipAperture, skipGlassPath, wantHeights bool) ([][]MeritResult, error) {
 	if len(systems) == 0 {
 		return nil, nil
 	}
@@ -472,9 +489,10 @@ func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipGlassP
 		return nil, err
 	}
 	req := &meritRequest{
-		systems:   systems,
-		skipAp:    skipAperture,
-		skipGlass: skipGlassPath,
+		systems:     systems,
+		skipAp:      skipAperture,
+		skipGlass:   skipGlassPath,
+		wantHeights: wantHeights,
 	}
 	d.meritScheduler().submit(req)
 	return req.res, req.err
@@ -505,7 +523,7 @@ func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipApertu
 // have the same surface count; its own rays, surfaces and hence refractive
 // indices are carried per system, which is what lets the exploration phase
 // trace a whole Jacobian column set and every merit field in one submission.
-func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
+func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skipGlassPath, wantHeights bool) ([][]MeritResult, error) {
 	meritMu.Lock()
 	defer meritMu.Unlock()
 	if d == nil || d.device == nil {
@@ -593,7 +611,7 @@ func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skip
 		}
 	}
 
-	res, err := d.runMeritKernel(surfData, rayData, nSys, nS, totalRays, skipAperture, skipGlassPath)
+	res, err := d.runMeritKernel(surfData, rayData, nSys, nS, totalRays, skipAperture, skipGlassPath, wantHeights)
 	if err != nil {
 		return nil, err
 	}

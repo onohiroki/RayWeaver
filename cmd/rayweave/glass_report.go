@@ -390,6 +390,9 @@ func glassSweepResultEvent(r *types.GlassSweepResult) map[string]any {
 		"confirm_seconds": r.ConfirmSeconds,
 		"gpu_systems":     r.GPUSystems,
 		"cpu_fallbacks":   r.CPUFallbacks,
+		"fan_rays":        r.FanRays,
+		"grid_rings":      r.GridRings,
+		"grid_spokes":     r.GridSpokes,
 		"wavelengths":     yamlValue(r.Wavelengths),
 		"candidates":      yamlValue(r.Candidates),
 	}

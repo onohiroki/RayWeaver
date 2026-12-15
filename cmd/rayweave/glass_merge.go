@@ -118,6 +118,9 @@ func mergeGlassDocuments(sources []glassSource, verbose bool) (types.Output, err
 		Combinations: base.doc.GlassSweepResult.Combinations,
 		AdjustEFL:    boolPtr(adjust),
 		Refocus:      boolPtr(refocus),
+		FanRays:      base.doc.GlassSweepResult.FanRays,
+		GridRings:    base.doc.GlassSweepResult.GridRings,
+		GridSpokes:   base.doc.GlassSweepResult.GridSpokes,
 		Wavelengths:  append([]types.WavelengthSample(nil), base.doc.GlassSweepResult.Wavelengths...),
 	}
 	outDir := base.doc.GlassSweepResult.OutDir
@@ -137,8 +140,9 @@ func mergeGlassDocuments(sources []glassSource, verbose bool) (types.Output, err
 				return types.Output{}, fmt.Errorf("%s uses different wavelengths from %s", src.name, base.name)
 			}
 			a, rf := glassPolicy(r)
-			if a != adjust || rf != refocus {
-				return types.Output{}, fmt.Errorf("%s uses a different adjust_efl/refocus policy from %s", src.name, base.name)
+			if a != adjust || rf != refocus || r.FanRays != sum.FanRays ||
+				r.GridRings != sum.GridRings || r.GridSpokes != sum.GridSpokes {
+				return types.Output{}, fmt.Errorf("%s uses a different adjust_efl/refocus/fan_rays/grid_rings/grid_spokes policy from %s", src.name, base.name)
 			}
 		}
 		sum.Sampled += r.Sampled
