@@ -198,10 +198,7 @@ PowerShell. Three ways to run them:
    the root [README](../README.md#pipeline-examples) ("Pipeline examples"),
    which is exactly what the scripts do internally.
 
-`gnuplot` is only needed for the optional specialized charts the demos have
-not moved to `rayweave graph` yet (asphere diagnostics and glass merit-weight
-transition); the demos skip them with a message when it is absent. `yq` is
-used only by `asphere-demo.bash --epd`.
+`yq` is used only by `asphere-demo.bash --epd`.
 
 ## Encoding
 

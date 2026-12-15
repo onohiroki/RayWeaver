@@ -275,9 +275,10 @@ Exemptions (deliberate, documented in the owning manual):
 
 ## Sample scripts
 
-- External dependencies are `gnuplot` (optional renderings) and `yq` (only for
-  options that edit YAML inputs). **No Python** and no other external tools; POSIX
-  shell utilities are fine.
+- External dependencies are the POSIX shell utilities; `yq` is optional (only
+  for options that edit YAML inputs) and the optional `asphere-demo.bash
+  --chart` diagnostics use `gnuplot` if present. **No Python** and no other
+  required external tools.
 - Every script uses `set -euo pipefail`, accepts `--clean`, and on `--clean`
   deletes exactly the files it generated before exiting.
 - Scripts are location-independent: every path resolves against the script's own

@@ -17,7 +17,7 @@ set -euo pipefail
 #      (<stem>-psf.png),
 #   3. draws the per-field MTF curves with `graph mtf` (<stem>-mtf.png),
 #   4. draws one radial-profile overlay PNG (1D peak-row profiles overlaid by
-#      `graph psf --psf-profile`; no gnuplot needed).
+#      `graph psf --psf-profile`).
 #
 # The default lens is the escape-optimised US2645157 triplet with three fields
 # (0/16/24 deg) so the center and the peripheral fields are evaluated together

@@ -62,7 +62,7 @@ single flat exit pupil would break down.
 | `--converge-check BOOL` | label sampling convergence by re-evaluating each result at a higher ray count (**on by default**; use `--converge-check false` to disable) |
 | `--converge-tol T` | relative Strehl change threshold for convergence (default 0.10) |
 | `--yaml FILE` | write full structured data to FILE, one index-suffixed file per result (`FILE_0.yaml`, `FILE_1.yaml`, …) |
-| `--csv FILE` | write a gnuplot `x,y,intensity` pm3d map to FILE, one index-suffixed file per result |
+| `--csv FILE` | write an `x,y,intensity` CSV map to FILE, one index-suffixed file per result |
 | `--config ID` | select config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
 
@@ -194,15 +194,10 @@ components `ex_real/imag, ey_real/imag, ez_real/imag`, an `encircled_energy`
 radius/fraction curve, the `wavefront` best-fit-sphere `rms_opd` / `pv_opd`, and
 `samples` counts.
 
-### `--csv` gnuplot map
+### `--csv` map
 
-One file per result with a `x,y,intensity` header and **a blank line between
-rows** so gnuplot's pm3d recognises each row as a scan line:
-
-```sh
-gnuplot -e "set datafile separator ','; set pm3d map; \
-  splot 'psf_0.csv' u 1:2:3 w pm3d"
-```
+One file per result with an `x,y,intensity` header and **a blank line between
+rows** (one scan line per blank-line-separated block).
 
 ## Pipelines
 

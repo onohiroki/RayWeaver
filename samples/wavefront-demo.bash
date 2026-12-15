@@ -13,7 +13,7 @@ set -euo pipefail
 #   3. stabilized Fringe-Zernike — the high-order terms after the low-order
 #                        removal (stable off-axis).
 # It then draws OPD line graphs and pseudo-colour OPD maps with `rayweave graph
-# opd` / `graph opd-map` (no gnuplot needed) and shows the best-focus
+# opd` / `graph opd-map` and shows the best-focus
 # correction: applying the weighted image-plane shift and re-analysing makes
 # the (weighted) defocus vanish.
 #
@@ -306,7 +306,7 @@ fi
 echo
 
 # 4. OPD graphs: meridional/sagittal line graphs and pseudo-colour OPD maps
-#    (rayweave graph opd / opd-map; no gnuplot needed).
+#    (rayweave graph opd / opd-map).
 echo "=== OPD graphs ==="
 "$RAYWEAVE" graph opd -o "$OUTDIR/$STEM-opd.png" < "$RESULT_YAML" > /dev/null
 echo "Written: $OUTDIR/$STEM-opd.png"

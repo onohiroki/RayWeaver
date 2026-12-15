@@ -56,15 +56,16 @@ well (no bump geometry: PSO never deforms the merit). The full off-axis set (`sp
 
 The demo scripts depend only on the `rayweave` binary (built with `go build
 -o rayweave ./cmd/rayweave` from the repository root) and POSIX shell
-utilities. YAML/JSONL parsing and numeric comparison use the built-in
-`rayweave query` subcommand (see `docs/query.md`). Spot diagrams, aberration
-graphs, PSF maps, MTF curves, OPD graphs (line and pseudo-colour maps) and the
-element-powers chart are drawn by `rayweave graph` and need no external
-plotting tool. `gnuplot` remains optional only for the specialized charts that
-`graph` does not draw yet: the asphere diagnostic charts and the glass
-merit-weight transition. If it is not installed, the scripts print a message
-and skip those charts. `yq` is optional too and only needed by specific options —
-`asphere-demo.bash --epd` / `--fno` (resizing the stop's fixed aperture) and
+utilities. No external plotting tool is required: spot diagrams, aberration
+graphs, PSF maps, MTF curves, OPD graphs (line and pseudo-colour maps),
+raytrace diagrams and the element-powers chart are all drawn by `rayweave
+graph` / `rayweave plot`. YAML/JSONL parsing and numeric comparison use the
+built-in `rayweave query` subcommand (see `docs/query.md`).
+
+The only optional external plotting tool is `gnuplot`, used solely by
+`asphere-demo.bash --chart` for its diagnostic charts when available (skipped
+with a message when absent); all other demos and figures need none. `yq` is
+optional and only needed by `asphere-demo.bash --epd` / `--fno` and
 `wavefront-demo.bash --defocus D`. No Python and no other external tools are
 used, and every script accepts `--clean` to delete exactly the files it
 generated.

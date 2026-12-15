@@ -41,7 +41,7 @@ set -euo pipefail
 #   4. plot                    : diagrams of the initial and best systems
 #   5. element-powers chart    : graph element-powers draws every local
 #                                minimum's element_powers offset from a merit
-#                                baseline (no gnuplot needed)
+#                                baseline
 #   The 6-element init uses inline model glasses (nd/vd per element) so the
 #   escape optimises each element's glass independently; the minima summary
 #   prints the per-element vd (a '.' marks a crown/flint role flip across 45)

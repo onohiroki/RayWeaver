@@ -11,7 +11,7 @@ set -euo pipefail
 # Pipeline steps
 #   1. chief --ray-fan      : chief ray + hexagonal pupil grid per field
 #                             (0/16/24 deg) -> us2645157-chief-result.yaml
-#   2. graph spot           : PNG spot diagram per field (no gnuplot)
+#   2. graph spot           : PNG spot diagram per field
 #   3. graph transverse /   : transverse (meridional/sagittal) and
 #      graph longitudinal     longitudinal (focus shift) aberration graphs
 #   4. trace                : ray-path tables (surface-by-surface coordinates)
@@ -88,7 +88,7 @@ run_trace() {
 echo "=== Chief ray computation (with ray fan) ==="
 $RAYWEAVE chief --ray-fan < "$YAML" > "$CHIEF_RESULT"
 
-# 2. Spot diagrams (rayweave graph spot; no gnuplot required)
+# 2. Spot diagrams (rayweave graph spot)
 for entry in "0:00" "1:f16" "2:f24"; do
   idx="${entry%%:*}"
   label="${entry#*:}"

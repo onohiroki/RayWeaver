@@ -69,7 +69,7 @@ yields the standard wavefront-aberration definition (the statistics
 | `--focus-weights W1,...` | per-field weights when `--focus-weight custom` |
 | `--output-shifted-lens FILE` | write the shifted lens document to FILE |
 | `--yaml FILE` | write full structured data (scattered samples + interpolated OPD map) to FILE, one index-suffixed file per result |
-| `--csv FILE` | write a gnuplot `x,y,opd` wavefront map to FILE, one index-suffixed file per result |
+| `--csv FILE` | write an `x,y,opd` CSV wavefront map to FILE, one index-suffixed file per result |
 | `--config ID` | select config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
 
