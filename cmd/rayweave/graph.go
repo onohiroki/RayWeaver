@@ -869,38 +869,30 @@ func fieldSamplingPlan(n int, explicit bool, requested int) (sample bool, count 
 	return false, 0
 }
 
-// longitudinalFieldsForGraph applies the field-angle sampling rule to the
-// longitudinal sheet when its vertical axis is the field angle (the fields
-// have no image height). One field is centre-only, so the field panels stay
-// empty. Fewer than 11 fields are resampled to 11 equally spaced angles
-// including 0 and the maximum; 11 or more are drawn as supplied. An explicit
-// --field-samples N forces N samples (N >= 11), including max.
+// longitudinalFieldsForGraph applies the longitudinal field sampling rule on
+// both axes: one field is centre-only, fewer than 11 fields are resampled to
+// 11 equally spaced angles including 0 and the maximum, 11 or more are drawn
+// as supplied, and an explicit --field-samples N forces N samples (N >= 11).
+// With the image-height axis the sampled angles' chief image heights become
+// the vertical coordinates.
 func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx int, opts *clispec.Options, gopts *graph.Options) ([]graph.Field, error) {
 	switch gopts.FieldAxis {
 	case graph.FieldAxisImageHeight:
-		if opts.Set("field-samples") {
-			errOut("Warning: --field-samples ignored: the vertical axis is image height")
-		}
 		if !graph.HasImageHeight(fields) {
 			errOut("Warning: --y-axis image-height but the fields have no image height")
 		}
-		return fields, nil
 	case graph.FieldAxisAuto:
-		if graph.HasImageHeight(fields) {
-			if opts.Set("field-samples") {
-				errOut("Warning: --field-samples ignored: the vertical axis is image height")
-			}
-			return fields, nil
+		if !graph.HasImageHeight(fields) {
+			gopts.FieldAxis = graph.FieldAxisFieldAngle
 		}
-		gopts.FieldAxis = graph.FieldAxisFieldAngle
 	case graph.FieldAxisFieldAngle:
-		// Forced field-angle axis; sampling may apply below.
+		// Forced field-angle axis; sampling applies the same way.
 	}
 
 	n := len(fields)
 	explicit := opts.Set("field-samples")
 	if explicit && opts.Int("field-samples") < 11 {
-		return nil, fmt.Errorf("--field-samples must be at least 11 for the field-angle axis")
+		return nil, fmt.Errorf("--field-samples must be at least 11 for the longitudinal sheet")
 	}
 	sample, count := fieldSamplingPlan(n, explicit, opts.Int("field-samples"))
 	if !sample {
@@ -919,7 +911,7 @@ func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx i
 	for i := range defs {
 		defs[i] = types.FieldDef{Angle: maxAngle * float64(i) / float64(count-1)}
 	}
-	errOut("Warning: sampling %d field angles from 0 to %.3g deg for the field-angle axis (in memory)", count, maxAngle)
+	errOut("Warning: sampling %d field angles from 0 to %.3g deg for the longitudinal sheet (in memory)", count, maxAngle)
 	rays, err := computeChiefRays(&output, idx, opts, defs, true, false)
 	if err != nil {
 		return nil, fmt.Errorf("sample %d field angles: %w", count, err)

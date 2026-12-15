@@ -281,7 +281,30 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 		}
 	}
 
-	// Fewer than 11 requested samples is rejected for the field-angle axis.
+	// The image-height axis also samples when fewer than 11 fields exist.
+	imgFields := []graph.Field{
+		{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0, ImageHeight: types.Vec3{Y: 1}}},
+		{Index: 1, Chief: types.ChiefRayResult{FieldAngle: 24, ImageHeight: types.Vec3{Y: 10}}},
+	}
+	fsAuto := flag.NewFlagSet("graph", flag.ContinueOnError)
+	fsAuto.SetOutput(io.Discard)
+	optsAuto := clispec.Bind(clispec.Graph, fsAuto)
+	if err := optsAuto.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	goptsAuto := graph.Options{}
+	imgSampled, err := longitudinalFieldsForGraph(imgFields, output, 0, optsAuto, &goptsAuto)
+	if err != nil {
+		t.Fatalf("image-height sampling: %v", err)
+	}
+	if len(imgSampled) != 11 {
+		t.Fatalf("image-height axis sampled %d fields, want 11", len(imgSampled))
+	}
+	if goptsAuto.FieldAxis != graph.FieldAxisAuto {
+		t.Errorf("image-height axis changed FieldAxis to %v, want auto", goptsAuto.FieldAxis)
+	}
+
+	// Fewer than 11 requested samples is rejected for the longitudinal sheet.
 	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	opts := clispec.Bind(clispec.Graph, fs)
