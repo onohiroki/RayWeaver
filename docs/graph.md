@@ -85,7 +85,7 @@ SVG like the source document when sharing it.
 | `-o, --output file.svg\|.png` | output file; stdout then carries the pipeline YAML (without `-o`, stdout is the embedded SVG) |
 | `--config ID` | select a config by id |
 | `--fields "0,1"` | field indexes to draw (default: all; duplicates dropped, original numbering kept) |
-| `--field-samples N` | field angles to sample for `graph longitudinal` when the vertical axis is the field angle (default 11; `N >= 11` forces N samples) |
+| `--field-samples N` | field angles to sample for `graph longitudinal` (default 11; `N >= 11` forces N samples) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
 | `--psf-file FILE` | reuse a `psf --yaml` file for `graph psf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
@@ -127,9 +127,14 @@ Points are shown in µm relative to that origin. The **centroid** is marked with
 solid vertical/horizontal crosshairs. The **Gaussian ideal image point** is
 marked with light-grey dotted crosshairs: angle and image-height fields use
 `EFL × tan(solved angle)`, finite object-height fields use
-`magnification × object_height`. The background is a set of light-grey
+`magnification × object_height`. When the stored result carries
+`stop_chief_image`, the **chief ray through the current aperture-stop centre**
+is marked with thin solid light-grey crosshairs (independent of the
+document's `chief_ray_definition`). The background is a set of light-grey
 concentric circles (no square grid); the Airy disk remains a dashed reference
-circle. Each panel has numeric x/y ticks and a labelled µm scale bar.
+circle. Each panel has numeric x/y ticks and a labelled µm scale bar; every
+field panel shares one x/y range and scale bar so spot sizes can be compared
+across fields.
 
 ```sh
 rayweave spot < lens.yaml | rayweave graph spot -o spot.svg
@@ -151,6 +156,9 @@ as a vertical stack of square panels, like spot diagrams:
 - each panel is a pseudo-colour map (a fixed black/violet → orange → pale
   yellow ramp), normalised to that panel's own peak intensity;
 - the header carries a colour bar labelled `normalized intensity` (0..1);
+- all map panels share one spatial axis range (shared µm-per-pixel scale), so
+  field-to-field PSF sizes compare directly; the colour normalisation stays
+  per panel;
 - axes are `x / y` in µm relative to the grid centre, with the panel note
   giving the wavelength (or spectral curve), polarization and Strehl ratio.
 
@@ -185,8 +193,8 @@ in **waves** of each field's wavelength (RESIDUAL / λ), in two styles:
   `graph transverse`: for each field, a meridional panel (vertical Y slice
   through the pupil centre) and a sagittal panel (horizontal X slice), against
   the normalized pupil coordinate (-1..1), two columns; fields are ordered
-  largest field angle first. Panel notes give wavelength, Strehl, RMS and peak
-  |OPD| in waves.
+  largest field angle first. All line panels share one OPD Y scale (waves);
+  panel notes give wavelength, Strehl, RMS, peak |OPD| in waves.
 - **`graph opd-map`** (aliases `opd-heatmap`, `wavefront-map`) — pseudo-colour
   maps like `graph psf`: one square panel per wavefront result stacked
   vertically (largest image height or field angle at the top, field centre at
@@ -194,7 +202,8 @@ in **waves** of each field's wavelength (RESIDUAL / λ), in two styles:
   normalized per panel to its peak |OPD|; the colour bar is labelled
   `OPD / panel max` from -1 to 1 (blue negative, white zero, red positive).
   Coordinates are `x / y` in mm relative to the map centre with equal x/y
-  units; cells outside the sampled pupil are left white. Panel notes give the
+  units; all map panels share one spatial axis range (mm) and cells outside
+  the sampled pupil are left white. Panel notes give the
   wavelength, polarization, Strehl, RMS, PV and peak |OPD| in waves.
 
 Wavefront map files are read from `wavefront --yaml`: `--wavefront-file` when
@@ -223,7 +232,9 @@ direction.
 
 Each field gets its own meridional panel and its own sagittal panel (two
 columns), and the fields are ordered top to bottom from the largest absolute
-field angle down (e.g. Field 3, Field 2, Field 1).
+field angle down (e.g. Field 3, Field 2, Field 1). All transverse panels share
+one Y scale (µm) so fan amplitudes can be compared directly; panel notes keep
+each panel's own maximum.
 
 ```sh
 rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
@@ -245,35 +256,44 @@ the Z distance from the reference surface to where each ray crosses the chief
 ray, with the chief direction interpolated at the pupil centre. This is the
 quantity that remains meaningful for off-axis fields (the raw `LONG` is an
 axis-crossing distance). Tangential is solid and sagittal dashed; the spherical
-panel uses the axial field (the smallest |field angle|). Distortion is measured
-against the paraxial EFL when `paraxial_result` is present, otherwise the
-largest field defines zero distortion (printed in the panel note).
+panel uses the axial field (the smallest |field angle|).
 
-Each of the three panels is drawn taller than wide (portrait aspect). For a
-multi-wavelength chief fan (`ray_fan.wavelengths[]`), every wavelength gets its
-own colour in all three panels; tangential stays solid and sagittal dashed.
+Distortion uses the **paraxial chief-ray height at the current image plane**:
+`y_parax = C·tanθ`, where `C` is the paraxial image-plane height per unit tanθ
+of the chief ray passing through the current aperture-stop centre, computed
+from the config surfaces (panel note `paraxial chief`). This removes the
+constant defocus offset that an `EFL·tanθ` reference produces when the image
+plane is slightly off paraxial focus, so the curve stays smooth and zero at
+the axis. Without a stop/surfaces it falls back to `paraxial_result`'s EFL,
+then to the largest field defining zero distortion.
+
+Each of the three panels is drawn taller than wide (portrait aspect). The
+spherical-aberration and astigmatic-field panels share one focus X scale (mm);
+distortion keeps its own `%` axis. For a multi-wavelength chief fan
+(`ray_fan.wavelengths[]`), every wavelength gets its own colour in all three
+panels; tangential stays solid and sagittal dashed.
 
 The fan data comes from `chief_rays[].ray_fan`: the reference wavelength's
 fans plus `ray_fan.wavelengths[]` when `chief` evaluated multiple wavelengths.
 
-### Field-angle sampling
+### Field sampling
 
-When the vertical axis is the field angle (`--y-axis field-angle`, or the
-fields have no image height):
+The longitudinal sheet samples field angles whenever the input carries fewer
+than 11 fields, on **both** axes (image height and field angle):
 
 - **one field** (the centre): no field curve and no distortion are drawn; the
   spherical panel still is;
 - **fewer than 11 fields**: `graph` traces 11 equally spaced angles from 0 to
   the maximum (both the centre and the maximum included) and draws those
   results; the sampled rays stay in memory and do not rewrite the document's
-  fields;
+  fields. With the image-height axis the sampled angles' chief image heights
+  become the vertical coordinates;
 - **11 or more fields**: the document's fields are used as supplied;
 - `--field-samples N` forces N angles (N >= 11) even when the document already
   has 11 or more.
 
-Sampling applies only to the field-angle axis. When the vertical axis is image
-height, the document's fields are used and `--field-samples` is ignored with a
-warning.
+`--y-axis image-height|field-angle` selects the vertical coordinate; it no
+longer disables sampling.
 
 ```sh
 rayweave chief --ray-fan < lens.yaml | rayweave graph longitudinal -o long.svg
@@ -328,8 +348,9 @@ aberration sections; missing sections are computed automatically.
   one exists, else the nearest existing interior field just outside that
   midpoint, else the computed midpoint (traced on demand). Missing angles are
   computed in memory and do not rewrite the document's field list;
-- longitudinal panels with the field-angle axis still follow the 11-point
-  sampling rule above (11 angles including the centre and maximum);
+- longitudinal panels follow the 11-point sampling rule above (11 angles
+  including the centre and maximum when fewer than 11 fields are available,
+  on both axes);
 - `--width W` scales the page, the height follows `W / √2`;
 - `--fields`, `--y-axis` and `--field-samples` apply to the matching sections;
 - stdout/SVG/YAML contract is the same as the other graph kinds.
@@ -393,9 +414,13 @@ all panels and the MTF axis is 0..1.05.
 - Panels are placed up to three per row; the canvas grows downwards as fields
   are added.
 - The title, subtitle and legend are drawn once at the top.
-- Each panel autoscales independently. Axis labels state the actual range, so a
-  well-corrected field is not flattened by a poor one. MTF panels share the
-  frequency axis and the 0..1.05 MTF axis.
+- Panels of the same kind share their data scale so multiple panels compare
+  directly: spot panels share one x/y µm range and scale bar; transverse panels
+  share one Y scale; longitudinal spherical and astigmatic-field panels share
+  one focus X scale (distortion keeps its `%` axis); OPD line panels share one
+  OPD Y scale; PSF and OPD map panels share one spatial axis range (colour
+  normalisation stays per panel); MTF panels share the frequency and 0..1.05
+  MTF axes.
 - SVG text uses the viewer's sans-serif font; PNG uses the Go font bundled at
   build time.
 

@@ -2196,7 +2196,9 @@ All wavelengths share one centroid origin:
   - else the first wavelength
 The centroid is shown with solid vertical/horizontal crosshairs; the Gaussian
 ideal image point (EFL × tan(solved angle), or magnification × object height)
-with light-grey dotted crosshairs. The background is concentric circles, and
+with light-grey dotted crosshairs; the chief ray through the current
+aperture-stop centre (stop_chief_image) with thin solid light-grey crosshairs.
+All field panels share one x/y range and scale bar. The background is concentric circles, and
 each panel has numeric ticks plus a labelled µm scale bar. The Airy disk is
 drawn when a reference wavelength and f-number are available.
 
@@ -2225,18 +2227,19 @@ Draws the classic three-panel longitudinal sheet:
 The focus of each fan is the median direction-based longitudinal aberration
 (where the rays cross the chief ray), not the raw axis-crossing LONG; this is
 what makes the field curves meaningful off axis. Tangential is solid and
-sagittal dashed. Distortion uses the paraxial EFL when paraxial_result is in
-the document, else the largest field is the zero reference (noted in the
-panel). With ray_fan.wavelengths[] every wavelength gets its own colour, with
-tangential solid and sagittal dashed.
+sagittal dashed. Distortion uses the paraxial stop-centre chief-ray height at
+the current image plane (y = C·tanθ, computed from the config surfaces; falls
+back to paraxial_result EFL, else the largest field). With ray_fan.wavelengths[]
+every wavelength gets its own colour, with tangential solid and sagittal
+dashed.
 
-Field-angle axis sampling: if the fields have no image height (or --y-axis
-field-angle is given), the vertical axis is the field angle. One field (the
-centre) draws no field curve or distortion. Fewer than 11 fields are resampled
-to 11 equally spaced angles from 0 to the maximum, including the centre and
-maximum (in memory); 11 or more are used as drawn. --field-samples N forces N
+Field sampling: one field (the centre) draws no field curve or distortion.
+Fewer than 11 fields are resampled on both axes to 11 equally spaced angles
+from 0 to the maximum, including the centre and maximum (in memory); 11 or
+more are used as drawn; with the image-height axis the sampled angles' chief
+image heights become the vertical coordinates. --field-samples N forces N
 angles (N >= 11) even when the document already has 11 or more. --y-axis
-image-height forces the image height axis and disables sampling.
+image-height forces the image height axis but does not disable sampling.
 
 Data: missing chief/ray-fan data is computed first.
 
@@ -2252,8 +2255,8 @@ The page uses three field angles or one: a single field is kept unchanged;
 otherwise the minimum, maximum and a middle angle (existing at the midpoint or
 just outside it, else computed) are drawn. Missing spot_result is computed
 with spot; missing ray-fan data is computed with chief --ray-fan. Longitudinal
-panels with the field-angle axis sample 11 angles (0..max) when fewer than 11
-fields are available. The page defaults to 1400 x 990 (A4 landscape aspect);
+panels sample 11 angles (0..max) when fewer than 11 fields are available, on
+both axes. The page defaults to 1400 x 990 (A4 landscape aspect);
 --width scales it and the height follows 1/sqrt(2). --fields, --y-axis and
 --field-samples apply to the corresponding sections.
 
@@ -2288,7 +2291,7 @@ image height at the top down to the field centre at the bottom (absolute field
 angle when no chief image height is available). Each panel is intensity
 normalised to its own peak and uses a fixed black/violet-to-yellow colour map
 with a colour bar in the header; coordinates are relative to the grid centre
-in micrometres.
+in micrometres and all panels share one spatial axis range.
 
 Full grids are read from psf --yaml files: --psf-file when given, else
 psf_results[].output_file. When neither is available, graph computes the PSF
@@ -2395,8 +2398,7 @@ const graphCommonHelp = `Options:
   --config ID                  select a config by id
   --fields "0,1"               field indexes to draw (default: all fields)
   --field-samples N            field angles to sample for the longitudinal
-                               section when the vertical axis is field angle
-                               (default 11)
+                               section (default 11; minimum 11)
   --y-axis MODE                longitudinal vertical axis: auto (default),
                                image-height or field-angle
   --mtf-file FILE              reuse a psf --yaml file for graph mtf (repeatable)

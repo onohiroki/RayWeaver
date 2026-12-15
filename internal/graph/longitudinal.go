@@ -103,7 +103,13 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 	}
 
 	singleField := len(ordered) < 2
-	focalLength, refNote := referenceFocalLength(fields, paraxial)
+	refHeightPerTan := math.Abs(opts.ParaxialChiefHeight)
+	refNote := ""
+	if refHeightPerTan > 0 {
+		refNote = "paraxial chief"
+	} else {
+		refHeightPerTan, refNote = referenceFocalLength(fields, paraxial)
+	}
 
 	var sphSeries []Series
 	sphXMax := 0.0
@@ -179,7 +185,7 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 			)
 		}
 
-		if hasImageHeight && focalLength > 0 {
+		if hasImageHeight && refHeightPerTan > 0 {
 			var distPoints []Point
 			for _, ff := range focuses {
 				h := fieldHeightForWavelength(ff.field, w.value, multi)
@@ -187,7 +193,7 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 					distPoints = append(distPoints, Point{X: 0, Y: ff.y})
 					continue
 				}
-				ideal := focalLength * math.Tan(degToRad(ff.field.Chief.FieldAngle))
+				ideal := refHeightPerTan * math.Tan(degToRad(ff.field.Chief.FieldAngle))
 				if math.Abs(ideal) < 1e-12 {
 					continue
 				}

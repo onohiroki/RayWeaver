@@ -526,6 +526,40 @@ func TestLongitudinalMultiWavelengthColours(t *testing.T) {
 	}
 }
 
+func TestLongitudinalDistortionParaxialChiefScale(t *testing.T) {
+	const angle = 10.0
+	const h = 4.0
+	fields := []Field{
+		{Index: 0, Chief: fanChiefAt(0, 0)},
+		{Index: 1, Chief: fanChiefAt(angle, h)},
+	}
+	g, err := Longitudinal(fields, nil, Options{ParaxialChiefHeight: 25.0})
+	if err != nil {
+		t.Fatalf("Longitudinal: %v", err)
+	}
+	dist := g.Panels[2]
+	if len(dist.Series) == 0 {
+		t.Fatal("distortion series missing")
+	}
+	ideal := 25.0 * math.Tan(angle*math.Pi/180)
+	want := (h - ideal) / ideal * 100
+	found := false
+	for _, pt := range dist.Series[0].Points {
+		if math.Abs(pt.Y-h) < 1e-9 {
+			found = true
+			if math.Abs(pt.X-want) > 1e-6 {
+				t.Errorf("distortion at h=%v = %v%%, want %v%%", h, pt.X, want)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("no distortion point at image height %v in %+v", h, dist.Series[0].Points)
+	}
+	if !strings.Contains(dist.Note, "paraxial chief") {
+		t.Errorf("distortion note = %q, want paraxial chief reference", dist.Note)
+	}
+}
+
 func TestLongitudinalNeedsBothFans(t *testing.T) {
 	f := fanChief(0)
 	f.RayFan.Sagittal = nil

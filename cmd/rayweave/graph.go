@@ -14,6 +14,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/graph"
 	"github.com/hiroki/rayweaver/internal/graph/ggrender"
+	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/psf"
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/surface"
@@ -150,6 +151,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	}
 	if output.ParaxialResult != nil && output.ParaxialResult.ImageSpaceFNumber > 0 {
 		gopts.FNumber = output.ParaxialResult.ImageSpaceFNumber
+	}
+	if kind == graph.KindLongitudinal || kind == graph.KindSheet {
+		gopts.ParaxialChiefHeight = graphDistortionScale(&output, idx, opts)
 	}
 
 	var g *graph.Graph
@@ -459,6 +463,33 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		return
 	}
 	os.Stdout.Write([]byte(svg))
+}
+
+// graphDistortionScale returns the paraxial image-plane height per unit tanθ of
+// the chief ray through the current stop centre. It is the distortion
+// reference for the longitudinal sheet, keeping the curve zero near the axis
+// even when the image plane is not exactly at paraxial focus. Returns 0 when
+// the document has no stop or surfaces (the longitudinal builder then falls
+// back to paraxial_result's EFL or the largest-field reference).
+func graphDistortionScale(output *types.Output, idx int, opts *clispec.Options) float64 {
+	input := &output.Input
+	if input.Chief == nil || len(output.Configs) == 0 {
+		return 0
+	}
+	configFlag := opts.String("config")
+	fields := resolveConfigFieldDefs(*input, &configFlag)
+	wavelength := effectiveReferenceWavelength(input.Chief)
+	gc, _ := openGlass(input, "")
+	pupil, surfaces := prepareSelectedSurfaces(input, configFlag, fields, wavelength, gc)
+	if len(surfaces) == 0 || pupil.StopSurface <= 0 {
+		return 0
+	}
+	surface.Precompute(surfaces)
+	scale, ok := paraxial.ChiefImageHeightSlope(surfaces, pupil.StopSurface, wavelength, gc)
+	if !ok || math.Abs(scale) < 1e-12 {
+		return 0
+	}
+	return math.Abs(scale)
 }
 
 // graphFieldsForConfig returns the selected chief fields for one config. A
