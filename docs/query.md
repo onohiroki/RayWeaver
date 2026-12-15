@@ -369,9 +369,9 @@ rayweave query --gate "rms < 0.1" --set rms="chief_rays[0].spot_stats.rms_r" \
 | `scale-demo.bash` | scalar extraction, `--gate abs(...)` |
 | `schmidt-demo.bash` | scalar extraction, `spot_stats.rms_r` |
 | `optimize-demo.bash` | scalar extraction, `--gate` |
-| `glass-optimize-demo.bash` | `--set`+expr Airy/RMS, `--csv` spot diagrams, `--jsonl` |
+| `glass-optimize-demo.bash` | scalar extraction, `--set`+`--gate` comparisons, `--jsonl --where` logs |
 | `multi-config-zoom-demo.bash` | `--each`, `--count/--len`, `--gate` |
-| `run-demo.bash` | `--csv` spot/aberration extraction, `--yaml` paraxial display |
+| `run-demo.bash` | `--each --printf` trace tables, `--yaml` paraxial display, scalar TMM queries |
 
 ## 10. Mutations: `--edit` (yq-style in-memory edits)
 

@@ -83,6 +83,10 @@ func removeComputedResults(output *types.Output) []removedField {
 		removed = append(removed, removedField{Field: "psf_results", Count: n})
 		output.PsfResults = nil
 	}
+	if output.SpotResult != nil {
+		removed = append(removed, removedField{Field: "spot_result", Count: 1})
+		output.SpotResult = nil
+	}
 	if output.FocusComparison != nil {
 		removed = append(removed, removedField{Field: "focus_comparison", Count: 1})
 		output.FocusComparison = nil

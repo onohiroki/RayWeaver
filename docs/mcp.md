@@ -76,7 +76,7 @@ engine, the workspace and the manuals must be unambiguous.
 | `RAYWEAVE` | `/path/to/rayweaver/rayweave` | the engine, not `rayweave-mcp`; optional when it sits next to the server |
 | `RAYWEAVE_WORKSPACE` | `/path/to/rayweaver/.rw-mcp` | documents, jobs and plots; must be writable |
 | `RAYWEAVE_ROOT` | `/path/to/rayweaver` | makes `rayweave://docs/...` and `rayweave://samples/...` resolve from any cwd |
-| `RAYWEAVE_MCP_TOOLS` | `core` (default) or `all` | 15 tools, or all 27 |
+| `RAYWEAVE_MCP_TOOLS` | `core` (default) or `all` | 15 tools, or all 28 |
 | `RAYWEAVE_GLASS_DIR` | AGF directory | optional default glass catalogue |
 
 The workspace defaults to `./.rw-mcp` when the variable is unset, which is only
@@ -298,7 +298,7 @@ and a `rayweave://documents/<id>` resource. If no rayweave tools appear:
 - set `RAYWEAVE_ROOT` if the docs/samples resources are missing;
 - restart the server from the client (OpenCode `/mcps`, VS Code **MCP: List
   Servers**, Claude Code `/mcp`);
-- `RAYWEAVE_MCP_TOOLS=all` exposes the extended tools (27 instead of 15).
+- `RAYWEAVE_MCP_TOOLS=all` exposes the extended tools (28 instead of 15).
 
 The server never prints a pipeline document on its own stdout, and the client
 must not merge stderr into stdout: stderr carries the startup line and, during a

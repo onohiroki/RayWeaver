@@ -12,9 +12,10 @@ set -euo pipefail
 #                        image-plane normal,
 #   3. stabilized Fringe-Zernike — the high-order terms after the low-order
 #                        removal (stable off-axis).
-# It then draws one interpolated OPD (wavefront aberration) map per field and
-# shows the best-focus correction: applying the weighted image-plane shift and
-# re-analysing makes the (weighted) defocus vanish.
+# It then draws OPD line graphs and pseudo-colour OPD maps with `rayweave graph
+# opd` / `graph opd-map` and shows the best-focus
+# correction: applying the weighted image-plane shift and re-analysing makes
+# the (weighted) defocus vanish.
 #
 # A controlled `--defocus D` shifts the image plane by +D mm first, so the
 # best-focus correction becomes visibly dramatic (defocus D -> ~0, OPD map
@@ -49,7 +50,7 @@ set -euo pipefail
 #     removing the common defocus: the after column is the residual field
 #     curvature at the flat best-focus plane.
 #   - With --defocus the before OPD map shows concentric defocus rings; the
-#     after map (drawn in -after.png) is the corrected flat wavefront.
+#     after map (-opd-map-after.png) is the corrected flat wavefront.
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -180,11 +181,7 @@ if [[ -z "${RAYWEAVE:-}" ]]; then
   fi
 fi
 
-# Locate gnuplot (charts are optional) and yq (only needed by --defocus).
-GNUPLOT="${GNUPLOT:-$(command -v gnuplot || true)}"
-if [[ -z "$GNUPLOT" && -x /opt/homebrew/bin/gnuplot ]]; then
-  GNUPLOT=/opt/homebrew/bin/gnuplot
-fi
+# yq is only needed by --defocus (OPD graphs are drawn by rayweave graph).
 local_yq="${YQ:-$(command -v yq || true)}"
 if [[ -z "$local_yq" && -x /opt/homebrew/bin/yq ]]; then
   local_yq=/opt/homebrew/bin/yq
@@ -308,56 +305,18 @@ fi
 } | tee -a "$RESULT_TXT"
 echo
 
-if [[ -z "$GNUPLOT" ]]; then
-  echo "(charts skipped: gnuplot not available)"
-  exit 0
-fi
+# 4. OPD graphs: meridional/sagittal line graphs and pseudo-colour OPD maps
+#    (rayweave graph opd / opd-map).
+echo "=== OPD graphs ==="
+"$RAYWEAVE" graph opd -o "$OUTDIR/$STEM-opd.png" < "$RESULT_YAML" > /dev/null
+echo "Written: $OUTDIR/$STEM-opd.png"
+"$RAYWEAVE" graph opd-map -o "$OUTDIR/$STEM-opd-map.png" < "$RESULT_YAML" > /dev/null
+echo "Written: $OUTDIR/$STEM-opd-map.png"
 
-export GNUTERM=pngcairo
-
-# draw_map renders CSV_BASE_N.csv as an OPD pm3d map PNG, diverging blue-white-
-# red centered on 0. The scale is the max |OPD| over the field's own samples.
-draw_map() {
-  local csv=$1 out=$2 title=$3
-  local mx
-  mx=$(awk -F, 'NR>1 && NF>=3 && $3+0==$3 { a=$3<0?-$3:$3; if (a>m) m=a } END { print m+0 }' "$csv")
-  if awk -v m="$mx" 'BEGIN { exit !(m <= 0) }' /dev/null; then mx=1; fi
-  "$GNUPLOT" <<GPLOT 2>/dev/null
-    set terminal pngcairo size 640,600
-    set output "$out"
-    set datafile separator ","
-    set pm3d map
-    set palette defined (0 "#0000ff", 0.5 "#ffffff", 1 "#ff0000")
-    set size square
-    set title "$title"
-    set xlabel "x (mm)"
-    set ylabel "y (mm)"
-    set cblabel "OPD (mm)"
-    set cbrange [-$mx:$mx]
-    splot "$csv" u 1:2:3 with pm3d
-GPLOT
-}
-
-# 4. Per-field OPD maps (wavefront aberration, reference-sphere residual).
-for ((i = 0; i < NF; i++)); do
-  ang=$(qscalar "wavefront_result.fields[$i].field_angle" 0)
-  strehl=$(qscalar "wavefront_result.fields[$i].statistics.strehl" 0)
-  draw_map "${CSV_BASE}_${i}.csv" "$OUTDIR/$STEM-${i}.png" \
-    "${ang}° field — Strehl ${strehl}"
-  echo "Written: $OUTDIR/$STEM-${i}.png"
-done
-
-# 5. With --defocus, also draw the corrected (after) OPD maps side by side.
+# 5. With --defocus, also draw the corrected (after best focus) OPD maps.
 if [[ -n "$DEFOCUS" ]]; then
-  for ((i = 0; i < NF; i++)); do
-    ang=$(qscalar "wavefront_result.fields[$i].field_angle" 0)
-    strehl=$("$RAYWEAVE" query -r --default "-" "wavefront_result.fields[$i].statistics.strehl" < "$RESULT_AFTER_YAML")
-    if [[ -f "${AFTER_CSV_BASE}_${i}.csv" ]]; then
-      draw_map "${AFTER_CSV_BASE}_${i}.csv" "$OUTDIR/$STEM-${i}-after.png" \
-        "${ang}° field after best focus — Strehl ${strehl}"
-      echo "Written: $OUTDIR/$STEM-${i}-after.png"
-    fi
-  done
+  "$RAYWEAVE" graph opd-map -o "$OUTDIR/$STEM-opd-map-after.png" < "$RESULT_AFTER_YAML" > /dev/null
+  echo "Written: $OUTDIR/$STEM-opd-map-after.png"
 fi
 
 echo

@@ -252,7 +252,11 @@ Augmented YAML with a `chief_rays[]` section, one entry per field:
   reach the reference surface carries `error_code` and `error_surface`, the
   surface whose aperture or geometry stopped it, so a clipped field can be
   diagnosed surface by surface
-- `ray_fan` (with `--ray-fan`) — meridional / sagittal / rotated fans
+- `ray_fan` (with `--ray-fan`) — meridional / sagittal / rotated fans for the
+  reference wavelength; when the run evaluates more than one wavelength (the
+  config's wavelength table, `chief.wavelength_set` or `--wavelengths`),
+  `ray_fan.wavelengths[]` also carries each wavelength's `value` and fans so
+  the aberration graphs can colour by wavelength
 - `wavelengths` (when the config defines wavelengths) — per-wavelength stats:
   `value`, `label`, `weight`, `chief_height` (the chief ray's image height at
   that λ) and `spot_stats`

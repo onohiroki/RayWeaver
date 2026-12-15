@@ -34,6 +34,15 @@ func TestHelpTopic(t *testing.T) {
 		{[]string{"stop", "remove", "--help"}, "stop remove"},
 		{[]string{"stop", "bogus"}, "stop"},
 		{[]string{"cam", "prune", "--drop-one"}, "cam prune"},
+		{[]string{"graph", "mtf"}, "graph mtf"},
+		{[]string{"graph", "psf"}, "graph psf"},
+		{[]string{"graph", "opd"}, "graph opd"},
+		{[]string{"graph", "opd-map"}, "graph opd-map"},
+		{[]string{"graph", "element-powers"}, "graph element-powers"},
+		{[]string{"graph", "spot", "--width", "900"}, "graph spot"},
+		{[]string{"graph", "bogus"}, "graph"},
+		{[]string{"graph", "sheet"}, "graph sheet"},
+		{[]string{"graph", "a4"}, "graph a4"},
 	}
 	for _, c := range cases {
 		if got := helpTopic(c.words); got != c.want {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -192,10 +193,65 @@ func constraintInfos(states []dls.ConstraintState) []constraintInfo {
 	return out
 }
 
-// Version is the RayWeaver build version, intended to be injected at link time
-// via `-ldflags "-X main.Version=..."`. It defaults to "dev" for ad-hoc builds
-// and is stamped into output metadata.tool.version when set.
-var Version = "dev"
+// Version is the human-readable RayWeaver version. Override it at link time
+// with `-ldflags "-X main.Version=..."`; the default is the current release
+// line for ad-hoc builds.
+var Version = "0.1.0"
+
+// Commit optionally overrides the git revision reported by the build. A plain
+// `go build` embeds the VCS revision automatically, so this is normally empty;
+// set it explicitly when building without VCS metadata.
+var Commit = ""
+
+// versionText returns "<version>+<revision>" (or "<version>" when no revision
+// is available). The short revision keeps the string readable while the full
+// value remains visible in `go version -m`.
+func versionText() string {
+	commit, dirty := buildCommit()
+	return formatVersion(Version, commit, dirty)
+}
+
+// formatVersion is the pure form used by versionText and its tests.
+func formatVersion(version, commit string, dirty bool) string {
+	if version == "" {
+		version = "dev"
+	}
+	if commit == "" {
+		return version
+	}
+	if len(commit) > 12 {
+		commit = commit[:12]
+	}
+	if dirty {
+		return version + "+" + commit + ".dirty"
+	}
+	return version + "+" + commit
+}
+
+// buildCommit returns the git revision embedded in the binary by the Go
+// toolchain and whether the working tree was dirty at build time. An explicit
+// Commit value wins; VCS build info is the automatic fallback, so a normal
+// `go build` from a checkout carries the latest commit without extra flags.
+func buildCommit() (string, bool) {
+	if c := strings.TrimSpace(Commit); c != "" {
+		return c, false
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "", false
+	}
+	commit := ""
+	dirty := false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			commit = strings.TrimSpace(setting.Value)
+		case "vcs.modified":
+			dirty = setting.Value == "true"
+		}
+	}
+	return commit, dirty
+}
 
 // subcmdArgs returns the subcommand's arguments (os.Args minus the binary and
 // subcommand names) for recording in metadata.tool.command.
@@ -239,8 +295,8 @@ func withOutputMetadata(input *types.Input, generator string, argv []string) *ty
 	if len(argv) > 0 {
 		input.Metadata.Tool.Command = argv
 	}
-	if Version != "" {
-		input.Metadata.Tool.Version = Version
+	if v := versionText(); v != "" {
+		input.Metadata.Tool.Version = v
 	}
 	input.Metadata.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	return input

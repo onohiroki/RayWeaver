@@ -24,6 +24,8 @@ system → ray bundle → quantities
 | [tmm.md](tmm.md) | `rayweave tmm` | thin-film coating analysis (transfer-matrix method) |
 | [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and fit the clear diameter of surfaces without a fixed one, with the prescribed (or prepared virtual) pupil |
 | [plot.md](plot.md) | `rayweave plot` | SVG / PNG cross-section diagrams |
+| [graph.md](graph.md) | `rayweave graph spot\|transverse\|longitudinal\|mtf\|psf\|opd\|opd-map\|element-powers\|sheet` | spot, ray-fan, longitudinal, MTF, PSF, OPD, element-powers and A4 sheet graphs on the gogpu/gg pipeline |
+| [spot.md](spot.md) | `rayweave spot` | per-field, per-wavelength spot grids (`spot_result`) for graph spot |
 | [scale.md](scale.md) | `rayweave scale` | scale a system so its EFL matches a target |
 | [stop.md](stop.md) | `rayweave stop insert\|remove` | convert between the stated entrance-pupil plane and a real plane stop |
 | [optimize.md](optimize.md) | `rayweave optimize` | DLS (damped least squares) local optimization |

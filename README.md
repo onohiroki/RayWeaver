@@ -36,10 +36,22 @@ go build -o rwrun ./cmd/rwrun/            # optional: detached long runs
 go build -o rayweave-mcp ./cmd/rayweave-mcp/   # optional: MCP server for agents
 ```
 
-The engine needs two external modules, both vendored through the module cache:
-`gopkg.in/yaml.v3` (the YAML pipeline format) and `golang.org/x/image` (PNG
-output). The optional MCP companion adds the official
-`github.com/modelcontextprotocol/go-sdk`. See [Dependencies](#dependencies).
+`go build` embeds the git revision from Go's VCS build info, and
+`rayweave --version` / `rayweave version` prints it with the version number:
+
+```sh
+./rayweave --version        # e.g. rayweave 0.1.0+ed0c5a7d2a1c
+```
+
+A dirty working tree is marked `.dirty`; `-ldflags "-X main.Version=... -X
+main.Commit=..."` overrides either part.
+
+The engine's dependencies are listed in `go.mod` and fetched through the
+module cache: `gopkg.in/yaml.v3` (the YAML pipeline format),
+`golang.org/x/image` (fonts/PNG), the gogpu renderer/WebGPU stack
+(`github.com/gogpu/gg`, `gg-svg`, `wgpu`, `gputypes`), and the official
+`github.com/modelcontextprotocol/go-sdk` for the MCP companion. See
+[Dependencies](#dependencies).
 
 Windows usage is covered in [docs/windows.md](docs/windows.md): installing Go
 and PowerShell 7.2+ (the recommended shell), the `rayweaver.exe` build, and
@@ -78,9 +90,11 @@ Subcommands are grouped by their role in the data flow
 | Synthesis | `seed run\|sweep` | Sobol-sampled initial-solution search: draws the optimization variable box of config 0 (the wide end, enforced), repairs each sample (closing curvature, cam airspaces, stop diameter, optionally thicknesses), gates it on the first-order targets/throughput/track, scores the survivors on the chief grid, then clusters the drawn config's element power signs with HDBSCAN and keeps the best seed of every family. `sweep` repeats it over a chunk sequence with per-chunk digital shifts and resume. Flags: `--draws`, `--keep`, `--sampler sobol\|uniform\|lhs`, `--box`, `--scramble`, `--score grid\|fan`, `--min-throughput`, `--efl-tolerance`, `--epd-tolerance`, `--cluster`, `--min-size`, `--fingerprint`, `--save`, `--verbose`; `sweep` adds `--chunks`, `--hours`, `--out`, `--resume`. See `docs/seed.md`. | system + optimization variables → best solution + `seed_result` |
 | Synthesis | `glass rank\|sweep\|select\|assign\|merge` | Replace model glasses with real catalog glasses: rank candidates per free nd/vd element, sweep combinations with EFL repair, select a sweep result, assign explicit slot=glass choices, merge campaign shards. `--merit-cost` on rank reports the snap cost. See `docs/glass.md`. | system + model-glass variables → real-glass lens + `glass_*_result` |
 | Synthesis | `asphere` | Rank candidate surfaces for aspheric introduction and fit safe initial even-order asphere coefficients (conic + A4..A12) from the per-field OPD residuals. `--validate` runs a short DLS against the spot RMS per fitted surface (`validation:` block with the DLS-solved coefficients); `--apply` inserts the top-ranked validated asphere (implies `--validate`) so `asphere --validate --apply \| chief \| trace \| plot` shows all-spherical vs aspherized. See `docs/asphere.md` and `docs/methods/asphere-candidates.md`. | system + `chief` fields → `asphere_candidate_result` (+ modified system with `--apply`) |
-| Analysis | `psf` | Point-spread function on the flat image plane via per-field polarized ray tracing, non-uniform wavefront sampling (Delaunay-triangulated reference surface) and a direct vector Huygens integral (no FFT; fisheye-safe). Flags: `--ref-surface`, `--psf-grid`, `--psf-width`, `--num-rays`, `--fields`, `--wavelengths`, `--polarization RCP\|LCP\|X\|Y\|RCP+LCP`, `--yaml FILE` (full structured data), `--csv FILE` (gnuplot map). See `docs/psf.md` and `docs/methods/psf.md`. | system + `chief` fields → `psf_results` summary (+ `--yaml`/`--csv` files) |
+| Analysis | `psf` | Point-spread function on the flat image plane via per-field polarized ray tracing, non-uniform wavefront sampling (Delaunay-triangulated reference surface) and a direct vector Huygens integral (no FFT; fisheye-safe). Flags: `--ref-surface`, `--psf-grid`, `--psf-width`, `--num-rays`, `--fields`, `--wavelengths`, `--polarization RCP\|LCP\|X\|Y\|RCP+LCP`, `--yaml FILE` (full structured data), `--csv FILE` (CSV intensity map). See `docs/psf.md` and `docs/methods/psf.md`. | system + `chief` fields → `psf_results` summary (+ `--yaml`/`--csv` files) |
 | Analysis | `focus` | Image-plane comparison of the same system across focus conventions (`file`, single all-field `all`, per-field `best`). Sub-subcommands `focus mtf` (MTF at requested frequencies + Strehl), `focus psf` (Strehl/FWHM/EE50/centroid) and `focus spot` (geometric spot RMS + tangential/sagittal and x/y decompositions; no Huygens). Flags: `--wavelengths`, `--frequencies` (mtf), `--fields`, `--planes`, `--through-focus FROM,STEP,COUNT` (scan around base planes `file`/`all`/`on_axis`), `--num-rays`, `--psf-grid`, `--polarization`, `--ref-surface`, `--converge-check`, `--config`, `--glass-dir`. See `docs/focus.md`. | system + `chief` fields → `focus_comparison` |
 | Presentation | `plot` | Render an SVG or PNG cross-section diagram. Flags: `-o file.svg|.png`, `--lens-width`, `--ray-width`, `--scale`, `--right-margin`, `--config`. | system + rays → diagram |
+| Presentation | `spot` | Compute the per-field, per-wavelength pupil-grid spot data (`spot_result`) used by `graph spot`. Flags: `--config`, `--fields`, `--wavelengths`, `--wavelength-set`, `--num-rays`, `--glass-dir`. See `docs/spot.md`. | lens + `chief` fields → `spot_result` |
+| Presentation | `graph` | Draw `spot`, `transverse` (ray fan), `longitudinal`, `mtf`, `psf`, `opd`, `opd-map`, `element-powers` or an A4-landscape `sheet` through the gogpu/gg pipeline. Missing data is computed when possible: `spot_result` with `spot`, `ray_fan` with `chief --ray-fan`, MTF/PSF with `psf`, OPD with `wavefront`; `graph element-powers` uses existing escape/pso/seed results. Without `-o`, stdout is a document-embedded SVG; with `-o`, stdout is the pipeline YAML. Flags: `-o file.svg|.png`, `--config`, `--fields`, `--field-samples`, `--y-axis`, `--mtf-file`, `--psf-file`, `--psf-profile`, `--wavefront-file`, `--powers-limit`, `--mtf-x-axis`, `--mtf-field-axis`, `--frequencies`, `--width`, `--scale`, `--embed-document`. See `docs/graph.md`. | system + `chief_rays` / psf / wavefront YAML → graph |
 | Tooling | `query` | YAML/JSONL selector with in-memory edits: extract values, iterate arrays, aggregate, evaluate expressions, pass-gates and yq-style `--edit` mutations (`.`, `.key`, `PATH = VALUE`, `PATH \|= EXPR`, `del`, `+=`/`-=`) from a shell pipeline. Replaces `python3 + PyYAML` / `yq` in the sample demos. See `docs/query.md`. | YAML/JSONL → plain text / YAML / JSON / CSV |
 
 ## Documentation
@@ -98,7 +112,9 @@ Per-subcommand usage manuals live in [`docs/`](docs/):
 | [docs/paraxial.md](docs/paraxial.md) | first-order / cardinal analysis |
 | [docs/tmm.md](docs/tmm.md) | thin-film coating analysis |
 | [docs/vignette.md](docs/vignette.md) | vignetting and clear-diameter fitting |
-| [docs/plot.md](docs/plot.md) | SVG / PNG diagrams |
+| [docs/plot.md](docs/plot.md) | SVG / PNG cross-section diagrams |
+| [docs/graph.md](docs/graph.md) | spot, ray-fan, longitudinal, MTF, PSF, OPD, element-powers and sheet graphs through gogpu/gg |
+| [docs/spot.md](docs/spot.md) | per-field, per-wavelength spot data |
 | [docs/scale.md](docs/scale.md) | EFL scaling |
 | [docs/stop.md](docs/stop.md) | convert between the stated entrance-pupil plane and a real plane stop |
 | [docs/optimize.md](docs/optimize.md) | DLS optimization |
@@ -297,12 +313,11 @@ The [`samples/`](samples/) directory contains:
 
 - `us2645157.yaml` — triplet-derivative lens from US patent 2,645,157 (MIT license, ©2014 Daniel J. Reiley). Converted from a ZMX file obtained from [lens-designs.com](https://www.lens-designs.com/), validated against [LensForge](https://www.ripplon.com/LensForge/) trace output.
 - `us2645157-degraded.yaml` — same triplet with perturbed curvatures (pin-blur starting state) and `optimization` + `configs` sections for the `optimize` subcommand.
-- `optimize-demo.bash` — draws SVG cross-sections of the initial (degraded) and optimized lens systems, demonstrating before/after comparison.
+- `optimize-demo.bash` — compares the old `spot_rms`-only merit with the off-axis spot merit kinds on the degraded US2645157 triplet: DLS logs, per-field RMS table and before/after PNG cross-sections.
 - `ar-coating.yaml` — single-layer MgF2 AR coating on N-SK16.
 - `dielectric-mirror.yaml` — 9-layer quarter-wave Bragg reflector (SiO2/TiO2).
-- `run-demo.bash` — end-to-end demo script producing spot diagrams, SVG, and TMM results.
-- `psf-mtf-demo.yaml` + `psf-mtf-demo.bash` — PSF/OTF/MTF demo on the escape-optimised US2645157 triplet: a single `rayweave psf` run (RCP+LCP) computes the PSF and FFT-derived OTF/MTF, then prints a Strehl/FWHM/EE50/Airy/MTF50-30-10 table (MTF reported up to 200 c/mm via `--max-freq`) and draws per-field pm3d maps, a radial-profile overlay, and an MTF overlay (sagittal/tangential per field). The 0/16/24° fields show a monotone 0° > 16° > 24° Strehl profile (~0.99/0.62/0.59); `--lens 6elements` (or any YAML path) switches to another lens with the MTF cap kept by the CLI flag.
-- `optimize-demo.bash` — draws before/after SVG cross-sections of the US2645157 triplet (degraded → optimized).
+- `run-demo.bash` — end-to-end demo script producing spot diagrams, aberration graphs, an SVG/PNG raytrace diagram and TMM results.
+- `psf-mtf-demo.yaml` + `psf-mtf-demo.bash` — PSF/OTF/MTF demo on the escape-optimised US2645157 triplet: a single `rayweave psf` run (RCP+LCP) computes the PSF and FFT-derived OTF/MTF, then prints a Strehl/FWHM/EE50/Airy/MTF50-30-10 table (MTF reported up to 200 c/mm via `--max-freq`), draws vertically stacked pseudo-colour PSF maps (`graph psf`), the overlaid peak-row intensity profiles (`graph psf --psf-profile`) and per-field sagittal/tangential MTF curves (`graph mtf`). The 0/16/24° fields show a monotone 0° > 16° > 24° Strehl profile (~0.99/0.62/0.59); `--lens 6elements` (or any YAML path) switches to another lens with the MTF cap kept by the CLI flag.
 - `README.md` — detailed documentation of all sample files and workflow.
 
 The [`samples/`](samples/) directory also includes generated artifacts (spot-diagram data, SVG diagrams, chief-ray results) produced by the demo pipeline.
@@ -317,6 +332,10 @@ All units are millimetres (wavelengths, thicknesses, radii, coordinates). Coatin
 |:---:|:---:|
 | [gopkg.in/yaml.v3](https://github.com/go-yaml/yaml) | MIT |
 | [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) | BSD |
+| [github.com/gogpu/gg](https://github.com/gogpu/gg) | MIT |
+| [github.com/gogpu/gg-svg](https://github.com/gogpu/gg-svg) | MIT |
+| [github.com/gogpu/wgpu](https://github.com/gogpu/wgpu) | MIT |
+| [github.com/gogpu/gputypes](https://github.com/gogpu/gputypes) | MIT |
 | [modelcontextprotocol/go-sdk](https://github.com/modelcontextprotocol/go-sdk) | Apache-2.0 / MIT (see its LICENSE) |
 
 ## Credits

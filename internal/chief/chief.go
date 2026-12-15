@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"sort"
 	"sync"
 
 	"github.com/hiroki/rayweaver/internal/dls"
@@ -385,14 +386,43 @@ func determineChiefRays(
 	}
 
 	if fanCfg != nil && len(fanCfg.Angles) > 0 {
+		fanWavelengths := uniqueFanWavelengths(wavelengths)
 		for i := range results {
-			results[i].RayFan = computeRayFan(
+			base := computeRayFan(
 				engine, system, results[i].ChiefRay.Path,
 				results[i].ChiefRay.Initial.Origin,
 				results[i].ChiefRay.Initial.Direction,
 				refSurfaceID, pol, wavelength,
 				apertureRadius, pupilZs[i], fanCfg.Angles, fanCfg.NumRays,
 			)
+			results[i].RayFan = base
+			if base == nil || len(fanWavelengths) < 2 {
+				continue
+			}
+			series := make([]types.RayFanWavelength, 0, len(fanWavelengths))
+			for _, wl := range fanWavelengths {
+				var fan *types.RayFan
+				if math.Abs(wl-wavelength) <= 1e-12 {
+					fan = base
+				} else {
+					fan = computeRayFan(
+						engine, system, results[i].ChiefRay.Path,
+						results[i].ChiefRay.Initial.Origin,
+						results[i].ChiefRay.Initial.Direction,
+						refSurfaceID, pol, wl,
+						apertureRadius, pupilZs[i], fanCfg.Angles, fanCfg.NumRays,
+					)
+				}
+				if fan == nil {
+					continue
+				}
+				series = append(series, types.RayFanWavelength{
+					Value: wl, Meridional: fan.Meridional, Sagittal: fan.Sagittal, Rotated: fan.Rotated,
+				})
+			}
+			if len(series) > 1 {
+				results[i].RayFan.Wavelengths = series
+			}
 		}
 	}
 
@@ -2661,6 +2691,29 @@ func buildResult(
 		res.SpotStats = computeSpotStats(sg)
 	}
 	return res
+}
+
+// uniqueFanWavelengths returns the positive, deduplicated and sorted
+// wavelengths for a multi-wavelength ray fan.
+func uniqueFanWavelengths(wavelengths []float64) []float64 {
+	var out []float64
+	for _, wl := range wavelengths {
+		if wl <= 0 {
+			continue
+		}
+		dup := false
+		for _, have := range out {
+			if math.Abs(have-wl) <= 1e-12 {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, wl)
+		}
+	}
+	sort.Float64s(out)
+	return out
 }
 
 func computeRayFan(

@@ -12,7 +12,7 @@ and records its generation provenance.
 |---|---|---|---|
 | `Tool.Name`          | `tool.name`            | required (output) | Document owner. Always `RayWeaver` on output. A non-`RayWeaver` value on input is reported as a warning. |
 | `Tool.URL`           | `tool.url`             | required (output) | Project repository: `https://github.com/onohiroki/RayWeaver`. |
-| `Tool.Version`       | `tool.version,omitempty` | output-time | `rayweave` build version (set via `-ldflags '-X main.Version=...'`; `dev` for ad-hoc builds). |
+| `Tool.Version`       | `tool.version,omitempty` | output-time | `rayweave` build version, including the embedded short git revision (e.g. `0.1.0+ed0c5a7d2a1c`; `.dirty` marks a modified build). `-ldflags '-X main.Version=... -X main.Commit=...'` overrides the version or revision. |
 | `Tool.SchemaVersion` | `tool.schema_version`  | required | Pipeline-YAML schema version (currently `1`). Replaces the legacy top-level `version` field, which is no longer written. |
 | `Tool.Generator`     | `tool.generator,omitempty` | output-time | The subcommand that produced this document (`chief`, `trace`, …). |
 | `Tool.Command`       | `tool.command,omitempty` | output-time | Subcommand arguments (excluding the binary name), for reproducibility. |
@@ -28,7 +28,7 @@ metadata:
     tool:
         name: RayWeaver
         url: https://github.com/onohiroki/RayWeaver
-        version: "0.5.0"
+        version: "0.1.0+ed0c5a7d2a1c"
         schema_version: 1
         generator: chief
         command: ["--field", "0", "--wl", "0.588"]

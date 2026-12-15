@@ -107,8 +107,9 @@ func TestHelpDocumentsEveryFlag(t *testing.T) {
 	}
 
 	// Prose in help.go mentions "--flag" generically and "--help"; they are not
-	// command flags. -o and -r are single-dash aliases documented as such.
-	helpOnlyAllowed := map[string]bool{"flag": true, "help": true}
+	// command flags. "--version" is the top-level version switch, handled in
+	// main before subcommand parsing, so it has no clispec entry.
+	helpOnlyAllowed := map[string]bool{"flag": true, "help": true, "version": true}
 	registeredOnlyAllowed := map[string]bool{"o": true, "r": true}
 
 	var stale, undocumented []string

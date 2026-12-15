@@ -38,6 +38,7 @@ nothing for the CLI/YAML three-principles rule to apply to.
 | `vignetting_result` | `vignette` |
 | `asphere_candidate_result` | `asphere` |
 | `psf_results` | `psf` |
+| `spot_result` | `spot` |
 | `focus_comparison` | `focus mtf` / `focus psf` / `focus spot` |
 | `wavefront_result` | `wavefront` |
 | `stop_insert_result` / `stop_remove_result` | `stop insert` / `stop remove` (the conversion report; the converted surface list and `chief.pupil` stay) |

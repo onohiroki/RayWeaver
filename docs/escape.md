@@ -655,6 +655,9 @@ the first-discovery values of a streamed document. Its structured output
 the raw section: `minima[]` rows with `index`, `merit`, `status`, `file`,
 `element_powers` and `variables`, plus `best_index` / `best_merit` — the way
 `samples/escape-demo.bash` renders its minima summary, chart and glass gate.
+`graph element-powers` draws the same `global_result.minima[].features[]`
+fingerprints (and the same shape of data from `pso`, `seed_result` and
+`seed_candidates`) as a chart; see [graph.md](graph.md#element-powers-chart).
 
 A concise summary is printed to stderr (never stdout, so the YAML pipeline
 stays intact).

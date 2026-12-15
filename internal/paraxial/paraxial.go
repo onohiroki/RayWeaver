@@ -963,3 +963,37 @@ func EstimateEntrancePupilRadiusFromFirstSurface(surfaces []types.Surface) float
 	}
 	return d / 2
 }
+
+// ChiefImageHeightSlope returns the paraxial image-plane height per unit
+// object-space field slope (tan θ) of the chief ray that passes through the
+// centre of stopSurface. Distortion referenced to this height stays zero for a
+// defocused but distortion-free system; an EFL·tanθ reference would carry the
+// image-plane defocus as a constant offset.
+func ChiefImageHeightSlope(surfaces []types.Surface, stopSurface int, wavelength float64, gc *glass.Catalog) (float64, bool) {
+	if len(surfaces) == 0 {
+		return 0, false
+	}
+	stopIdx := stopSurfaceIndex(surfaces, stopSurface)
+	if stopIdx < 0 || stopIdx >= len(surfaces) {
+		return 0, false
+	}
+	nIndex := resolveIndices(surfaces, wavelength, gc)
+	// The first-order trace is linear in (initial height y0, initial slope u0).
+	// Solve for the y0 that puts the ray through height 0 at the stop surface
+	// with unit object-space slope, then read its image-plane height.
+	vertsA, _ := traceForward(surfaces, nIndex, 1, 0)
+	vertsB, _ := traceForward(surfaces, nIndex, 0, 1)
+	if len(vertsA) <= stopIdx || len(vertsB) <= stopIdx {
+		return 0, false
+	}
+	a := vertsA[stopIdx].Y
+	b := vertsB[stopIdx].Y
+	if math.Abs(a) < 1e-15 {
+		return 0, false
+	}
+	vertsImage, _ := traceForward(surfaces, nIndex, -b/a, 1)
+	if len(vertsImage) == 0 {
+		return 0, false
+	}
+	return vertsImage[len(vertsImage)-1].Y, true
+}

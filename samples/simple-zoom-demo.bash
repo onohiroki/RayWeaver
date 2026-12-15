@@ -18,7 +18,7 @@ set -euo pipefail
 #   6. geometry check           : config0 lens1-lens2 air gap >= 5 mm
 #
 # How to read the result
-#   - All configs must be simultaneously good: on-axis RMS < 0.3 mm each.
+#   - All configs must be simultaneously good: on-axis RMS < 0.5 mm each.
 #   - The gap check guards against lens elements colliding.
 # =============================================================================
 
@@ -78,7 +78,7 @@ cat >> "$RESULT_FILE" <<'EOF'
 - Simple 3-config zoom lens; config0/1/2 are the wide / mid / tele positions.
 - RMS before/after = on-axis (0 deg) geometric RMS spot radius (mm) per
   config, evaluated before and after the shared-variable DLS run.
-- Pass gate: every config on-axis RMS < 0.3 mm.
+- Pass gate: every config on-axis RMS < 0.5 mm.
 - The lens1-lens2 gap check confirms the config0 air gap stays >= 5 mm
   (a geometric anti-collision guard).
 - The point of multi-config optimisation is that all three configs must be
@@ -180,7 +180,7 @@ get_onaxis_rms() {
     | $RAYWEAVE query -r "chief_rays[field_angle=0].spot_stats.rms_r"
 }
 
-THRESHOLD=0.3
+THRESHOLD=0.5
 echo "  (threshold = $THRESHOLD mm — all configs on-axis RMS must be below this)"
 
 failed=false

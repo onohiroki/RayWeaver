@@ -2203,6 +2203,47 @@ type SpotStats struct {
 	MaxY       float64 `yaml:"max_y"`
 }
 
+// SpotPoint is one image-plane sample of a spot diagram, in mm.
+type SpotPoint struct {
+	X float64 `yaml:"x"`
+	Y float64 `yaml:"y"`
+}
+
+// SpotWavelengthResult is one wavelength's spot grid for one field. Points are
+// absolute image coordinates; the centroid origin is chosen by the consumer
+// (weighted mean, reference wavelength or d-line).
+type SpotWavelengthResult struct {
+	Value     float64     `yaml:"value"` // mm
+	Label     string      `yaml:"label,omitempty"`
+	Weight    float64     `yaml:"weight,omitempty"`
+	SpotStats SpotStats   `yaml:"spot_stats"`
+	Points    []SpotPoint `yaml:"points,omitempty"`
+}
+
+// SpotFieldResult is one field's per-wavelength spot data. ParaxialImage is
+// the Gaussian ideal image point (mm) at the reference wavelength.
+type SpotFieldResult struct {
+	FieldIndex    int     `yaml:"field_index"`
+	FieldAngle    float64 `yaml:"field_angle"`
+	ImageHeight   Vec3    `yaml:"image_height,omitempty"`
+	ParaxialImage Vec3    `yaml:"paraxial_image,omitempty"`
+	// StopChiefImage is the reference-wavelength image point of the chief ray
+	// defined as passing through the centre of the current aperture stop
+	// (independent of chief.chief_ray_definition / vignetting decenter), mm.
+	StopChiefImage *Vec3                  `yaml:"stop_chief_image,omitempty"`
+	Wavelengths    []SpotWavelengthResult `yaml:"wavelengths"`
+}
+
+// SpotResult is the pipeline section produced by the `spot` subcommand. It
+// carries the pupil-grid points at every requested wavelength so a spot
+// diagram can be drawn (and each wavelength's centroid weighted) without
+// re-tracing.
+type SpotResult struct {
+	ReferenceWavelength float64           `yaml:"reference_wavelength"`
+	WeightsSpecified    bool              `yaml:"weights_specified,omitempty"`
+	Fields              []SpotFieldResult `yaml:"fields"`
+}
+
 type FanPoint struct {
 	PupilX float64         `yaml:"px,omitempty"`
 	PupilY float64         `yaml:"py,omitempty"`
@@ -2217,10 +2258,23 @@ type RotatedFan struct {
 	Points   []FanPoint `yaml:"points"`
 }
 
-type RayFan struct {
+// RayFanWavelength is one wavelength's ray fan inside a multi-wavelength
+// chief result. The top-level RayFan fields always carry the reference
+// wavelength; Wavelengths holds every traced wavelength when there is more
+// than one.
+type RayFanWavelength struct {
+	Value      float64      `yaml:"value"`
+	Label      string       `yaml:"label,omitempty"`
 	Meridional []FanPoint   `yaml:"meridional,omitempty"`
 	Sagittal   []FanPoint   `yaml:"sagittal,omitempty"`
 	Rotated    []RotatedFan `yaml:"rotated,omitempty"`
+}
+
+type RayFan struct {
+	Meridional  []FanPoint         `yaml:"meridional,omitempty"`
+	Sagittal    []FanPoint         `yaml:"sagittal,omitempty"`
+	Rotated     []RotatedFan       `yaml:"rotated,omitempty"`
+	Wavelengths []RayFanWavelength `yaml:"wavelengths,omitempty"`
 }
 
 type RayFanConfig struct {
@@ -3417,6 +3471,7 @@ type Output struct {
 	Stop             *StopInfo               `yaml:"stop,omitempty"`
 	StopInsertResult *StopInsertResult       `yaml:"stop_insert_result,omitempty"`
 	StopRemoveResult *StopRemoveResult       `yaml:"stop_remove_result,omitempty"`
+	SpotResult       *SpotResult             `yaml:"spot_result,omitempty"`
 }
 
 type TMMInput struct {

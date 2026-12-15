@@ -348,11 +348,8 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 		meta = svgmeta.PlotMeta{
 			SchemaVersion:   1,
 			CreatedAt:       createdAt,
-			RayweaveVersion: Version,
+			RayweaveVersion: versionText(),
 			Attrs:           map[string]string{},
-		}
-		if Version == "" {
-			meta.RayweaveVersion = "dev"
 		}
 		if opts.String("config") != "" {
 			meta.Attrs["config"] = opts.String("config")

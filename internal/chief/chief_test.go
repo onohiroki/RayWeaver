@@ -381,6 +381,35 @@ func TestComputeRayFanAngleMapping(t *testing.T) {
 	}
 }
 
+func TestChiefMultiWavelengthRayFan(t *testing.T) {
+	sys, gc := singletSystem()
+	pol := types.JonesVector{Ex: complex(1, 0), Ey: complex(0, 1)}
+	fields := []types.FieldDef{{Angle: 0, Direction: []float64{0, 1}}}
+	fanCfg := &types.RayFanConfig{Angles: []float64{0, 90}, NumRays: 8}
+	wavelengths := []float64{0.00065627, 0.00048613, 0.00058756}
+	results := DetermineChiefRaysGrid(sys, fields, 2, 16, gc, pol, 0.00058756, false, types.GridPolar, nil, fanCfg, wavelengths, nil, 0, 0)
+	if len(results) != 1 || results[0].RayFan == nil {
+		t.Fatalf("multi-wavelength chief returned no fan: %+v", results)
+	}
+	rf := results[0].RayFan
+	if len(rf.Meridional) == 0 || len(rf.Sagittal) == 0 {
+		t.Fatal("reference fan is empty")
+	}
+	if len(rf.Wavelengths) != 3 {
+		t.Fatalf("ray_fan.wavelengths = %d, want 3", len(rf.Wavelengths))
+	}
+	want := []float64{0.00048613, 0.00058756, 0.00065627}
+	for i, wl := range want {
+		w := rf.Wavelengths[i]
+		if math.Abs(w.Value-wl) > 1e-12 {
+			t.Errorf("wavelength %d = %v, want %v", i, w.Value, wl)
+		}
+		if len(w.Meridional) == 0 || len(w.Sagittal) == 0 {
+			t.Errorf("wavelength %v has no fan data", w.Value)
+		}
+	}
+}
+
 func TestComputeRayFanDefaultBothPlanes(t *testing.T) {
 	sys, gc := singletSystem()
 	engine := ray.NewEngine(gc, nil)

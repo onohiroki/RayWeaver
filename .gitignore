@@ -52,3 +52,4 @@ untrack-*
 *-untrack.*
 escape-report
 optimize.test
+/build.bash

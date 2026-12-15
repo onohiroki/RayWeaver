@@ -6,7 +6,7 @@ metadata:
   notes: |
     Self-contained Cooke triplet with a 12-glass inline real-glass catalog.
     S3/S6 nd/vd variables, glass_attraction enabled. 3 fields (0/16/24 deg),
-    d-line only. Input of glass-attraction-demo.bash.
+    4 wavelengths (g/F/d/C). Input of glass-attraction-demo.bash.
 glass_catalog:
   entries:
   - name: "N-BK7"
