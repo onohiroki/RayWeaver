@@ -20,6 +20,7 @@ rayweave import --format codev < lens.seq > system.yaml
 | `--config-name name` | config display name (default `Config1`) |
 | `--no-chief` | skip automatic chief ray computation |
 | `--glass-dir dir` | load an AGF glass catalog from a directory (for resolving glass names) |
+| `--glass-file FILE` | load an extra AGF glass catalog file (repeatable) |
 
 ## Supported surface types
 

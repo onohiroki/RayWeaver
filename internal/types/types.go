@@ -1013,22 +1013,25 @@ type OptimizationConfig struct {
 	JacobianWorkers int     `yaml:"jacobian_workers,omitempty"`
 	// LegacyApertureMargin / LegacyApertureMarginMM decode the removed margin
 	// keys only to reject them with the rename target.
-	LegacyApertureMargin   float64                   `yaml:"aperture_margin,omitempty"`
-	LegacyApertureMarginMM float64                   `yaml:"aperture_margin_mm,omitempty"`
-	CentralDiff            bool                      `yaml:"central_diff,omitempty"`
-	BFGS                   bool                      `yaml:"bfgs,omitempty"`
-	Variables              []OptimizationVariable    `yaml:"variables,omitempty"`
-	SharedVariables        []SharedVariable          `yaml:"shared_variables,omitempty"`
-	LocalVariables         []LocalVariableDef        `yaml:"local_variables,omitempty"`
-	VariableLinks          []VariableLink            `yaml:"variable_links,omitempty"`
-	Constraints            []ConstraintOperand       `yaml:"constraints,omitempty"`
-	GlassHull              *GlassHullConfig          `yaml:"glass_hull,omitempty"`
-	GlassAttraction        *GlassAttractionConfig    `yaml:"glass_attraction,omitempty"`
-	Escape                 *EscapeConfig             `yaml:"escape,omitempty"`
-	PSO                    *PSOConfig                `yaml:"pso,omitempty"`
-	Seed                   *SeedConfig               `yaml:"seed,omitempty"`
-	MeritSchedule          *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
-	MeritNormalization     *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
+	LegacyApertureMargin   float64                `yaml:"aperture_margin,omitempty"`
+	LegacyApertureMarginMM float64                `yaml:"aperture_margin_mm,omitempty"`
+	CentralDiff            bool                   `yaml:"central_diff,omitempty"`
+	BFGS                   bool                   `yaml:"bfgs,omitempty"`
+	Variables              []OptimizationVariable `yaml:"variables,omitempty"`
+	SharedVariables        []SharedVariable       `yaml:"shared_variables,omitempty"`
+	LocalVariables         []LocalVariableDef     `yaml:"local_variables,omitempty"`
+	VariableLinks          []VariableLink         `yaml:"variable_links,omitempty"`
+	Constraints            []ConstraintOperand    `yaml:"constraints,omitempty"`
+	GlassHull              *GlassHullConfig       `yaml:"glass_hull,omitempty"`
+	GlassAttraction        *GlassAttractionConfig `yaml:"glass_attraction,omitempty"`
+	Escape                 *EscapeConfig          `yaml:"escape,omitempty"`
+	PSO                    *PSOConfig             `yaml:"pso,omitempty"`
+	Seed                   *SeedConfig            `yaml:"seed,omitempty"`
+	// Glass configures the top-level `rayweave glass` family: the ranked
+	// candidate slots, the sweep campaign and the wavelengths it evaluates.
+	Glass              *GlassConfig              `yaml:"glass,omitempty"`
+	MeritSchedule      *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
+	MeritNormalization *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
 	// WavelengthNormalization selects how a wavelength_set expansion weights
 	// its terms: "sum" (default) normalises the set to Σw = 1 so the expanded
 	// term keeps its balance against the other terms; "none" keeps the raw
@@ -3438,17 +3441,21 @@ type WavefrontShiftedLens struct {
 }
 
 type Output struct {
-	Input           `yaml:",inline"`
-	ChiefRays       []ChiefRayResult    `yaml:"chief_rays,omitempty"`
-	Results         []RayResult         `yaml:"results,omitempty"`
-	ParaxialResult  *ParaxialResult     `yaml:"paraxial_result,omitempty"`
-	OptResults      *OptimizationResult `yaml:"opt_results,omitempty"`
-	GlobalResult    *GlobalResult       `yaml:"global_result,omitempty"`
-	Vignetting      *VignettingResult   `yaml:"vignetting_result,omitempty"`
-	ZoomSummary     *ZoomSummary        `yaml:"zoom_summary,omitempty"`
-	CamPruneResult  *CamPruneResult     `yaml:"cam_prune,omitempty"`
-	SeedResult      *SeedResult         `yaml:"seed_result,omitempty"`
-	SeedSweepResult *SeedSweepResult    `yaml:"seed_sweep_result,omitempty"`
+	Input            `yaml:",inline"`
+	ChiefRays        []ChiefRayResult      `yaml:"chief_rays,omitempty"`
+	Results          []RayResult           `yaml:"results,omitempty"`
+	ParaxialResult   *ParaxialResult       `yaml:"paraxial_result,omitempty"`
+	OptResults       *OptimizationResult   `yaml:"opt_results,omitempty"`
+	GlobalResult     *GlobalResult         `yaml:"global_result,omitempty"`
+	Vignetting       *VignettingResult     `yaml:"vignetting_result,omitempty"`
+	ZoomSummary      *ZoomSummary          `yaml:"zoom_summary,omitempty"`
+	CamPruneResult   *CamPruneResult       `yaml:"cam_prune,omitempty"`
+	SeedResult       *SeedResult           `yaml:"seed_result,omitempty"`
+	SeedSweepResult  *SeedSweepResult      `yaml:"seed_sweep_result,omitempty"`
+	GlassSweepResult *GlassSweepResult     `yaml:"glass_sweep_result,omitempty"`
+	GlassRankResult  *GlassRankResult      `yaml:"glass_rank_result,omitempty"`
+	GlassAssign      *GlassAssignResult    `yaml:"glass_assign_result,omitempty"`
+	GlassSelection   *GlassSelectionResult `yaml:"glass_selection_result,omitempty"`
 	// SeedCandidates is the campaign's usable seeds in the compact streamed
 	// form: one record per seed, carrying its variable vector so the next stage
 	// can rebuild it from this document alone. A sweep appends to it as the

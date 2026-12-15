@@ -602,6 +602,9 @@ campaign's answer to why a family is missing. A recorded seed carries its own
 measurements (`edge`, `vig`, `rim`, `saved_spot`) for the selection to rank and
 filter on.
 
+Glass selection (rank/sweep/select/assign/merge of real catalog glasses) is a
+separate command family: [glass.md](glass.md).
+
 ## `seed merge`
 
 A sharded campaign runs one sweep per node, and each node streams its own
@@ -651,8 +654,9 @@ rayweave seed merge --in a.yaml --in b.yaml | rayweave seed select --n 300 --max
 - Records are ordered by `(chunk, sample_index)`, and `seed sweep` / `seed merge`
   have already resolved duplicates (the later record wins).
 - Select settings default from the input document's `optimization.seed.select`
-  and `optimization.seed.cluster` (and `glass_catalog.directory`) when present;
-  CLI options override, and only the options actually given are written back.
+  and `optimization.seed.cluster` (and `glass_catalog.directory` /
+  `glass_catalog.files`) when present; CLI options override, and only the
+  options actually given are written back.
   `--stop-materialize` is the exception: it selects what the handover does, and
   is not written into the document.
 - `--max-score` drops the seeds above the cap before the family round-robin.

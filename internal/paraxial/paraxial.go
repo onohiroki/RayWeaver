@@ -259,6 +259,23 @@ func MarginalRayHeights(surfaces []types.Surface, wavelength float64, gc *glass.
 	return y
 }
 
+// ChiefImageHeight returns the paraxial chief-ray height at the image plane for
+// a field whose slope is tan(angle), at one wavelength. The chief ray starts at
+// the object plane with that slope and passes through the stop centre
+// paraxially; its height on the last surface is the image height. ok is false
+// for an empty system.
+func ChiefImageHeight(surfaces []types.Surface, wavelength float64, gc *glass.Catalog, fieldSlope float64) (float64, bool) {
+	if len(surfaces) == 0 {
+		return 0, false
+	}
+	nIndex := resolveIndices(surfaces, wavelength, gc)
+	verts := traceChiefForward(surfaces, nIndex, fieldSlope)
+	if len(verts) != len(surfaces) {
+		return 0, false
+	}
+	return verts[len(verts)-1].Y, true
+}
+
 func resolveIndices(surfaces []types.Surface, wavelength float64, gc *glass.Catalog) []float64 {
 	n := make([]float64, len(surfaces))
 	// Materials repeat: an element has one glass and a lens a handful, so resolve

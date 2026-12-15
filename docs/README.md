@@ -15,7 +15,7 @@ system → ray bundle → quantities
 | [glass-catalog.md](glass-catalog.md) | _material reference_ | glass (material) forms on surfaces, AGF + inline catalogue loading, precedence, manufacturer priority |
 | [import.md](import.md) | `rayweave import` | convert ZEMAX / OSLO / CODE V files to RayWeaver YAML |
 | [export.md](export.md) | `rayweave export` | write RayWeaver YAML back out as ZEMAX / CODE V / OSLO files |
-| [list.md](list.md) | `rayweave list` | read-only listing of system data (surfaces, glasses, asphere coefficients, thickness differences, paraxial properties, ray trace results) |
+| [list.md](list.md) | `rayweave list` | read-only listing of system data (surfaces, glass catalog/candidates/results, asphere coefficients, thickness differences, paraxial properties, ray trace results) |
 | [trace.md](trace.md) | `rayweave trace` | trace individual rays and report per-surface data; `trace single` for a single ray from CLI flags |
 | [chief.md](chief.md) | `rayweave chief` | chief rays, pupil grids, spot statistics, ray fans, clear aperture |
 | [paraxial.md](paraxial.md) | `rayweave paraxial` | first-order (paraxial) analysis: EFL, pupils, cardinal points |
@@ -35,6 +35,7 @@ system → ray bundle → quantities
 | [escape.md](escape.md) | `rayweave escape` | escape-function global optimization |
 | [pso.md](pso.md) | `rayweave pso` | particle-swarm global optimization (same cycle and output as `escape`, no bumps) |
 | [seed.md](seed.md) | `rayweave seed run\|sweep\|merge\|select` | Sampled initial solutions of the wide config, gated and clustered into solution families by element power; chunked campaigns with resume, a streamed usable-seed record set, and the global selection |
+| [glass.md](glass.md) | `rayweave glass rank\|sweep\|select\|assign\|merge` | Replacing model glasses with real catalog glasses: candidate ranking, combination sweeps, EFL repair, selection/assignment, and the glass results |
 | [asphere.md](asphere.md) | `rayweave asphere` | rank candidate surfaces for asphere introduction and estimate initial coefficients |
 | [psf.md](psf.md) | `rayweave psf` | point-spread function on the flat image plane via direct vector Huygens integration |
 | [focus.md](focus.md) | `rayweave focus` | image-plane comparison of MTF/PSF across focus conventions |

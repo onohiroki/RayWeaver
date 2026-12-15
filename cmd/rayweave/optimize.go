@@ -209,7 +209,7 @@ func resolveDLSTuning(oc *types.OptimizationConfig, warnMargin bool) dlsTuning {
 // merit terms are fatal (snap only needs the input for its existing surfaces,
 // but shares the same validation for consistency). Returns ok=false when the
 // caller should stop (an error has already been reported).
-func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bool, powerSolveSurfaces string, glassVariables, requireMerit bool) (optimizeRun, bool) {
+func buildOptimizeRun(data []byte, glassDir string, glassFiles []string, excludeParams string, powerSolve bool, powerSolveSurfaces string, glassVariables, requireMerit bool) (optimizeRun, bool) {
 	var run optimizeRun
 	input := parseYAML[types.Input](data)
 	setReferenceWavelength(input.Chief)
@@ -248,7 +248,7 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 		input.Optimization.Variables = kept
 	}
 
-	gc, _ := openGlass(&input, glassDir)
+	gc, _ := openGlass(&input, glassDir, glassFiles...)
 
 	// --glass-variables auto-generates nd/vd variables for every refractive
 	// element (one representative surface each). The merit is left untouched:
@@ -359,8 +359,8 @@ func buildOptimizeRun(data []byte, glassDir, excludeParams string, powerSolve bo
 	return run, true
 }
 
-func runOptimize(data []byte, verbose bool, logFile string, glassDir string, excludeParams string, powerSolve bool, powerSolveSurfaces string, glassVariables bool) {
-	run, ok := buildOptimizeRun(data, glassDir, excludeParams, powerSolve, powerSolveSurfaces, glassVariables, true)
+func runOptimize(data []byte, verbose bool, logFile string, glassDir string, glassFiles []string, excludeParams string, powerSolve bool, powerSolveSurfaces string, glassVariables bool) {
+	run, ok := buildOptimizeRun(data, glassDir, glassFiles, excludeParams, powerSolve, powerSolveSurfaces, glassVariables, true)
 	if !ok {
 		return
 	}
@@ -732,77 +732,43 @@ func warnApertureTargetConflicts(input types.Input) {
 // document (typically the output of `optimize` or `escape extract`), replaces
 // every declared nd/vd glass variable with the nearest real catalog glass, and
 // reports the change in the (glass-attraction/hull-excluded) optical merit.
-func runOptimizeSnap(data []byte, glassDir string) {
-	run, ok := buildOptimizeRun(data, glassDir, "", false, "", false, true)
+func runOptimizeSnap(data []byte, glassDir string, glassFiles []string) {
+	run, ok := buildOptimizeRun(data, glassDir, glassFiles, "", false, "", false, true)
 	if !ok {
 		return
 	}
 	input := run.input
-
-	var hull *glass.ConvexHull
-	hullMargin, hullWeight := resolveGlassHull(input.Optimization.GlassHull, &hull, run.gc)
-	opt := optimize.NewMultiOptimizer(run.configs, run.sharedVars, run.localVars, input.Optimization.VariableLinks, run.gc,
-		run.maxIter, run.mu, run.tol, run.epsilon, run.gridMargin, run.numRays,
-		input.Optimization.MuConMax, input.Optimization.JacobianWorkers, nil,
-		hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS,
-		input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
-
-	// Record the field angles the model froze at this start geometry (see
-	// freezeFieldReport); snap evaluates the same fields the solve would.
-	freezeFieldReport(&input, opt)
-
-	if !opt.HasGlassPairs() {
-		errExitf("Error: optimize snap found no declared nd/vd glass variables to snap")
+	opt := newSnapOptimizer(run, &input)
+	cost, err := computeSnapCost(opt)
+	if err != nil {
+		errExitf("Error: optimize snap %v", err)
 	}
-
-	x := opt.InitialState()
-	opt.UpdatePupils(x)
-	before := opt.OpticalMerit(x)
-
-	snappedX, pairs := opt.SnapVariables(x)
-	if len(pairs) == 0 {
-		errExitf("Error: optimize snap could not resolve any catalog glasses")
-	}
-	opt.UpdatePupils(snappedX)
-	after := opt.OpticalMerit(snappedX)
 
 	// Apply the snapped state to the output surfaces.
-	configSurfaces, newGlasses := opt.FinalConfigs(snappedX)
 	for i := range input.Configs {
-		if cfg, ok := configSurfaces[input.Configs[i].ID]; ok {
+		if cfg, ok := cost.ConfigSurfaces[input.Configs[i].ID]; ok {
 			input.Configs[i].Surfaces = cfg
 		}
 	}
 	if input.GlassCatalog == nil {
 		input.GlassCatalog = &types.GlassCatalog{}
 	}
-	input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, newGlasses...)
+	input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, cost.NewGlasses...)
 
 	output := types.Output{Input: input}
 	withOutputMetadata(&output.Input, "optimize", subcmdArgs())
 
-	cost := after - before
-	costPct := 0.0
-	if before != 0 {
-		costPct = 100 * cost / before
-	}
 	output.OptResults = &types.OptimizationResult{
 		Status: "snapped",
-		Snap: &types.SnapResult{
-			BeforeMerit: before,
-			AfterMerit:  after,
-			Cost:        cost,
-			CostPct:     costPct,
-			Pairs:       pairs,
-		},
+		Snap:   cost.snapResult(),
 	}
 
 	// Human-readable summary on stderr.
 	fmt.Fprintf(os.Stderr, "=== optimize snap complete ===\n")
-	fmt.Fprintf(os.Stderr, "  Before merit: %.6e\n", before)
-	fmt.Fprintf(os.Stderr, "  After merit:  %.6e\n", after)
-	fmt.Fprintf(os.Stderr, "  Cost:         %+.6e (%.3f%%)\n", cost, costPct)
-	for _, p := range pairs {
+	fmt.Fprintf(os.Stderr, "  Before merit: %.6e\n", cost.Before)
+	fmt.Fprintf(os.Stderr, "  After merit:  %.6e\n", cost.After)
+	fmt.Fprintf(os.Stderr, "  Cost:         %+.6e (%.3f%%)\n", cost.Cost, cost.CostPct)
+	for _, p := range cost.Pairs {
 		fmt.Fprintf(os.Stderr, "  S%d: nd %.5f vd %.3f -> %s (nd %.5f vd %.3f), d=%.4f\n",
 			p.SurfaceID, p.FromND, p.FromVD, p.Name, p.ToND, p.ToVD, p.Distance)
 	}

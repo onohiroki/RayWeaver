@@ -190,7 +190,7 @@ func runChief(data []byte) {
 		errExitf("Error: unknown chief.wavelength_set %q (design | spectral | custom)", wavelengthSet)
 	}
 
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 
 	pol := types.NewCircularJones(true)
 	if input.Rays != nil {

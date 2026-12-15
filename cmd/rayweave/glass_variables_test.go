@@ -77,7 +77,7 @@ func captureOptimize(t *testing.T, inputYAML string, powerSolve, glassVariables 
 		t.Fatalf("yaml.Marshal: %v", err)
 	}
 	out := captureStdout(t, func() {
-		runOptimize(outYAML, false, "", "", "", powerSolve, solveSurfaces, glassVariables)
+		runOptimize(outYAML, false, "", "", nil, "", powerSolve, solveSurfaces, glassVariables)
 	})
 	var outInput types.Input
 	if err := yaml.Unmarshal(out, &outInput); err != nil {

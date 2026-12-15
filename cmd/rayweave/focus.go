@@ -198,7 +198,7 @@ type focusKey struct {
 // comparison for a normal run, or the file/all/on_axis base planes for a
 // through-focus scan.
 func buildFocusRun(input *types.Input, fl *clispec.Options, y focusYAML, planeFn func(flagVal string, yamlPlanes []string) ([]string, error)) *focusRun {
-	gc, _ := openGlass(input, fl.String("glass-dir"))
+	gc, _ := openGlass(input, fl.String("glass-dir"), fl.Strings("glass-file")...)
 
 	configFlag := fl.String("config")
 	baseSurfaces := surfacesFor(input.Configs, &configFlag)

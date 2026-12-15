@@ -37,7 +37,7 @@ func runCam(data []byte) {
 	// flags: the reference wavelength, solver iterations and tolerance).
 	flags.WriteBack(&input)
 
-	gc, _ := openGlass(&input, flags.String("glass-dir"))
+	gc, _ := openGlass(&input, flags.String("glass-dir"), flags.Strings("glass-file")...)
 	setup := resolveCamSetup(&input, flags, gc)
 
 	input.Cam.ImagePlane = setup.imagePlane

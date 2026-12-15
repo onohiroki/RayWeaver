@@ -35,6 +35,7 @@ rayweave chief [flags] < system.yaml
 | `--fnum N` | F-number N; sets `chief.aperture.f_number` (EPD = `|paraxial EFL| / N`) |
 | `--pupil-model-*` | removed; use `chief.pupil` + `chief.aperture` (or `--epz` / `--epd` / `--fnum`) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 `wavelength_set: spectral` samples the document `spectrum` (400–700 nm by
 default) and traces the pupil grid at every sample, so a 31-line spectrum is

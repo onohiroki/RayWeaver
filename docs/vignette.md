@@ -34,6 +34,7 @@ rayweave vignette < lens.yaml | rayweave trace | rayweave plot -o out.png
 | `--wl λ` | reference wavelength for grid ray tracing (default 587.56 nm) |
 | `--config ID` | select config by id (multi-config mode); without it every config is analysed and diameters are sized to the union envelope |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 Diameter fitting envelopes **every declared config wavelength** and, when the
 document carries a `spectrum`, its 10 nm samples. The per-field vignetting

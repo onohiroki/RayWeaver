@@ -72,6 +72,7 @@ yields the standard wavefront-aberration definition (the statistics
 | `--csv FILE` | write an `x,y,opd` CSV wavefront map to FILE, one index-suffixed file per result |
 | `--config ID` | select config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 ## Fields
 

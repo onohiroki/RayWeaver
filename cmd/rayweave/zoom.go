@@ -72,7 +72,7 @@ func runZoom(data []byte) {
 		objectHeight = input.Paraxial.ObjectHeight
 	}
 
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 
 	// Which configurations: the --config selector, else every active one.
 	// Surfaces live under configs[].surfaces, so a document without configs has

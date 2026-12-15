@@ -25,6 +25,7 @@ section) and **overwrites** `results[]` with a single entry.
 | `--config ID` | trace only this config (its own per-config rays when the document has them); defaults to `configs[0]` for a single-config document |
 | `--configs "id1,id2"` | trace only the listed configs (ids or 0-based indexes, comma-separated) |
 | `--glass-dir DIR` | AGF glass catalog directory (for resolving material names) |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 | `--lenient BOOL` | trace leniently (`true`/`false`): skip aperture/glass-path checks and continue past missed surfaces and TIR (default: `rays.lenient` from the input YAML, else `false`; written back into the output) |
 | `--verbose` | print per-ray trace info to stderr (JSONL) |
 | `--details` | populate per-surface detail fields (AOI, n1/n2, Fresnel, coating) in the output YAML (see [Per-surface detail](#per-surface-detail)) |
@@ -154,6 +155,7 @@ rayweave trace single --origin 0,5,-100 --aim 0,2.5,25 --path 0,1,2,3,4 < lens.y
 | `--lenient BOOL` | skip aperture/glass-path checks (default: `trace_single.lenient`, else `false`) |
 | `--config ID` | select a config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 
 ### Ray specification precedence
 

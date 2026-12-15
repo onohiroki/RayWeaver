@@ -4,8 +4,8 @@ package clispec
 var Cam = Spec{Command: "cam", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "solve only this config by id (default: every active config)"},
-	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+	GlassDirFlag,
+	GlassFileFlag,
 	{Name: "wl", Kind: Float, Role: RoleSetting, YAML: "chief.reference_wavelength",
 		Help: "reference wavelength in mm for the paraxial solve"},
 	{Name: "max-iter", Kind: Int, Role: RoleSetting, YAML: "cam.max_iterations",
@@ -25,8 +25,8 @@ var Cam = Spec{Command: "cam", Flags: []Flag{
 var CamPrune = Spec{Command: "cam prune", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "score only this config by id (default: every active config)"},
-	{Name: "glass-dir", Kind: String, Role: RoleSetting,
-		Help: "AGF glass catalog directory"},
+	GlassDirFlag,
+	GlassFileFlag,
 	{Name: "wl", Kind: Float, Role: RoleSetting, YAML: "chief.reference_wavelength",
 		Help: "reference wavelength in mm for the paraxial solve"},
 	{Name: "max-iter", Kind: Int, Role: RoleSetting, YAML: "cam.max_iterations",

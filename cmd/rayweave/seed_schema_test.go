@@ -28,10 +28,12 @@ func TestSeedLegacyKeysRejected(t *testing.T) {
 		{"optimization:\n  seed:\n    cluster:\n      min_cluster_size: 5\n", "use optimization.seed.cluster.min_size"},
 		{"optimization:\n  seed:\n    cluster:\n      config: wide\n", "optimization.seed.cluster.config is gone"},
 		{"optimization:\n  seed:\n    cascade:\n      polish_top: 4\n", "use optimization.seed.cascade.polish.top"},
-		{"optimization:\n  seed:\n    what_is_this: 1\n", "optimization.seed.what_is_this is not a seed setting"},
+		{"optimization:\n  seed:\n    glass:\n      include_current: true\n", "optimization.seed.glass is gone: use optimization.glass"},
+		{"optimization:\n  glass:\n    include_current: true\n", "optimization.glass.include_current is gone: use optimization.glass.include_model"},
+		{"optimization:\n  seed:\n    what_is_this: 1\n", "optimization.seed.what_is_this is not a recognized setting"},
 	}
 	for _, c := range cases {
-		err := validateSeedKeys([]byte(c.yaml))
+		err := validateOptimizationKeys([]byte(c.yaml))
 		if err == nil {
 			t.Errorf("%q was accepted", c.yaml)
 			continue
@@ -75,11 +77,12 @@ func TestSeedCurrentKeysAccepted(t *testing.T) {
     sweep: {chunks: 2, hours: 0, out: run, save: "c%d-s", resume: true}
     select: {n: 300, max_score: 5000, confirm: keep}
     output: {save: seed, log: run.jsonl, cpuprofile: "", memprofile: ""}
+  glass: {manufacturer: [NIKON], count: 3, include_model: false, metric: ndvd}
 `
-	if err := validateSeedKeys([]byte(doc)); err != nil {
+	if err := validateOptimizationKeys([]byte(doc)); err != nil {
 		t.Fatalf("current schema rejected: %v", err)
 	}
-	if err := validateSeedKeys([]byte("chief:\n  num_rays: 8\n")); err != nil {
+	if err := validateOptimizationKeys([]byte("chief:\n  num_rays: 8\n")); err != nil {
 		t.Fatalf("document without a seed section rejected: %v", err)
 	}
 }

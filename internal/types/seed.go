@@ -51,6 +51,9 @@ type SeedConfig struct {
 	Sweep *SeedSweepConfig `yaml:"sweep,omitempty"`
 	// Select configures `seed select`.
 	Select *SeedSelectConfig `yaml:"select,omitempty"`
+	// LegacyGlass decodes the moved `optimization.seed.glass` key only to
+	// reject it with the new location. The glass family is top-level now.
+	LegacyGlass *GlassConfig `yaml:"glass,omitempty"`
 	// Output names the files a run writes.
 	Output *SeedOutputConfig `yaml:"output,omitempty"`
 }

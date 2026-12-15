@@ -47,6 +47,16 @@ func logNow() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 // emitLogEvent writes one JSONL event to stderr and, if --log is open, to the
 // log file. It is the structured form seed uses for chunk/run/sweep records.
 func emitLogEvent(ev map[string]any) {
+	writeLogEvent(os.Stderr, ev)
+	if errLogWriter != nil {
+		writeLogEvent(errLogWriter, ev)
+	}
+}
+
+// writeLogEvent writes one JSONL event to w, stamping ts and cmd on the map.
+// The stamp lives on the event, so writing the same event to stderr and a log
+// file produces identical records.
+func writeLogEvent(w io.Writer, ev map[string]any) {
 	if _, ok := ev["ts"]; !ok {
 		ev["ts"] = logNow()
 	}
@@ -60,10 +70,7 @@ func emitLogEvent(ev map[string]any) {
 	b = append(b, '\n')
 	logMu.Lock()
 	defer logMu.Unlock()
-	os.Stderr.Write(b)
-	if errLogWriter != nil {
-		errLogWriter.Write(b)
-	}
+	w.Write(b)
 }
 
 // errOut writes a tagged line to stderr. The tag identifies the subcommand
@@ -109,6 +116,7 @@ func errExitf(format string, args ...any) {
 // with its own help topic (seed sweep, escape extract, ...).
 var helpSubcommands = map[string]map[string]bool{
 	"seed":     {"run": true, "sweep": true, "merge": true, "select": true},
+	"glass":    {"rank": true, "sweep": true, "select": true, "assign": true, "merge": true},
 	"trace":    {"single": true},
 	"optimize": {"snap": true},
 	"escape":   {"extract": true},
@@ -182,6 +190,7 @@ func main() {
 	optVerbose := false
 	optLogFile := ""
 	optGlassDir := ""
+	var optGlassFiles []string
 	optExcludeParams := ""
 	optPowerSolve := false
 	optPowerSolveSurfaces := ""
@@ -254,6 +263,7 @@ func main() {
 			o := clispec.Bind(clispec.OptimizeSnap, fs)
 			_ = o.Parse(args[2:])
 			optGlassDir = o.String("glass-dir")
+			optGlassFiles = o.Strings("glass-file")
 			args = append([]string{"optimize"}, fs.Args()...)
 		} else {
 			fs := flag.NewFlagSet("optimize", flag.ContinueOnError)
@@ -285,6 +295,7 @@ func main() {
 	escapeExtractMode := false
 	escapeExtractIndex := 0
 	optEscapeGlassDir := ""
+	var optEscapeGlassFiles []string
 	optEscapeVerbose := false
 	optEscapeLogFile := ""
 	optEscapeSaveFile := ""
@@ -309,6 +320,7 @@ func main() {
 			_ = o.Parse(args[1:])
 			optEscapeVerbose = o.Bool("verbose")
 			optEscapeGlassDir = o.String("glass-dir")
+			optEscapeGlassFiles = o.Strings("glass-file")
 			optEscapeLogFile = o.String("log")
 			optEscapeSaveFile = o.String("save")
 			optEscapePowerSolve = o.Bool("power-solve")
@@ -342,6 +354,7 @@ func main() {
 	psoExtractMode := false
 	psoExtractIndex := 0
 	optPSOGlassDir := ""
+	var optPSOGlassFiles []string
 	optPSOVerbose := false
 	optPSOLogFile := ""
 	optPSOSaveFile := ""
@@ -369,6 +382,7 @@ func main() {
 			_ = o.Parse(args[1:])
 			optPSOVerbose = o.Bool("verbose")
 			optPSOGlassDir = o.String("glass-dir")
+			optPSOGlassFiles = o.Strings("glass-file")
 			optPSOLogFile = o.String("log")
 			optPSOSaveFile = o.String("save")
 			optPSOPowerSolve = o.Bool("power-solve")
@@ -422,6 +436,11 @@ func main() {
 			data = nil
 		} else if subcommand == "seed" && len(os.Args) > 2 && os.Args[2] == "select" && err.Error() == "no input data (pipe YAML into stdin)" {
 			data = nil
+		} else if subcommand == "glass" && len(os.Args) > 2 &&
+			(os.Args[2] == "merge" || os.Args[2] == "select") &&
+			err.Error() == "no input data (pipe YAML into stdin)" {
+			// glass merge/select also take every source through --in.
+			data = nil
 		} else if !noStdin {
 			errExitf("Error reading stdin: %v", err)
 		} else {
@@ -453,6 +472,8 @@ func main() {
 		runZoom(data)
 	case "seed":
 		runSeedCommand(data)
+	case "glass":
+		runGlassCommand(data)
 	case "tmm":
 		runTMM(data)
 	case "plot":
@@ -465,11 +486,11 @@ func main() {
 		runVignette(data)
 	case "optimize":
 		if optSnapMode {
-			runOptimizeSnap(data, optGlassDir)
+			runOptimizeSnap(data, optGlassDir, optGlassFiles)
 		} else {
 			applyGCPercent(optOptimizeGOGC)
 			stop := startCPUProfile(optOptimizeCPUProfile)
-			runOptimize(data, optVerbose, optLogFile, optGlassDir, optExcludeParams, optPowerSolve, optPowerSolveSurfaces, optGlassVariables)
+			runOptimize(data, optVerbose, optLogFile, optGlassDir, optGlassFiles, optExcludeParams, optPowerSolve, optPowerSolveSurfaces, optGlassVariables)
 			stop()
 			writeMemGorProfiles(optOptimizeMemProfile, optOptimizeGorProfile)
 		}
@@ -479,7 +500,7 @@ func main() {
 		} else {
 			applyGCPercent(optEscapeGOGC)
 			stop := startCPUProfile(optEscapeCPUProfile)
-			runEscape(data, optEscapeGlassDir, optEscapeVerbose, optEscapeLogFile, optEscapeSaveFile, optEscapePowerSolve, optEscapePowerSolveSurfaces, optEscapeGlassVariables, optEscapeKeepInfeasible, optEscapeDebug, optEscapeSeedLimit, optEscapeNoSeeds, nil)
+			runEscape(data, optEscapeGlassDir, optEscapeGlassFiles, optEscapeVerbose, optEscapeLogFile, optEscapeSaveFile, optEscapePowerSolve, optEscapePowerSolveSurfaces, optEscapeGlassVariables, optEscapeKeepInfeasible, optEscapeDebug, optEscapeSeedLimit, optEscapeNoSeeds, nil)
 			stop()
 			writeMemGorProfiles(optEscapeMemProfile, optEscapeGorProfile)
 		}
@@ -489,7 +510,7 @@ func main() {
 		} else {
 			applyGCPercent(optPSOGOGC)
 			stop := startCPUProfile(optPSOCPUProfile)
-			runPSO(data, optPSOGlassDir, optPSOVerbose, optPSOLogFile, optPSOSaveFile, optPSOPowerSolve, optPSOPowerSolveSurfaces, optPSOGlassVariables, optPSOKeepInfeasible, optPSOSwarmSize, optPSOIterations, optPSOConstraintPenalty, optPSOGbest, optPSOSeedLimit, optPSONoSeeds)
+			runPSO(data, optPSOGlassDir, optPSOGlassFiles, optPSOVerbose, optPSOLogFile, optPSOSaveFile, optPSOPowerSolve, optPSOPowerSolveSurfaces, optPSOGlassVariables, optPSOKeepInfeasible, optPSOSwarmSize, optPSOIterations, optPSOConstraintPenalty, optPSOGbest, optPSOSeedLimit, optPSONoSeeds)
 			stop()
 			writeMemGorProfiles(optPSOMemProfile, optPSOGorProfile)
 		}

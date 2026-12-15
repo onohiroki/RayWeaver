@@ -246,8 +246,8 @@ var cliCases = []cliCase{
 
 	{name: "list-surfaces-json", stdin: "us2645157.yaml",
 		steps: [][]string{{"list", "surfaces", "--format", "json"}}},
-	{name: "list-glasses-csv", stdin: "glass-color-demo.yaml",
-		steps: [][]string{{"list", "glasses", "--format", "csv"}}},
+	{name: "list-glass-csv", stdin: "glass-color-demo.yaml",
+		steps: [][]string{{"list", "glass", "--format", "csv"}}},
 	{name: "list-paraxial", stdin: "us2645157.yaml", steps: [][]string{{"list", "paraxial"}}},
 	{name: "list-fields", stdin: "multi-config-zoom.yaml", steps: [][]string{{"list", "fields"}}},
 	{name: "list-merit", stdin: "optimize-demo.yaml", steps: [][]string{{"list", "merit"}}},

@@ -46,6 +46,11 @@ nothing for the CLI/YAML three-principles rule to apply to.
 | `seed_sweep_result` | `seed sweep` (campaign totals and `out_dir`) |
 | `seed_candidates` | `seed run` / `seed sweep` (the usable-seed records: the geometry, measurements and variable vectors the selection reads) |
 | `seed_selection_result` | `seed select` (the handover list `escape --seeds` / `pso --seeds` reads) |
+| `glass_sweep_result` | `glass sweep` (the ranked glass combinations) |
+| `glass_rank_result` | `glass rank --merit-cost` (the optical-merit cost of snapping to the catalog) |
+| `glass_assign_result` | `glass assign` (the explicit slot assignments and the slots left as model glass) |
+| `glass_selection_result` | `glass select` (the chosen combinations and their lens files) |
+| `optimization.glass.candidates` | `glass rank` (the per-slot candidate list a sweep reads; re-rank after cleaning) |
 | `optimization.field_resolution` | `optimize` / `optimize snap` / `escape` / `pso` (the per-field image-height resolution the run froze at its start geometry) |
 
 Only the fields above are touched; a field that is absent is simply not

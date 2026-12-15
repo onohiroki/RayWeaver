@@ -27,7 +27,7 @@ import (
 // saveBase1.yaml, ... (see escapeFileSaver). SIGINT/SIGTERM stops the search
 // in three escalating stages (graceful cycle boundary → mid-DLS interrupt →
 // force quit), each producing interrupted: true and exit 0 except the last.
-func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, debug bool, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+func runEscape(data []byte, glassDir string, glassFiles []string, verbose bool, logFile string, saveBase string, powerSolve bool, powerSolveSurfaces string, glassVariables bool, keepInfeasible bool, debug bool, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
 	input := parseYAML[types.Input](data)
 	setReferenceWavelength(input.Chief)
 	if input.Optimization != nil && input.Optimization.BackFocusSolve != nil {
@@ -52,7 +52,7 @@ func runEscape(data []byte, glassDir string, verbose bool, logFile string, saveB
 	progress, finishProgress := newEscapeProgress(verbose, logFile)
 	defer finishProgress()
 
-	gc, _ := openGlass(&input, glassDir)
+	gc, _ := openGlass(&input, glassDir, glassFiles...)
 	if glassVariables {
 		applyGlassVariables(&input, gc)
 	}

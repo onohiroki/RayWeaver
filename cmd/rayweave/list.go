@@ -13,10 +13,10 @@ import (
 )
 
 // runList implements the `list` subcommand: a read-only, human-readable
-// listing of the input system's definition data (surfaces, glasses, paraxial
+// listing of the input system's definition data (surfaces, glass, paraxial
 // properties, ray results). It never traces rays and prints formatted tables
 // by default, with --yaml/--json/--csv variants for automation. Without
-// targets, surfaces, glasses and paraxial are shown.
+// targets, surfaces, glass and paraxial are shown.
 //
 //	rayweave list [--format table|yaml|json|csv] [--config ID]
 //	              [--glass-dir DIR] [--curvature] [TARGET...] < input.yaml
@@ -52,10 +52,10 @@ func runList(data []byte) {
 
 	// defaultListTargets is the target set of the bare `list` invocation; the
 	// explicit "default" keyword expands to it in place.
-	defaultListTargets := []string{"surfaces", "glasses", "paraxial", "fields"}
+	defaultListTargets := []string{"surfaces", "glass", "paraxial", "fields"}
 	// allListTargets is the full target set; the "all" keyword expands to it
 	// and implies --computed-aperture, --all-glasses, and --roles.
-	allListTargets := []string{"surfaces", "glasses", "paraxial", "fields", "wavelengths", "rays", "merit", "optimization", "global", "focus"}
+	allListTargets := []string{"surfaces", "glass", "paraxial", "fields", "wavelengths", "rays", "merit", "optimization", "seed", "global", "focus"}
 
 	targets := args.positional
 	if len(targets) == 0 {
@@ -90,7 +90,7 @@ func runList(data []byte) {
 
 	needsOutput := false
 	for _, t := range targets {
-		if t == "rays" || t == "merit" || t == "optimization" || t == "global" || t == "focus" || t == "cam" {
+		if t == "rays" || t == "merit" || t == "optimization" || t == "seed" || t == "glass" || t == "global" || t == "focus" || t == "cam" {
 			needsOutput = true
 		}
 	}
@@ -104,7 +104,10 @@ func runList(data []byte) {
 		input = parseYAML[types.Input](data)
 	}
 
-	gc, _ := loadCatalogs(&input, opts.String("glass-dir"))
+	// The same catalog sources as every other command: list targets must honour
+	// --glass-file/--glass-dir as well as the document's own directory/files,
+	// otherwise a glass the flag supplies cannot resolve.
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	surfaces := configSurfaces(input.Configs, &configFlag)
 
 	printed := map[string]bool{}
@@ -121,20 +124,22 @@ func runList(data []byte) {
 		switch target {
 		case "surfaces":
 			listSurfaces(surfaces, gc, opts.Bool("curvature"), opts.Bool("computed-aperture"), opts.String("format"), input.Configs, configFlag != "")
-		case "glasses":
-			listGlasses(surfaces, input, gc, opts.String("format"), opts.Bool("all-glasses"))
+		case "glass":
+			listGlass(surfaces, input, output, gc, opts.String("format"), opts.Bool("all-glasses"))
 		case "paraxial":
 			listParaxial(data, input, gc, opts.String("format"), configFlag, opts.Bool("roles"))
 		case "rays":
 			listRays(output, opts.Bool("summary"), opts.String("format"))
 		case "fields":
-			listFields(input, opts.String("format"), opts.String("glass-dir"), configFlag)
+			listFields(input, opts.String("format"), opts.String("glass-dir"), opts.Strings("glass-file"), configFlag)
 		case "wavelengths":
 			listWavelengths(input, opts.String("format"), configFlag)
 		case "merit":
 			listMerit(input, output, opts.String("format"))
 		case "optimization":
 			listOptimization(input, output, opts.String("format"))
+		case "seed":
+			listSeed(output, opts.String("format"))
 		case "global":
 			listGlobal(output, opts.String("format"))
 		case "focus":
@@ -144,7 +149,7 @@ func runList(data []byte) {
 		case "summary":
 			listSummary(data, opts.String("format"))
 		default:
-			errExitf("Error: unknown list target %q (supported: surfaces, glasses, paraxial, fields, wavelengths, rays, merit, optimization, global, focus, cam, summary, \"default\", or \"all\")", target)
+			errExitf("Error: unknown list target %q (supported: surfaces, glass, paraxial, fields, wavelengths, rays, merit, optimization, seed, global, focus, cam, summary, \"default\", or \"all\")", target)
 		}
 	}
 }
@@ -160,6 +165,7 @@ func splitFlagsAndPositional(args []string) flagAndPositional {
 		"-format": true, "--format": true,
 		"-config": true, "--config": true,
 		"-glass-dir": true, "--glass-dir": true,
+		"-glass-file": true, "--glass-file": true,
 	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]

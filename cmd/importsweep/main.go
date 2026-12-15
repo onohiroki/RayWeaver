@@ -119,6 +119,11 @@ var dumpGlobal string
 func main() {
 	root := flag.String("root", "untrack-lens-data", "data directory to sweep")
 	glassDir := flag.String("glass-dir", "", "AGF glass catalog directory (empty = none, like plain rayweave import)")
+	var glassFiles []string
+	flag.Func("glass-file", "extra AGF glass catalog file (repeatable)", func(s string) error {
+		glassFiles = append(glassFiles, s)
+		return nil
+	})
 	out := flag.String("out", "", "CSV output path (default: <root>/sweep_results.csv)")
 	summary := flag.String("summary", "", "CSV summary output path (default: <root>/sweep_summary.csv)")
 	dump := flag.String("dump", "", "debug: dump per-surface data (id,curv,thick,mat,diam) for paths containing this substring")
@@ -137,10 +142,18 @@ func main() {
 	if *glassDir != "" {
 		agf, err := glass.LoadAGFDir(*glassDir)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: cannot load AGF dir %s: %v\n", *glassDir, err)
+			fmt.Fprintf(os.Stderr, "warning: cannot load AGF directory %s: %v\n", *glassDir, err)
 		} else {
 			agfGlasses = agf
 		}
+	}
+	for _, path := range glassFiles {
+		agf, err := glass.LoadAGFPath(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: cannot load AGF file %s: %v\n", path, err)
+			continue
+		}
+		agfGlasses = append(agfGlasses, agf...)
 	}
 
 	files, skipped := collectFiles(*root)

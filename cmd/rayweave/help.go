@@ -51,6 +51,7 @@ Common options:
   --wl MM          reference wavelength for the paraxial pupil solve (written
                      back only when given)
   --glass-dir DIR  AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
   --no-verify      skip the chief-ray spot-RMS comparison before/after
   --dry-run        report the planned conversion without modifying the document
 
@@ -96,6 +97,7 @@ Options:
   --wl MM          reference wavelength for the paraxial pupil solve (written
                      back only when given)
   --glass-dir DIR  AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
   --no-verify      skip the chief-ray spot-RMS comparison before/after
   --dry-run        report the planned stop without modifying the document
 
@@ -155,6 +157,7 @@ Options:
   --wl MM          reference wavelength for the paraxial pupil solve (written
                      back only when given)
   --glass-dir DIR  AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
   --no-verify      skip the chief-ray spot-RMS comparison before/after
   --dry-run        report the planned removal without modifying the document
 
@@ -224,6 +227,7 @@ Options:
                        cam.tolerance, else 1e-9)
   --verbose            print the rank analysis and every candidate to stderr
   --glass-dir DIR      AGF glass catalog directory
+  --glass-file FILE    AGF glass catalog file (repeatable)
 
 Output:
   The document with cam.surfaces reduced and each dropped airspace fixed at one
@@ -408,6 +412,7 @@ Common options:
                           that carries its own rays (chief --all-configs) is
                           traced and written to configs[].results
   --glass-dir DIR       AGF glass catalog directory
+  --glass-file FILE     AGF glass catalog file (repeatable)
   --lenient             skip aperture/glass-path checks
   --details             add per-surface detail (AOI, n1/n2, Fresnel) to output YAML
 
@@ -455,6 +460,7 @@ Options:
                        back into chief.reference_wavelength
   --config ID          select config by id (multi-config mode)
   --glass-dir DIR      AGF glass catalog directory
+  --glass-file FILE    AGF glass catalog file (repeatable)
   --wavelengths W1,... colour sweep: wavelengths in mm (default: reference only)
   --wavelength-set S   colour sweep set: design | spectral | custom
 
@@ -514,6 +520,7 @@ Options:
   --clip-invalid-rays          draw error-coded rays up to first error (boolean)
   --embed-document             embed input document in SVG metadata (default: on for stdout SVG, off for -o)
   --glass-dir DIR              AGF glass catalog directory
+  --glass-file FILE            AGF glass catalog file (repeatable)
   --element-color "1=#ff0000"  element fill colors by 1-based index (repeatable;
 	1 = first glass element; ignored if index out of range)
   --asphere-color "#ff0000"    aspheric surface edge colors: single or per-surface-ID
@@ -613,6 +620,7 @@ Options:
   --wl 0.00058756       reference wavelength (mm)
   --config ID           select config by id (default: every config, union diameters)
   --glass-dir DIR       AGF glass catalog directory
+  --glass-file FILE     AGF glass catalog file (repeatable)
 
 Input: standard system YAML. The chief section supplies fields / grid. A
 surface without a fixed diameter is fitted (computed_diameter); a surface with
@@ -657,6 +665,7 @@ Options:
   --verbose        print per-iteration progress to stderr (JSONL)
   --log FILE       write per-iteration progress to FILE (JSONL)
   --glass-dir DIR  AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
   --exclude-param LIST  comma-separated target param names to drop from the
                    optimization variables (e.g. conic,a4,a6)
   --device MODE    merit ray-trace device: auto | gpu | cpu | software
@@ -817,6 +826,7 @@ Options:
   --glass-variables auto-generate nd/vd optimization variables for every
                    refractive lens element (the merit is left unchanged)
   --glass-dir DIR    AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
   --cpuprofile FILE  write a CPU profile (pprof) to FILE
   --memprofile FILE  write a heap profile (pprof) to FILE at exit
   --gorprofile FILE  write a goroutine profile to FILE at exit
@@ -939,6 +949,7 @@ Options:
   --glass-variables auto-generate nd/vd optimization variables for every
                    refractive lens element
   --glass-dir DIR    AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
   --swarm-size N     number of particles per worker (overrides optimization.pso.swarm_size)
   --pso-iterations N PSO iterations per cycle (overrides optimization.pso.pso_iterations)
   --constraint-penalty W constraint penalty weight (overrides optimization.pso.constraint_penalty)
@@ -1006,7 +1017,8 @@ Options:
   --config-id name   config id (default: "config1")
   --config-name name config display name (default: "Config1")
   --no-chief         skip automatic chief ray computation
-  --glass-dir dir    load AGF glass catalog from directory
+  --glass-dir dir    load AGF glass catalog from a directory
+  --glass-file FILE  an extra AGF catalog file (repeatable)
 
 Supported surface types:
   ZEMAX: STANDARD → sphere, EVENASPH → asphere_polynomial
@@ -1042,6 +1054,7 @@ Options:
                         instead of the NAME_MANUFACTURER catalog name
   --glass-dir DIR     AGF glass catalog directory (for resolving glass
                         names / OSLO model-glass indices)
+  --glass-file FILE   an extra AGF catalog file (repeatable)
 
 Config / format mapping:
   ZEMAX  all configs -> multi-config (base geometry + THIC/SDIA thickness &
@@ -1144,6 +1157,7 @@ Options:
                        a warning.
   --verbose            print one line per accepted iteration to stderr
   --glass-dir DIR      AGF glass catalog directory
+  --glass-file FILE    AGF glass catalog file (repeatable)
 
 Inference (--infer / cam.infer):
   cam.surfaces  <- active thickness variables on airspaces (variables,
@@ -1221,6 +1235,7 @@ Options:
   --focus-fans LIST       focus channel fans: tangential,sagittal (default both)
   --config ID             select config by id (multi-config mode)
   --glass-dir DIR         AGF glass catalog directory
+  --glass-file FILE       AGF glass catalog file (repeatable)
 
 Input: standard system YAML with a chief section (fields + optional
 stop_surface). Candidate surfaces default to every non-mirror surface; restrict
@@ -1328,6 +1343,7 @@ Options:
                          index-suffixed file per result
   --config ID         select config by id (multi-config mode)
   --glass-dir DIR     AGF glass catalog directory
+  --glass-file FILE   AGF glass catalog file (repeatable)
 
 Input YAML — psf section (optional; flags override):
   psf:
@@ -1426,6 +1442,7 @@ Options (all sub-subcommands):
   --converge-check BOOL label sampling convergence (mtf/psf; default: off)
   --config ID           select config by id (multi-config mode)
   --glass-dir DIR       AGF glass catalog directory
+  --glass-file FILE     AGF glass catalog file (repeatable)
   focus mtf only:
   --frequencies F1,...  spatial frequencies in cycles/mm (default: 50)
 
@@ -1485,6 +1502,7 @@ Options:
                          index-suffixed file per result
   --config ID          select config by id (multi-config mode)
   --glass-dir DIR      AGF glass catalog directory
+  --glass-file FILE    AGF glass catalog file (repeatable)
 
 Input YAML — wavefront section (optional; flags override):
   wavefront:
@@ -1637,6 +1655,7 @@ Options:
                        64); written back into chief.num_rays when given
   --config ID          summarise only this config (a selector, not a setting)
   --glass-dir DIR      AGF glass catalog directory
+  --glass-file FILE    AGF glass catalog file (repeatable)
 
 Output: augmented YAML with a zoom_summary: section:
 
@@ -1676,16 +1695,19 @@ subcommands, list never traces rays and prints formatted tables by default,
 not pipeline YAML.
 
 Targets (space-separated, flags may appear before or after them;
-default: surfaces, glasses, paraxial and fields — the keyword "default"
+default: surfaces, glass, paraxial and fields — the keyword "default"
 expands to this set in place, e.g. "list default merit" shows the default
-targets followed by merit; the keyword "all" expands to all ten targets
+targets followed by merit; the keyword "all" expands to all targets
 and implies --computed-aperture, --all-glasses, and --roles):
   surfaces   surface table of the selected config (object plane 0 excluded)
               With --computed-aperture, also shows the per-surface
               computed_diameter (the last fit result; empty = never fitted)
-  glasses    refractive-index table of the glasses used by the selected
+  glass      refractive-index table of the glasses used by the selected
              config's surfaces (first-use order) plus unresolved keys.
-             With --all-glasses, also includes the remaining glass_catalog entries
+             With --all-glasses, also includes the remaining glass_catalog entries.
+             When the document carries optimization.glass.candidates, a
+             candidates table follows; glass_sweep_result, glass_rank_result,
+             glass_assign_result and glass_selection_result are rendered too
   paraxial   first-order paraxial properties (EFL, F/#, NA, EPD, BFL, etc.)
              With --roles, also includes the per-element glass-role table
   fields     field-of-view definitions from chief.fields[] (or configs[].fields[]
@@ -1720,6 +1742,10 @@ and implies --computed-aperture, --all-glasses, and --roles):
              config constraints, else inherited from optimization.constraints).
               When piped from optimize, also shows the optimization result
               (status, iterations, active mode, metric value).
+  seed       seed result sections: seed_result (funnel, families, kept
+             candidates), seed_sweep_result (campaign totals and per-chunk
+             counts from seed_candidates) and seed_selection_result (the
+             selected starts). A document with none prints an empty section.
   global     global optimisation results for either global method (escape or
              pso). Reads either the global_result section of a pipeline
              document or, when the input is detected to be an escape/pso JSONL
@@ -1767,10 +1793,11 @@ Options:
   --format table|yaml|json|csv   output format (default table)
   --config ID                    select config by id (multi-config mode)
   --glass-dir DIR                AGF glass catalog directory
+  --glass-file FILE              AGF glass catalog file (repeatable)
   --curvature                    show curvature instead of radius
   --computed-aperture            for surfaces: show the computed_diameter
                                  column (the last fit result)
-  --all-glasses                 for glasses: show all glasses, including
+  --all-glasses                 for glass: show all glasses, including
                                  glass_catalog entries not used by any surface
   --roles                        for paraxial: also show element roles table
   --summary                      for rays: show only summary (no per-surface detail)
@@ -1798,7 +1825,7 @@ Material column: AIR, resolved catalog glass name (+ manufacturer when known),
 inline model glass as nd:vd, or the raw key when it does not resolve in the
 catalog.
 
-glasses columns: Name, Mfr (only when a glass carries a manufacturer), Type,
+glass columns: Name, Mfr (only when a glass carries a manufacturer), Type,
 nd and vd (the d-line index and Abbe number: stored values when present,
 computed from the dispersion data otherwise; vd is "-" for constant-index
 glasses), and one n column per collected wavelength (longest first).
@@ -1819,7 +1846,7 @@ Examples:
   rayweave list < lens.yaml
   rayweave list --config wide < lens.yaml
   rayweave list --curvature --format csv < lens.yaml
-  rayweave list surfaces glasses < lens.yaml
+  rayweave list surfaces glass < lens.yaml
   rayweave list paraxial < lens.yaml
   rayweave list paraxial --roles < lens.yaml
   rayweave escape --log run.jsonl < lens.yaml > out.yaml
@@ -1845,9 +1872,8 @@ Sub-commands:
   merge    join several campaign documents into one (--in FILE, repeatable)
   select   cluster a campaign's seeds and write the handover document
 
-Run 'rayweave help seed run', 'rayweave help seed sweep',
-'rayweave help seed merge' or 'rayweave help seed select' for the options of
-each task.
+Run 'rayweave help seed run|sweep|merge|select' for the options of each task.
+Glass selection is its own family: 'rayweave help glass rank|sweep|select|assign|merge'.
 
 Common settings live in optimization.seed; CLI flags override them, and only
 the flags actually given are written back. Old flat keys are an error that
@@ -1957,6 +1983,7 @@ Options:
   --verbose              print a search summary to stderr
   --log FILE             write the progress stream to FILE
   --glass-dir DIR        AGF glass catalog directory
+  --glass-file FILE      AGF glass catalog file (repeatable)
   --cpuprofile FILE      write a CPU profile (pprof) for the sampling loop
                          and the clustering
   --memprofile FILE      write a heap profile (pprof)
@@ -2003,6 +2030,150 @@ sample the same point twice.
                          documents with rays instead of YAML
   --device MODE --workers N --verbose --log FILE --glass-dir DIR
 `)
+	case "glass":
+		fmt.Print(`Usage: rayweave glass rank|sweep|select|assign|merge [options] < lens.yaml
+
+Selects catalog glasses, and explicit model glasses from the document catalog,
+for the elements whose nd and vd are free. rank proposes candidates per element,
+sweep evaluates the combinations, select applies a sweep result, assign applies
+explicit choices, and merge unions sweep results. The settings live in
+optimization.glass.
+
+Sub-commands:
+  rank     rank catalog glasses for each model-glass slot
+  sweep    evaluate glass combinations as a campaign
+  select   apply one selected sweep combination
+  assign   apply explicit SLOT=GLASS assignments
+  merge    union the candidates of several sweep result documents
+
+Run 'rayweave help glass rank|sweep|select|assign|merge' for the options of each
+task. The catalog listing is 'rayweave list glass'.
+`)
+	case "glass rank":
+		fmt.Print(`Usage: rayweave glass rank [options] < lens.yaml
+
+Ranks catalog glasses, and explicit model glasses from glass_catalog.entries,
+for each model-glass nd/vd variable slot and writes the candidate list into
+optimization.glass.candidates. The chosen candidate definitions are embedded in
+glass_catalog.entries, so sweep/select/assign run without the AGF source. Edit
+the glasses list by hand, then run 'rayweave glass sweep'.
+
+Options:
+  --manufacturer NAME    limit catalog to this manufacturer (repeatable)
+  --count N              candidates to keep per slot (default 8)
+  --include-model B      add the slot's model glass as a candidate too
+                         (default false; true|false)
+  --metric ndvd|sensitivity
+                         distance metric (default ndvd)
+  --merit-cost           report the optical-merit cost of snapping the current
+                         glasses to the nearest catalog glass
+  --glass-dir DIR        AGF glass catalog directory
+  --glass-file FILE      AGF glass catalog file (repeatable)
+  --verbose              print the per-slot ranking to stderr
+  --verbose-format FMT   stderr format: jsonl (default) or text; text prints a
+                         compact table, jsonl keeps the structured log stream
+  --log FILE             write the per-slot ranking to FILE as JSONL (also
+                         when --verbose-format text changes stderr)
+`)
+	case "glass sweep":
+		fmt.Print(`Usage: rayweave glass sweep [options] < lens.yaml
+
+Evaluates glass combinations from optimization.glass.candidates and
+writes the ranked result as glass_sweep_result. Non-glass variables stay at
+their input values.
+
+Options:
+  --draws N              combinations per chunk (needed when nothing bounds the run)
+  --keep N               combinations to keep (default 10)
+  --chunks N             chunks to run (default 1 with --draws)
+  --hours H              wall-clock budget in hours (0 = no deadline)
+  --out DIR              campaign output directory
+  --resume B             skip a completed chunk (default true; true|false)
+  --chunk-start N        first global chunk number (default 1)
+  --append N             run N additional chunks after the last completed one
+  --node-index I         shard index (0-based)
+  --node-count N         number of shards
+  --device MODE          evaluation device: auto | gpu | cpu | software
+  --workers N            evaluation workers (default GOMAXPROCS)
+  --save PREFIX          save kept combinations to PREFIX files
+  --adjust-efl B         restore the design EFL after the glass swap
+                         (default true; true|false)
+  --refocus B            put the image plane on the paraxial focus
+                         (default false; the design image plane is kept)
+  --prefilter N          keep the N best paraxial-colour combinations per
+                         chunk before the real-ray spot (0 = off)
+  --freeze-fields B      fix image-height field angles at the base design for
+                         every combination (default false; true|false)
+  --field-scale F        scale the declared image heights when freezing fields
+                         (default 1.0; 0.9 evaluates 90% of the field)
+  --verbose              print a summary to stderr
+  --verbose-format FMT   stderr format: jsonl (default) or text; text prints
+                         one compact line per chunk and a final table
+  --log FILE             campaign log file (always JSONL, whatever stderr shows)
+  --glass-dir DIR        AGF glass catalog directory
+  --glass-file FILE      AGF glass catalog file (repeatable)
+`)
+	case "glass select":
+		fmt.Print(`Usage: rayweave glass sweep ... | rayweave glass select [options]
+
+Reads one or more sweep result documents (stdin and/or --in) and applies one
+selected combination to stdout: the catalog glass replaces the model material,
+the sweep's EFL repair and refocus policy are replayed, and the nd/vd variables
+of the replaced elements are removed. glass_sweep_result and
+glass_selection_result stay in the document. --save is optional and writes
+the same lens to PREFIX<index>.yaml.
+
+Options:
+  --in FILE              sweep result document to merge in memory (repeatable;
+                         stdin is also read when present)
+  --rank N               ranking to apply to stdout (1 = best; default 1)
+  --index N              combination index to apply to stdout (mutually
+                         exclusive with --rank; 0 is a valid index)
+  --save-top N           also save the top N combinations (requires --save)
+  --save PREFIX          write each selected lens to PREFIX<index>.yaml (a
+                         format directive in PREFIX is expanded with the index)
+  --verbose              print the merged candidate counts to stderr
+  --glass-dir DIR        AGF glass catalog directory (when the document has none)
+  --glass-file FILE      AGF glass catalog file (repeatable)
+
+The primary (the combination applied to stdout) is always part of the saved
+set; --rank 12 --save-top 10 saves ranks 1..10 and 12.
+`)
+	case "glass assign":
+		fmt.Print(`Usage: rayweave glass rank ... | rayweave glass assign --set SLOT=GLASS [...] [options]
+
+Replaces the named model-glass slots with the glasses given by --set and
+leaves every other slot as model glass (with its nd/vd variables intact). The
+design EFL is repaired by moving the declared curvature/thickness variables, and
+the nd/vd variables of the replaced slots are removed. The slots come from
+optimization.glass.candidates when present, otherwise from the nd/vd
+variables. GLASS must be a catalog key, not an inline nd:vd.
+
+Options:
+  --set SLOT=GLASS       assign GLASS to SLOT (repeatable; e.g. --set s1=E-FK5)
+  --save FILE            also write the assigned lens to FILE (.yaml is added)
+  --adjust-efl B         restore the design EFL after the glass swap
+                         (default true; true|false)
+  --refocus B            put the image plane on the paraxial focus
+                         (default false; the design image plane is kept)
+  --glass-dir DIR        AGF glass catalog directory
+  --glass-file FILE      AGF glass catalog file (repeatable)
+
+The result is written as glass_assign_result.applied (slot, surface,
+bindings, glass) plus the slots left as model_slots.
+`)
+	case "glass merge":
+		fmt.Print(`Usage: rayweave glass merge --in FILE [--in FILE ...] [options]
+
+Unions the kept combinations of several glass-sweep result documents (shards or
+resumed campaigns) and writes one result document. Candidates are re-ranked by
+score; duplicate combination indices keep the better score. The documents must
+share the prescription, rank slots, wavelengths and adjust_efl/refocus policy.
+
+Options:
+  --in FILE              sweep result document to merge (repeatable)
+  --verbose              print the candidate counts per input to stderr
+`)
 	case "seed select":
 		fmt.Print(`Usage: rayweave seed sweep ... | rayweave seed select [options]
        rayweave seed merge ... | rayweave seed select [options]
@@ -2034,6 +2205,7 @@ written back when given).
   --min-cluster N        smallest family (default: max(5, 2% of candidates))
   --verbose              print the family and selection summary to stderr
   --glass-dir DIR        AGF glass catalog directory
+  --glass-file FILE      AGF glass catalog file (repeatable)
 `)
 	case "seed merge":
 		fmt.Print(`Usage: rayweave seed merge --in FILE [--in FILE ...] > campaign.yaml
@@ -2069,6 +2241,7 @@ Options:
   --verbose             print per-surface info to stderr
   --config ID           select config by id (multi-config mode)
   --glass-dir DIR       AGF glass catalog directory
+  --glass-file FILE     AGF glass catalog file (repeatable)
   --lenient             skip aperture/glass-path checks
 
 Input YAML — trace_single section (CLI flags win, effective values are
@@ -2091,6 +2264,7 @@ optimized document.
 
 Options:
   --glass-dir DIR  AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
 `)
 	case "escape extract":
 		fmt.Print(`Usage: rayweave escape extract --index N < escape-output.yaml
@@ -2149,6 +2323,7 @@ Subcommands:
   escape     Escape-function global optimization (multiple local minima)
   pso        PSO global optimization (particle swarm, no escape bumps)
   seed       Sobol-sampled initial solutions clustered by element power
+  glass      Rank and apply catalog/model glasses for model-glass nd/vd slots
   scale      Scale a system so its EFL equals --efl TARGET
   stop       Convert an entrance-pupil plane to a real plane stop, or remove one
   cam        First-order cam solve of a zoom (airspaces, fixed image plane)
@@ -2161,7 +2336,7 @@ Subcommands:
   export     Export system to ZEMAX ZMX / CODE V SEQ / OSLO LEN
   query      YAML/JSONL selector with in-memory edits
   clean      Strip calculation results, keeping only configuration
-  list       Read-only listing of system data (surfaces, glasses, rays)
+  list       Read-only listing of system data (surfaces, glass, rays)
 
 Use "rayweave help <subcommand>" or "rayweave <subcommand> --help"
   for detailed options and YAML structure.

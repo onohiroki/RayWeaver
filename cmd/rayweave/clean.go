@@ -119,6 +119,33 @@ func removeComputedResults(output *types.Output) []removedField {
 		removed = append(removed, removedField{Field: "seed_selection_result", Count: 1})
 		output.SeedSelection = nil
 	}
+	if output.GlassSweepResult != nil {
+		removed = append(removed, removedField{Field: "glass_sweep_result", Count: 1})
+		output.GlassSweepResult = nil
+	}
+	if output.GlassRankResult != nil {
+		removed = append(removed, removedField{Field: "glass_rank_result", Count: 1})
+		output.GlassRankResult = nil
+	}
+	if output.GlassAssign != nil {
+		removed = append(removed, removedField{Field: "glass_assign_result", Count: 1})
+		output.GlassAssign = nil
+	}
+	if output.GlassSelection != nil {
+		removed = append(removed, removedField{Field: "glass_selection_result", Count: 1})
+		output.GlassSelection = nil
+	}
+	// The ranked candidate list is a result of `glass rank`: a cleaned
+	// document keeps the remaining optimization.glass settings but has to
+	// be ranked again before a sweep.
+	if output.Input.Optimization != nil && output.Input.Optimization.Glass != nil &&
+		len(output.Input.Optimization.Glass.Candidates) > 0 {
+		removed = append(removed, removedField{
+			Field: "optimization.glass.candidates",
+			Count: len(output.Input.Optimization.Glass.Candidates),
+		})
+		output.Input.Optimization.Glass.Candidates = nil
+	}
 	// Per-config ray results (chief --all-configs and trace) live inside
 	// configs[]; their computed sections are removed like the top-level ones.
 	// configs[].rays is a ray definition (like the top-level rays section), so

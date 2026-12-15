@@ -70,6 +70,18 @@ type MeritSystem struct {
 // aspheres only (no decenter/tilt, no phase Fresnel, no Zernike sag). Callers
 // fall back to the CPU path when this returns false.
 func CanTraceMerit(surfaces []types.Surface) bool {
+	return canTraceMerit(surfaces, true)
+}
+
+// CanTraceMeritSweep is CanTraceMerit without the glass-path veto. The caller
+// must trace with skipGlassPath and confirm the survivors on the CPU; the glass
+// sweep uses it when its surfaces carry min_glass_path but the device is still
+// wanted as a prefilter.
+func CanTraceMeritSweep(surfaces []types.Surface) bool {
+	return canTraceMerit(surfaces, false)
+}
+
+func canTraceMerit(surfaces []types.Surface, requireGlassPath bool) bool {
 	for i := range surfaces {
 		s := &surfaces[i]
 		if len(s.Decenter) > 0 {
@@ -91,7 +103,7 @@ func CanTraceMerit(surfaces []types.Surface) bool {
 			// Coating affects intensity; keep CPU path for correctness.
 			return false
 		}
-		if s.MinGlassPath > 0 || s.MaxGlassPath > 0 {
+		if requireGlassPath && (s.MinGlassPath > 0 || s.MaxGlassPath > 0) {
 			// The kernel does not model the glass-path (edge-thickness) gate, so
 			// a ray it accepts could be one the CPU rejects.
 			return false

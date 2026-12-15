@@ -165,18 +165,29 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 		}
 	}
 
-	if opts.String("glass-dir") != "" {
-		agfGlasses, err := glass.LoadAGFDir(opts.String("glass-dir"))
-		if err != nil {
-			errOut("Warning: cannot load AGF directory %s: %v", opts.String("glass-dir"), err)
-		} else {
-			if output.GlassCatalog == nil {
-				output.GlassCatalog = &types.GlassCatalog{}
+	if opts.String("glass-dir") != "" || len(opts.Strings("glass-file")) > 0 {
+		var agfGlasses []types.Glass
+		if dir := opts.String("glass-dir"); dir != "" {
+			glasses, err := glass.LoadAGFDir(dir)
+			if err != nil {
+				errOut("Warning: cannot load AGF directory %s: %v", dir, err)
 			}
-			for _, g := range agfGlasses {
-				if !containsGlass(output.GlassCatalog.Entries, g) {
-					output.GlassCatalog.Entries = append(output.GlassCatalog.Entries, g)
-				}
+			agfGlasses = append(agfGlasses, glasses...)
+		}
+		for _, path := range opts.Strings("glass-file") {
+			glasses, err := glass.LoadAGFPath(path)
+			if err != nil {
+				errOut("Warning: cannot load AGF file %s: %v", path, err)
+				continue
+			}
+			agfGlasses = append(agfGlasses, glasses...)
+		}
+		if output.GlassCatalog == nil {
+			output.GlassCatalog = &types.GlassCatalog{}
+		}
+		for _, g := range agfGlasses {
+			if !containsGlass(output.GlassCatalog.Entries, g) {
+				output.GlassCatalog.Entries = append(output.GlassCatalog.Entries, g)
 			}
 		}
 	}

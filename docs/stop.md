@@ -55,6 +55,7 @@ rayweave stop remove < stopped.yaml | rayweave paraxial
 | `--id N` | ✓ | — | (insert) surface ID for the inserted surface (default: one above the largest existing ID). |
 | `--wl MM` | ✓ | ✓ | reference wavelength for the paraxial solve. Written back to `chief.reference_wavelength` only when the flag is given. |
 | `--glass-dir DIR` | ✓ | ✓ | AGF glass catalog directory. |
+| `--glass-file FILE` | ✓ | ✓ | AGF glass catalog file (repeatable). |
 | `--no-verify` | ✓ | ✓ | skip the chief-ray spot-RMS comparison. |
 | `--dry-run` | ✓ | ✓ | report the planned conversion without modifying the document. |
 

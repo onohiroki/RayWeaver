@@ -60,7 +60,7 @@ func runVignette(data []byte) {
 		}
 	}
 
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 
 	// Target configs: --config selects one; otherwise every config is analysed so
 	// the sized diameters cover all zoom positions and the report covers each

@@ -20,6 +20,7 @@ that does not run DLS.
 | `--verbose` | print per-iteration progress to stderr (JSONL) |
 | `--log FILE` | write per-iteration progress to FILE (JSONL) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 | `--exclude-param LIST` | comma-separated target param names to drop from the optimization variables (e.g. `conic,a4,a6`) |
 | `--device MODE` | merit ray-trace device: `auto`, `gpu`, `cpu` (default), `software` — see [webgpu.md](webgpu.md) |
 | `--gpu-adapter S` | GPU adapter index or name/vendor substring |
@@ -1084,6 +1085,11 @@ real glass and that snapping would materially degrade the design; a `cost_pct`
 near zero means the glasses were already effectively on the catalog. The
 command exits non-zero when the input declares no nd/vd glass variables or the
 catalog cannot be resolved.
+
+`glass rank --merit-cost` reports the same before/after merit, cost and
+pairs through one shared helper, without applying the substitution; see
+[the glass manual](glass.md). Keep the two in step by editing the
+helper, not by copying the formula.
 
 ## Method
 

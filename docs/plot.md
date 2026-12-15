@@ -28,6 +28,7 @@ rayweave plot [-o file.svg|.png] [flags] < input.yaml
 | `--show-invalid-rays` | boolean toggle, no value argument (default `false` = off): draw rays whose path carries an error code in full instead of the default hiding; `--show-invalid-ray-fan` is an alias |
 | `--clip-invalid-rays` | boolean toggle, no value argument (default `false` = off): draw error-coded rays only up to the first surface that errored; `--clip-invalid-ray-fan` is an alias |
 | `--glass-dir DIR` | AGF glass catalog directory (resolves material colours; written back into `glass_catalog.directory`) |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
 | `--element-color "1=#ff0000,3=#00ff00"` | element fill colors by 1-based index (repeatable; hex, rgb(), or CSS named colors) |
 | `--asphere-color "#ff0000"` / `--asphere-color "3=#ff0000,7=#0000ff"` | aspheric **surface edge** colors (the sag curve line, not the element fill): single color for all aspheres, or per-surface-ID map (repeatable) |
 | `--embed-document` | boolean toggle (default: on when SVG is written to stdout, off when `-o` writes a file). Embeds the input document in the SVG `<metadata>` block (see below). For file output, pass `--embed-document` explicitly. Ignored for PNG output. |

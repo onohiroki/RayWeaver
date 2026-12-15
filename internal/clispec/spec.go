@@ -82,6 +82,18 @@ type Flag struct {
 	MCPSkip bool
 }
 
+// The catalog selection flags, shared by every document-consuming command.
+// They are the CLI counterparts of glass_catalog.directory and
+// glass_catalog.files: a directory of .agf files and/or individual .agf
+// files. openGlass loads both and writes the effective selection back into
+// the output document, so these carry no YAML path of their own.
+var (
+	GlassDirFlag = Flag{Name: "glass-dir", Kind: String, Role: RoleSetting,
+		Help: "AGF glass catalog directory"}
+	GlassFileFlag = Flag{Name: "glass-file", Kind: StringList, Role: RoleSetting, Repeat: true,
+		Help: "AGF glass catalog file (repeatable)"}
+)
+
 // Spec is one command's flag surface.
 type Spec struct {
 	Command string
@@ -587,7 +599,7 @@ func Args(spec Spec, in any, overrides map[string]string) []string {
 // All lists the command flag tables. The help-consistency test and the MCP
 // drift test walk it, so a new table must be added here when a command is
 // migrated.
-var All = []*Spec{&Chief, &Trace, &Paraxial, &Vignette, &Plot, &Graph, &Spot, &Zoom, &Cam, &CamPrune, &Scale, &Stop, &TMM, &Clean, &Wavefront, &Asphere, &PSF, &Focus, &FocusMTF, &Import, &Export, &Query, &List, &Optimize, &OptimizeSnap, &Escape, &PSO, &Seed, &SeedSweep, &SeedSelect, &SeedMerge}
+var All = []*Spec{&Chief, &Trace, &Paraxial, &Vignette, &Plot, &Graph, &Spot, &Zoom, &Cam, &CamPrune, &Scale, &Stop, &TMM, &Clean, &Wavefront, &Asphere, &PSF, &Focus, &FocusMTF, &Import, &Export, &Query, &List, &Optimize, &OptimizeSnap, &Escape, &PSO, &Seed, &SeedSweep, &SeedSelect, &SeedMerge, &GlassRank, &GlassSweep, &GlassSelect, &GlassAssign, &GlassMerge}
 
 // stringListValue is the flag.Value behind a StringList flag: every Set
 // appends the raw value, so repeated flags accumulate.

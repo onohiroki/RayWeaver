@@ -236,6 +236,28 @@ func LoadAGFDir(dir string) ([]types.Glass, error) {
 	return allGlasses, nil
 }
 
+// LoadAGFPath loads the AGF glasses at path. A directory loads every .agf file
+// in it (LoadAGFDir); a single file is parsed directly, so a run can pin one
+// manufacturer's catalog without copying it into a directory of its own.
+func LoadAGFPath(path string) ([]types.Glass, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read AGF path %s: %w", path, err)
+	}
+	if info.IsDir() {
+		return LoadAGFDir(path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read AGF file %s: %w", path, err)
+	}
+	glasses, err := ParseAGF(data, filepath.Base(path))
+	if err != nil {
+		return nil, fmt.Errorf("cannot parse AGF file %s: %w", path, err)
+	}
+	return glasses, nil
+}
+
 // ExtractAGFManufacturer reads a single AGF file and returns the manufacturer
 // string detected from its content or filename. Returns "" when the
 // manufacturer cannot be determined.
@@ -249,32 +271,54 @@ func ExtractAGFManufacturer(path string) (string, error) {
 	return detectManufacturer(lines, filepath.Base(path)), nil
 }
 
-// BuildManufacturerOrder scans dir for .agf files and returns a deduplicated
-// list of manufacturer names in first-seen order. Unknown manufacturers are
-// skipped. The returned list is suitable for GlassCatalog.ManufacturerOrder.
-func BuildManufacturerOrder(dir string) []string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
+// BuildManufacturerOrder returns the manufacturer names of the AGF catalogs at
+// paths, in first-seen order. A path is a directory (every .agf file in it) or
+// a single .agf file. Unknown manufacturers are skipped. The returned list is
+// suitable for GlassCatalog.ManufacturerOrder.
+func BuildManufacturerOrder(paths ...string) []string {
 	var order []string
 	seen := make(map[string]bool)
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := strings.ToLower(e.Name())
-		if !strings.HasSuffix(name, ".agf") {
-			continue
-		}
-		mfr, err := ExtractAGFManufacturer(filepath.Join(dir, e.Name()))
-		if err != nil || mfr == "" {
-			continue
+	add := func(mfr string) {
+		if mfr == "" {
+			return
 		}
 		upper := strings.ToUpper(mfr)
 		if !seen[upper] {
 			seen[upper] = true
 			order = append(order, upper)
+		}
+	}
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		if !info.IsDir() {
+			if mfr, err := ExtractAGFManufacturer(path); err == nil {
+				add(mfr)
+			}
+			continue
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			name := strings.ToLower(e.Name())
+			if !strings.HasSuffix(name, ".agf") {
+				continue
+			}
+			mfr, err := ExtractAGFManufacturer(filepath.Join(path, e.Name()))
+			if err != nil || mfr == "" {
+				continue
+			}
+			add(mfr)
 		}
 	}
 	return order

@@ -292,7 +292,8 @@ func runSeedSelect(data []byte, args []string) {
 	if glassDir == "" && stdinDoc.Input.GlassCatalog != nil {
 		glassDir = stdinDoc.Input.GlassCatalog.Directory
 	}
-	gc, _ := openGlass(&stdinDoc.Input, glassDir)
+	glassFiles := opts.Strings("glass-file")
+	gc, _ := openGlass(&stdinDoc.Input, glassDir, glassFiles...)
 	// The campaign document is the base every record is rebuilt on: a record
 	// carries the lens the save wrote, so the saved file is only an artefact.
 	// An old campaign without geometry falls back to reading the file.

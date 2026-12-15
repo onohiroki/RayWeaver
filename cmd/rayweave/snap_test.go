@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/types"
@@ -44,7 +45,7 @@ configs:
 
 func TestOptimizeSnapCLI(t *testing.T) {
 	out := runCommand(t, []string{"rayweave", "optimize", "snap"}, func() {
-		runOptimizeSnap([]byte(snapYAML), "")
+		runOptimizeSnap([]byte(snapYAML), "", nil)
 	})
 
 	var output types.Output
@@ -82,5 +83,68 @@ func TestOptimizeSnapCLI(t *testing.T) {
 				t.Errorf("S3 material = %+v, want N-BK7 (1.5168, 64.17)", s.Material)
 			}
 		}
+	}
+}
+
+// TestGlassRankMeritCostMatchesSnap pins the parity promise of the shared
+// snap-cost helper: on one document, `optimize snap` and `glass rank
+// --merit-cost` report the same before/after merit, cost and pairs. The rank
+// must report the cost without applying the snap to the lens.
+func TestGlassRankMeritCostMatchesSnap(t *testing.T) {
+	// The seed-glass fixture has real catalog glasses but no merit; add the
+	// spot term inside its single config so the cost has something to evaluate.
+	input := strings.Replace(glassTestYAML, "optimization:", `    merit:
+      type: weighted_sum
+      terms:
+        - {kind: spot_rms, field: 0, wavelength: 0.00058756, weight: 1.0}
+optimization:`, 1)
+	if input == glassTestYAML {
+		t.Fatal("failed to inject a merit section into the fixture")
+	}
+
+	snapOut := runCommand(t, []string{"rayweave", "optimize", "snap"}, func() {
+		runOptimizeSnap([]byte(input), "", nil)
+	})
+	var snapDoc types.Output
+	if err := yaml.Unmarshal(snapOut, &snapDoc); err != nil {
+		t.Fatalf("snap yaml.Unmarshal: %v\n%s", err, snapOut)
+	}
+	if snapDoc.OptResults == nil || snapDoc.OptResults.Snap == nil {
+		t.Fatalf("expected opt_results.snap, got %+v", snapDoc.OptResults)
+	}
+	want := snapDoc.OptResults.Snap
+
+	ranked := runGlassForTest(t, input, "rank", "--count", "2", "--merit-cost")
+	if ranked.GlassRankResult == nil || ranked.GlassRankResult.MeritCost == nil {
+		t.Fatalf("rank --merit-cost wrote no glass_rank_result: %+v", ranked.GlassRankResult)
+	}
+	got := ranked.GlassRankResult.MeritCost
+	if got.BeforeMerit != want.BeforeMerit || got.AfterMerit != want.AfterMerit ||
+		got.Cost != want.Cost || got.CostPct != want.CostPct {
+		t.Errorf("rank merit = before %v after %v cost %v (%.6f%%), snap = before %v after %v cost %v (%.6f%%)",
+			got.BeforeMerit, got.AfterMerit, got.Cost, got.CostPct,
+			want.BeforeMerit, want.AfterMerit, want.Cost, want.CostPct)
+	}
+	if len(got.Pairs) != len(want.Pairs) {
+		t.Fatalf("rank pairs = %+v, snap pairs = %+v", got.Pairs, want.Pairs)
+	}
+	for i := range want.Pairs {
+		if got.Pairs[i] != want.Pairs[i] {
+			t.Errorf("pair %d = %+v, want %+v", i, got.Pairs[i], want.Pairs[i])
+		}
+	}
+
+	// rank diagnoses the cost; it does not snap the document's surfaces.
+	for _, s := range ranked.Configs[0].Surfaces {
+		if s.ID == 1 && (s.Material.ND != 1.5168 || s.Material.VD != 64.17) {
+			t.Errorf("rank changed S1 material to %+v; only snap may apply the substitution", s.Material)
+		}
+	}
+
+	// Without the flag the section stays absent, so existing rank output is
+	// unchanged.
+	plain := runGlassForTest(t, input, "rank", "--count", "2")
+	if plain.GlassRankResult != nil {
+		t.Errorf("rank without --merit-cost wrote %+v", plain.GlassRankResult)
 	}
 }

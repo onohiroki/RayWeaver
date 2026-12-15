@@ -51,7 +51,7 @@ func runTrace(data []byte, singleMode bool) {
 		errExitf("Error: no per-config rays to trace (run chief --all-configs first)")
 	}
 
-	gc, cc := openGlass(&input, opts.String("glass-dir"))
+	gc, cc := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	engine := ray.NewEngine(gc, cc)
 
 	// Preserve chief_rays from input data if present

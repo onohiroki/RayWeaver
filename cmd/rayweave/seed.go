@@ -310,6 +310,20 @@ var seedKeyTree = map[string]any{
 	"output": map[string]any{"save": nil, "log": nil, "cpuprofile": nil, "memprofile": nil},
 }
 
+// glassKeyTree is the allowed shape of optimization.glass.
+var glassKeyTree = map[string]any{
+	"manufacturer":  nil,
+	"count":         nil,
+	"include_model": nil,
+	"metric":        nil,
+	"wavelengths":   nil,
+	"candidates":    nil,
+	"sweep": map[string]any{"chunks": nil, "hours": nil, "draws": nil, "keep": nil, "workers": nil,
+		"out": nil, "save": nil, "resume": nil,
+		"chunk_start": nil, "adjust_efl": nil, "refocus": nil, "prefilter": nil,
+		"freeze_fields": nil, "field_scale": nil},
+}
+
 // seedLegacyKeys names the keys of the previous flat schema, with the tail of
 // the message that replaces them, so a document that still uses one is told
 // what to write instead of "unknown key".
@@ -339,6 +353,17 @@ var seedLegacyKeys = map[string]string{
 	"allow_software":          "use optimization.seed.device.allow_software",
 	"gpu_adapter":             "use optimization.seed.device.adapter",
 	"max_points":              "use optimization.seed.cluster.max_points",
+	"glass":                   "use optimization.glass (the glass family is top-level)",
+}
+
+// glassLegacyKeys names the replaced keys of optimization.glass.
+var glassLegacyKeys = map[string]string{}
+
+// glassLegacyNestedKeys is the same table for the keys inside a glass group.
+var glassLegacyNestedKeys = map[string]map[string]string{
+	"glass": {
+		"include_current": "use optimization.glass.include_model",
+	},
 }
 
 // seedLegacyNestedKeys is the same table for the keys inside a group.
@@ -358,10 +383,12 @@ var seedLegacyNestedKeys = map[string]map[string]string{
 	},
 }
 
-// validateSeedKeys rejects an optimization.seed section that this command does
-// not own. Other commands keep parsing the document (their sections are
-// unchanged), so this is a seed-local check, not a global KnownFields.
-func validateSeedKeys(data []byte) error {
+// validateOptimizationKeys rejects an optimization.seed or optimization.glass section
+// that this command does not own. Other commands keep parsing the document
+// (their sections are unchanged), so this is a local check, not a global
+// KnownFields. The old optimization.seed.glass location is reported with its
+// replacement.
+func validateOptimizationKeys(data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
@@ -370,14 +397,18 @@ func validateSeedKeys(data []byte) error {
 		return nil // the real parser reports the syntax error with a better message
 	}
 	opt, _ := doc["optimization"].(map[string]any)
-	seed, ok := opt["seed"].(map[string]any)
-	if !ok {
-		return nil
+	if seed, ok := opt["seed"].(map[string]any); ok {
+		if err := walkSchemaKeys("optimization.seed", seed, seedKeyTree, seedLegacyKeys, seedLegacyNestedKeys); err != nil {
+			return err
+		}
 	}
-	return walkSeedKeys("optimization.seed", seed, seedKeyTree, seedLegacyKeys, seedLegacyNestedKeys)
+	if glass, ok := opt["glass"].(map[string]any); ok {
+		return walkSchemaKeys("optimization.glass", glass, glassKeyTree, glassLegacyKeys, glassLegacyNestedKeys)
+	}
+	return nil
 }
 
-func walkSeedKeys(prefix string, m map[string]any, tree map[string]any, legacy map[string]string, nested map[string]map[string]string) error {
+func walkSchemaKeys(prefix string, m map[string]any, tree map[string]any, legacy map[string]string, nested map[string]map[string]string) error {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -395,7 +426,7 @@ func walkSeedKeys(prefix string, m map[string]any, tree map[string]any, legacy m
 					return fmt.Errorf("%s is gone: %s", path, repl)
 				}
 			}
-			return fmt.Errorf("%s is not a seed setting (see docs/seed.md)", path)
+			return fmt.Errorf("%s is not a recognized setting", path)
 		}
 		sub, isTree := v.(map[string]any)
 		child, isMap := m[k].(map[string]any)
@@ -407,7 +438,7 @@ func walkSeedKeys(prefix string, m map[string]any, tree map[string]any, legacy m
 			return fmt.Errorf("%s must be a mapping", path)
 		}
 		if isTree && isMap {
-			if err := walkSeedKeys(path, child, sub, legacy, nested); err != nil {
+			if err := walkSchemaKeys(path, child, sub, legacy, nested); err != nil {
 				return err
 			}
 		}
@@ -597,7 +628,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 		debug.SetGCPercent(400)
 	}
 
-	if err := validateSeedKeys(data); err != nil {
+	if err := validateOptimizationKeys(data); err != nil {
 		errExitf("Error: %v", err)
 	}
 	input := parseYAML[types.Input](data)
@@ -656,7 +687,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 	deviceInfo := seedDeviceInfoFrom(dev, requestedDevice)
 	opts.WriteBack(&input)
 
-	gc, _ := openGlass(&input, opts.String("glass-dir"))
+	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 	configs := seedConfigInputs(input, gc)
 	if len(configs) == 0 {
 		errExitf("Error: no active config found")

@@ -33,6 +33,7 @@ Options:
   --wl MM          reference wavelength for the paraxial pupil solve (written
                      back only when given)
   --glass-dir DIR  AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
   --no-verify      skip the chief-ray spot-RMS comparison before/after
   --dry-run        report the planned removal without modifying the document
 
