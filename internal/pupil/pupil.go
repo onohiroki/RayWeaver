@@ -43,6 +43,19 @@ type LaunchSpec struct {
 	NumRays        int
 	GridType       types.GridType
 	RotationOffset float64
+	// FanRays, when positive, replaces the grid with a meridional fan of that
+	// many rays through the pupil centre along (FanDirX, FanDirY) (zero
+	// direction defaults to +Y). FanInset is the outer-ray radius as a
+	// fraction of ApertureRadius (0 defaults to 1).
+	FanRays  int
+	FanDirX  float64
+	FanDirY  float64
+	FanInset float64
+	// GridRings and GridSpokes, when both positive, replace the legacy
+	// NumRays-derived polar grid with raymath.PolarGridMid(rings, spokes)
+	// (mid-ring samples with no centre ray).
+	GridRings  int
+	GridSpokes int
 	// OuterRim puts the polar grid's outermost ring on the pupil rim (the device
 	// kernel's ring/rings) instead of inside it ((i+1)/(rings+1)).
 	OuterRim          bool
@@ -131,7 +144,15 @@ func GridCentre(rayDir types.Vec3, pupilZ, zStart float64) (x, y float64) {
 // applying the vignetting clip and the OPL normalization selection. It does
 // not trace anything. The returned samples are in a deterministic order.
 func Launch(spec LaunchSpec) []Sample {
-	pts := raymath.PupilGridOuter(spec.NumRays, spec.ApertureRadius, spec.GridType, spec.RotationOffset, spec.NumRings, spec.NumSpokes, spec.OuterRim)
+	var pts []raymath.GridPoint
+	switch {
+	case spec.FanRays > 0:
+		pts = raymath.FanGrid(spec.FanRays, spec.ApertureRadius, spec.FanInset, spec.FanDirX, spec.FanDirY)
+	case spec.GridRings > 0 && spec.GridSpokes > 0:
+		pts = raymath.PolarGridMid(spec.GridRings, spec.GridSpokes, spec.ApertureRadius, spec.RotationOffset, spec.OuterRim)
+	default:
+		pts = raymath.PupilGridOuter(spec.NumRays, spec.ApertureRadius, spec.GridType, spec.RotationOffset, spec.NumRings, spec.NumSpokes, spec.OuterRim)
+	}
 	wavefrontC := types.Vec3{X: spec.CentreX, Y: spec.CentreY, Z: spec.ZStart}
 
 	// Ellipse remap (LaunchSpec.Remap): a grid point p on the nominal pupil

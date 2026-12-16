@@ -527,6 +527,79 @@ func TestWavefrontGridCenter(t *testing.T) {
 	}
 }
 
+// TestFanGrid pins the meridional fan's geometry: uniform spacing through the
+// centre, outer rays at inset·R along the requested pupil direction, and
+// uniform area weight.
+func TestFanGrid(t *testing.T) {
+	pts := FanGrid(5, 10, 0.95, 0, 1)
+	if len(pts) != 5 {
+		t.Fatalf("FanGrid(5) = %d points, want 5", len(pts))
+	}
+	wantY := []float64{-9.5, -4.75, 0, 4.75, 9.5}
+	for i, p := range pts {
+		if p.X != 0 {
+			t.Errorf("point %d X = %v, want 0 on the YZ fan", i, p.X)
+		}
+		if math.Abs(p.Y-wantY[i]) > 1e-12 {
+			t.Errorf("point %d Y = %v, want %v", i, p.Y, wantY[i])
+		}
+		if p.Area != 1 {
+			t.Errorf("point %d Area = %v, want 1", i, p.Area)
+		}
+	}
+	// A rotated direction spreads the same offsets over both axes; the zero
+	// direction defaults to +Y.
+	rot := FanGrid(5, 10, 0.95, 1, 1)
+	if len(rot) != 5 {
+		t.Fatalf("rotated FanGrid(5) = %d points, want 5", len(rot))
+	}
+	want := 9.5 / math.Sqrt2
+	if math.Abs(rot[4].X-want) > 1e-12 || math.Abs(rot[4].Y-want) > 1e-12 {
+		t.Errorf("rotated outer point = (%v, %v), want (%v, %v)", rot[4].X, rot[4].Y, want, want)
+	}
+	def := FanGrid(3, 10, 0, 0, 0)
+	if len(def) != 3 || def[2].X != 0 || math.Abs(def[2].Y-10) > 1e-12 {
+		t.Errorf("zero-direction FanGrid(3) = %+v, want +Y with inset 1", def)
+	}
+	if FanGrid(0, 10, 0.95, 0, 1) != nil {
+		t.Error("FanGrid(0) should be nil")
+	}
+}
+
+// TestPolarGridMid pins the explicit mid-ring polar grid: 5×5 reproduces the
+// legacy 32-ray (sqrt=5) polar grid exactly, and 3×4 is 12 samples with the
+// expected ring radii, area weights and half-sector spoke angles.
+func TestPolarGridMid(t *testing.T) {
+	const R = 10.0
+	legacy := PupilGridOuter(32, R, types.GridPolar, 0, 0, 0, false)
+	mid := PolarGridMid(5, 5, R, 0, false)
+	if len(legacy) != 25 || len(mid) != len(legacy) {
+		t.Fatalf("legacy/mid lengths = %d/%d, want 25/25", len(legacy), len(mid))
+	}
+	for i := range legacy {
+		if legacy[i] != mid[i] {
+			t.Fatalf("point %d legacy %+v != mid %+v", i, legacy[i], mid[i])
+		}
+	}
+	half := PolarGridMid(3, 4, R, 0, false)
+	if len(half) != 12 {
+		t.Fatalf("3×4 grid = %d points, want 12", len(half))
+	}
+	for i, p := range half {
+		ring := i / 4
+		wantR := (float64(ring) + 0.5) / 3 * R
+		if math.Abs(math.Hypot(p.X, p.Y)-wantR) > 1e-12 {
+			t.Errorf("point %d radius = %v, want %v", i, math.Hypot(p.X, p.Y), wantR)
+		}
+		if math.Abs(p.Area-wantR/R) > 1e-12 {
+			t.Errorf("point %d area = %v, want %v", i, p.Area, wantR/R)
+		}
+	}
+	if PolarGridMid(0, 4, R, 0, false) != nil || PolarGridMid(3, 0, R, 0, false) != nil {
+		t.Error("zero rings/spokes should return nil")
+	}
+}
+
 // TestPupilGridHexCentred pins the hex grid's geometry: the lattice must be
 // centred on the pupil (its x extents balance about 0) and reach both rims, so
 // a beam measured on it is not biased toward one edge. The previous layout laid

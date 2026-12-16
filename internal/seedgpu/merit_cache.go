@@ -137,7 +137,7 @@ func roundCap(need uint64) uint64 {
 // this batch. All buffer bindings use the capacity, so the cached bind group
 // stays valid as long as the buffers do not grow; the shader bounds its work by
 // P.nRays and P.nSurfs, never by the binding length.
-func (r *meritResources) buffers(nS, nSys, nRays int) (*meritBuffers, error) {
+func (r *meritResources) buffers(nS, nSys, nRays int, wantHeights bool) (*meritBuffers, error) {
 	b := r.bufs[nS]
 	if b == nil {
 		b = &meritBuffers{}
@@ -146,7 +146,10 @@ func (r *meritResources) buffers(nS, nSys, nRays int) (*meritBuffers, error) {
 	needSurf := uint64(nSys*nS*32) * 4
 	needRay := uint64(nRays*16) * 4
 	needOut := uint64(nRays*8) * 4
-	needH := uint64(nRays*nS) * 4
+	needH := uint64(4096)
+	if wantHeights {
+		needH = uint64(nRays*nS) * 4
+	}
 
 	dev := r.device
 	var err error
@@ -174,7 +177,10 @@ func (r *meritResources) buffers(nS, nSys, nRays int) (*meritBuffers, error) {
 	b.rays = grow(b.rays, &b.rayCap, needRay, "merit-rays", gputypes.BufferUsageStorage|gputypes.BufferUsageCopyDst)
 	b.out = grow(b.out, &b.outCap, needOut, "merit-out", gputypes.BufferUsageStorage|gputypes.BufferUsageCopySrc)
 	b.heights = grow(b.heights, &b.heightCap, needH, "merit-heights", gputypes.BufferUsageStorage|gputypes.BufferUsageCopySrc)
-	needRead := b.outCap + b.heightCap
+	needRead := b.outCap
+	if wantHeights {
+		needRead += b.heightCap
+	}
 	if b.read == nil || b.readCap < needRead {
 		if b.read != nil {
 			b.read.Release()
@@ -217,18 +223,21 @@ func (b *meritBuffers) release() {
 
 // runMeritKernel uploads the packed batch, dispatches once, and reads the flat
 // results back. The caller holds meritMu.
-func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int, skipAperture, skipGlassPath bool) ([]MeritResult, error) {
+func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int, skipAperture, skipGlassPath, wantHeights bool) ([]MeritResult, error) {
 	r, err := d.meritResources()
 	if err != nil {
 		return nil, err
 	}
-	b, err := r.buffers(nS, nSys, nRays)
+	b, err := r.buffers(nS, nSys, nRays, wantHeights)
 	if err != nil {
 		return nil, err
 	}
 	outSize := uint64(nRays*8) * 4
 	heightSize := uint64(nRays*nS) * 4
-	readSize := outSize + heightSize
+	readSize := outSize
+	if wantHeights {
+		readSize += heightSize
+	}
 
 	params := make([]byte, 32)
 	putU32(params[0:], uint32(nRays))
@@ -241,6 +250,9 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 		putU32(params[16:], 1)
 	}
 	putU32(params[20:], meritMaxCoeffs)
+	if wantHeights {
+		putU32(params[24:], 1)
+	}
 
 	dev := d.device
 	if err := dev.Queue().WriteBuffer(b.params, 0, params); err != nil {
@@ -266,7 +278,9 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 	pass.Dispatch(uint32((nRays+63)/64), 1, 1)
 	pass.End()
 	enc.CopyBufferToBuffer(b.out, 0, b.read, 0, outSize)
-	enc.CopyBufferToBuffer(b.heights, 0, b.read, outSize, heightSize)
+	if wantHeights {
+		enc.CopyBufferToBuffer(b.heights, 0, b.read, outSize, heightSize)
+	}
 	cmdBuf, err := enc.Finish()
 	if err != nil {
 		return nil, err
@@ -288,7 +302,10 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 	bytes := rng.Bytes()
 	outCount := nRays * 8
 	rawO := unsafe.Slice((*float32)(unsafe.Pointer(&bytes[0])), outCount)
-	rawH := unsafe.Slice((*float32)(unsafe.Pointer(&bytes[outSize])), nRays*nS)
+	var rawH []float32
+	if wantHeights {
+		rawH = unsafe.Slice((*float32)(unsafe.Pointer(&bytes[outSize])), nRays*nS)
+	}
 
 	res := make([]MeritResult, nRays)
 	for i := 0; i < nRays; i++ {
@@ -302,10 +319,12 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 			PupilX:    float64(rawO[base+5]),
 			PupilY:    float64(rawO[base+6]),
 			Area:      float64(rawO[base+7]),
-			Heights:   make([]float64, nS),
 		}
-		for j := 0; j < nS; j++ {
-			res[i].Heights[j] = float64(rawH[i*nS+j])
+		if wantHeights {
+			res[i].Heights = make([]float64, nS)
+			for j := 0; j < nS; j++ {
+				res[i].Heights[j] = float64(rawH[i*nS+j])
+			}
 		}
 	}
 	return res, nil

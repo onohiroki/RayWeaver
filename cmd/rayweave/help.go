@@ -2106,6 +2106,12 @@ Options:
                          every combination (default false; true|false)
   --field-scale F        scale the declared image heights when freezing fields
                          (default 1.0; 0.9 evaluates 90% of the field)
+  --fan-rays N           use an N-ray meridional fan instead of the polar spot
+                         grid (odd N >= 3; 0 = grid; needs --freeze-fields true)
+  --grid-rings R         polar-grid rings for an explicit mid-ring grid
+                         (needs --grid-spokes and --freeze-fields true)
+  --grid-spokes S        polar-grid spokes for an explicit mid-ring grid
+                         (needs --grid-rings and --freeze-fields true)
   --verbose              print a summary to stderr
   --verbose-format FMT   stderr format: jsonl (default) or text; text prints
                          one compact line per chunk and a final table

@@ -200,6 +200,28 @@ func TestGPUTraceMeritBatchMatchesSingles(t *testing.T) {
 	}
 	checkSame("A", soloA, batch[0])
 	checkSame("B", soloB, batch[1])
+
+	// The glass-sweep fast path skips heights: verdicts/positions must match
+	// the full trace, while Heights stays nil.
+	if len(soloA) == 0 || len(soloA[0].Heights) == 0 {
+		t.Fatal("full trace did not return heights")
+	}
+	noHeights, err := dev.TraceMeritBatchNoHeights([]seedgpu.MeritSystem{sysA, sysB}, false, false)
+	if err != nil {
+		t.Fatalf("no-heights batch: %v", err)
+	}
+	if len(noHeights) != 2 || len(noHeights[0]) != len(soloA) || len(noHeights[1]) != len(soloB) {
+		t.Fatalf("no-heights batch shape = %d systems", len(noHeights))
+	}
+	checkSame("A/no-heights", soloA, noHeights[0])
+	checkSame("B/no-heights", soloB, noHeights[1])
+	for _, sys := range noHeights {
+		for i, r := range sys {
+			if r.Heights != nil {
+				t.Fatalf("no-heights ray %d returned %d heights", i, len(r.Heights))
+			}
+		}
+	}
 }
 
 // TestPrecomputeGridsGPUBatchMatchesCPU drives the real batching glue: every

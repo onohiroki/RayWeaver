@@ -39,12 +39,13 @@ type meritScheduler struct {
 }
 
 type meritRequest struct {
-	systems   []MeritSystem
-	skipAp    bool
-	skipGlass bool
-	done      chan struct{}
-	res       [][]MeritResult
-	err       error
+	systems     []MeritSystem
+	skipAp      bool
+	skipGlass   bool
+	wantHeights bool
+	done        chan struct{}
+	res         [][]MeritResult
+	err         error
 }
 
 var meritSchedCache sync.Map // *wgpu.Device -> *meritScheduler
@@ -122,14 +123,15 @@ func (s *meritScheduler) run() {
 // each group into one system slice, and traces it in one dispatch.
 func (s *meritScheduler) dispatch(batch []*meritRequest) {
 	type groupKey struct {
-		nSurf int
-		ap    bool
-		glass bool
+		nSurf   int
+		ap      bool
+		glass   bool
+		heights bool
 	}
 	groups := make(map[groupKey][]*meritRequest, 4)
 	var order []groupKey
 	for _, r := range batch {
-		k := groupKey{len(r.systems[0].Surfaces), r.skipAp, r.skipGlass}
+		k := groupKey{len(r.systems[0].Surfaces), r.skipAp, r.skipGlass, r.wantHeights}
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
 		}
@@ -143,7 +145,7 @@ func (s *meritScheduler) dispatch(batch []*meritRequest) {
 			if len(chunk) == 0 {
 				return
 			}
-			err := s.traceRequests(chunk, k.ap, k.glass)
+			err := s.traceRequests(chunk, k.ap, k.glass, k.heights)
 			for _, r := range chunk {
 				if err != nil {
 					r.err = err
@@ -175,7 +177,7 @@ func systemsRayCount(systems []MeritSystem) int {
 
 // traceRequests flattens a chunk of requests into one system slice, traces it
 // in one dispatch and splits the result back per request.
-func (s *meritScheduler) traceRequests(g []*meritRequest, ap, glass bool) error {
+func (s *meritScheduler) traceRequests(g []*meritRequest, ap, glass, heights bool) error {
 	flat := make([]MeritSystem, 0, len(g))
 	offsets := make([]int, len(g)+1)
 	for i, r := range g {
@@ -183,7 +185,7 @@ func (s *meritScheduler) traceRequests(g []*meritRequest, ap, glass bool) error 
 		flat = append(flat, r.systems...)
 	}
 	offsets[len(g)] = len(flat)
-	res, err := s.dev.traceMeritBatchDirect(flat, ap, glass)
+	res, err := s.dev.traceMeritBatchDirect(flat, ap, glass, heights)
 	if err != nil {
 		return err
 	}

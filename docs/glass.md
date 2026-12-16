@@ -172,9 +172,10 @@ score = Σ_configs Σ_fields Σ_λ  w_config · w_field · w_λ · (RMSλ / 1 mm
 
 The sweep settings live in `optimization.glass.sweep`: `draws`, `keep`,
 `workers`, `chunks`, `hours`, `out`, `save`, `resume`, `chunk_start`,
-`prefilter`, `adjust_efl`, `refocus`, `freeze_fields` and `field_scale`. The
-`--device` flag writes `optimization.device.mode` (the shared optimization
-device), not a glass-local key.
+`prefilter`, `adjust_efl`, `refocus`, `freeze_fields`, `field_scale`,
+`fan_rays`, `grid_rings` and `grid_spokes`. The `--device` flag writes
+`optimization.device.mode` (the shared optimization device), not a glass-local
+key.
 
 **EFL repair (default on).** Swapping glasses shifts the focal length, so each
 combination first restores every config's design EFL — the paraxial EFL the
@@ -254,13 +255,40 @@ sweep evaluates 90% fields. Freezing removes the per-combination
 `ComputeFieldGrid` call — the dominant cost of the score phase — and gives the
 CPU and GPU the same launched grids. `--device gpu` is honoured only together
 with `--freeze-fields true`; the CPU path (`dls.TraceFieldGrid`) is the parity
-reference and the GPU path traces the same pupil cells with `TraceMerit`. A
+reference and the GPU path traces the same pupil cells with `TraceMerit`. The
+fixed GPU path groups every field of one config and wavelength into one device
+system, sharing the surface prescription across fields (on a 2-config × 7-field
+× 3-wavelength lens that is 6 systems per combination instead of 42), and
+skips the per-ray surface-height read-back, which glass scoring does not use;
+`gpu_systems` counts the device systems actually dispatched. A
 surface with `min_glass_path`/`max_glass_path` is traced with the glass-path
 check skipped on the device (`CanTraceMeritSweep`), so compare a fixed GPU run
 with `--device cpu` when that gate matters. Without `--freeze-fields` the
 sweep stays on the CPU and `--device` is ignored. Fixed fields are opt-in: they
 can change the ranking relative to the per-combination resolution, especially
 for the widest field.
+
+**Meridional fan sampling.** `--fan-rays N` (odd N ≥ 3, YAML
+`optimization.glass.sweep.fan_rays`) replaces the 32-ray polar grid with `N`
+equally spaced rays along the field azimuth through the pupil centre; for the
+default Y field direction this is the YZ fan. The outer rays sit at 0.95·R
+(the same inset as `seed --score fan`) and every sample has uniform weight;
+vignetting clips the fan as it clips a grid, and the score remains the
+flux-weighted RMS about the centroid. Fan sampling requires
+`--freeze-fields true` and launches the same points on CPU and GPU. `fan_rays:
+0` (default) keeps the grid. The effective `fan_rays` is recorded in
+`glass_sweep_result` and in every chunk file, and resuming a campaign with a
+different sampler is rejected.
+
+**Explicit polar grid.** `--grid-rings R --grid-spokes S` (YAML
+`optimization.glass.sweep.grid_rings` / `grid_spokes`, both set together)
+replaces the legacy 32-ray polar grid (`sqrt(32) -> 5×5 = 25` mid-ring rays)
+with `R×S` mid-ring rays. The rings sit at `(i+0.5)/R`, spokes at
+`(j+0.5)/S` with a half-sector rotation, and each ray keeps the legacy
+`r/R` area weight (no centre ray); e.g. `3×4 = 12` rays, roughly half the
+25-ray grid. Explicit-grid sampling requires `--freeze-fields true`, uses the
+same launch points on CPU and GPU, is recorded in `glass_sweep_result` and
+the chunk files, and is mutually exclusive with `--fan-rays`.
 
 **Campaign files.** A chunk covers the fixed combination range
 `[(n−1)·draws, n·draws)`. With `--out DIR` each completed chunk is written to
