@@ -31,7 +31,7 @@ system → ray bundle → quantities
 | [optimize.md](optimize.md) | `rayweave optimize` | DLS (damped least squares) local optimization |
 | [webgpu.md](webgpu.md) | _compute reference_ | WebGPU merit tracing: `optimization.device`, `--device`, exploration-only float32 policy, supported surfaces |
 | [merit-and-constraints.md](merit-and-constraints.md) | _optimization reference_ | consolidated catalog of configurable merit terms and constraints (setting, effect, computation) |
-| [contrast.md](contrast.md) | _optimization reference_ | contrast optimization: geometric MTF, wavefront-shift and diffraction (Huygens) MTF merit kinds |
+| [contrast.md](contrast.md) | _optimization reference_ | contrast optimization: geometric MTF, cumulant MTF surrogate, wavefront-shift and diffraction (Huygens) MTF merit kinds |
 | [escape.md](escape.md) | `rayweave escape` | escape-function global optimization |
 | [pso.md](pso.md) | `rayweave pso` | particle-swarm global optimization (same cycle and output as `escape`, no bumps) |
 | [seed.md](seed.md) | `rayweave seed run\|sweep\|merge\|select` | Sampled initial solutions of the wide config, gated and clustered into solution families by element power; chunked campaigns with resume, a streamed usable-seed record set, and the global selection |

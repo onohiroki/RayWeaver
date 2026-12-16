@@ -106,6 +106,14 @@ const (
 	MeritGeometricMTFSag = "geometric_mtf_sag"
 	MeritGeometricMTFTan = "geometric_mtf_tan"
 
+	// Second-cumulant geometric MTF surrogate (Phase 1b). Smooth, monotone
+	// approximation of the geometric MTF from the flux-weighted directional
+	// variance of the image-plane ray intercepts; target keeps its MTF meaning
+	// (0..1) but the residual is evaluated in log-MTF space so it does not
+	// saturate at large aberration. residualTarget() returns 1 for these kinds.
+	MeritCumulantMTFSag = "cumulant_mtf_sag"
+	MeritCumulantMTFTan = "cumulant_mtf_tan"
+
 	// Diffraction MTF merit kinds: the gate's own measurement — the vector
 	// Huygens integral on the delivered image plane followed by the FFT/MTF
 	// the `psf` / `focus mtf` commands report — evaluated inside the merit at
@@ -174,6 +182,8 @@ func (o *Optimizer) evaluateKindTerm(cfg *config, term *meritTerm, surfaces []ty
 			return term.target
 		}
 		return tan
+	case MeritCumulantMTFSag, MeritCumulantMTFTan:
+		return o.evaluateCumulantMTFTerm(cfg, term, surfaces, gc, cache, p)
 	case MeritDiffractionMTFSag, MeritDiffractionMTFTan:
 		sag, tan := o.diffractionMTFValues(cfg, term, surfaces, gc, cache, p)
 		val := sag
@@ -783,6 +793,13 @@ func fieldAliveThreshold(target float64) float64 {
 func (t *meritTerm) residualTarget() float64 {
 	if t.kind == MeritFieldAlive {
 		return 0
+	}
+	// the cumulant MTF kinds return 1 + the dimensionless log-space hinge
+	// residual, so their residual is measured against 1 rather than the YAML
+	// target (which stays the desired MTF and is converted inside the
+	// evaluator).
+	if t.kind == MeritCumulantMTFSag || t.kind == MeritCumulantMTFTan {
+		return 1
 	}
 	// A white Strehl term drives toward a perfect image; target 0 would
 	// reward a worse Strehl, so the default is 1. An explicit target overrides.

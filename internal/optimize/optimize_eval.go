@@ -530,7 +530,7 @@ func isGridKind(kind string) bool {
 func isGridTraceKind(kind string) bool {
 	switch kind {
 	case dls.MeritWavefrontShiftSag, dls.MeritWavefrontShiftTan, dls.MeritWavefrontPairPhase,
-		MeritPupilFill:
+		MeritPupilFill, MeritCumulantMTFSag, MeritCumulantMTFTan:
 		return true
 	}
 	return isGridKind(kind)

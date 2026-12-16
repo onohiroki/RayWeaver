@@ -565,8 +565,9 @@ comparable:
   residual is measured in **waves**: `wavefront_rms_residual` /
   `wavefront_sphere_rms` / `wavefront_sphere_pv`, `opd_rms`,
   `longitudinal_color` / `lateral_color`.
-- **Kinds with no natural length scale** (geometric MTF, `focal_length` in mm,
-  `field_alive`, `pupil_fill`, `distortion_pct`, `glass_role`, ...) keep scale 1.
+- **Kinds with no natural length scale** (geometric MTF, cumulant MTF,
+  `focal_length` in mm, `field_alive`, `pupil_fill`, `distortion_pct`,
+  `glass_role`, ...) keep scale 1.
 
 A per-term `scale:` on a merit term overrides both the automatic scale and the
 per-kind map, and works even when normalization is disabled. Normalization is

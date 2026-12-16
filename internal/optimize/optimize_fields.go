@@ -93,8 +93,8 @@ func (o *Optimizer) constraintFieldAngle(cfg *config, c types.ConstraintOperand,
 
 // fieldVignetting returns the vignetting ellipse declared for a merit term's
 // field, so the grid-trace merit kinds (spot_*, opd_rms, geometric_mtf_*,
-// field_alive, pupil_fill) see the same vignetted pupil the wavefront terms and
-// the chief / psf / wavefront commands use. A term without a field index (or an
+// cumulant_mtf_*, field_alive, pupil_fill) see the same vignetted pupil the
+// wavefront terms and the chief / psf / wavefront commands use. A term without a field index (or an
 // index outside the config's field list) keeps the full, unclipped pupil.
 func (o *Optimizer) fieldVignetting(cfg *config, term *meritTerm) *types.VignettingDef {
 	if cfg == nil || term.fieldIndex < 0 || term.fieldIndex >= len(cfg.fields) {

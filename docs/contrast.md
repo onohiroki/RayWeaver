@@ -1,10 +1,11 @@
-# Contrast Optimization (Geometric MTF, Wavefront Shift, Wavefront Pair)
+# Contrast Optimization (Geometric MTF, Cumulant Surrogate, Wavefront Shift, Wavefront Pair)
 
-This document describes the implementation of contrast optimization in RayWeaver. Three computational approaches are implemented:
+This document describes the implementation of contrast optimization in RayWeaver. These computational approaches are implemented:
 
 | Phase | Method | Merit kinds | Status |
 |---|---|---|---|
 | 1 | **Direct Complex Sum** | `geometric_mtf_sag`, `geometric_mtf_tan` | Implemented |
+| 1b | **Second-Cumulant Surrogate** | `cumulant_mtf_sag`, `cumulant_mtf_tan` | Implemented |
 | 2a | **Wavefront Shift** | `wavefront_shift_sag`, `wavefront_shift_tan` | Implemented |
 | 2b | **Wavefront Pair Phase** | `wavefront_pair_phase` | Registered, inert in the DLS path (§4.7) |
 | 3 | **Diffraction MTF (Huygens)** | `diffraction_mtf_sag`, `diffraction_mtf_tan` | Implemented |
@@ -67,6 +68,108 @@ merit:
       target: 0.4
       weight: 1000
 ```
+
+---
+
+## 2A. Phase 1b — Second-Cumulant Smooth Geometric MTF Surrogate
+
+### 2A.1 Principle
+
+The direct complex sum is the modulus of the characteristic function of the
+image-plane ray-intercept distribution, so its log has the cumulant expansion
+
+```
+log |H_u(ν)| = −2π²ν² κ₂,u + (2π)^4 ν^4 κ₄,u / 24 − …
+κ₂,u = σ_u²   (sagittal: X projection; tangential: Y projection)
+```
+
+Keeping only the second cumulant is the MTF of a Gaussian spot with the same
+directional variance:
+
+```
+M̃_u(ν) = exp(−2π² ν² σ_u²) = exp(−L_u)
+```
+
+with the flux-weighted centroid and weights `w_i = Area_i × Intensity_i` (the
+same rays and weights as `ComputeGeometricMTF`). The actual spot is not assumed
+to be Gaussian; the Gaussian is the distribution whose higher cumulants vanish,
+so this is a small-phase approximation that drops `κ₄` and above. It has no
+zeros, sidelobes or sampling oscillation, is strictly monotone in `σ_u²`, and
+is smooth in the ray coordinates. The two axes use the same ray set but
+different marginal projections (`x` for sagittal, `y` for tangential), so a
+non-circular spot gives different surrogate values on the two axes; the 2-D
+cross-covariance and higher-order shape information are not represented.
+
+### 2A.2 Merit Operand and Log-Space Residual
+
+| Kind | Description | Parameters |
+|---|---|---|
+| `cumulant_mtf_sag` | Smooth second-cumulant sagittal MTF surrogate | `frequency` (lp/mm), `target` (0..1) |
+| `cumulant_mtf_tan` | Smooth second-cumulant tangential MTF surrogate | `frequency` (lp/mm), `target` (0..1) |
+
+A linear residual `max(0, target − exp(−L))` would saturate at large aberration
+(both the value and its derivative decay exponentially with `σ²`). The merit is
+therefore evaluated in log-MTF space and made dimensionless:
+
+```
+L_u = 2π²ν² σ_u²
+L_req = −ln(target)               (0 < target < 1)
+σ_req² = L_req / (2π²ν²)
+residual_u = max(0, L_u / L_req − 1) = max(0, σ_u² / σ_req² − 1)
+```
+
+The evaluator returns `max(L_u / L_req, 1)` and `residualTarget()` reports `1`,
+so the generic squared merit is `(value − 1)² = residual_u²`. The residual is
+dimensionless, so normalization scale 1 applies, and at large aberration it
+still grows linearly with `σ²` rather than vanishing. The squared merit is C¹
+at the target crossing (the hinge clamps the value to 1 on the good side).
+
+Edge cases: `target <= 0` leaves the term inactive (value 1); `target >= 1`
+uses `residual = min(L_u, cap)`; invalid frequency or a grid with no
+positive-weight rays returns a bounded degenerate penalty above the residual
+cap (`cumulantMTFResidualCap = 1e4`, degenerate `1e4 + 1`), never the best value
+`0`/`1`. The cap bounds DLS line searches while keeping the dead-grid penalty
+strictly worse than any live capped state.
+
+### 2A.3 YAML Configuration
+
+```yaml
+merit:
+  type: default
+  terms:
+    - kind: cumulant_mtf_sag
+      field: 0
+      wavelength: 0.00058756
+      frequency: 50
+      target: 0.4
+      weight: 1000
+    - kind: cumulant_mtf_tan
+      field: 0
+      wavelength: 0.00058756
+      frequency: 50
+      target: 0.4
+      weight: 1000
+```
+
+A sagittal and tangential pair on the same field and wavelength shares one
+pupil-grid trace through the evaluation cache. The residual normalizes over the
+surviving rays, so pair it with `pupil_fill` or `field_alive` when clipping is
+possible: losing rays can reduce the variance otherwise.
+
+### 2A.4 Validation and Limits
+
+- The surrogate is not a replacement for the measured MTF: at moderate phase
+  the dropped `κ₄` term matters, and reaching the surrogate target does not
+  guarantee that the exact `geometric_mtf_*` or diffraction gate reaches its
+  target. Use the exact `geometric_mtf_*` / `diffraction_mtf_*` terms (for
+  example via `merit_schedule`) near the final target and compare against the
+  gate.
+- The regression `TestCumulantMTFOptimizationImprovesActualGeometricMTF`
+  optimizes the degraded US2645157 triplet with the cumulant kinds and checks
+  that the exact geometric MTF measured on a fresh trace after the solve is
+  higher than before it. `TestComputeCumulantMTF_SmallPhaseMatchesExactMTF`
+  checks the `(1 − MTF)/(2π²ν²σ²) → 1` small-phase agreement with
+  `ComputeGeometricMTF`.
 
 ---
 
@@ -367,17 +470,17 @@ shares one pupil trace and one Huygens integration.
 
 ## 5. Comparison
 
-| Feature | Phase 1 (gMTF) | Phase 2a (Wavefront Shift) | Phase 2b (Wavefront Pair) | Phase 3 (Diffraction MTF) |
-|---|---|---|---|---|
-| **Input** | Image-plane (X, Y) | Pupil (PupilX, PupilY, OPL) | Pupil (PupilX, PupilY, OPL) | Wavefront → Huygens PSF |
-| **Frequency** | Directly specified | Directly specified | Not specified (fixed pairs) | Directly specified |
-| **Direction** | S/T independent | S/T independent | S/T/D simultaneous | S/T independent |
-| **Residual** | Hinge: `max(0, target - MTF)` | Variance: `Var(δW)` over a reference sphere | Squared: `Σ(Δφ)²` | Hinge: `max(0, target - MTF)` |
-| **Target** | Required | Not used | Not used | Required |
-| **Sees defocus** | Yes (via the spot spread) | No — removed by the reference sphere | No (piston + tilt only) | Yes |
-| **Pair finding** | N/A | Delaunay interpolation of the displaced pupil point | Fixed reference points (exact match — misses) | N/A |
-| **Extra cost** | None | 1 triangulation + 1 interpolation per field (~1 ms) | 9-point lookup O(1) | One Huygens integral per field (~60 ms) |
-| **Use case** | Specific MTF target | Specific frequency optimization | Broad wavefront quality (inert) | Gate-exact MTF target |
+| Feature | Phase 1 (gMTF) | Phase 1b (Cumulant) | Phase 2a (Wavefront Shift) | Phase 2b (Wavefront Pair) | Phase 3 (Diffraction MTF) |
+|---|---|---|---|---|---|
+| **Input** | Image-plane (X, Y) | Image-plane (X, Y) | Pupil (PupilX, PupilY, OPL) | Pupil (PupilX, PupilY, OPL) | Wavefront → Huygens PSF |
+| **Frequency** | Directly specified | Directly specified | Directly specified | Not specified (fixed pairs) | Directly specified |
+| **Direction** | S/T independent | S/T independent | S/T independent | S/T/D simultaneous | S/T independent |
+| **Residual** | Hinge: `max(0, target - MTF)` | Log-space hinge: `max(0, σ²/σ_req² − 1)` | Variance: `Var(δW)` over a reference sphere | Squared: `Σ(Δφ)²` | Hinge: `max(0, target - MTF)` |
+| **Target** | Required | Required (MTF, converted to `σ_req²`) | Not used | Not used | Required |
+| **Sees defocus** | Yes (via the spot spread) | Yes (via the spot spread) | No — removed by the reference sphere | No (piston + tilt only) | Yes |
+| **Pair finding** | N/A | N/A | Delaunay interpolation of the displaced pupil point | Fixed reference points (exact match — misses) | N/A |
+| **Extra cost** | None | Weighted variance (no extra trace) | 1 triangulation + 1 interpolation per field (~1 ms) | 9-point lookup O(1) | One Huygens integral per field (~60 ms) |
+| **Use case** | Specific MTF target | Smooth funnel from large aberration; exact companion near target | Specific frequency optimization | Broad wavefront quality (inert) | Gate-exact MTF target |
 
 ---
 
@@ -389,11 +492,16 @@ shares one pupil trace and one Huygens integration.
 | `internal/dls/grid.go` | 2a/2b | Populate `PupilX/PupilY` from `Sample` |
 | `internal/dls/mtf.go` | 1/2a/2b | `ComputeGeometricMTF`, `ComputeWavefrontShift`, `ComputeWavefrontPairPhase` |
 | `internal/dls/mtf_test.go` | 1 | Unit tests for `ComputeGeometricMTF` |
+| `internal/dls/mtf_cumulant.go` | 1b | `ComputeCumulantMTF` (weighted directional variance → second-cumulant log-loss) |
+| `internal/dls/mtf_cumulant_test.go` | 1b | Small-phase agreement, weights, directional variance, large-aberration growth |
+| `internal/optimize/merit_cumulant.go` | 1b | Log-space hinge value mapping and cumulant term evaluator |
+| `internal/optimize/cumulant_mtf_test.go` | 1b | Routing, hinge, bounds, degenerate penalty, cache sharing |
+| `internal/optimize/cumulant_mtf_opt_test.go` | 1b | Regression: optimization improves the exact geometric MTF |
 | `internal/dls/wavefront_shift_test.go` | 2a | Reference sphere, frequency weighting, pupil-overlap and degeneracy tests |
 | `internal/optimize/merit_routing_test.go` | 2a | Routing, non-inertness and shear-scale tests |
-| `internal/optimize/merit.go` | 1/2a/2b/3 | Constants + evaluation cases |
-| `internal/optimize/optimize.go` | 1/2a/2b/3 | `meritTerm.frequency`, `isGridKind`, `isTraceKind` |
-| `internal/types/types.go` | 1/3 | `MeritTerm.Frequency`, `DiffractionMTFConfig` |
+| `internal/optimize/merit.go` | 1/1b/2a/2b/3 | Constants + evaluation cases |
+| `internal/optimize/optimize.go` | 1/1b/2a/2b/3 | `meritTerm.frequency`, `isGridKind`, `isTraceKind` |
+| `internal/types/types.go` | 1/1b/3 | `MeritTerm.Frequency`, `DiffractionMTFConfig` |
 | `internal/psf/diffraction.go` | 3 | `FrozenPupilGrid`, `ComputeDiffractionMTF`, `capImageGrid` |
 | `internal/psf/diffraction_cap_test.go` | 3 | Unit tests for `capImageGrid` |
 | `internal/optimize/diffraction_mtf_test.go` | 3 | Routing, hinge and cache-sharing tests |

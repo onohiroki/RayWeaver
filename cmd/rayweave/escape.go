@@ -312,9 +312,9 @@ func buildGlassPhaseContext(input *types.Input) glassPhaseCtx {
 // chromatic terms (longitudinal_color / lateral_color) scaled by colorScale,
 // plus its cheap analytic geometric terms (Seidel / focal_length / distortion_pct /
 // glass_role) retained at their configured weights as a guardrail. Expensive
-// grid-trace terms (spot_rms, geometric_mtf, wavefront_*, field_alive) are
-// deliberately excluded so the phase stays cheap; the full merit is still used
-// for the post-phase acceptance test.
+// grid-trace terms (spot_rms, geometric_mtf, cumulant_mtf, wavefront_*,
+// field_alive) are deliberately excluded so the phase stays cheap; the full
+// merit is still used for the post-phase acceptance test.
 func buildGlassPhaseMerit(cfg types.Config, colorScale float64) []types.MeritTerm {
 	var out []types.MeritTerm
 	seen := map[string]bool{}
