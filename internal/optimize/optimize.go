@@ -265,6 +265,9 @@ type meritTerm struct {
 	// normScale is the normalization denominator applied to the residual
 	// (value - target) / normScale before weighting. 1 = no normalization.
 	normScale float64
+	// fixed marks a term explicitly excluded from automatic merit weighting
+	// (types.MeritTerm.auto_weight: false): its auto factor stays 1.
+	fixed bool
 }
 
 // normDivisor returns the normalization denominator, treating a zero value as
@@ -410,6 +413,9 @@ type Optimizer struct {
 	// weights recomputed at the top of every DLS iteration.
 	meritSchedule *meritSchedule
 	modeWeights   map[string]float64
+	// Automatic per-term merit-weight balancing
+	// (optimization.merit_auto_weighting). Nil when off.
+	meritAuto *meritAutoWeightState
 	// phase holds the current escape-cycle phase metric (0=escape, 0.5=glass,
 	// 1=clean), forwarded by the escape.Wrapper for the "phase" schedule metric.
 	// phaseActive marks that SetEscapePhase has been called (i.e. an escape
@@ -568,6 +574,7 @@ func NewOptimizer(cfg Config) *Optimizer {
 			frequency:            t.Frequency,
 			surfaceSet:           append([]int(nil), t.SurfaceSet...),
 			normScale:            normScaleFor(t.Kind, t.Scale, t.Wavelength, airyFor(t.Wavelength), cfg.Normalization),
+			fixed:                t.AutoWeight != nil && !*t.AutoWeight,
 		}
 		// A field declared by image_height is resolved to its angle at the start
 		// geometry (see freezeFieldAngles), never read as the declared angle —
@@ -649,6 +656,7 @@ func NewOptimizer(cfg Config) *Optimizer {
 					frequency:            t.Frequency,
 					surfaceSet:           append([]int(nil), t.SurfaceSet...),
 					normScale:            normScaleFor(t.Kind, t.Scale, t.Wavelength, airyFor(t.Wavelength), cfg.Normalization),
+					fixed:                t.AutoWeight != nil && !*t.AutoWeight,
 				}
 				if fieldIndex >= 0 && c.fields[fieldIndex].ImageHeight != 0 {
 					mt.useImageHeight = true

@@ -1390,6 +1390,7 @@ func buildMeritTerms(input types.Input) []optimize.MeritTerm {
 					Frequency:            mt.Frequency,
 					SurfaceSet:           mt.SurfaceSet,
 					Scale:                mt.Scale,
+					AutoWeight:           mt.AutoWeight,
 				})
 			}
 		}

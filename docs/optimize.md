@@ -619,12 +619,13 @@ and `ComputeResiduals` carries `√(a_i · …)` so `Σ residual² == M` still h
 `a_i = 1` when the section is absent (`mode: off`) or for a fixed term.
 
 - **`mode: off`** (default): no factors and no behaviour change.
-- **`mode: initial`**: at the starting point, after the pupil is settled,
+- **`mode: initial`**: at the document's initial state (`InitialState()`),
   measure every active term's base-weight contribution `W_i r_i²` (before the
   auto factor), compute `a_i` once so the adjustable terms' final contributions
-  follow their target shares, then freeze the factors for the whole run. This is deterministic and
-  comparable across workers, so it is available to `optimize`, `escape` and
-  `pso`.
+  follow their target shares, then freeze the factors for the whole run. This
+  is deterministic and comparable across workers, so it is available to
+  `optimize`, `escape` and `pso`; every global worker builds its optimizer from
+  the same document state and therefore shares the same initial factors.
 - **`mode: adaptive`**: initialise as `initial`, then re-evaluate the factors
   at the top of every `update_interval`-th DLS iteration (after pupils and
   merit-schedule mode weights are resolved, before the Jacobian sweep). The

@@ -596,9 +596,10 @@ priority preference.
 
 ### 6.3 Initial mode
 
-At the starting point (after the pupil is settled), start with `a_i = 1` and
-measure each active term's base-weight contribution `q_i = W_i · r_i²` (before
-the auto factor). With `Q_A = Σ_{j∈A} q_j`, set
+At the document's initial state (`InitialState()` — the optimizer's own start
+state, not a worker's perturbed start), start with `a_i = 1` and measure each
+active term's base-weight contribution `q_i = W_i · r_i²` (before the auto
+factor). With `Q_A = Σ_{j∈A} q_j`, set
 
 ```
 a_i = clamp(π_i · Q_A / q_i, min_factor, max_factor)
@@ -606,9 +607,10 @@ a_i = clamp(π_i · Q_A / q_i, min_factor, max_factor)
 
 for every term in `A` with `q_i ≥ min_residual · Q_A`; leave
 smaller-contribution terms at `a_i = 1`. The factors are fixed for the rest of
-the run. Because the weights depend only on the initial state and not on worker
-history, `initial` is safe for `escape` and `pso` (all workers and stored minima
-read the same merit) and gives a comparable `before_merit` / `after_merit`.
+the run. Because the weights depend only on the document's initial state and
+not on worker history or a worker's perturbed/seed start, every `escape`/`pso`
+worker shares the same factors (all workers and stored minima read the same
+merit) and `before_merit` / `after_merit` stay comparable.
 
 ### 6.4 Adaptive mode
 
@@ -668,14 +670,17 @@ are computed before the Jacobian sweep, never inside `applyVariables` or a
 residual evaluation. `initial` is a pure function of the starting state and
 `adaptive` is a deterministic function of the iteration sequence.
 
-`opt_results.merit_auto_weighting` reports the effective `mode`/`share` and one
-row per participating term with config, source, term index, kind, field,
-wavelength, `base_weight` (`W_i`), `auto_factor` (`a_i`), `effective_weight`
-(`a_i W_i`), final `contribution`, and `fixed` or skip reason. When `--verbose`
-or `--log` is active, an `{"event":"auto_weights", ...}` JSONL event is
-emitted when factors are initialised or changed (carrying the same per-term
-fields), and the final `breakdown` event reports contributions under the
-effective weights. The input term `weight:` is never rewritten on output; the
-effective mode is written back to `optimization.merit_auto_weighting.mode` only
-when `--merit-auto-weighting` was given on the command line. `list optimization`
-shows the configured `merit_auto_weighting` section.
+`optimize` reports the effective `mode`/`share` and one row per participating
+term in `opt_results.merit_auto_weighting` with config, source, term index,
+kind, field, wavelength, `base_weight` (`W_i`), `auto_factor` (`a_i`),
+`effective_weight` (`a_i W_i`), final `contribution`, and `fixed` or skip
+reason. When `--verbose` or `--log` is active in `optimize` (or `--debug` in
+`escape`), an `{"event":"auto_weights", ...}` JSONL event is emitted when
+factors are initialised or changed (carrying the same per-term fields), and the
+final `breakdown` event reports contributions under the effective weights. The
+input term `weight:` is never rewritten on output; the effective mode is written back
+to `optimization.merit_auto_weighting.mode` only when
+`--merit-auto-weighting` was given on the command line. `escape` and `pso` have
+no `opt_results` section and report the effective setting through the echoed
+`optimization.merit_auto_weighting` configuration. `list optimization` shows
+the configured `merit_auto_weighting` section.

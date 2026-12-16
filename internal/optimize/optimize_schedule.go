@@ -753,11 +753,23 @@ func (o *Optimizer) GlassAttractionDiagnostics(x []float64) *types.GlassAttracti
 }
 
 // scheduledTerm is one effective term of a config with the mode weight folded
-// into its scale (1.0 when no schedule is active).
+// into its scale (1.0 when no schedule is active). source/index identify the
+// term for automatic weighting independently of map iteration order; autoScale
+// is the frozen automatic-weight factor a_i (1.0 when auto weighting is off or
+// the term is fixed).
 type scheduledTerm struct {
-	term  *meritTerm
-	scale float64
-	mode  string
+	term      *meritTerm
+	scale     float64
+	mode      string
+	source    string
+	index     int
+	autoScale float64
+}
+
+func (o *Optimizer) autoScheduledTerm(cfgID, source string, index int, term *meritTerm, scale float64, mode string) scheduledTerm {
+	st := scheduledTerm{term: term, scale: scale, mode: mode, source: source, index: index}
+	st.autoScale = o.autoWeightFactor(cfgID, source, index, term)
+	return st
 }
 
 // scheduledTerms returns the effective terms of a config. During the glass
@@ -771,14 +783,14 @@ func (o *Optimizer) scheduledTerms(cfg *config) []scheduledTerm {
 		terms := o.glassMerit[cfg.id]
 		out := make([]scheduledTerm, len(terms))
 		for i := range terms {
-			out[i] = scheduledTerm{term: &terms[i], scale: 1.0, mode: "glass"}
+			out[i] = o.autoScheduledTerm(cfg.id, "glass", i, &terms[i], 1.0, "glass")
 		}
 		return out
 	}
 	if o.meritSchedule == nil {
 		out := make([]scheduledTerm, len(cfg.meritTerms))
 		for i := range cfg.meritTerms {
-			out[i] = scheduledTerm{term: &cfg.meritTerms[i], scale: 1.0}
+			out[i] = o.autoScheduledTerm(cfg.id, "fixed", i, &cfg.meritTerms[i], 1.0, "")
 		}
 		return out
 	}
@@ -793,7 +805,7 @@ func (o *Optimizer) scheduledTerms(cfg *config) []scheduledTerm {
 			continue
 		}
 		for i := range terms {
-			out = append(out, scheduledTerm{term: &terms[i], scale: w, mode: sm.name})
+			out = append(out, o.autoScheduledTerm(cfg.id, sm.name, i, &terms[i], w, sm.name))
 		}
 	}
 	return out

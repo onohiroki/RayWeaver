@@ -817,12 +817,12 @@ optimization:
 
 - **`mode: off`** (default): no factors, identical merit and behaviour to a
   document without the section.
-- **`mode: initial`**: at the starting point (after the pupil is settled),
-  measure every participating term's base-weight contribution `W_i r_i²`
-  (before the auto factor) and set `a_i` once so the adjustable terms'
-  contributions follow their target shares. The factors are then fixed for the
-  entire run. Deterministic and comparable across workers; accepted by
-  `optimize`, `escape` and `pso`.
+- **`mode: initial`**: at the document's `InitialState()`, measure every
+  participating term's base-weight contribution `W_i r_i²` (before the auto
+  factor) and set `a_i` once so the adjustable terms' contributions follow their
+  target shares. The factors are then fixed for the entire run. Deterministic
+  and shared by every worker built from the document; accepted by `optimize`,
+  `escape` and `pso`.
 - **`mode: adaptive`**: initialise as `initial`, then update the factors at
   the top of every `update_interval`-th DLS iteration, after pupils and
   merit-schedule weights are resolved and before the Jacobian sweep. Updates
@@ -863,13 +863,17 @@ The exact update formula, `Σr² == merit` invariant and determinism rules are i
 `mode` for `optimize`, `escape` and `pso` (subject to the `adaptive` rule
 above) and writes the effective value back to the output only when the flag was
 given; see [optimize.md](optimize.md#automatic-merit-weighting-optimizationmerit_auto_weighting).
-The input term `weight` is never rewritten. The final state is reported in
-`opt_results.merit_auto_weighting` (effective mode, share, and per-term base
+The input term `weight` is never rewritten. `optimize` reports the final state
+in `opt_results.merit_auto_weighting` (effective mode, share, and per-term base
 weight, auto factor, effective weight, contribution and fixed/skip reason);
-`--verbose` / `--log` emits an `{"event":"auto_weights", ...}` JSONL record
-when factors are initialised or updated, and the final `breakdown` event
-reconciles the effective-weight contributions. A run summary prints a
-`Merit weights: …` line when active.
+`optimize --verbose` / `--log` emits an `{"event":"auto_weights", ...}` JSONL
+record when factors are initialised or updated (`escape --debug` routes it
+through the global JSONL stream), and the final `breakdown` event reconciles
+the effective-weight contributions. The `optimize` run summary prints a
+`Merit weights: …` line when active. `escape` and `pso` have no `opt_results`
+section; they express the effective setting through the echoed
+`optimization.merit_auto_weighting` configuration (the CLI flag is written back
+to `mode` only when given).
 
 ---
 
