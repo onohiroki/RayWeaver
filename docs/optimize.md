@@ -6,7 +6,7 @@ damped least-squares solver, and writes an optimized YAML document with the
 updated surface parameters.
 
 ```
-rayweave optimize [--verbose] [--log FILE] [--glass-dir DIR] [--exclude-param LIST] < input.yaml
+rayweave optimize [--verbose] [--log FILE] [--merit-auto-weighting MODE] [--glass-dir DIR] [--exclude-param LIST] < input.yaml
 rayweave optimize snap [--glass-dir DIR] < optimized.yaml
 ```
 
@@ -22,6 +22,7 @@ that does not run DLS.
 | `--glass-dir DIR` | AGF glass catalog directory |
 | `--glass-file FILE` | AGF glass catalog file (repeatable) |
 | `--exclude-param LIST` | comma-separated target param names to drop from the optimization variables (e.g. `conic,a4,a6`) |
+| `--merit-auto-weighting MODE` | automatic per-term merit-weight balancing: `off`, `initial`, or `adaptive` (overrides `optimization.merit_auto_weighting.mode`; see [Automatic merit weighting](#automatic-merit-weighting-optimizationmerit_auto_weighting)) |
 | `--device MODE` | merit ray-trace device: `auto`, `gpu`, `cpu` (default), `software` — see [webgpu.md](webgpu.md) |
 | `--gpu-adapter S` | GPU adapter index or name/vendor substring |
 | `--allow-software` | let `--device auto` use a software adapter |
@@ -36,8 +37,11 @@ damping) have no command-line counterpart.
 `--glass-dir` is written back into the output's `glass_catalog.directory`
 (CLI/YAML rule); `--exclude-param` removes the named targets from the echoed
 `optimization.variables`; `--verbose` / `--log` are run-stream flags.
-`optimize snap` accepts only `--glass-dir`
-(the snap settings are read from the input's `optimization`/`glass_catalog`).
+`--merit-auto-weighting` is written back as
+`optimization.merit_auto_weighting.mode` only when the flag is given, so an
+unset flag leaves the input YAML untouched. `optimize snap` accepts only
+`--glass-dir` (the snap settings are read from the input's
+`optimization`/`glass_catalog`).
 
 ### Diagnostics
 
@@ -577,6 +581,115 @@ round-trips through the pipeline; `list optimization` shows the section.
 To recalibrate weights, measure the actual per-term magnitudes first:
 `optimize --verbose` emits a `{"event":"breakdown", ...}` JSONL line with each
 term's contribution at the final point (see [Logs and `query`](#logs-and-query)).
+For a systematic alternative to manual recalibration, see
+[Automatic merit weighting](#automatic-merit-weighting-optimizationmerit_auto_weighting)
+below.
+
+### Automatic merit weighting (`optimization.merit_auto_weighting`)
+
+`merit_normalization` makes term residuals comparable in units, but it is
+static: two terms with the same weight can still differ by orders of magnitude
+at a given design (e.g. a `1e-4` mm spot term beside a `0.3` mm focal-length
+error), so a large term dominates the DLS line search while a small term is
+effectively ignored. `optimization.merit_auto_weighting` adds a per-term
+**auto factor** `a_i` that balances the terms' actual contributions while
+preserving the designer's `weight` as the relative priority.
+
+```yaml
+optimization:
+  merit_auto_weighting:
+    mode: off                 # off (default) | initial | adaptive
+    share: weight             # weight (default) | equal
+    smoothing: 0.5            # adaptive log-update rate (0 = freeze, 1 = jump)
+    min_factor: 1e-6          # clamp on a_i
+    max_factor: 1e6
+    min_residual: 1e-12       # skip terms below this fraction of the pool
+    update_interval: 1        # adaptive update cadence (DLS iterations; 1 = every)
+    fixed_kinds: []           # terms whose kind is listed keep a_i = 1
+```
+
+The merit becomes
+
+```
+M = Σ_configs w_cfg · Σ_terms a_i · w_mode · w_term · w_field · w_wavelength ·
+    ((value − target)/scale)²
+```
+
+and `ComputeResiduals` carries `√(a_i · …)` so `Σ residual² == M` still holds.
+`a_i = 1` when the section is absent (`mode: off`) or for a fixed term.
+
+- **`mode: off`** (default): no factors and no behaviour change.
+- **`mode: initial`**: at the starting point, after the pupil is settled,
+  measure every active term's base-weight contribution `W_i r_i²` (before the
+  auto factor), compute `a_i` once so the adjustable terms' final contributions
+  follow their target shares, then freeze the factors for the whole run. This is deterministic and
+  comparable across workers, so it is available to `optimize`, `escape` and
+  `pso`.
+- **`mode: adaptive`**: initialise as `initial`, then re-evaluate the factors
+  at the top of every `update_interval`-th DLS iteration (after pupils and
+  merit-schedule mode weights are resolved, before the Jacobian sweep). The
+  update is a clamped, smoothed multiplicative step in log space; factors are
+  frozen for the whole iteration (base residual, every Jacobian column and the
+  line search), exactly like the pupil. **`adaptive` is currently accepted by
+  `optimize` only**: a global run compares merits across workers and stored
+  minima, and a path-dependent objective would make that ranking
+  non-stationary. `escape` and `pso` accept `off` and `initial`; `adaptive`
+  there is a usage error.
+
+`share` chooses the target contribution shares of the adjustable pool:
+
+- **`share: weight`** (default): each term's target contribution is
+  proportional to its base weight `W_i` (config × mode × term `weight` ×
+  field × wavelength), so `term.weight` remains the relative priority and a
+  weight-10 term receives ten times the contribution of a weight-1 term.
+- **`share: equal`**: every participating term gets the same target
+  contribution, regardless of its base weight.
+
+Fixed terms (listed in `fixed_kinds`, or a merit term with
+`auto_weight: false`) keep `a_i = 1` and are excluded from the balancing pool;
+the remaining pool preserves its own total contribution. Degenerate
+evaluations and terms whose contribution is below `min_residual × pool` are
+left unchanged rather than amplified. A typical guard setup is:
+
+```yaml
+optimization:
+  merit_auto_weighting:
+    mode: adaptive
+    fixed_kinds: [field_alive, pupil_fill, beam_clearance]
+configs:
+  - id: config1
+    merit:
+      terms:
+        - {kind: spot_rms, field: 0, weight: 1.0}
+        - {kind: pupil_fill, field: 2, weight: 50000, auto_weight: false}
+```
+
+`share: weight` preserves the user's relative priority; `fixed_kinds` and
+`auto_weight: false` keep feasibility guards outside the balance.
+`merit_normalization` (and a per-term `scale:`) still supplies the unit
+normalisation; auto weighting acts on the already-normalised residual and
+composes with `merit_schedule` mode weights. Constraints, the glass hull and
+glass attraction are not merit terms and keep their own solver-managed weights.
+
+**CLI:** `--merit-auto-weighting MODE` sets the mode without editing the YAML
+(`off` is useful to disable a document's `initial`/`adaptive` setting). The
+effective flag value is written back to
+`optimization.merit_auto_weighting.mode`; the input term `weight` values are
+never rewritten. `rayweave optimize --merit-auto-weighting initial` and
+`rayweave optimize --merit-auto-weighting adaptive` are the common invocations.
+
+**Diagnostics:** `opt_results.merit_auto_weighting` records the effective mode
+and share plus one row per participating term (config, source, term index,
+kind, field, wavelength, base weight, auto factor, effective weight, final
+contribution, and any skip/fixed reason). `--verbose` / `--log` emits an
+`{"event":"auto_weights", ...}` JSONL record when factors are initialised or
+updated; the final `breakdown` event already carries the effective-weight
+contributions. The run summary prints a single `Merit weights: …` line when
+the feature is active. The detailed algorithm, update formula and determinism
+rules are in
+[methods/merit-functions.md §6](methods/merit-functions.md#6-automatic-merit-weighting-optimizationmerit_auto_weighting)
+and the configuration reference is in
+[merit-and-constraints.md §4.4](merit-and-constraints.md#44-automatic-merit-weighting).
 
 ### Back-focus solve (`optimization.back_focus_solve`)
 
@@ -731,12 +844,21 @@ result:
   variables: [...]         # per-variable before/after values
 ```
 
+When automatic merit weighting is active, `opt_results.merit_auto_weighting`
+reports the effective mode/share and the final per-term base weight, auto
+factor, effective weight and contribution (see
+[Automatic merit weighting](#automatic-merit-weighting-optimizationmerit_auto_weighting)).
+Input term `weight:` values are preserved; the factors are results, not
+rewritten inputs.
+
 ## Logs and `query`
 
 `--log FILE` (or `--verbose`) writes one JSON object per line: `merit`,
-`improvement`, `step_norm`, `variables`, and `event: "breakdown"` lines carrying
-a `terms` map for the per-term merit breakdown. These can be inspected with
-`rayweave query --jsonl`:
+`improvement`, `step_norm`, `variables`, `event: "breakdown"` lines carrying
+a `terms` map for the per-term merit breakdown, and `event: "auto_weights"`
+lines when automatic merit weight factors are initialised or updated (only
+when `optimization.merit_auto_weighting` is enabled). These can be inspected
+with `rayweave query --jsonl`:
 
 ```sh
 rayweave optimize --log opt.jsonl < lens.yaml > out.yaml

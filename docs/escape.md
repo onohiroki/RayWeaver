@@ -14,7 +14,7 @@ as escape-specific applies to both.
 
 ```
 rayweave escape [--verbose] [--log FILE] [--save FILE] [--stream BOOL] [--glass-dir DIR]
-                [--clean-dls BOOL] < input.yaml
+                [--clean-dls BOOL] [--merit-auto-weighting MODE] < input.yaml
 rayweave escape extract --index N < escape-output.yaml
 ```
 
@@ -36,6 +36,7 @@ rayweave escape extract --index N < escape-output.yaml
 | `--power-solve` | insert the power-preserving glass phase between each escape and clean DLS: locks every variable except the glass dispersions, emphasises the config's chromatic merit terms (scaled by `power_solve.color_scale`), keeps a cheap geometric guardrail, and holds the element powers fixed |
 | `--power-solve-surfaces A,B,…` | surface IDs whose curvature is recomputed to hold the containing element's thin-lens power (with `--power-solve`) |
 | `--glass-variables` | auto-generate nd/vd variables for every refractive element (the merit is left unchanged) |
+| `--merit-auto-weighting MODE` | automatic per-term merit-weight balancing: `off` or `initial` (`adaptive` is rejected by global runs; overrides `optimization.merit_auto_weighting.mode`; see [Automatic merit weighting](escape.md#automatic-merit-weighting)) |
 | `--index N` | (with `escape extract`) local minimum index to extract |
 | `--keep-infeasible` | include `global_result.infeasible_basins[]` in stdout YAML (default: discard; `--save` never includes infeasible basins) |
 
@@ -48,7 +49,8 @@ rayweave escape extract --index N < escape-output.yaml
 never overrides the input YAML. `--clean-dls` follows exactly the same rule:
 it is written back as `optimization.escape.clean_dls` only when the flag was
 given, so a run that never mentions the switch produces an output that does not
-mention it either.
+mention it either. `--merit-auto-weighting` likewise writes the effective mode
+to `optimization.merit_auto_weighting.mode` only when the flag is given.
 
 DLS-internal events are never emitted during escape: the per-iteration `iter`,
 per-solve `final`, `adaptive_damping` and `mode_change` records that
@@ -289,6 +291,17 @@ focus instead of drifting with the layout. Its dynamic type switching follows th
 escape's `optimization.merit_schedule` the same way (the dominant mode's
 `back_focus_type` wins). See
 [optimize.md](optimize.md#back-focus-solve-optimizationback_focus_solve).
+
+### Automatic merit weighting
+
+`escape` honours `optimization.merit_auto_weighting` only in `mode: initial`
+(selectable with `--merit-auto-weighting initial`, or disabled with `off`). The
+initial factors are computed from the starting state and frozen for the run, so
+every worker and stored minimum is ranked on the same merit. `adaptive` is
+rejected by `escape` and `pso`: global comparisons across cycles and workers
+assume a stationary objective. See
+[optimize.md](optimize.md#automatic-merit-weighting-optimizationmerit_auto_weighting)
+for the settings, CLI rules and `opt_results.merit_auto_weighting` reporting.
 
 ### Exploration depth vs. breadth
 
