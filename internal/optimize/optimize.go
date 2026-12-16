@@ -262,6 +262,9 @@ type meritTerm struct {
 	fraction float64
 	// frequency is the spatial frequency in lp/mm for geometric MTF kinds.
 	frequency float64
+	// softAperture / progressWeight configure soft_spot_rms (resolved defaults).
+	softAperture   float64
+	progressWeight float64
 	// normScale is the normalization denominator applied to the residual
 	// (value - target) / normScale before weighting. 1 = no normalization.
 	normScale float64
@@ -569,6 +572,7 @@ func NewOptimizer(cfg Config) *Optimizer {
 			surfaceSet:           append([]int(nil), t.SurfaceSet...),
 			normScale:            normScaleFor(t.Kind, t.Scale, t.Wavelength, airyFor(t.Wavelength), cfg.Normalization),
 		}
+		mt.softAperture, mt.progressWeight = resolveSoftOptions(t.SoftAperture, t.ProgressWeight)
 		// A field declared by image_height is resolved to its angle at the start
 		// geometry (see freezeFieldAngles), never read as the declared angle —
 		// which is 0 for such a field, i.e. the on-axis field the document did
@@ -650,6 +654,7 @@ func NewOptimizer(cfg Config) *Optimizer {
 					surfaceSet:           append([]int(nil), t.SurfaceSet...),
 					normScale:            normScaleFor(t.Kind, t.Scale, t.Wavelength, airyFor(t.Wavelength), cfg.Normalization),
 				}
+				mt.softAperture, mt.progressWeight = resolveSoftOptions(t.SoftAperture, t.ProgressWeight)
 				if fieldIndex >= 0 && c.fields[fieldIndex].ImageHeight != 0 {
 					mt.useImageHeight = true
 					mt.imageHeight = c.fields[fieldIndex].ImageHeight
@@ -969,7 +974,7 @@ func isSpotScaledKind(kind string) bool {
 	switch kind {
 	case dls.MeritSpotRMS, dls.MeritSpotRMST, dls.MeritSpotRMSS,
 		dls.MeritSpotRMSWorst, dls.MeritSpotWeighted, dls.MeritSpotEERadius,
-		MeritPolychromaticSpot, MeritPolychromaticEE:
+		dls.MeritSoftSpotRMS, MeritPolychromaticSpot, MeritPolychromaticEE:
 		return true
 	}
 	return false

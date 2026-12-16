@@ -126,6 +126,33 @@ func virtualHit(localOrigin, localDir types.Vec3) (t float64, hit types.Vec3, ok
 	}, true
 }
 
+// missMargin is the signed clearance (mm) of a ray that does not intersect a
+// surface, approximated by its base sphere: |R| − perpendicular distance from
+// the sphere centre to the ray line. It is positive when the line cuts the
+// sphere and negative when it passes outside, vanishing continuously at the
+// tangent ray. A plane only misses when the ray is parallel to it, for which
+// the returned margin is negative. It is the "approximate margin" the soft
+// trace uses for a missed surface; an asphere's departure from its base sphere
+// is ignored.
+func missMargin(surf *types.Surface, localOrigin, localDir types.Vec3) (float64, bool) {
+	R := surf.Radius()
+	if R == 0 {
+		return -math.Abs(localDir.Z), true
+	}
+	r := math.Abs(R)
+	// The sphere centre is at local (0, 0, R).
+	ox := localOrigin.X
+	oy := localOrigin.Y
+	oz := localOrigin.Z - R
+	b := ox*localDir.X + oy*localDir.Y + oz*localDir.Z
+	w2 := ox*ox + oy*oy + oz*oz
+	d2 := w2 - b*b
+	if d2 < 0 {
+		d2 = 0
+	}
+	return r - math.Sqrt(d2), true
+}
+
 // TraceRayInto is like TraceRay but appends per-surface results into dst and
 // returns the extended slice plus an error code (empty on success). When dst
 // is nil a new slice is allocated (same as TraceRay). Callers that trace many
@@ -195,6 +222,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 	skipGlassPath := ray.SkipGlassPathCheck
 	skipComputed := ray.SkipComputedApertureCheck || e.SkipApertures
 	ignoreOpenCaps := ray.IgnoreOpenApertureCaps || e.SkipApertures
+	soft := ray.SoftTrace
 
 	// ranks maps every path entry to its surface's position in the list. The
 	// interaction (refraction vs path-encoded reflection) is decided by the
@@ -240,7 +268,11 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 
 		t, ok := intersect(currentSurf, localOrigin, localDir)
 		if !ok {
-			if ray.VirtualMiss {
+			margin, hasMargin := 0.0, false
+			if soft {
+				margin, hasMargin = missMargin(currentSurf, localOrigin, localDir)
+			}
+			if soft || ray.VirtualMiss {
 				if vt, vhit, vok := virtualHit(localOrigin, localDir); vok {
 					globalPos := currentSurf.LocalToGlobal.MultiplyPoint(vhit)
 					sr := types.SurfaceResult{
@@ -253,12 +285,16 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 						Jones:       jones,
 						ErrorCode:   string(ErrMissedSurface),
 					}
+					if soft && hasMargin {
+						sr.HasMissMargin = true
+						sr.MissMargin = margin
+					}
 					record(sr)
 					state.Origin = globalPos
 					continue
 				}
 			}
-			if ray.Lenient {
+			if soft || ray.Lenient {
 				sr := types.SurfaceResult{
 					SurfaceID:   currentID,
 					Position:    state.Origin,
@@ -269,13 +305,17 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					Jones:       jones,
 					ErrorCode:   string(ErrMissedSurface),
 				}
+				if soft && hasMargin {
+					sr.HasMissMargin = true
+					sr.MissMargin = margin
+				}
 				record(sr)
 				continue
 			}
 			return errAppend(string(ErrMissedSurface), currentID), string(ErrMissedSurface)
 		}
 		if i == 0 && t < 1e-12 {
-			if ray.Lenient {
+			if soft || ray.Lenient {
 				sr := types.SurfaceResult{
 					SurfaceID:   currentID,
 					Position:    state.Origin,
@@ -285,6 +325,12 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					OPL:         prevOPL(),
 					Jones:       jones,
 					ErrorCode:   string(ErrMissedSurface),
+				}
+				if soft {
+					if margin, ok := missMargin(currentSurf, localOrigin, localDir); ok {
+						sr.HasMissMargin = true
+						sr.MissMargin = margin
+					}
 				}
 				record(sr)
 				continue
@@ -308,11 +354,40 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		// fit-managed: the solver (skipComputed) clips at max_diameter only,
 		// the fit measurement (ignoreOpenCaps) opens it entirely, and the
 		// report clips at computed_diameter / max_diameter.
+		var apertureMargin float64
+		hasApertureMargin := false
 		if !skipAperture {
 			clip := currentSurf.ClipDiameter(skipComputed, ignoreOpenCaps)
-			if clip > 0 && math.Sqrt(hitPoint.X*hitPoint.X+hitPoint.Y*hitPoint.Y) > clip/2 {
-				if ray.Lenient {
-					sr := types.SurfaceResult{
+			if clip > 0 {
+				rHit := math.Sqrt(hitPoint.X*hitPoint.X + hitPoint.Y*hitPoint.Y)
+				if soft {
+					// Record the signed radial clearance and keep refracting as
+					// if the aperture were open: the soft survival weight,
+					// not the trace, decides how much the ray contributes.
+					hasApertureMargin = true
+					apertureMargin = clip/2 - rHit
+				} else if rHit > clip/2 {
+					if ray.Lenient {
+						sr := types.SurfaceResult{
+							SurfaceID:   currentID,
+							Position:    currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
+							Direction:   state.Direction,
+							Interaction: types.Missed,
+							Thickness:   t,
+							OPL:         prevOPL(),
+							Jones:       jones,
+							ErrorCode:   string(ErrApertureStop),
+						}
+						record(sr)
+						continue
+					}
+					// Record the hit before failing: the ray did reach this
+					// surface, so its height is a real measurement of the beam
+					// the aperture has to cover. Extent/envelope callers read
+					// it; returning the previous surface's position instead
+					// made a clipped fixed aperture look like a surface the
+					// beam never reached.
+					record(types.SurfaceResult{
 						SurfaceID:   currentID,
 						Position:    currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
 						Direction:   state.Direction,
@@ -321,27 +396,9 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 						OPL:         prevOPL(),
 						Jones:       jones,
 						ErrorCode:   string(ErrApertureStop),
-					}
-					record(sr)
-					continue
+					})
+					return surfs, string(ErrApertureStop)
 				}
-				// Record the hit before failing: the ray did reach this
-				// surface, so its height is a real measurement of the beam the
-				// aperture has to cover. Extent/envelope callers read it;
-				// returning the previous surface's position instead made a
-				// clipped fixed aperture look like a surface the beam never
-				// reached.
-				record(types.SurfaceResult{
-					SurfaceID:   currentID,
-					Position:    currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
-					Direction:   state.Direction,
-					Interaction: types.Missed,
-					Thickness:   t,
-					OPL:         prevOPL(),
-					Jones:       jones,
-					ErrorCode:   string(ErrApertureStop),
-				})
-				return surfs, string(ErrApertureStop)
 			}
 		}
 
@@ -382,12 +439,22 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		n2 := e.indexOf(ray, n2mat)
 
 		tir := false
+		var tirMargin float64
+		hasTIRMargin := false
+		if interaction == types.Transmit && n1 > n2 && n2 > 0 {
+			// TIR is possible only from a denser to a rarer medium; the signed
+			// angular clearance is critical − incidence (rad).
+			crit := math.Asin(n2 / n1)
+			cosI := math.Max(-1, math.Min(1, cosTheta1))
+			tirMargin = crit - math.Acos(cosI)
+			hasTIRMargin = true
+		}
 		if interaction == types.Reflect {
 			state.Direction = raymath.Reflect(localDir, normal)
 		} else {
 			newDir, ok := raymath.Refract(localDir, normal, n1, n2)
 			if !ok {
-				if ray.Lenient {
+				if soft || ray.Lenient {
 					tir = true
 					interaction = types.Reflect
 					state.Direction = raymath.Reflect(localDir, normal)
@@ -529,47 +596,65 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		globalPos := currentSurf.LocalToGlobal.MultiplyPoint(hitPoint)
 		globalDir = state.Direction
 
+		var glassMargin float64
+		hasGlassMargin := false
 		if !skipGlassPath && glassEntrySurfaceID > 0 {
 			path := globalPos.Subtract(glassEntryPos).Length()
 			entrySurf := findSurface(surfaces, glassEntrySurfaceID)
 			if entrySurf != nil {
-				if entrySurf.MinGlassPath > 0 && path < entrySurf.MinGlassPath {
-					if ray.Lenient {
-						sr := types.SurfaceResult{
-							SurfaceID:   currentID,
-							Position:    globalPos,
-							Direction:   globalDir,
-							Interaction: interaction,
-							Thickness:   t,
-							OPL:         prevOPL(),
-							Jones:       jones,
-							ErrorCode:   string(ErrGlassPathShort),
-						}
-						record(sr)
-						state.Origin = globalPos
-						glassEntrySurfaceID = 0
-						continue
+				if entrySurf.MinGlassPath > 0 {
+					m := path - entrySurf.MinGlassPath
+					if soft {
+						hasGlassMargin = true
+						glassMargin = m
 					}
-					return errAppend(string(ErrGlassPathShort), currentID), string(ErrGlassPathShort)
+					if m < 0 && !soft {
+						if ray.Lenient {
+							sr := types.SurfaceResult{
+								SurfaceID:   currentID,
+								Position:    globalPos,
+								Direction:   globalDir,
+								Interaction: interaction,
+								Thickness:   t,
+								OPL:         prevOPL(),
+								Jones:       jones,
+								ErrorCode:   string(ErrGlassPathShort),
+							}
+							record(sr)
+							state.Origin = globalPos
+							glassEntrySurfaceID = 0
+							continue
+						}
+						return errAppend(string(ErrGlassPathShort), currentID), string(ErrGlassPathShort)
+					}
 				}
-				if entrySurf.MaxGlassPath > 0 && path > entrySurf.MaxGlassPath {
-					if ray.Lenient {
-						sr := types.SurfaceResult{
-							SurfaceID:   currentID,
-							Position:    globalPos,
-							Direction:   globalDir,
-							Interaction: interaction,
-							Thickness:   t,
-							OPL:         prevOPL(),
-							Jones:       jones,
-							ErrorCode:   string(ErrGlassPathLong),
+				if entrySurf.MaxGlassPath > 0 {
+					m := entrySurf.MaxGlassPath - path
+					if soft {
+						if !hasGlassMargin || m < glassMargin {
+							glassMargin = m
 						}
-						record(sr)
-						state.Origin = globalPos
-						glassEntrySurfaceID = 0
-						continue
+						hasGlassMargin = true
 					}
-					return errAppend(string(ErrGlassPathLong), currentID), string(ErrGlassPathLong)
+					if m < 0 && !soft {
+						if ray.Lenient {
+							sr := types.SurfaceResult{
+								SurfaceID:   currentID,
+								Position:    globalPos,
+								Direction:   globalDir,
+								Interaction: interaction,
+								Thickness:   t,
+								OPL:         prevOPL(),
+								Jones:       jones,
+								ErrorCode:   string(ErrGlassPathLong),
+							}
+							record(sr)
+							state.Origin = globalPos
+							glassEntrySurfaceID = 0
+							continue
+						}
+						return errAppend(string(ErrGlassPathLong), currentID), string(ErrGlassPathLong)
+					}
 				}
 			}
 		}
@@ -619,6 +704,20 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		}
 		if tir {
 			sr.ErrorCode = string(ErrTIR)
+		}
+		if soft {
+			if hasApertureMargin {
+				sr.HasApertureMargin = true
+				sr.ApertureMargin = apertureMargin
+			}
+			if hasTIRMargin {
+				sr.HasTIRMargin = true
+				sr.TIRMargin = tirMargin
+			}
+			if hasGlassMargin {
+				sr.HasGlassPathMargin = true
+				sr.GlassPathMargin = glassMargin
+			}
 		}
 
 		if len(surfs) > 0 {

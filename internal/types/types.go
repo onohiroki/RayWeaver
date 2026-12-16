@@ -301,6 +301,14 @@ type Ray struct {
 	// geometric-envelope (extents) trace's scaffolding for feasibility
 	// continuation; a physical merit trace leaves it false.
 	VirtualMiss bool `yaml:"-"`
+	// SoftTrace, when true, traces the ray through every surface recording the
+	// signed clearance of each failure condition (aperture, TIR, glass path,
+	// missed surface) instead of stopping: an over-aperture ray still refracts,
+	// a TIR ray reflects, a missed ray is extended to the surface's vertex
+	// tangent plane, and a glass-path violation continues. The recorded margins
+	// let the soft_spot_rms merit build a smooth survival weight and progress.
+	// It does not change the physical failure semantics of any other trace.
+	SoftTrace bool `yaml:"-"`
 	// IncludeErrorSurfaces, when true, appends a MISSED SurfaceResult for the
 	// surface where a non-lenient trace stops (aperture, TIR, missed,
 	// glass-path, surface-not-found), so the partial result shows where the ray
@@ -336,6 +344,19 @@ type SurfaceResult struct {
 	CoatingRp        *float64 `yaml:"coating_rp,omitempty"`         // coating power reflection p
 	CoatingTs        *float64 `yaml:"coating_ts,omitempty"`         // coating power transmission s
 	CoatingTp        *float64 `yaml:"coating_tp,omitempty"`         // coating power transmission p
+
+	// Signed soft margins recorded by a SoftTrace ray (yaml:"-" so normal
+	// trace output is unchanged). Aperture/glass/miss margins are in mm and
+	// TIR is in rad; a positive value is a pass with that clearance, zero is
+	// the boundary and negative is a violation.
+	HasApertureMargin  bool    `yaml:"-"`
+	ApertureMargin     float64 `yaml:"-"`
+	HasTIRMargin       bool    `yaml:"-"`
+	TIRMargin          float64 `yaml:"-"`
+	HasGlassPathMargin bool    `yaml:"-"`
+	GlassPathMargin    float64 `yaml:"-"`
+	HasMissMargin      bool    `yaml:"-"`
+	MissMargin         float64 `yaml:"-"`
 }
 
 type RayResult struct {
@@ -659,9 +680,19 @@ type MeritTerm struct {
 	Frequency float64 `yaml:"frequency,omitempty"`
 	// Fraction is the encircled-energy fraction for the spot_ee_radius kind
 	// (0..1, default 0.8 = EE80). Ignored by other kinds.
-	Fraction   float64 `yaml:"fraction,omitempty"`
-	SurfaceSet []int   `yaml:"surface_set"`
-	Weight     float64 `yaml:"weight"`
+	Fraction float64 `yaml:"fraction,omitempty"`
+	// SoftAperture is the smoothstep transition width of soft_spot_rms: the
+	// signed margin (mm; TIR angular margin in rad) over which a ray's weight
+	// rises from 0 at the failure boundary to 1. nil uses the built-in default
+	// (0.05); a non-positive value is rejected and falls back to the default.
+	SoftAperture *float64 `yaml:"soft_aperture,omitempty"`
+	// ProgressWeight is the soft_spot_rms penalty per unit progress loss, in mm
+	// (value = spot RMS + ProgressWeight·(1 − mean progress)). nil uses the
+	// built-in default (0.05); explicit 0 reduces the term to the soft-weighted
+	// spot RMS alone.
+	ProgressWeight *float64 `yaml:"progress_weight,omitempty"`
+	SurfaceSet     []int    `yaml:"surface_set"`
+	Weight         float64  `yaml:"weight"`
 	// Scale is an explicit normalization denominator for this term: the
 	// residual becomes (value - target) / Scale before weighting. 0 = use the
 	// automatic per-kind scale when optimization.merit_normalization is

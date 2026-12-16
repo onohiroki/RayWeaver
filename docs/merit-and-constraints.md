@@ -111,6 +111,8 @@ configs:
 | `target` | float | The value the term drives toward; residual is `(value − target)²`. For `field_alive` it is the **aliveness threshold**, and for the MTF kinds the **target MTF** |
 | `frequency` | float | Spatial frequency in **lp/mm** for the MTF / wavefront-shift kinds |
 | `fraction` | float | Encircled-energy fraction for `spot_ee_radius` (default 0.8 = EE80) |
+| `soft_aperture` | float | Smoothstep transition width of `soft_spot_rms` (mm for aperture/glass/miss margins, rad for TIR; default 0.05; must be positive) |
+| `progress_weight` | float | `soft_spot_rms` penalty per unit progress loss (mm; default 0.05; explicit 0 disables the progress term) |
 | `surface_set` | []int | Surface IDs the term operates on (`glass_role`, `pupil_position`, `vignetting`, `clear_aperture`, `edge_thickness`); the first entry is used |
 | `weight` | float | Term weight; the term contributes `weight · (…/scale)²` |
 | `scale` | float | Explicit normalization denominator (overrides `merit_normalization`); see [§4.3](#43-weight-normalization) |
@@ -215,12 +217,14 @@ intensity** (Fresnel/TMM losses), falling back to area, then to equal weight.
 | `spot_rms_worst` | `max(RMS_T, RMS_S)` |
 | `spot_rms_weighted` | Flux-weighted RMS about the flux-weighted centroid |
 | `spot_ee_radius` | Radius about the flux-weighted centroid enclosing the flux `fraction` (default 0.8) |
+| `soft_spot_rms` | Smooth margin-aware spot RMS plus a progress-loss penalty: `r_s + progress_weight·(1 − ρ̄)` (mm) |
 | `spot_flatness` | Field-curvature defocus: the field's equivalent focus shift `δz` (mm) **minus the mean `δz` over `config.fields` at that wavelength** |
 | `spot_astigmatism` | Astigmatic focal deviation (mm): `hypot` of the traceless-symmetric part of the same linear fit, converted with the focus scale (focal separation = 2× the value) |
 
 ```yaml
 - {kind: spot_rms_weighted, field: 1, wavelength: 0.0005876, weight: 1.0}
 - {kind: spot_ee_radius,     field: 2, wavelength: 0.0005876, fraction: 0.8, weight: 1.0}
+- {kind: soft_spot_rms,      field: 2, wavelength: 0.0005876, soft_aperture: 0.05, progress_weight: 0.05, weight: 1.0}
 - {kind: spot_flatness,      field: 1, wavelength: 0.0005876, weight: 4000}
 - {kind: spot_astigmatism,   field: 1, wavelength: 0.0005876, weight: 4000}
 ```
@@ -237,6 +241,88 @@ area-weighted spot statistics are computed about the flux-weighted centroid (the
 same statistics `chief` and `vignette` report). The residual is
 `(value − target)²`; a `target` of 0 (the default) minimizes the spot, a non-zero
 target drives the spot to that size. Degenerate grid → bounded spot penalty.
+
+### Smooth spot RMS (`soft_spot_rms`)
+
+`soft_spot_rms` is a separate merit kind for the early, strongly aberrated
+stage of a design (for example the default geometric merit: combine
+`soft_spot_rms` with the smooth `cumulant_mtf_sag` / `_tan` kinds). The hard
+`spot_rms*` family is unchanged and still the exact post-convergence
+measurement.
+
+A fixed optical merit grid is traced in **soft mode** (the same polar,
+vignetting-masked, `grid_margin` launch as the hard spot kinds): rays continue
+through failures instead of being dropped, recording a signed clearance `m` for
+each condition:
+
+| Condition | Signed margin `m` |
+|---|---|
+| clear aperture / stop | `clip_radius − hit_radius` (mm) |
+| total internal reflection (denser → rarer) | `critical_angle − incidence_angle` (rad) |
+| glass path (`min_glass_path` / `max_glass_path`) | `min(path − min, max − path)` (mm; the tighter bound) |
+| missed surface | base-sphere approximation `|R| − d_perp` (mm), with the ray extended to the vertex tangent plane |
+
+The miss margin is the perpendicular clearance of the ray line from the base
+sphere's centre against its radius; an asphere's departure from its base sphere
+is ignored (hence "approximate"). A structural trace error (a surface ID not in
+the list) is not softened and marks the point dead. A ray that misses a surface
+is continued on its vertex tangent plane, an over-aperture ray still refracts,
+a glass-path violation continues normally, and a TIR ray reflects.
+
+Each margin maps through a one-sided C¹ ramp
+`s(m; w) = 0` (`m ≤ 0`), `3u² − 2u³` with `u = m/w` (`0 < u < 1`), `1`
+(`m ≥ w`), with width `w = soft_aperture`. The product over every recorded
+condition on a surface gives that surface's through-factor, and the ray's
+survival weight is
+
+```
+S_i = Π_k s(m_{i,k}; w)          ∈ [0, 1]
+```
+
+The cumulative surface progress uses every non-object surface in trace order
+(`K` surfaces, the stop and image plane included):
+
+```
+S_{i,k} = Π_{j≤k} s(m_{i,j}; w)
+ρ_i = (1/K) Σ_{k=1..K} S_{i,k}   ∈ [0, 1]
+```
+
+so a ray that clears everything has `ρ_i = 1`, and one that fails at surface
+`m` with zero factor keeps `(m − 1)/K`. Averaging over the fixed grid keeps
+progress continuous even when the first failing surface changes or a ray moves
+across an aperture, TIR, glass-path or miss boundary.
+
+The spot statistics use the effective weights `w_i' = area_i × intensity_i × S_i`
+about the `w_i'`-weighted centroid (`W_s = Σ w_i'`):
+
+```
+x̄   = Σ w_i' x_i / (W_s + ε_w),   ȳ = Σ w_i' y_i / (W_s + ε_w)
+r_s = sqrt(Σ w_i' ((x_i − x̄)² + (y_i − ȳ)²) / (W_s + ε_w) + ε_r²) − ε_r
+ρ̄  = Σ (area_i × intensity_i) ρ_i / Σ (area_i × intensity_i)
+value = r_s + progress_weight · (1 − ρ̄)
+```
+
+The small `ε_w = 1e-12` weight and `ε_r = 1e-9 mm` radius regularise the
+weighted centroid/variance and `sqrt` so the value stays continuous and finite
+as `W_s → 0` or the surviving spot collapses to one point. As `S_i → 0`
+a failing ray's virtual image coordinate drops out of `r_s` smoothly, while the
+progress term stays finite when the whole pupil fails: it is `progress_weight`
+when every ray dies at the first surface, so a dead grid cannot look like a
+zero spot. `progress_weight: 0` reduces the value to `r_s` (and the term then
+falls back to the bounded degenerate penalty if every ray has zero weight).
+`soft_aperture` is the transition width in the condition's natural unit (mm for
+aperture, glass path and miss; rad for TIR); the two fields default to
+`soft_aperture: 0.05` and `progress_weight: 0.05` (mm). Both are ordinary
+per-term YAML fields and are tuned manually today; an automatic narrowing
+continuation in `merit_schedule` is not implemented yet.
+
+`soft_spot_rms` reuses the frozen-pupil grid contract, contributes
+`(value − target)² / scale²` like the hard spot kinds (Airy-radius
+normalization when `optimization.merit_normalization` is enabled), is evaluated
+on the CPU (the GPU merit kernel has no soft-margin mode), and does not change
+`field_alive` or `pupil_fill`. Use the exact hard kinds / `focus mtf` / `psf`
+on the final design to verify the continuous surrogate did not trade a small
+residual for a partly dead or clipping pupil.
 
 #### `spot_flatness` / `spot_astigmatism` — the spot-slope kinds
 
@@ -747,7 +833,8 @@ each term's residual is divided by a characteristic `scale` so weights become
 comparable across kinds with different units:
 
 - **Spot kinds** (`spot_rms`, `_t`, `_s`, `_worst`, `_weighted`,
-  `spot_ee_radius`) use the diffraction-limited Airy radius `0.61·λ/NA`, so a
+  `spot_ee_radius`, `soft_spot_rms`) use the diffraction-limited Airy radius
+  `0.61·λ/NA`, so a
   diffraction-limited spot normalizes to 1 (falls back to the wavelength when
   the NA is unavailable).
 - **Focus-shift kinds** (`spot_flatness`, `spot_astigmatism`) use `2λ/NA²` — the
@@ -1053,6 +1140,7 @@ per-config constraints when present, else `optimization.constraints` (marked
 | `spot_rms_worst` | attack worst axis | `field`, `target` | `max(RMS_T, RMS_S)` |
 | `spot_rms_weighted` | energy-weighted RMS | `field`, `target` | flux-weighted RMS |
 | `spot_ee_radius` | tail-insensitive spot | `field`, `fraction` | EE radius |
+| `soft_spot_rms` | smooth spot for the aberrated early stage | `field`, `soft_aperture`, `progress_weight` | soft-weighted spot RMS + progress penalty (mm) |
 | `spot_flatness` | field curvature as a spot | `field` | `δz − mean(δz)` over `config.fields` (mm) |
 | `spot_astigmatism` | astigmatism as a spot | `field`, `target` | traceless-symmetric focal deviation (mm) |
 | `field_alive` | keep fields alive | `field`, `target`=threshold | bounded deficit |

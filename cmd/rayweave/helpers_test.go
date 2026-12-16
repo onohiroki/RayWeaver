@@ -40,6 +40,41 @@ func TestBuildMeritTermsKeepsSurfaceSet(t *testing.T) {
 	}
 }
 
+// TestBuildMeritTermsKeepsSoftSpotOptions guards the single-config escape merit
+// path: the soft_spot_rms options must survive the conversion from the YAML
+// MeritTerm to optimize.MeritTerm, including an explicit zero progress_weight
+// (which disables the progress penalty instead of selecting the default).
+func TestBuildMeritTermsKeepsSoftSpotOptions(t *testing.T) {
+	sa, pw := 0.02, 0.0
+	input := types.Input{
+		Configs: []types.Config{{
+			ID:          "c0",
+			Fields:      []types.FieldItem{{ID: 0, AngleDeg: 0.0, Weight: 1.0}},
+			Wavelengths: []types.WavelengthItem{{ID: 0, Value: 0.0005876, Weight: 1.0}},
+			Merit: &types.MeritFunction{
+				Type: "weighted_sum",
+				Terms: []types.MeritTerm{{
+					Kind: "soft_spot_rms", Field: 0, Wavelength: 0.0005876, Weight: 1.0,
+					SoftAperture: &sa, ProgressWeight: &pw,
+				}},
+			},
+		}},
+	}
+	terms := buildMeritTerms(input)
+	if len(terms) != 1 {
+		t.Fatalf("expected 1 term, got %d", len(terms))
+	}
+	if terms[0].Kind != "soft_spot_rms" {
+		t.Fatalf("kind = %q, want soft_spot_rms", terms[0].Kind)
+	}
+	if terms[0].SoftAperture == nil || *terms[0].SoftAperture != 0.02 {
+		t.Errorf("SoftAperture = %v, want 0.02", terms[0].SoftAperture)
+	}
+	if terms[0].ProgressWeight == nil || *terms[0].ProgressWeight != 0 {
+		t.Errorf("ProgressWeight = %v, want explicit 0", terms[0].ProgressWeight)
+	}
+}
+
 // TestBuildMeritTermsReportsFieldPosition pins that the optimizer term carries
 // the field's position in the config's field list, not the declared id it names.
 // The optimizer uses the position to resolve a field declared by image_height to
