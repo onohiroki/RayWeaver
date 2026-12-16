@@ -579,6 +579,12 @@ at large aberration:
 residual = max(0, σ² / σ_req² − 1),   σ_req² = −ln(target) / (2π²ν²)
 ```
 
+The residual is capped at `1e4` (degenerate grids return a higher penalty; see
+[contrast.md](contrast.md#2a2-merit-operand-and-log-space-residual)). Because
+it grows linearly with `σ²`, it can be far larger than an ordinary O(1) guard
+residual at a strongly aberrated start; set an explicit term `scale:` when
+combining it with `field_alive` / `pupil_fill` or escape bump heights.
+
 | Kind | Value | Params |
 |---|---|---|
 | `geometric_mtf_sag` | Sagittal MTF at `frequency` from image-plane ray density | `frequency`, `target` |
@@ -616,7 +622,10 @@ small-phase approximation and a merit funnel rather than a replacement for
 2-D cross-covariance and higher-order shape information are not represented.
 Pair it with `pupil_fill` / `field_alive` when rays can be clipped, and keep an
 exact `geometric_mtf_*` or `diffraction_mtf_*` term near the final target if
-the gate value itself must be guaranteed.
+the gate value itself must be guaranteed. At large aberration its residual is
+unbounded (capped at 1e4), so when mixing with guard weights or an escape
+`h_initial` choose an explicit term `scale:` — a guard weight or bump height
+sized for O(1) residuals is otherwise swamped.
 
 **Wavefront shift** (Phase 2a): the incoherent OTF is the autocorrelation of the
 pupil function, so the path difference between two pupil samples one *displacement*

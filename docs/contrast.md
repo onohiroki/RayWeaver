@@ -118,11 +118,25 @@ L_req = −ln(target)               (0 < target < 1)
 residual_u = max(0, L_u / L_req − 1) = max(0, σ_u² / σ_req² − 1)
 ```
 
-The evaluator returns `max(L_u / L_req, 1)` and `residualTarget()` reports `1`,
-so the generic squared merit is `(value − 1)² = residual_u²`. The residual is
-dimensionless, so normalization scale 1 applies, and at large aberration it
-still grows linearly with `σ²` rather than vanishing. The squared merit is C¹
-at the target crossing (the hinge clamps the value to 1 on the good side).
+The evaluator returns `min(max(L_u / L_req, 1), 1 + cap)` and
+`residualTarget()` reports `1`, so the generic squared merit is
+`(value − 1)² = residual_u²` downstream of the target. The residual is
+dimensionless, so normalization scale 1 applies by default, and at large
+aberration it still grows linearly with `σ²` rather than vanishing. The squared
+merit is C¹ at the target crossing (the hinge clamps the value to 1 on the good
+side).
+
+**Scale when mixing with guards or escape.** Unlike the bounded linear-MTF
+hinge (`residual <= target`), this log-space residual can be orders of
+magnitude larger than 1 at a strongly aberrated start. When `cumulant_mtf_*`
+terms are combined with `field_alive` / `pupil_fill` guards, a guard weight
+sized for ordinary O(1) residuals can be overwhelmed by a large cMTF sum;
+likewise an escape `h_initial` (absolute merit units) becomes ineffective when
+the merit is dominated by huge residuals. Set an explicit term `scale:` to
+compress the residual before squaring (for example `scale: 100` for a coarse
+search, then lower it or raise the competition's weight for refinement). The
+scale does not change the target crossing or the ranking among cMTF terms; it
+only changes their weight relative to other merit terms.
 
 Edge cases: `target <= 0` leaves the term inactive (value 1); `target >= 1`
 uses `residual = min(L_u, cap)`; invalid frequency or a grid with no
