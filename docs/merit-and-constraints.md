@@ -562,21 +562,35 @@ than a false violation.
 
 ### 3.9 Contrast / MTF kinds
 
-Four families, all evaluated from pupil-grid data or a Huygens integral. Only
-`geometric_mtf_*` and `diffraction_mtf_*` are MTF-valued and use a **hinge
-residual** — they only penalise under-performance:
+Five families, all evaluated from pupil-grid data or a Huygens integral. The
+`geometric_mtf_*` and `diffraction_mtf_*` kinds are MTF-valued and use a linear
+**hinge residual** — they only penalise under-performance:
 
 ```
 residual = max(0, target − MTF)          (implemented by clamping value at target)
 ```
 
 with `target` being the minimum acceptable MTF (0..1) and `frequency` the
-spatial frequency in lp/mm.
+spatial frequency in lp/mm. The `cumulant_mtf_*` kinds keep `target` in the same
+MTF units, but evaluate the residual in log-MTF space so it does not saturate
+at large aberration:
+
+```
+residual = max(0, σ² / σ_req² − 1),   σ_req² = −ln(target) / (2π²ν²)
+```
+
+The residual is capped at `1e4` (degenerate grids return a higher penalty; see
+[contrast.md](contrast.md#2a2-merit-operand-and-log-space-residual)). Because
+it grows linearly with `σ²`, it can be far larger than an ordinary O(1) guard
+residual at a strongly aberrated start; set an explicit term `scale:` when
+combining it with `field_alive` / `pupil_fill` or escape bump heights.
 
 | Kind | Value | Params |
 |---|---|---|
 | `geometric_mtf_sag` | Sagittal MTF at `frequency` from image-plane ray density | `frequency`, `target` |
 | `geometric_mtf_tan` | Tangential MTF at `frequency` | `frequency`, `target` |
+| `cumulant_mtf_sag` | Smooth second-cumulant sagittal MTF surrogate (`exp(−2π²ν²σ²)`) | `frequency`, `target` |
+| `cumulant_mtf_tan` | Smooth second-cumulant tangential MTF surrogate | `frequency`, `target` |
 | `wavefront_shift_sag` | Weighted variance of the reference-sphere-referenced OPL difference across the sagittal pupil shear | `frequency`; no target |
 | `wavefront_shift_tan` | Same, tangentially sheared | `frequency`; no target |
 | `wavefront_pair_phase` | Σ weighted squared phase difference over 9 fixed pupil reference points — **inert in the DLS path**, see below | `wavelength`; no target |
@@ -596,6 +610,22 @@ MTF_u(ν) = | Σᵢ wᵢ exp(−j 2πν (u_x x′ᵢ + u_y y′ᵢ)) | / Σᵢ w
 
 over the flux-weighted image-plane coordinates `(x′ᵢ, y′ᵢ)` relative to the
 centroid, with `wᵢ = areaᵢ × intensityᵢ`.
+
+**Cumulant MTF surrogate** (Phase 1b): truncating the log-characteristic
+function after the second cumulant gives the MTF of a Gaussian spot with the
+same directional variance, `exp(−2π²ν²σ²)`, using the flux-weighted variance
+of the X intercepts (sagittal) or Y intercepts (tangential). It is smooth and
+monotone in `σ²` and has no zeros or sidelobes, unlike the direct complex sum
+at large aberration; the 4th and higher cumulants are dropped, so it is a
+small-phase approximation and a merit funnel rather than a replacement for
+`geometric_mtf_*`. Its residual is evaluated in log-MTF space (above) and its
+2-D cross-covariance and higher-order shape information are not represented.
+Pair it with `pupil_fill` / `field_alive` when rays can be clipped, and keep an
+exact `geometric_mtf_*` or `diffraction_mtf_*` term near the final target if
+the gate value itself must be guaranteed. At large aberration its residual is
+unbounded (capped at 1e4), so when mixing with guard weights or an escape
+`h_initial` choose an explicit term `scale:` — a guard weight or bump height
+sized for O(1) residuals is otherwise swamped.
 
 **Wavefront shift** (Phase 2a): the incoherent OTF is the autocorrelation of the
 pupil function, so the path difference between two pupil samples one *displacement*
@@ -1046,6 +1076,7 @@ per-config constraints when present, else `optimization.constraints` (marked
 | `clear_aperture` | size a surface | `field`, `surface_set[0]` | beam-envelope diameter |
 | `beam_clearance` | keep the beam off the clear aperture | `field`, `surface_set[0]`, `target` | clearance (mm), hinged at `target` |
 | `edge_thickness` | control glass path | `surface_set[0]` | glass-path span |
+| `cumulant_mtf_sag` / `_tan` | raise MTF smoothly from large aberration | `frequency`, `target` | log-space second-cumulant hinge |
 | `geometric_mtf_sag` / `_tan` | raise MTF | `frequency`, `target` | MTF (hinge) |
 | `wavefront_shift_sag` / `_tan` | raise MTF at ν (not defocus) | `frequency` | Var(δW) over the pupil shear |
 | `wavefront_pair_phase` | broad wavefront quality (inert in the DLS path) | `wavelength` | Σ(Δφ)² |

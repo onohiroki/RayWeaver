@@ -655,7 +655,7 @@ type MeritTerm struct {
 	ResolvedWavelengths []WavelengthSample `yaml:"-"`
 	Target              float64            `yaml:"target,omitempty"`
 	// Frequency is the spatial frequency in lp/mm for geometric MTF kinds
-	// (geometric_mtf_sag, geometric_mtf_tan).
+	// (geometric_mtf_sag/tan and their smooth cumulant_mtf_sag/tan surrogate).
 	Frequency float64 `yaml:"frequency,omitempty"`
 	// Fraction is the encircled-energy fraction for the spot_ee_radius kind
 	// (0..1, default 0.8 = EE80). Ignored by other kinds.

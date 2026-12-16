@@ -241,8 +241,8 @@ config's **own** terms, never auto-generated: its chromatic terms
 while the config's cheap analytic geometric terms (`seidel_*`, `focal_length`,
 `distortion_pct`, `glass_role`) are retained at their configured weights as a
 **guardrail**. Expensive grid-trace terms (`spot_rms*`, `geometric_mtf_*`,
-`wavefront_*`, `field_alive`, `pupil_fill`) are excluded so the phase stays
-cheap. This
+`cumulant_mtf_*`, `wavefront_*`, `field_alive`, `pupil_fill`) are excluded so
+the phase stays cheap. This
 decouples the glass gradient from the layout: a glass change no longer drifts
 focus, so the axial and lateral chromatic aberration are improved by the glass
 balance itself, while the guardrail keeps the colour solve from wandering onto a
