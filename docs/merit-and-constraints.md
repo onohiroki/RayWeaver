@@ -836,16 +836,18 @@ optimization:
 `W_i = w_cfg · w_mode · w_term · w_field · w_wavelength` be the base weight
 and `c_i = a_i W_i r_i²` the current contribution. The pool target shares are
 `π_i = W_i / Σ_{j∈A} W_j` for `share: weight` (default; `term.weight` remains
-the relative priority) or `π_i = 1/|A|` for `share: equal`. The update aims
-for `c_i = π_i · Σ_{j∈A} c_j`, so the pool's total contribution is preserved
-while the balance moves between terms.
+the relative priority) or `π_i = 1/|A|` for `share: equal`. The target
+contributions `π_i · Σ_{j∈A} c_j` sum to the participating pool total; a full
+update (`smoothing: 1`, outside the factor clamps) preserves that total while
+the balance moves between terms. Partial smoothing steps move towards the
+target, and clamping or skipped terms can shift the instantaneous total.
 
 **Fixed and skipped terms.** A term is outside the pool and keeps `a_i = 1`
 when its kind is listed in `fixed_kinds`, its merit term sets
 `auto_weight: false`, its weight is zero, or it is inactive. A term whose
-current contribution is below `min_residual ×` the pool total, or whose
-evaluation degenerates, is left unchanged rather than amplified without
-bound. This is the intended way to keep feasibility guardrails
+current contribution is below `min_residual ×` the total contribution of the
+active adjustable candidates, or whose evaluation degenerates, is left
+unchanged rather than amplified without bound. This is the intended way to keep feasibility guardrails
 (`field_alive`, `pupil_fill`, `beam_clearance`) or an explicit tool-driven term
 at the user's weight. Terms absent from the active merit (inactive schedule
 modes) are not measured; when a mode becomes active its previously unseen

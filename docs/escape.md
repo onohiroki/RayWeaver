@@ -296,8 +296,8 @@ escape's `optimization.merit_schedule` the same way (the dominant mode's
 
 `escape` honours `optimization.merit_auto_weighting` only in `mode: initial`
 (selectable with `--merit-auto-weighting initial`, or disabled with `off`). The
-initial factors are computed once from the document's `InitialState()` and
-shared by every worker, then frozen for the run, so every worker and stored
+initial factors are computed from the document's `InitialState()` (the same
+factors for every worker) and frozen for the run, so every worker and stored
 minimum is ranked on the same merit. `adaptive` is rejected by `escape` and
 `pso`: global comparisons across cycles and workers assume a stationary
 objective. The effective setting is expressed in the echoed

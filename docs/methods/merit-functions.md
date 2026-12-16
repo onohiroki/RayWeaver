@@ -564,7 +564,7 @@ entries still equals `M`. The additive outer penalties (`glass_hull`,
 
 ### 6.1 Participating terms and fixed terms
 
-The candidate pool `A` is the active merit terms at the current state that are
+The candidate pool `P` is the active merit terms at the current state that are
 not fixed: the terms of the active merit configuration (fixed `merit`, or the
 active `merit_modes`; during a glass phase, the active glass-phase merit) with
 positive effective base weight, excluding
@@ -572,14 +572,19 @@ positive effective base weight, excluding
 - kinds listed in `fixed_kinds`,
 - terms with `auto_weight: false` on the merit term,
 - degenerate evaluations (the bounded `optimization.degenerate` penalty is not
-  used to drive a weight update),
-- terms whose current contribution is below `min_residual ×` the pool total.
+  used to drive a weight update).
 
-Fixed terms keep `a_i = 1` and are not part of `A`; their contributions are
-excluded from the pool total, so a large fixed guardrail cannot inflate the
-adjustable terms. A term absent from the active merit (a mode with zero weight
-or another inactive source) is not measured; when it becomes active with no
-stored factor it starts at `a_i = 1` (and remains there in `initial`).
+Let `T` be the total contribution of `P` (the candidate pool total). The
+participating adjustable pool `A` is the subset of `P` whose current
+contribution is at least `min_residual × T` (initial mode evaluates the same
+test on the pre-factor contribution `q_i`). Terms below the floor are left
+unchanged rather than amplified.
+
+Fixed terms keep `a_i = 1` and are not part of `P` or `A`; their contributions
+are excluded from the candidate total, so a large fixed guardrail cannot
+inflate the adjustable terms. A term absent from the active merit (a mode with
+zero weight or another inactive source) is not measured; when it becomes active
+with no stored factor it starts at `a_i = 1` (and remains there in `initial`).
 
 ### 6.2 Target shares
 
@@ -588,26 +593,30 @@ share: weight (default)   π_i = W_i / Σ_{j∈A} W_j
 share: equal              π_i = 1 / |A|
 ```
 
-The pool total `C_A = Σ_{j∈A} c_j` is preserved by the ideal update: the target
-contribution of term `i` is `π_i · C_A`. Under `share: weight` a term whose
-`term.weight` is ten times another's receives ten times the contribution; the
-factor compensates for units and residual magnitude, not for the user's
-priority preference.
+With `C_A = Σ_{j∈A} c_j`, the target contribution of term `i` is
+`π_i · C_A`, so the target contributions sum to the participating pool total.
+Under `share: weight` a term whose `term.weight` is ten times another's
+receives ten times the target contribution; the factor compensates for units
+and residual magnitude, not for the user's priority preference. A full update
+(`α = 1`) reaches that target when no factor clamp binds; a partial step
+(`α < 1`) moves a fraction of the way in log space, so the instantaneous sum
+of contributions is not strictly constant. Clamping and skipped terms can also
+move it.
 
 ### 6.3 Initial mode
 
 At the document's initial state (`InitialState()` — the optimizer's own start
 state, not a worker's perturbed start), start with `a_i = 1` and measure each
 active term's base-weight contribution `q_i = W_i · r_i²` (before the auto
-factor). With `Q_A = Σ_{j∈A} q_j`, set
+factor). Let `T_q = Σ_{i∈P} q_i` and `A = {i ∈ P : q_i ≥ min_residual · T_q}`;
+with `Q_A = Σ_{j∈A} q_j`, set
 
 ```
 a_i = clamp(π_i · Q_A / q_i, min_factor, max_factor)
 ```
 
-for every term in `A` with `q_i ≥ min_residual · Q_A`; leave
-smaller-contribution terms at `a_i = 1`. The factors are fixed for the rest of
-the run. Because the weights depend only on the document's initial state and
+for every term in `A`; leave smaller-contribution terms at `a_i = 1`. The
+factors are fixed for the rest of the run. Because the weights depend only on the document's initial state and
 not on worker history or a worker's perturbed/seed start, every `escape`/`pso`
 worker shares the same factors (all workers and stored minima read the same
 merit) and `before_merit` / `after_merit` stay comparable.
@@ -617,8 +626,10 @@ merit) and `before_merit` / `after_merit` stay comparable.
 `adaptive` initialises exactly as §6.3, then at the top of every
 `update_interval`-th DLS iteration (after `UpdatePupils` settles the pupil and
 the merit-schedule mode weights are resolved, before the base residual and
-Jacobian sweep) computes the current pool contributions `c_i = a_i W_i r_i²`,
-`C_A = Σ c_j`, and updates each adjustable term multiplicatively in log space:
+Jacobian sweep) computes the current candidate contributions
+`c_i = a_i W_i r_i²`, `T_c = Σ_{i∈P} c_i`, `A = {i ∈ P : c_i ≥ min_residual ·
+T_c}`, and `C_A = Σ_{j∈A} c_j`, then updates each adjustable term in `A`
+multiplicatively in log space:
 
 ```
 a_i ← clamp( a_i · (π_i · C_A / c_i)^α, min_factor, max_factor )
@@ -629,9 +640,9 @@ instantaneous target). Equivalently, in log form,
 `log a_i ← log a_i + α · (log(π_i C_A) − log c_i)` followed by the clamp.
 Terms below the `min_residual` threshold or in a degenerate evaluation keep
 their previous factor. The ideal fixed point is `c_i = π_i C_A`; because the
-update uses the current pool total and never divides by a term whose contribution
-is below the floor, it does not amplify zero-residual or dead terms without
-bound. `update_interval: 0` and `1` both mean every iteration.
+update uses the current participating pool total and never divides by a term
+whose contribution is below the floor, it does not amplify zero-residual or
+dead terms without bound. `update_interval: 0` and `1` both mean every iteration.
 
 The auto factors are part of `UpdateMeritWeights` and therefore **frozen for
 the whole DLS iteration**: the base-point residual, every Jacobian column and
@@ -672,7 +683,7 @@ residual evaluation. `initial` is a pure function of the starting state and
 
 `optimize` reports the effective `mode`/`share` and one row per participating
 term in `opt_results.merit_auto_weighting` with config, source, term index,
-kind, field, wavelength, `base_weight` (`W_i`), `auto_factor` (`a_i`),
+kind, field ID, wavelength, `base_weight` (`W_i`), `auto_factor` (`a_i`),
 `effective_weight` (`a_i W_i`), final `contribution`, and `fixed` or skip
 reason. When `--verbose` or `--log` is active in `optimize` (or `--debug` in
 `escape`), an `{"event":"auto_weights", ...}` JSONL event is emitted when

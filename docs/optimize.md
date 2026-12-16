@@ -648,8 +648,10 @@ and `ComputeResiduals` carries `√(a_i · …)` so `Σ residual² == M` still h
 
 Fixed terms (listed in `fixed_kinds`, or a merit term with
 `auto_weight: false`) keep `a_i = 1` and are excluded from the balancing pool;
-the remaining pool preserves its own total contribution. Degenerate
-evaluations and terms whose contribution is below `min_residual × pool` are
+the target contributions of the adjustable terms are normalised to their own
+pool total (a full update with smoothing 1 preserves that total without
+clamping; partial smoothing steps move towards it). Degenerate evaluations and
+terms whose contribution is below `min_residual ×` the candidate pool total are
 left unchanged rather than amplified. A typical guard setup is:
 
 ```yaml
@@ -681,7 +683,7 @@ never rewritten. `rayweave optimize --merit-auto-weighting initial` and
 
 **Diagnostics:** `opt_results.merit_auto_weighting` records the effective mode
 and share plus one row per participating term (config, source, term index,
-kind, field, wavelength, base weight, auto factor, effective weight, final
+kind, field ID, wavelength, base weight, auto factor, effective weight, final
 contribution, and any skip/fixed reason). `--verbose` / `--log` emits an
 `{"event":"auto_weights", ...}` JSONL record when factors are initialised or
 updated; the final `breakdown` event already carries the effective-weight

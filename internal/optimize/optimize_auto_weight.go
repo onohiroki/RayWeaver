@@ -290,13 +290,19 @@ func (o *Optimizer) measureAutoWeightTerms(x []float64) []autoWeightMeasured {
 				skip = "degenerate"
 				degenerate = true
 			}
+			// Report the field ID, matching the merit term's `field` field
+			// (not its position in the config's fields list).
+			field := term.fieldIndex
+			if term.fieldIndex >= 0 && term.fieldIndex < len(cfg.fields) {
+				field = cfg.fields[term.fieldIndex].ID
+			}
 			out = append(out, autoWeightMeasured{
 				key:        key,
 				config:     cfg.id,
 				source:     st.source,
 				index:      st.index,
 				kind:       normalizeMeritKind(term.kind),
-				field:      term.fieldIndex,
+				field:      field,
 				wavelength: term.wavelength,
 				baseWeight: baseW,
 				residualSq: diff * diff,
