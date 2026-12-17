@@ -82,6 +82,7 @@ win; they are history, not the behaviour reference.
 - [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil and clear-aperture models that shipped (`chief.pupil` position + `chief.aperture` brightness; a diameter-less surface is fitted into `computed_diameter`), and the survival work still open
 - [macro-design.md](macro-design.md) — execution model for the planned Ruby macro language: why RayWeaver commands run as child processes, the host/runtime split, and the implementation plan
 - [macro.md](macro.md) — design specification for the planned `rayweave macro` subcommand and Ruby DSL: invocation, document editing, command mapping, helpers and errors (not implemented yet)
+- [macro-coverage.md](macro-coverage.md) — RayWeaver feature → manual → macro specification matrix, sample migration matrix, and implementation progress
 
 ## Conventions
 
