@@ -90,7 +90,9 @@ and the original source bytes:
 
 - `doc.root` returns the live Ruby tree (Hash/Array/scalars). `doc["key"]`,
   `doc["key"] = value`, `doc.dig("configs", 0, "surfaces")` operate on the tree;
-  edits mark the document dirty.
+  edits mark the document dirty. Symbols are accepted for String data in both
+  mapping keys and scalar values; YAML serialization converts them to Strings
+  recursively (`:sphere` → `"sphere"`, `label: :d` → `label: d`).
 - `doc.to_yaml` returns YAML. `doc.save(path)` writes it. `doc.clone` makes an
   independent copy.
 - If a document has never been edited, its original source text is passed to
@@ -133,21 +135,21 @@ accessible through `root`:
 
 ```ruby
 lens = Rayweave.lens do
-  glass "BK7", nd: 1.5168, vd: 64.17
+  glass :BK7, nd: 1.5168, vd: 64.17
 
   config id: "config1", name: "Config1" do
-    surface id: 1, type: "sphere", curvature: 0.05, thickness: 4.0,
-            material: "BK7", diameter: 20.0
-    surface id: 2, type: "sphere", curvature: 0.0, thickness: 1.0,
-            material: "AIR", diameter: 18.0
+    surface id: 1, type: :sphere, curvature: 0.05, thickness: 4.0,
+            material: :BK7, diameter: 20.0
+    surface id: 2, type: :sphere, curvature: 0.0, thickness: 1.0,
+            material: :AIR, diameter: 18.0
     field angle_deg: 0.0, weight: 1.0
     field angle_deg: 16.0, weight: 1.0
-    wavelength value: 0.00058756, label: "d", weight: 1.0
+    wavelength value: 0.00058756, label: :d, weight: 1.0
   end
 end
 
-lens["chief"] = { "pupil" => { "mode" => "aperture_stop", "stop_surface" => 2 },
-                  "reference_surface" => 2, "reference_wavelength" => 0.00058756 }
+lens["chief"] = { pupil: { mode: :aperture_stop, stop_surface: 2 },
+                  reference_surface: 2, reference_wavelength: 0.00058756 }
 ```
 
 The builder is an internal-DSL convenience for the common structure in
@@ -158,6 +160,38 @@ sections (`chief`, `optimization`, merit, variables, etc.) are written through
 `Document#[]=` or edited through `root` after the block. The builder does not
 perform schema validation; the first command run reports invalid documents via
 the CLI.
+
+String-valued fields accept either a String or a Symbol; the examples above use
+Symbols for enumerations and material names. A Symbol is converted to its
+String spelling before YAML serialization. Use Strings when the exact spelling
+matters (for example a canonical catalog key or a path), because Symbol-to-String
+conversion does not add or move characters.
+
+### 3.5 Glass names and hyphen-free symbols
+
+RayWeaver's existing catalog lookup already accepts separator-free glass names:
+`glass.NormalizeName` in `internal/glass/glass.go` removes `-` and `_` and
+uppercases the result, `Catalog.Add` registers the normalized key, and
+`Catalog.Lookup` tries the normalized key as a fallback (see
+[`glass-catalog.md`](glass-catalog.md) §7, step 3). The macro layer does not
+reimplement this matching; it only converts Symbols to Strings and lets the CLI
+resolve the material.
+
+Therefore a catalog glass spelled `N-BK7` can be written with a hyphen-free
+Symbol:
+
+```ruby
+surface id: 1, type: :sphere, material: :NBK7, thickness: 4.0
+# :NBK7 -> "NBK7" -> Catalog.Lookup resolves the catalog entry "N-BK7"
+```
+
+The same normalized fallback covers underscores (`:N_BK7` → `NBK7`), letter
+case differences, and manufacturer/moulding suffixes supported by the existing
+lookup chain. This normalization applies to glass/material lookup only: config
+ids, labels, file paths and other strings are stored exactly as their converted
+spelling, and a displayed/exported spelling may remain `NBK7`. When the
+canonical spelling must be preserved in the saved YAML, use the String form
+`"N-BK7"` (or a quoted symbol `:"N-BK7"`).
 
 ## 4. Running RayWeaver commands
 

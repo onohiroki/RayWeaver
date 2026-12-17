@@ -44,7 +44,7 @@ it. All macro rows are `Designed` until the host/DSL implementation lands.
 | RayWeaver feature / command | Owning manual(s) | Macro API / specification (`macro.md`) | Status | Notes |
 |---|---|---|---|---|
 | Pipeline document format, `metadata`, write-back | `format.md` | §2, §3 `Document`; child CLI owns results/write-back | Designed | Macro never reimplements YAML semantics. |
-| Glass catalog, AGF + inline model glasses | `glass-catalog.md` | §3.2 `Document#root` / `#[]=`; §3.4 `glass` builder; CLI flags `glass_dir`, `glass_file` via kwargs | Designed | |
+| Glass catalog, AGF + inline model glasses | `glass-catalog.md` | §3.2 `Document#root` / `#[]=`; §3.4 `glass` builder; §3.5 Symbol→String and hyphen-free lookup; CLI flags `glass_dir`, `glass_file` via kwargs | Designed | `:NBK7` resolves to catalog `N-BK7` through existing `glass.NormalizeName`/`Catalog.Lookup`; macro only converts Symbol to String. |
 | `import` (foreign formats in) | `import.md` | §3.1 `Rayweave.import(path, format:, **opts)` | Designed | Reads foreign file in host/CLI and returns a `Document`. |
 | `export` (foreign formats out) | `export.md` | §4.1 `doc.export(**opts)` → `Result`; `Result#document` for pass-through YAML | Designed | `output:` maps to `--output`; format inferred by CLI as usual. |
 | `list` (surfaces, glass, paraxial, fields, ... targets) | `list.md` | §4.1 `doc.list(*targets, **opts)` → `Result`; `Result#to_s` = stdout | Designed | Targets are positional symbols, matching `list surfaces glass`. |
@@ -93,6 +93,9 @@ it. All macro rows are `Designed` until the host/DSL implementation lands.
       method or explicitly listed as raw `run`/`cli` (no silent omissions).
 - [ ] Unknown keyword raises `ArgumentError` before spawning; raw `run` passes
       tokens verbatim.
+- [ ] Symbol→String normalization covers builder/tree keys and values, and a
+      hyphen-free material symbol such as `:NBK7` resolves to the catalog glass
+      `N-BK7` through the existing CLI lookup (not a macro-side matcher).
 
 ## External shell features → macro replacement
 
