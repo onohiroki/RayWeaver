@@ -158,6 +158,9 @@ The `.bash` file is removed only after the `.rb` replacement matches its outputs
 
 - [ ] Embedding spike: `go-mrbc` + `go-mrbvm` compile/execute, pure-Go and
       Windows/staticcheck gates, prelude load cost.
+- [ ] Prelude default document: lazy top-level `lens` / `Rayweave.document`,
+      top-level `glass`/`config`, scoped `lens do ... end`, and independent
+      multiple documents.
 - [ ] `cmd/rayweave/macro.go` + `internal/macro` host primitives and runner.
 - [ ] Prelude `Document`, lens builder, command methods, helpers v1.
 - [ ] `clispec` drift test and DSL unit tests.

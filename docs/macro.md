@@ -131,41 +131,87 @@ accessible through `root`:
   as given; validation is performed by the next RayWeaver command (the macro
   layer does not duplicate schema rules such as positive thicknesses).
 
-### 3.4 Lens builder
+### 3.4 Lens builder and the implicit default document
+
+The prelude owns one lazily created **default document** for each macro run.
+Top-level DSL calls target it, so the common case needs no
+`Rayweave.lens do ... end` wrapper:
 
 ```ruby
-lens = Rayweave.lens do
-  glass :BK7, nd: 1.5168, vd: 64.17
+glass :SK18, nd: 1.63854, vd: 55.42
+glass :SF12, nd: 1.64831, vd: 33.84
 
-  config id: "config1", name: "Config1" do
-    surface id: 1, type: :sphere, curvature: 0.05, thickness: 4.0,
-            material: :BK7, diameter: 20.0
-    surface id: 2, type: :sphere, curvature: 0.0, thickness: 1.0,
-            material: :AIR, diameter: 18.0
-    field angle_deg: 0.0, weight: 1.0
-    field angle_deg: 16.0, weight: 1.0
-    wavelength value: 0.00058756, label: :d, weight: 1.0
+config id: "config1", name: "Config1" do
+  surface id: 1, type: :sphere, radius: 10.2871491742, thickness: 1.524,
+          material: :SK18, diameter: 10.0
+  surface id: 2, type: :sphere, radius: -239.3967954752, thickness: 2.3368,
+          material: :AIR, diameter: 10.0
+  field id: 0, angle_deg: 0.0, weight: 1.0
+  wavelength id: 0, value: 0.0004861, label: :F, weight: 1.0
+end
+
+# The default Document is available directly...
+lens["configs"][0]["weight"] = 1
+lens["configs"][0]["active"] = true
+lens["chief"] = { pupil: { mode: :aperture_stop, stop_surface: 5 },
+                  reference_surface: 2, reference_wavelength: 0.00058756 }
+
+# ...or captured in a variable when the script needs it
+doc = lens
+doc.save("triplet.yaml")
+```
+
+- Top-level `glass` appends to the default document's glass catalog.
+- Top-level `config ... do ... end` appends a config to the default document.
+  Inside its block `self` is the config builder, so `surface`, `field`, and
+  `wavelength` append to that config.
+- `lens` with no block returns the current default `Document`, creating an empty
+  one lazily on first access. `doc = lens` captures it; `Rayweave.document` is
+  an alias that cannot be shadowed by a local variable named `lens`.
+- `lens do ... end` starts a **fresh** default document, evaluates the block in
+  the lens-builder context, makes the new document current, and returns it. It
+  replaces the explicit `Rayweave.lens do ... end` in ordinary scripts; the
+  module form `Rayweave.lens do ... end` remains available as an explicit
+  spelling with the same behavior. Use the block form to scope creation or to
+  create several independent documents:
+
+```ruby
+first = lens do
+  glass :BK7, nd: 1.5168, vd: 64.17
+  config id: "wide" do
+    surface id: 1, type: :sphere, curvature: 0.05,
+            thickness: 4.0, material: :BK7, diameter: 20.0
   end
 end
 
-lens["chief"] = { pupil: { mode: :aperture_stop, stop_surface: 2 },
-                  reference_surface: 2, reference_wavelength: 0.00058756 }
+second = lens do
+  glass :SF11, nd: 1.7847, vd: 25.68
+  config id: "tele" do
+    surface id: 1, type: :sphere, curvature: 0.04,
+            thickness: 5.0, material: :SF11, diameter: 18.0
+  end
+end
+
+first.save("wide.yaml")   # earlier assigned documents remain independent
 ```
 
-The builder is an internal-DSL convenience for the common structure in
-[`format.md`](format.md): `glass` appends a `glass_catalog.entries` model glass;
-`config` starts a config block; `surface`, `field`, and `wavelength` append
-entries to that config; keys are the documented YAML field names. Complex
-sections (`chief`, `optimization`, merit, variables, etc.) are written through
-`Document#[]=` or edited through `root` after the block. The builder does not
-perform schema validation; the first command run reports invalid documents via
-the CLI.
-
-String-valued fields accept either a String or a Symbol; the examples above use
-Symbols for enumerations and material names. A Symbol is converted to its
-String spelling before YAML serialization. Use Strings when the exact spelling
-matters (for example a canonical catalog key or a path), because Symbol-to-String
-conversion does not add or move characters.
+- `surface`, `field`, and `wavelength` are scoped to a `config` block; they are
+  not defined at top level. `glass` is document-scoped and can be called at top
+  level or inside a `lens` block.
+- The default document is local to the macro VM. `Rayweave.load`,
+  `Rayweave.parse`, `Rayweave.import`, and command methods do not replace it.
+  If a script assigns a local variable named `lens` (`lens = ...`), Ruby
+  shadows the getter in that scope; use `Rayweave.document` or capture
+  `doc = lens` before assigning.
+- Builder calls accept String or Symbol values; the examples use Symbols for
+  enumerations and material names. A Symbol is converted to its String spelling
+  before YAML serialization. Use Strings when the exact spelling matters (for
+  example a canonical catalog key or a path), because Symbol-to-String
+  conversion does not add or move characters.
+- The builder writes the documented YAML field names; complex sections (`chief`,
+  `optimization`, merit, variables, etc.) are written through `Document#[]=` or
+  edited through `root` after the block. The builder does not perform schema
+  validation; the first command run reports invalid documents via the CLI.
 
 ### 3.5 Glass names and hyphen-free symbols
 

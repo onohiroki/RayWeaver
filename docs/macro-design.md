@@ -171,7 +171,9 @@ Ruby script (script.rb + ARGV)
 ### 4.2 Host layer (`internal/macro`)
 
 - Compiles the embedded prelude and the user script with `go-mrbc`; executes on
-  a `go-mrbvm` `State`.
+  a `go-mrbvm` `State`. The prelude owns a lazily created default `Document` so
+  top-level lens-building calls (`glass`, `config`, `lens`) work without an
+  explicit `Rayweave.lens do ... end` wrapper.
 - Sets `ARGV`, `$0`, and exposes the script path/directory.
 - Exposes minimal host primitives to the prelude:
   - run a `rayweave` command with argv and optional stdin string, returning
