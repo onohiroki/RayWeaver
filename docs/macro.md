@@ -1,0 +1,410 @@
+# `rayweave macro` — Ruby macro language (design specification)
+
+Status: **design specification** for branch `feat/macro` (2026-12-18). The
+implementation does not exist yet, so this file is the target behavior rather
+than a description of shipped code. Once implemented, the code is the truth and
+this manual moves to the subcommand manual section of the index. The rationale
+and runtime decisions are in [`macro-design.md`](macro-design.md); feature and
+sample progress is in [`macro-coverage.md`](macro-coverage.md).
+
+## 1. Invocation
+
+```text
+rayweave macro [--] SCRIPT.rb [ARGV...]
+rayweave macro --help
+```
+
+- `rayweave macro` compiles and runs the Ruby script `SCRIPT.rb` with the
+  embedded RayWeaver DSL prelude.
+- Everything after `SCRIPT.rb` is passed verbatim to Ruby's `ARGV` (including
+  script flags such as `--clean`). The macro subcommand itself has no
+  script-specific options.
+- `--help` / `-h` before the script path prints the macro usage. Use `--` before
+  a script path that starts with `-`.
+- The macro does not read pipeline YAML from stdin; inputs are given to
+  `Rayweave.load`, `Rayweave.parse`, or `Rayweave.import`. The VM's standard
+  input remains available if a script reads it directly.
+- `Rayweave.script_path` and `Rayweave.script_dir` identify the script; `$0` is
+  set to the script path. Paths are resolved relative to the caller's current
+  directory (the macro does not change the working directory). The environment
+  is inherited.
+- Exit status is 0 on normal completion. An uncaught Ruby exception, a failed
+  `Rayweave.gate`, or a failed child command terminates with status 1 after
+  writing the error to stderr. `Rayweave.exit(status)` exits with an explicit
+  status (for example `0` from a `--clean` branch).
+
+## 2. Execution model
+
+A macro script is compiled with `go-mrbc` and executed on one `go-mrbvm` state
+with the built-in prelude loaded. The prelude is ordinary Ruby code; the Go host
+(`internal/macro`) supplies only:
+
+- `_cli(argv, stdin)` — run the `rayweave` executable as a child process and
+  return stdout, stderr, and status;
+- YAML parse/dump for `Document`;
+- filesystem helpers (`glob`, `mkdir_p`, `clean`) and file reading where needed;
+- the `clispec` command/flag metadata;
+- exit/error plumbing.
+
+### Child command contract
+
+A RayWeaver command call spawns `rayweave` directly (no shell) with:
+
+- argv built from the subcommand, positional selectors, and converted keyword
+  arguments;
+- stdin = the serialized input document (or a raw string for `import`/`cli`);
+- stdout captured by the macro;
+- stderr forwarded live to the macro's stderr and retained in the result;
+- working directory and environment inherited;
+- the active child receiving SIGINT/SIGTERM forwarded by the macro (Unix), and
+  inheriting `RAYWEAVE_STOP_FILE` under `rwrun` (Windows and Unix stop-file
+  path).
+
+Macro stdout belongs to the Ruby script only. Command stdout is never forwarded
+raw; a pipeline command's stdout is parsed into a new `Document`, while terminal
+output is available in `Result#stdout`.
+
+Capabilities: `IO`, `FileRead`, and `FileWrite` are permitted; `Network` and
+`Process` are denied. There is no `system`, backtick, `popen`, or process-spawn
+API. Script-local `require_relative`/`load` (restricted to the script directory)
+is planned to be available for helper files, pending the embedding spike.
+
+## 3. Documents and lens data
+
+### 3.1 Loading and creating
+
+```ruby
+lens = Rayweave.load("us2645157-degraded.yaml")   # YAML file -> Document
+doc  = Rayweave.parse(yaml_string)                # YAML string -> Document
+doc  = Rayweave.import("lens.zmx", format: :zemax) # CLI import -> Document
+```
+
+`Rayweave.import(path, format:, **opts)` reads the foreign lens file and calls
+`rayweave import` with `--format` and the remaining keyword options; it returns
+the generated pipeline document. `format` is required, matching the CLI.
+
+### 3.2 Document model
+
+A `Document` wraps a YAML tree (mappings, sequences, scalars) with a dirty flag
+and the original source bytes:
+
+- `doc.root` returns the live Ruby tree (Hash/Array/scalars). `doc["key"]`,
+  `doc["key"] = value`, `doc.dig("configs", 0, "surfaces")` operate on the tree;
+  edits mark the document dirty.
+- `doc.to_yaml` returns YAML. `doc.save(path)` writes it. `doc.clone` makes an
+  independent copy.
+- If a document has never been edited, its original source text is passed to
+  child commands and returned by `to_yaml`/`save` unchanged. After an edit, YAML
+  serialization normalizes formatting (indentation, quoting, key order as
+  represented by the tree) and does not preserve comments. Values and semantics
+  round-trip; comments are a known limitation of editing.
+- Commands are non-mutating with respect to the receiver: `lens.chief` returns a
+  new `Document`; it does not replace `lens`'s tree. Editing methods mutate the
+  document they are called on.
+
+### 3.3 Configuration and surface helpers
+
+Thin wrappers select common editing targets while leaving the full schema
+accessible through `root`:
+
+- `doc.configs` returns an array of `Config` wrappers (one per `configs[]`
+  entry). `doc.config(id = nil)` selects by `id`, or the first config when `id`
+  is nil.
+- `Config#id`, `#name`, `#surfaces` (array of `Surface`), `#surface(id)` (by
+  YAML `id`, raises `KeyError` when absent), `#surface_at(index)`, `#fields`,
+  `#wavelengths`, `#ray_paths`, `#append_surface(hash)`, `#remove_surface(id)`,
+  `#append_field(hash)`, `#append_wavelength(hash)`.
+- `Surface#[]` / `#[]=` read and write any schema key (`"curvature"`,
+  `"thickness"`, `"material"`, `"diameter"`, `"conic"`, `"coefficients"`,
+  `"decenter"`, ...); `#to_h` returns a shallow copy. Convenience accessors:
+  `#id`, `#type`, and read/write accessors for `curvature`, `thickness`,
+  `material`, `diameter`, `computed_diameter`.
+- `Surface#set_curvature(value)` writes `curvature` and removes `radius`;
+  `Surface#set_radius(value)` writes `radius` and removes `curvature`. This
+  prevents a document from carrying two conflicting shape fields. The raw
+  `curvature`/`curvature=` accessor reads/writes the `curvature` key only;
+  use the explicit setters when converting between `radius` and `curvature`.
+- `append_surface` and the builder assign the next free integer surface `id`
+  (max existing id + 1) when the hash omits `id`. All other fields are written
+  as given; validation is performed by the next RayWeaver command (the macro
+  layer does not duplicate schema rules such as positive thicknesses).
+
+### 3.4 Lens builder
+
+```ruby
+lens = Rayweave.lens do
+  glass "BK7", nd: 1.5168, vd: 64.17
+
+  config id: "config1", name: "Config1" do
+    surface id: 1, type: "sphere", curvature: 0.05, thickness: 4.0,
+            material: "BK7", diameter: 20.0
+    surface id: 2, type: "sphere", curvature: 0.0, thickness: 1.0,
+            material: "AIR", diameter: 18.0
+    field angle_deg: 0.0, weight: 1.0
+    field angle_deg: 16.0, weight: 1.0
+    wavelength value: 0.00058756, label: "d", weight: 1.0
+  end
+end
+
+lens["chief"] = { "pupil" => { "mode" => "aperture_stop", "stop_surface" => 2 },
+                  "reference_surface" => 2, "reference_wavelength" => 0.00058756 }
+```
+
+The builder is an internal-DSL convenience for the common structure in
+[`format.md`](format.md): `glass` appends a `glass_catalog.entries` model glass;
+`config` starts a config block; `surface`, `field`, and `wavelength` append
+entries to that config; keys are the documented YAML field names. Complex
+sections (`chief`, `optimization`, merit, variables, etc.) are written through
+`Document#[]=` or edited through `root` after the block. The builder does not
+perform schema validation; the first command run reports invalid documents via
+the CLI.
+
+## 4. Running RayWeaver commands
+
+### 4.1 Command families and return values
+
+Pipeline commands consume a document (stdin YAML) and return a new `Document`
+parsed from stdout YAML. Terminal/read-only commands return a `Result`; its
+`stdout` carries text, SVG, or foreign-format output. `Result#to_s` returns
+`stdout`, so `puts doc.list(:surfaces)` works.
+
+| Kind | Methods | Return |
+|---|---|---|
+| Pipeline analysis | `doc.chief`, `doc.trace`, `doc.paraxial`, `doc.zoom`, `doc.tmm`, `doc.spot`, `doc.vignette`, `doc.asphere`, `doc.psf`, `doc.focus`, `doc.wavefront`, `doc.scale`, `doc.clean`, `doc.cam`, `doc.stop` | `Document` |
+| Pipeline optimization / campaigns | `doc.optimize`, `doc.escape`, `doc.pso`, `doc.seed`, `doc.glass` | `Document` |
+| Terminal | `doc.plot`, `doc.graph`, `doc.export`, `doc.list`, `doc.query` | `Result` |
+| Input generator | `Rayweave.import(path, format:, **opts)` | `Document` |
+| Generic | `doc.run(*argv, **opts)`, `Rayweave.cli(input, *argv, **opts)` | `Result` |
+
+All command methods accept the reserved keyword `check:` (default `true`).
+When `check: true`, a non-zero child exit raises `Rayweave::CommandError`.
+Terminal methods and `run`/`cli` accept `check: false` and return the `Result`
+for inspection. Pipeline methods must return a `Document`, so a non-zero exit
+always raises; use `doc.run(..., check: false)` to inspect a failed pipeline
+invocation's stdout/stderr/status.
+
+`Result#document` parses `stdout` as YAML into a `Document`; this is how a
+terminal command that emits pass-through pipeline YAML (for example
+`graph(output: ...)` or `export(output: ...)`) can be chained.
+
+### 4.2 Sub-action selectors
+
+Commands with CLI sub-actions take the action as a leading Symbol/string
+positional argument:
+
+| Call | CLI equivalent |
+|---|---|
+| `doc.trace` / `doc.trace(:single, **opts)` | `trace` / `trace single` |
+| `doc.optimize` / `doc.optimize(:snap, **opts)` | `optimize` / `optimize snap` |
+| `doc.escape` / `doc.escape(:extract, index: 2, **opts)` | `escape` / `escape extract --index 2` |
+| `doc.pso` / `doc.pso(:extract, index: 2, **opts)` | `pso` / `pso extract --index 2` |
+| `doc.cam` / `doc.cam(:prune, **opts)` | `cam` / `cam prune` |
+| `doc.stop(:insert, **opts)` / `doc.stop(:remove, **opts)` | `stop insert` / `stop remove` |
+| `doc.seed(:run, **opts)` / `:sweep` / `:merge` / `:select` | `seed run` / `sweep` / `merge` / `select` |
+| `doc.glass(:rank, **opts)` / `:sweep` / `:select` / `:assign` / `:merge` | `glass rank` / `sweep` / `select` / `assign` / `merge` |
+| `doc.graph(:spot, **opts)` (all graph kinds and CLI aliases) | `graph spot` |
+| `doc.list(:surfaces, :glass, **opts)` | `list surfaces glass` |
+| `doc.query("selector", **opts)` | `query [flags] selector` |
+
+`doc.seed` and `doc.glass` require an action; the other commands default to
+their CLI default when the selector is omitted. `graph` requires a kind.
+Positional tokens for selectors are passed before flag arguments, in the order
+shown.
+
+### 4.3 Keyword arguments → CLI flags
+
+Keyword arguments map to the command's long flags, with `_` translated to `-`:
+
+```ruby
+doc.chief(clear_aperture: true, field: 0, num_rays: 256)
+# -> chief --clear-aperture --field 0 --num-rays 256
+```
+
+Conversion rules (driven by `internal/clispec`):
+
+| Ruby value | CLI rendering |
+|---|---|
+| `true` (Bool flag) | `--flag` |
+| `false` / `nil` (Bool flag) | omitted (flag left unset, YAML/default wins) |
+| `true`/`false` on a `BoolString` flag | `--flag true` / `--flag false` (explicit value, because unset differs from false) |
+| Integer/Float/String/Symbol | `--flag VALUE` (`Symbol` becomes its name) |
+| Array on a repeatable list flag | repeated `--flag VALUE` for each element |
+| Array on a comma-list flag | rendered in the CLI's documented list form (clispec kind decides) |
+| alias flag | accepted under the alias's snake_case name |
+
+Short flags use their long name (`plot(output: "lens.png")` → `--output
+lens.png`, not `-o lens.png`). Keywords are validated against the command's
+clispec: an unknown keyword is a Ruby `ArgumentError` before any process is
+spawned. Flags not present in `clispec`, unusual ordering, or positional input
+that is not a documented selector use `run`/`cli` with raw argv.
+
+### 4.4 Raw command access
+
+```ruby
+result = doc.run(:graph, :spot, output: "spot.png", fields: [0, 1])
+result = doc.run("chief", "--epd", "10", check: false)
+result = Rayweave.cli(File.read("lens.zmx"), "import", "--format", "zemax")
+```
+
+`doc.run(*argv, **opts, check: true)` sends the document as stdin, appends
+keyword-converted flags after the positional argv tokens, and returns a
+`Result`. `Rayweave.cli(input, *argv, **opts, check: true)` accepts a
+`Document`, a String (raw stdin bytes), or `nil` (empty stdin). This is the
+completeness escape hatch: every `rayweave` invocation can be expressed even if
+a future command/flag has no sugar method yet. `argv` tokens are passed
+verbatim; keyword conversion still uses clispec when a spec exists.
+
+## 5. Script utilities
+
+### 5.1 Results and logs
+
+```ruby
+par = lens.paraxial
+efl = par.dig("paraxial_result", "focal_length")
+rms = lens.chief.dig("chief_rays", 0, "spot_stats", "rms_r")
+
+entries = Rayweave.jsonl("optimize-demo-offaxis.log")
+breakdowns = entries.select { |e| e["event"] == "breakdown" }
+
+summary = doc.list(:surfaces, :glass, format: :yaml) # Result; summary.stdout
+```
+
+`Rayweave.jsonl(path)` reads JSON Lines (blank lines skipped) and returns an
+array of Ruby Hash/Array/scalar values; malformed JSON raises with the line
+number. For ordinary result access, `Document#dig` + Ruby arithmetic replaces
+most `rayweave query` pipelines (the CLI `query` method remains available for
+exact parity, including `--expr`, `--gate`, `--jsonl`, and `--csv`).
+
+### 5.2 Files and cleanup
+
+- Standard VM `File.read`, `File.write`, `File.open` (including `"a"` append),
+  `File.delete`, `File.exist?`, `File.basename/dirname/extname` are available.
+- Host helpers: `Rayweave.glob(pattern)` (sorted array of matching paths),
+  `Rayweave.mkdir_p(path)`, `Rayweave.clean(paths = [], globs: [])` (delete
+  existing files matching explicit paths/globs, ignoring missing ones).
+- Cleanup pattern for scripts:
+
+```ruby
+if ARGV.delete("--clean")
+  Rayweave.clean(["optimize-demo-result.yaml"],
+                 globs: ["optimize-demo-*.png"])
+  puts "Removed generated files"
+  Rayweave.exit(0)
+end
+```
+
+### 5.3 Gates and reports
+
+```ruby
+Rayweave.gate("on-axis RMS < 0.3 mm") { rms < 0.3 }
+
+report = format("EFL = %.3f mm\nRMS = %.4f mm\n", efl, rms)
+puts report
+File.write(result_path, report)
+```
+
+`Rayweave.gate(message) { condition }` evaluates the block; when false it
+raises `Rayweave::GateError` with `message`, which the macro command reports on
+stderr and exits 1 (matching a failed sample gate). It does not call `exit`
+inside nested commands, so `ensure` blocks still run. Reports and `tee`
+behavior are plain Ruby: build a string, write it to a file, and `puts` it.
+There is no separate report DSL.
+
+### 5.4 Error classes
+
+- `Rayweave::CommandError < StandardError`: `argv`, `status`, `stdout`, `stderr`;
+  raised by command methods and `check: true` runs on non-zero status. The
+  message includes the command line and a stderr excerpt.
+- `Rayweave::GateError < StandardError`: raised by `Rayweave.gate`.
+- Ruby `ArgumentError` / `KeyError` / file errors for script mistakes and
+  invalid helper lookups.
+
+## 6. Examples
+
+### 6.1 Pipeline and diagram
+
+```ruby
+lens = Rayweave.load("us2645157.yaml")
+
+lens.chief(clear_aperture: true, ray_fan: true)
+    .trace
+    .plot(output: "run-demo.png")
+
+lens.graph(:spot, output: "run-demo-spot.png")
+```
+
+### 6.2 Optimization, vignette, reports and gates
+
+```ruby
+lens = Rayweave.load("us2645157-degraded.yaml")
+log  = "optimize-demo-log.jsonl"
+
+opt  = lens.optimize(verbose: true, log: log)
+opt.save("optimize-demo-result.yaml")
+
+vign = opt.vignette(iterations: 3, min_glass_path: 0.5)
+vign.save("optimize-demo-vignette.yaml")
+
+rms = vign.chief.dig("chief_rays", 0, "spot_stats", "rms_r")
+Rayweave.gate("on-axis RMS < 0.3 mm") { rms < 0.3 }
+puts format("on-axis RMS = %.4f mm\n", rms)
+```
+
+### 6.3 Editing an input document (`yq` replacement)
+
+```ruby
+lens = Rayweave.load("wavefront-demo.yaml")
+lens["configs"][0]["surfaces"].last["decenter"][0]["shift"][2] = defocus
+lens.config(0).surface(7).diameter = 12.0
+lens.save("wavefront-demo-defocused.yaml")
+```
+
+### 6.4 Argument parsing
+
+```ruby
+lens_name = "us2645157.yaml"
+clean = false
+chart = false
+while (arg = ARGV.shift)
+  case arg
+  when "--clean" then clean = true
+  when "--chart" then chart = true
+  when "--lens"  then lens_name = ARGV.shift
+  else
+    warn "Unknown option: #{arg}"
+    Rayweave.exit(1)
+  end
+end
+```
+
+## 7. External commands and deferred work
+
+The macro VM cannot execute arbitrary OS commands, and this specification does
+not add a shell executor. Consequences for the sample rewrite:
+
+- `yq` is unnecessary: input edits use `Document`/`Surface` APIs.
+- `awk`, `sed`, `grep`, `bc`, `cut`, `paste`, `tee`, `cat`, `printf`, and shell
+  arithmetic are replaced by Ruby control flow, `String`/`Enumerable` methods,
+  `format`, and `File.write`.
+- `gnuplot`-based diagnostic charts (`asphere-demo.bash --chart`) are deferred.
+  The macro script reports the same "chart skipped/unavailable" condition as
+  the bash script does when `gnuplot` is absent.
+- If a future sample needs an external tool that `go-mrbvm` cannot spawn, it
+  stays deferred or requires a separate tooling decision; no hidden fallback
+  shell execution is added here.
+
+## 8. Compatibility and verification contract
+
+- Every `clispec` flag must be reachable through keyword conversion; a drift
+  test will compare the specs with the prelude. Raw `run`/`cli` covers CLI
+  forms not represented in clispec (for example arbitrary positional tokens or
+  future flags).
+- CLI behavior must not change as part of adding macros: the child process is
+  the existing binary, and no command semantics are duplicated in Ruby.
+- Sample `.rb` rewrites are verified against their `.bash` counterparts on
+  generated files and stdout/stderr, excluding timestamps, `metadata.tool` build
+  and command provenance, and absolute paths; `--clean` must remove exactly the
+  generated files.
+- The implementation gates are `go test ./...`, `staticcheck ./...`,
+  `GOOS=windows go build ./...`, `GOOS=windows go vet ./...`, plus the sample
+  checks described in [`macro-coverage.md`](macro-coverage.md).

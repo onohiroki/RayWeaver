@@ -81,6 +81,7 @@ win; they are history, not the behaviour reference.
 - [seed-gpu-parity.md](seed-gpu-parity.md) — what the `seed` revision changed and what it was measured on: the saved-seed yield, the rim gate the measurements forced, and the device screen's predicate against the CPU's
 - [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil and clear-aperture models that shipped (`chief.pupil` position + `chief.aperture` brightness; a diameter-less surface is fitted into `computed_diameter`), and the survival work still open
 - [macro-design.md](macro-design.md) — execution model for the planned Ruby macro language: why RayWeaver commands run as child processes, the host/runtime split, and the implementation plan
+- [macro.md](macro.md) — design specification for the planned `rayweave macro` subcommand and Ruby DSL: invocation, document editing, command mapping, helpers and errors (not implemented yet)
 
 ## Conventions
 
