@@ -265,6 +265,8 @@ Examples:
 
 func printHelp(cmd string) {
 	switch cmd {
+	case "macro":
+		printHelpText(macroHelpText)
 	case "chief":
 		fmt.Print(`Usage: rayweave chief [--config ID] [--pass-through N] < system.yaml
 
