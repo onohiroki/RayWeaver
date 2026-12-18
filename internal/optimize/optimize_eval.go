@@ -48,6 +48,9 @@ type MeritTerm struct {
 	// Scale is an explicit normalization denominator (0 = automatic when
 	// optimization.merit_normalization is enabled, else no normalization).
 	Scale float64
+	// AutoWeight is the merit term's auto_weight option (nil/true = eligible
+	// when optimization.merit_auto_weighting is active; false = fixed a_i = 1).
+	AutoWeight *bool
 }
 
 // resolveSoftOptions applies the soft_spot_rms defaults to optional YAML
@@ -114,23 +117,27 @@ func (o *Optimizer) UpdateMeritWeights(x []float64, iter int) {
 		}
 	}
 
-	if o.meritSchedule == nil {
-		return
-	}
-	s := o.scheduleMetric(x, iter)
-	o.lastMetric = s
-	prev := dominantMode(o.modeWeights)
-	cur := o.setModeWeightsAt(s)
-	if cur != prev {
-		o.modeChanges++
-		if o.logger != nil {
-			if ml, ok := o.logger.(dls.ModeChangeLogger); ok {
-				ml.LogModeChange(iter, prev, cur, copyWeights(o.modeWeights), s)
+	if o.meritSchedule != nil {
+		s := o.scheduleMetric(x, iter)
+		o.lastMetric = s
+		prev := dominantMode(o.modeWeights)
+		cur := o.setModeWeightsAt(s)
+		if cur != prev {
+			o.modeChanges++
+			if o.logger != nil {
+				if ml, ok := o.logger.(dls.ModeChangeLogger); ok {
+					ml.LogModeChange(iter, prev, cur, copyWeights(o.modeWeights), s)
+				}
 			}
 		}
+		o.numRays = o.resolveScheduledNumRays()
+		o.updateBackFocusType()
 	}
-	o.numRays = o.resolveScheduledNumRays()
-	o.updateBackFocusType()
+	// Automatic merit weights resolve after the active mode weights and stay
+	// frozen for the whole iteration (see updateMeritAutoWeights).
+	if o.meritAuto != nil {
+		o.updateMeritAutoWeights(x, iter)
+	}
 }
 
 // OpticalMerit evaluates the merit at x excluding the glass-attraction and
@@ -163,6 +170,7 @@ func buildMeritTermFromTypes(t types.MeritTerm, ci ConfigInput, gc *glass.Catalo
 		fieldDirY:            1,
 		fieldWeight:          1.0,
 		wavWeight:            1.0,
+		fixed:                t.AutoWeight != nil && !*t.AutoWeight,
 	}
 	mt.softAperture, mt.progressWeight = resolveSoftOptions(t.SoftAperture, t.ProgressWeight)
 	// `field` is the field index (documented in merit-and-constraints.md), not
@@ -993,7 +1001,7 @@ func (o *Optimizer) configMerit(cfg *config, surfaces []types.Surface, gc *glass
 			val = o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
 		}
 		diff := (val - term.residualTarget()) / term.normDivisor()
-		cfgMerit += st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
+		cfgMerit += st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
 	}
 	return cfgMerit
 }
@@ -1040,11 +1048,11 @@ func (o *Optimizer) MeritBreakdown(x []float64) map[string]float64 {
 			if isGridKind(term.kind) {
 				val := o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
 				diff := (val - term.residualTarget()) / term.normDivisor()
-				contrib = st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
+				contrib = st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
 			} else {
 				val := o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
 				diff := (val - term.residualTarget()) / term.normDivisor()
-				contrib = st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
+				contrib = st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
 			}
 			kind := term.kind
 			if kind == "" {
@@ -1170,7 +1178,7 @@ func (o *Optimizer) WavelengthBreakdown(x []float64) []types.WavelengthSummaryRo
 				val = o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
 			}
 			diff := (val - term.residualTarget()) / term.normDivisor()
-			contrib := st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff * cfg.weight
+			contrib := st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff * cfg.weight
 			if len(term.wavelengths) > 0 {
 				for _, s := range term.wavelengths {
 					add(cfg.id, s.Value, s.Label, s.Weight, contrib*s.Weight)
@@ -1221,7 +1229,7 @@ func (o *Optimizer) ComputeResiduals(x []float64) []float64 {
 
 		for _, st := range o.scheduledTerms(cfg) {
 			term := st.term
-			w := math.Sqrt(cfg.weight*st.scale*term.weight*term.fieldWeight*term.wavWeight) / term.normDivisor()
+			w := math.Sqrt(cfg.weight*st.autoScale*st.scale*term.weight*term.fieldWeight*term.wavWeight) / term.normDivisor()
 			if isGridKind(term.kind) {
 				val := o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
 				allR = append(allR, w*(val-term.residualTarget()))

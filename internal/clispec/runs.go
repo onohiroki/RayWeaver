@@ -17,6 +17,8 @@ func runCommonFlags() []Flag {
 			Help: "comma-separated surface IDs whose curvature is recomputed to hold the element power"},
 		{Name: "glass-variables", Kind: Bool, Role: RoleAction,
 			Help: "auto-generate nd/vd optimization variables for every refractive lens element"},
+		{Name: "merit-auto-weighting", Kind: String, Role: RoleSetting,
+			Help: "automatic per-term merit-weight balancing: off, initial or adaptive (overrides optimization.merit_auto_weighting.mode; adaptive is optimize-only)"},
 		{Name: "device", Kind: String, Role: RoleSetting,
 			Help: "execution device for merit ray tracing: auto, gpu, cpu or software (default: cpu, pso: auto; gpu/auto opt in to the exploration-phase device)"},
 		{Name: "gpu-adapter", Kind: String, Role: RoleSetting,

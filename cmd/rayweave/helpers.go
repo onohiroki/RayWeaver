@@ -1392,6 +1392,7 @@ func buildMeritTerms(input types.Input) []optimize.MeritTerm {
 					SoftAperture:         mt.SoftAperture,
 					ProgressWeight:       mt.ProgressWeight,
 					Scale:                mt.Scale,
+					AutoWeight:           mt.AutoWeight,
 				})
 			}
 		}

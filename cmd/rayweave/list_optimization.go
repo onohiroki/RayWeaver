@@ -123,6 +123,22 @@ func listOptimization(input types.Input, output types.Output, format string) {
 			}
 			subConfigs = append(subConfigs, SubConfigSection{Name: "merit_normalization", Settings: p})
 		}
+		if aw := opt.MeritAutoWeighting; aw != nil {
+			var p []propRow
+			p = appendStrProp(p, "Mode", aw.Mode)
+			p = appendStrProp(p, "Share", aw.Share)
+			if aw.Smoothing != nil {
+				p = appendNumProp(p, "Smoothing", *aw.Smoothing)
+			}
+			p = appendNumProp(p, "Min Factor", aw.MinFactor)
+			p = appendNumProp(p, "Max Factor", aw.MaxFactor)
+			p = appendNumProp(p, "Min Residual", aw.MinResidual)
+			p = appendIntProp(p, "Update Interval", aw.UpdateInterval)
+			if len(aw.FixedKinds) > 0 {
+				p = append(p, propRow{Name: "Fixed Kinds", Value: strings.Join(aw.FixedKinds, ", ")})
+			}
+			subConfigs = append(subConfigs, SubConfigSection{Name: "merit_auto_weighting", Settings: p})
+		}
 		if ga := opt.GlassAttraction; ga != nil {
 			var p []propRow
 			p = appendBoolTrueProp(p, "Enabled", ga.Enabled)

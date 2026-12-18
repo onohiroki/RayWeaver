@@ -13,7 +13,7 @@ best is ranked on is selected by `gbest`.
 
 ```
 rayweave pso [--verbose] [--log FILE] [--save FILE] [--glass-dir DIR]
-             [--clean-dls BOOL] < input.yaml
+             [--clean-dls BOOL] [--merit-auto-weighting MODE] < input.yaml
 rayweave pso extract --index N < pso-output.yaml
 ```
 
@@ -33,6 +33,7 @@ rayweave pso extract --index N < pso-output.yaml
 | `--power-solve` | insert the power-preserving glass phase between each PSO and clean DLS |
 | `--power-solve-surfaces A,B,...` | surface IDs for the power-preserving solve |
 | `--glass-variables` | auto-generate nd/vd variables for every refractive element |
+| `--merit-auto-weighting MODE` | automatic per-term merit-weight balancing: `off` or `initial` (`adaptive` is rejected by global runs; overrides `optimization.merit_auto_weighting.mode`; see [escape.md §Automatic merit weighting](escape.md#automatic-merit-weighting)) |
 | `--index N` | (with `pso extract`) local minimum index to extract |
 | `--keep-infeasible` | include infeasible basins in stdout YAML (default: discard) |
 | `--stream BOOL` | stream the pipeline document to stdout as the run progresses: `true` (default) or `false` for the one-shot write performed after the run |
@@ -52,7 +53,10 @@ PSO-specific flags that override their YAML counterparts. `--stream` is echoed b
 — each lands in `optimization.pso` only when that flag was given. A `pso` run
 keeps its settings in `optimization.pso` throughout; it never writes to
 `optimization.escape`, so a document that carries both sections echoes each one
-unchanged.
+unchanged. `--merit-auto-weighting` sets
+`optimization.merit_auto_weighting.mode` (`off` or `initial`; `adaptive` is
+rejected by `pso`) and is written back only when the flag was given; see
+[escape.md §Automatic merit weighting](escape.md#automatic-merit-weighting).
 
 The JSONL progress stream is readable with `rayweave list global`, which detects
 it automatically and adds the per-worker completion table:

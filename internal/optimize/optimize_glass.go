@@ -264,6 +264,7 @@ func (o *Optimizer) SetGlassMerit(configID string, terms []types.MeritTerm) {
 			wavelength:           t.Wavelength,
 			comparisonWavelength: t.ComparisonWavelength,
 			weight:               t.Weight,
+			fixed:                t.AutoWeight != nil && !*t.AutoWeight,
 			target:               t.Target,
 			fraction:             t.Fraction,
 			frequency:            t.Frequency,

@@ -365,6 +365,10 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 		return
 	}
 	input := run.input
+	writeBackMeritAutoWeighting(&input, optOptimizeMeritAutoWeighting, optOptimizeMeritAutoWeightingSet)
+	if err := optimize.ValidateMeritAutoWeighting(input.Optimization.MeritAutoWeighting, true); err != nil {
+		errExitf("Error: %v", err)
+	}
 	warnApertureTargetConflicts(input)
 	configs := run.configs
 	sharedVars := run.sharedVars
@@ -477,6 +481,9 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 		}
 	}
 	opt.SetMeritSchedule(input.Optimization.MeritSchedule)
+	if err := opt.SetMeritAutoWeighting(input.Optimization.MeritAutoWeighting); err != nil {
+		errExitf("Error: %v", err)
+	}
 
 	// Report (and warn about) the field angles the model froze at this start
 	// geometry: from here the merit, the constraints and the aperture sizing all
@@ -616,6 +623,22 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	// reason a merit re-read outside the solve settles the pupil first).
 	opt.UpdatePupils(finalX)
 
+	// Report the final automatic merit-weight state under the settled final
+	// pupil, after the solve's final weight refresh above.
+	autoWeightResult := opt.MeritAutoWeightingResult(finalX)
+	if autoWeightResult != nil {
+		adjusted, fixed := 0, 0
+		for _, tr := range autoWeightResult.Terms {
+			if tr.Fixed {
+				fixed++
+			} else {
+				adjusted++
+			}
+		}
+		fmt.Fprintf(os.Stderr, "  Merit weights: %s (%d adjusted, %d fixed, share=%s)\n",
+			autoWeightResult.Mode, adjusted, fixed, autoWeightResult.Share)
+	}
+
 	// Re-measure the frozen image-height fields at the solved geometry and
 	// rewrite optimization.field_resolution with what the delivered document
 	// forms (a field the solve moved away from must not stay "resolved").
@@ -682,6 +705,9 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	}
 	if rows := opt.WavelengthBreakdown(finalX); len(rows) > 0 {
 		optResults.WavelengthSummary = rows
+	}
+	if autoWeightResult != nil {
+		optResults.MeritAutoWeighting = autoWeightResult
 	}
 	output.OptResults = optResults
 
@@ -972,6 +998,21 @@ func (j *jsonLogger) LogModeChange(iter int, from, to string, weights map[string
 	fmt.Fprintln(j.w, string(data))
 }
 
+func (j *jsonLogger) LogAutoWeights(iter int, mode string, terms []types.MeritAutoWeightTermResult) {
+	entry := autoWeightLog{
+		Event: "auto_weights",
+		Iter:  iter,
+		Mode:  mode,
+		Terms: terms,
+	}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		fmt.Fprintf(j.w, "ERR auto_weights: %v\n", err)
+		return
+	}
+	fmt.Fprintln(j.w, string(data))
+}
+
 func (j *jsonLogger) LogDamping(iter int, mu, ref float64, summary dls.DampingSummary) {
 	entry := dampingLog{
 		Event:   "adaptive_damping",
@@ -1023,6 +1064,14 @@ func (m *multiLogger) LogDamping(iter int, mu, ref float64, summary dls.DampingS
 	}
 }
 
+func (m *multiLogger) LogAutoWeights(iter int, mode string, terms []types.MeritAutoWeightTermResult) {
+	for _, l := range m.loggers {
+		if al, ok := l.(dls.AutoWeightLogger); ok {
+			al.LogAutoWeights(iter, mode, terms)
+		}
+	}
+}
+
 type constraintInfo struct {
 	Residual float64 `json:"residual"`
 }
@@ -1034,6 +1083,13 @@ type modeChangeLog struct {
 	To      string             `json:"to"`
 	Weights map[string]float64 `json:"weights"`
 	Metric  float64            `json:"metric,omitempty"`
+}
+
+type autoWeightLog struct {
+	Event string                            `json:"event"`
+	Iter  int                               `json:"iter"`
+	Mode  string                            `json:"mode"`
+	Terms []types.MeritAutoWeightTermResult `json:"terms"`
 }
 
 type dampingLog struct {

@@ -650,7 +650,8 @@ trace then plot:
   rayweave vignette < lens.yaml | rayweave trace | rayweave plot --multi-config -o zoom.svg
 `)
 	case "optimize":
-		fmt.Print(`Usage: rayweave optimize [--verbose] [--log FILE] < input.yaml
+		fmt.Print(`Usage: rayweave optimize [--verbose] [--log FILE]
+                      [--merit-auto-weighting MODE] < input.yaml
        rayweave optimize snap [--glass-dir DIR] < optimized.yaml
 
 DLS (Damped Least Squares) optimization of lens surfaces.
@@ -668,6 +669,10 @@ Options:
   --glass-file FILE  AGF glass catalog file (repeatable)
   --exclude-param LIST  comma-separated target param names to drop from the
                    optimization variables (e.g. conic,a4,a6)
+  --merit-auto-weighting MODE  automatic per-term merit-weight balancing:
+                   off | initial | adaptive (overrides
+                   optimization.merit_auto_weighting.mode; adaptive is
+                   optimize-only)
   --device MODE    merit ray-trace device: auto | gpu | cpu | software
                    (default: cpu)
   --gpu-adapter S  GPU adapter index or name/vendor substring
@@ -767,7 +772,8 @@ the MCP server use that on Windows, where SIGTERM does not exist.
                      [--keep-infeasible] [--stream BOOL] [--power-solve]
                      [--power-solve-surfaces SURFACES]
                      [--glass-variables] [--glass-dir DIR]
-                     [--clean-dls BOOL] < input.yaml
+                     [--clean-dls BOOL] [--merit-auto-weighting MODE]
+                     < input.yaml
        rayweave escape extract --index N < escape-output.yaml
 
 Escape-function global optimisation (Ishiki-Ono style). DLS repeatedly
@@ -825,6 +831,9 @@ Options:
                    also enables the glass phase)
   --glass-variables auto-generate nd/vd optimization variables for every
                    refractive lens element (the merit is left unchanged)
+  --merit-auto-weighting MODE  automatic per-term merit-weight balancing:
+                   off | initial (adaptive is optimize-only; overrides
+                   optimization.merit_auto_weighting.mode)
   --glass-dir DIR    AGF glass catalog directory
   --glass-file FILE  AGF glass catalog file (repeatable)
   --cpuprofile FILE  write a CPU profile (pprof) to FILE
@@ -905,7 +914,8 @@ every discovered local minimum with its full surfaces.
                      [--glass-variables] [--glass-dir DIR]
                      [--swarm-size N] [--pso-iterations N]
                      [--constraint-penalty W] [--gbest SCALE]
-                     [--clean-dls BOOL] < input.yaml
+                     [--clean-dls BOOL] [--merit-auto-weighting MODE]
+                     < input.yaml
        rayweave pso extract --index N < pso-output.yaml
 
 Particle-swarm global optimisation: a plain multi-start search with no
@@ -948,6 +958,9 @@ Options:
                    comma-separated surface IDs for the power-preserving solve
   --glass-variables auto-generate nd/vd optimization variables for every
                    refractive lens element
+  --merit-auto-weighting MODE  automatic per-term merit-weight balancing:
+                   off | initial (adaptive is optimize-only; overrides
+                   optimization.merit_auto_weighting.mode)
   --glass-dir DIR    AGF glass catalog directory
   --glass-file FILE  AGF glass catalog file (repeatable)
   --swarm-size N     number of particles per worker (overrides optimization.pso.swarm_size)

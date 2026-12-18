@@ -116,6 +116,7 @@ configs:
 | `surface_set` | []int | Surface IDs the term operates on (`glass_role`, `pupil_position`, `vignetting`, `clear_aperture`, `edge_thickness`); the first entry is used |
 | `weight` | float | Term weight; the term contributes `weight · (…/scale)²` |
 | `scale` | float | Explicit normalization denominator (overrides `merit_normalization`); see [§4.3](#43-weight-normalization) |
+| `auto_weight` | bool | Set to `false` to keep this term out of automatic merit weighting (its auto factor stays 1); default `true` when `optimization.merit_auto_weighting` is enabled; see [§4.4](#44-automatic-merit-weighting) |
 
 ### 2.3 Constraint operand fields
 
@@ -161,6 +162,7 @@ optimization:
 | `optimization.num_rays` | 64 | Entrance-pupil grid rays per grid-based merit evaluation |
 | `optimization.grid_margin` | 1.0 | Grid-radius multiplier over the aperture (clamped ≥ 1) |
 | `optimization.merit_normalization` | off | Per-kind residual scaling (see [§4.3](#43-weight-normalization)) |
+| `optimization.merit_auto_weighting` | off | Per-term automatic weight balancing (see [§4.4](#44-automatic-merit-weighting)) |
 | `optimization.degenerate` | see [§6](#6-degenerate-penalties) | Bounded penalties for unevaluable terms |
 | `optimization.wavefront_reference` | `best_focus` | `best_focus` or `image_plane`: the OPD reference of the wavefront terms (see [§3.4](#34-wavefront-kinds)) |
 | `optimization.diffraction_mtf` | see [§3.9](#39-contrast--mtf-kinds) | Sampling of the `diffraction_mtf_*` kinds |
@@ -811,20 +813,26 @@ derivations and comparisons.
 ### 4.1 The merit
 
 ```
-M = Σ_configs  w_cfg · Σ_terms  w_term · w_field · w_wavelength · ((value − target)/scale)²
+M = Σ_configs w_cfg · Σ_terms a_i · w_mode · w_term · w_field · w_wavelength ·
+    ((value − target)/scale)²
 ```
 
 `w_field` is the field's declared `fields[].weight` and `w_wavelength` the
 wavelength's declared weight (both default 1). Configs are combined by their
-`weight`.
+`weight`. `w_mode` is the active merit-schedule mode weight (1 without a
+schedule) and `a_i` is the automatic-weight factor of the term (`a_i = 1` when
+automatic weighting is off, the term is fixed, or no factor has been assigned;
+see [§4.4](#44-automatic-merit-weighting)).
 
 ### 4.2 Residual scaling
 
-The solver builds `r = √(w_cfg · w_term · w_field · w_wavelength) · (value −
-target)/scale`, so `Σ r² == M`. The schedule's per-mode weight enters as an extra
-`√w_k` factor (see [§5](#5-conditional-merit-schedule)). This exact identity is
-why constraints can be appended to the same vector and why `optimize --verbose`
-can report a `breakdown` that reconciles with the DLS merit.
+The solver builds `r = √(a_i · w_cfg · w_mode · w_term · w_field · w_wavelength)
+· (value − target)/scale`, so `Σ r² == M`. The schedule's per-mode weight enters
+as `w_mode`/`√w_k` (see [§5](#5-conditional-merit-schedule)); the automatic
+weighting enters as `√a_i` (see [§4.4](#44-automatic-merit-weighting)). This
+exact identity is why constraints can be appended to the same vector and why
+`optimize --verbose` can report a `breakdown` that reconciles with the DLS
+merit.
 
 ### 4.3 Weight normalization
 
@@ -871,6 +879,90 @@ To recalibrate, measure the actual term magnitudes with `optimize --verbose`
 > penalties are appended to the merit (see [optimize.md](optimize.md) and
 > [methods/glass-dispersion.md](methods/glass-dispersion.md)). The hull keeps
 > nd/vd physical; the attraction pulls them toward real catalog glasses.
+
+### 4.4 Automatic merit weighting
+
+`optimization.merit_normalization` fixes the *unit* scale per kind, but two
+terms with comparable units can still contribute wildly different amounts at a
+design (a 1 µm spot residual contributes `1e-6·w` where a 0.3 mm focal-length
+error contributes `0.09·w`). `optimization.merit_auto_weighting` adds a
+per-term auto factor `a_i` so the terms' actual contributions follow their
+relative priorities without hand-tuning every `weight`.
+
+```yaml
+optimization:
+  merit_auto_weighting:
+    mode: off                 # off (default) | initial | adaptive
+    share: weight             # weight (default) | equal
+    smoothing: 0.5            # adaptive log-update rate (0 = freeze, 1 = jump)
+    min_factor: 1e-6
+    max_factor: 1e6
+    min_residual: 1e-12
+    update_interval: 1
+    fixed_kinds: []           # kind names that keep a_i = 1
+```
+
+- **`mode: off`** (default): no factors, identical merit and behaviour to a
+  document without the section.
+- **`mode: initial`**: at the document's `InitialState()`, measure every
+  participating term's base-weight contribution `W_i r_i²` (before the auto
+  factor) and set `a_i` once so the adjustable terms' contributions follow their
+  target shares. The factors are then fixed for the entire run. Deterministic
+  and shared by every worker built from the document; accepted by `optimize`,
+  `escape` and `pso`.
+- **`mode: adaptive`**: initialise as `initial`, then update the factors at
+  the top of every `update_interval`-th DLS iteration, after pupils and
+  merit-schedule weights are resolved and before the Jacobian sweep. Updates
+  are smoothed multiplicative steps in log space, clamped to
+  `[min_factor, max_factor]`. Factors are frozen for the whole iteration
+  (base residual, Jacobian columns, line search), so the Jacobian matches the
+  merit actually minimised. Currently accepted by `optimize` only; `escape` and
+  `pso` reject it because they compare merits across workers and stored states.
+
+**Target shares.** For the participating adjustable pool `A`, let
+`W_i = w_cfg · w_mode · w_term · w_field · w_wavelength` be the base weight
+and `c_i = a_i W_i r_i²` the current contribution. The pool target shares are
+`π_i = W_i / Σ_{j∈A} W_j` for `share: weight` (default; `term.weight` remains
+the relative priority) or `π_i = 1/|A|` for `share: equal`. The target
+contributions `π_i · Σ_{j∈A} c_j` sum to the participating pool total; a full
+update (`smoothing: 1`, outside the factor clamps) preserves that total while
+the balance moves between terms. Partial smoothing steps move towards the
+target, and clamping or skipped terms can shift the instantaneous total.
+
+**Fixed and skipped terms.** A term is outside the pool and keeps `a_i = 1`
+when its kind is listed in `fixed_kinds`, its merit term sets
+`auto_weight: false`, its weight is zero, or it is inactive. A term whose
+current contribution is below `min_residual ×` the total contribution of the
+active adjustable candidates, or whose evaluation degenerates, is left
+unchanged rather than amplified without bound. This is the intended way to keep feasibility guardrails
+(`field_alive`, `pupil_fill`, `beam_clearance`) or an explicit tool-driven term
+at the user's weight. Terms absent from the active merit (inactive schedule
+modes) are not measured; when a mode becomes active its previously unseen
+terms start at `a_i = 1` (and stay there in `initial`).
+
+**Composition.** `merit_normalization` and a per-term `scale:` stay the unit
+normalisation; auto weighting operates on the normalised residual `r_i`.
+`merit_schedule` mode weights enter `W_i` and are resolved before the auto
+factors in the same `UpdateMeritWeights` hook. Constraints, the glass hull and
+glass attraction are not merit terms and keep their solver-managed weights.
+The exact update formula, `Σr² == merit` invariant and determinism rules are in
+[methods/merit-functions.md §6](methods/merit-functions.md#6-automatic-merit-weighting-optimizationmerit_auto_weighting).
+
+**CLI and reporting.** `--merit-auto-weighting off|initial|adaptive` sets
+`mode` for `optimize`, `escape` and `pso` (subject to the `adaptive` rule
+above) and writes the effective value back to the output only when the flag was
+given; see [optimize.md](optimize.md#automatic-merit-weighting-optimizationmerit_auto_weighting).
+The input term `weight` is never rewritten. `optimize` reports the final state
+in `opt_results.merit_auto_weighting` (effective mode, share, and per-term base
+weight, auto factor, effective weight, contribution and fixed/skip reason);
+`optimize --verbose` / `--log` emits an `{"event":"auto_weights", ...}` JSONL
+record when factors are initialised or updated (`escape --debug` routes it
+through the global JSONL stream), and the final `breakdown` event reconciles
+the effective-weight contributions. The `optimize` run summary prints a
+`Merit weights: …` line when active. `escape` and `pso` have no `opt_results`
+section; they express the effective setting through the echoed
+`optimization.merit_auto_weighting` configuration (the CLI flag is written back
+to `mode` only when given).
 
 ---
 

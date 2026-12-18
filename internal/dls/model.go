@@ -122,6 +122,12 @@ type ModeChangeLogger interface {
 	LogModeChange(iter int, from, to string, weights map[string]float64, metric float64)
 }
 
+// AutoWeightLogger is an optional Logger capability: report the automatic
+// merit-weight factors when they are initialised or updated.
+type AutoWeightLogger interface {
+	LogAutoWeights(iter int, mode string, terms []types.MeritAutoWeightTermResult)
+}
+
 // ConstraintChecker is an optional Model capability: report whether the model
 // has any active constraints. When false the solver can skip
 // ComputeConstraints entirely, avoiding a full applyVariables + surface sizing
