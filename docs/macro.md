@@ -63,10 +63,15 @@ Selection and argument rules:
   reads it directly.
 - Preload and main bytecode must target RITE 04.00 / mruby 4.1.1; malformed or
   unsupported bytecode reports the offending path.
-- Exit status is 0 on normal completion. An uncaught Ruby exception, a failed
-  `Rayweave.gate`, or a failed child command terminates with status 1 after
-  writing the error to stderr. `Rayweave.exit(status)` exits with an explicit
-  status (for example `0` from a `--clean` branch).
+- Exit status is 0 on normal completion. SIGINT/SIGTERM received while a child
+  command is active is forwarded to the child (both the first and second stop
+  stages) and the macro waits for the child before exiting; with no active
+  child it uses the normal signal exit status (SIGINT=130, SIGTERM=143).
+  `Rayweave.exit(status)` runs Ruby `ensure` blocks and exits with `status`
+  (default 0; useful for `--clean` branches). An uncaught Ruby exception, a
+  failed `Rayweave.gate`, or an uncaught child-command failure prints the
+  error to stderr and exits with status 1 (child exit codes are not
+  propagated).
 
 ## 2. Execution model
 
@@ -105,9 +110,12 @@ Capabilities: `IO`, `FileRead`, `FileWrite`, and `Require` are permitted;
 `Network` and `Process` are denied. There is no `system`, backtick, `popen`, or
 process-spawn API. `Require` covers the embedded compatibility shims
 (`json`, `yaml`, `csv`) and script-local helper files; the SourceFS restricts
-host filesystem access to the script directory and resolves built-ins
-first. `load` support for local helper files is planned alongside this,
-restricted the same way.
+host filesystem access to the main script directory (or cwd for stdin) and
+resolves built-ins first; `load` is not supported in v1. Execution limits are
+unlimited by default (no instruction, wall-time, memory, or output-byte cap),
+so long-running child commands and long local loops are not artificially
+terminated; the sandbox capability policy is the only resource restriction.
+Terminate a runaway macro with SIGINT/SIGTERM.
 
 ### Source and bytecode scripts
 
@@ -146,10 +154,10 @@ supported through tiny embedded compatibility shims; see the notes below.
 #### JSON
 
 `JSON` comes from `go-mrbvm`'s native implementation (`JSON.parse`,
-`JSON.generate`, `JSON.dump`, `JSON.pretty_generate`). It is available from the
-start of the script without `require 'json'`. RayWeaver may add thin
-compatibility wrappers for common CRuby entry points if the spike finds gaps,
-but does not replace the parser.
+`JSON.generate`, `JSON.dump`, `JSON.pretty_generate` etc.) and is available
+from the start of the script without `require 'json'`. The native API is the
+documented contract; RayWeaver does not add wrappers for missing CRuby entry
+points (unsupported methods raise the usual `NoMethodError`).
 
 #### YAML
 
@@ -170,6 +178,10 @@ obj = YAML.load_file(path)    # reads via FileRead capability
   objects are rejected. Comments and original formatting are not preserved.
 - `YAML.load`, `YAML.safe_load`, and `YAML.dump` are string operations and need
   no filesystem capability; `YAML.load_file` obeys `FileRead`.
+- Only the four methods `load`, `safe_load`, `dump`, `load_file` are specified
+  for v1; there are no dump formatting options and no multi-document stream API.
+- Parse/read failures raise `Rayweave::DocumentError` (`path` / `line` /
+  `column` / `reason`), shared with `Document`.
 
 #### CSV
 
@@ -178,7 +190,7 @@ changes): Go `encoding/csv` host primitives perform parsing and generation, and
 an embedded Ruby shim provides the user-facing `CSV` module. `CSV` is registered
 at VM initialization and needs no `require`.
 
-Common CRuby-style API covered by the shim:
+The v1 supported subset is a common CRuby-style API:
 
 - `CSV.parse(string, **opts)`, `CSV.parse_line(line, **opts)`
 - `CSV.read(path, **opts)`, `CSV.foreach(path, **opts)`
@@ -198,8 +210,8 @@ validates:
   separators and character encodings are not supported.
 - Only the converters implemented by the shim (numeric/integer/float and
   custom callable converters) are available.
-- Unsupported options raise `ArgumentError` (or a documented `CSV` error);
-  they are never silently ignored.
+- Unsupported options raise `ArgumentError`; malformed CSV raises
+  `CSV::MalformedCSVError`. They are never silently ignored.
 
 String parse/generate calls need no filesystem capability; path-based methods
 use `FileRead`/`FileWrite` through the VM file APIs. This is a practical subset
@@ -217,6 +229,17 @@ built-in names deterministically before host files, so a stray `csv.rb` in the
 working directory cannot shadow the built-in; script-local `require_relative`
 helpers remain limited to the script directory. `Require` is permitted in the
 sandbox for these shims and local helpers.
+
+- Built-in names (`json`, `yaml`, `csv`) always resolve to the embedded shims
+  first and cannot be shadowed by host files.
+- Other `require` / `require_relative` loads are restricted to the main script
+  directory (or the caller's cwd when the program comes from stdin).
+  `$LOAD_PATH` entries cannot escape that root and out-of-root requests raise
+  `LoadError`.
+- `require` returns `true` the first time a feature is loaded and `false` on a
+  repeated require. `load` is not supported in v1.
+- `ENV` is available read-only; assignment or deletion raises
+  `RuntimeError`.`
 
 ## 3. Documents and lens data
 
@@ -263,13 +286,27 @@ and the original source bytes:
   edits mark the document dirty. Symbols are accepted for String data in both
   mapping keys and scalar values; YAML serialization converts them to Strings
   recursively (`:sphere` → `"sphere"`, `label: :d` → `label: d`).
-- `doc.to_yaml` returns YAML. `doc.save(path)` writes it. `doc.clone` makes an
-  independent copy.
+- `doc.dig(*path)` accepts String/Symbol keys and Integer array indices. A
+  missing key, out-of-range index, or non-container on the path returns `nil`
+  (never raises). Raw Ruby containers inside the tree use `[]`.
+- `doc.to_yaml` returns YAML in tree insertion order with normalized formatting
+  and no comments; Symbol keys/values become Strings. `doc.clone` is a deep
+  independent copy preserving original bytes and dirty state.
+- `doc.save(path)` writes the original bytes if the document is unedited,
+  otherwise `to_yaml`; it replaces an existing file atomically through a
+  same-directory temporary file, resolves relative paths against the caller's
+  cwd, and returns `self`. Parse/load/save failures raise
+  `Rayweave::DocumentError` (`path` / `line` / `column` / `reason`).
 - If a document has never been edited, its original source text is passed to
   child commands and returned by `to_yaml`/`save` unchanged. After an edit, YAML
   serialization normalizes formatting (indentation, quoting, key order as
   represented by the tree) and does not preserve comments. Values and semantics
   round-trip; comments are a known limitation of editing.
+- A fresh default Document contains only `metadata.tool`'s identity trio
+  (`name`, `url`, `schema_version`); `configs`, `glass_catalog`, `chief`, etc.
+  are not auto-created. Its `to_yaml` therefore emits only that metadata block.
+  `version`, `created_at`, `generator`, `command` and `notes` are not
+  auto-filled; scripts edit `metadata` explicitly if needed.
 - Commands are non-mutating with respect to the receiver: `doc.chief` returns a
   new `Document`; it does not replace `doc`'s tree. Editing methods mutate the
   document they are called on.
@@ -296,10 +333,12 @@ accessible through `root`:
   prevents a document from carrying two conflicting shape fields. The raw
   `curvature`/`curvature=` accessor reads/writes the `curvature` key only;
   use the explicit setters when converting between `radius` and `curvature`.
-- `append_surface` and the builder assign the next free integer surface `id`
-  (max existing id + 1) when the hash omits `id`. All other fields are written
-  as given; validation is performed by the next RayWeaver command (the macro
-  layer does not duplicate schema rules such as positive thicknesses).
+- `append_surface` and the builders assign the next free integer `id` (max
+  existing id + 1) when omitted, for `surface`, `field`, and `wavelength`
+  alike. Explicit ids are accepted; duplicate-id validation is left to the CLI.
+  All other fields are written as given; validation is performed by the next
+  RayWeaver command (the macro layer does not duplicate schema rules such as
+  positive thicknesses).
 
 ### 3.4 Lens builder and the implicit default document
 
@@ -311,7 +350,7 @@ Top-level DSL calls target it, so the common case needs no
 glass :SK18, nd: 1.63854, vd: 55.42
 glass :SF12, nd: 1.64831, vd: 33.84
 
-config id: "config1", name: "Config1" do
+config id: "config1", name: "Config1", weight: 1, active: true do |cfg|
   surface id: 1, type: :sphere, radius: 10.2871491742, thickness: 1.524,
           material: :SK18, diameter: 10.0
   surface id: 2, type: :sphere, radius: -239.3967954752, thickness: 2.3368,
@@ -320,24 +359,67 @@ config id: "config1", name: "Config1" do
   wavelength id: 0, value: 0.0004861, label: :F, weight: 1.0
 end
 
-# Capture the default Document in a variable when the script needs it.
-doc = document
-doc["configs"][0]["weight"] = 1
-doc["configs"][0]["active"] = true
-doc["chief"] = { pupil: { mode: :aperture_stop, stop_surface: 5 },
-                 reference_surface: 2, reference_wavelength: 0.00058756 }
-doc.save("triplet.yaml")
+# Direct document[...] use is official; doc = document is optional.
+document["chief"] = { pupil: { mode: :aperture_stop, stop_surface: 5 },
+                      reference_surface: 2, reference_wavelength: 0.00058756 }
+document.save("triplet.yaml")
 ```
 
 - Top-level `glass` appends to the default document's glass catalog.
 - Top-level `config ... do ... end` appends a config to the default document.
   Inside its block `self` is the config builder, so `surface`, `field`, and
-  `wavelength` append to that config.
-- `document` with no block returns the current default `Document`, creating an
-  empty one lazily on first access. `doc = document` captures it;
-  `Rayweave.document` is the explicit module API and cannot be shadowed by a
-  local variable named `document`. The whole YAML is a Document, so `document`
-  (not `lens`) is its getter.
+  `wavelength` append to that config. `config` accepts config settings as
+  scalar keyword arguments or as one settings hash and yields the Config
+  handle (`do |cfg| ... end`); both forms may be combined (hash first, kwargs
+  win). Complex sections are assigned through the handle, for example
+  `cfg["merit"] = ...` or `cfg["constraints"] = ...`.
+- `document` with no block returns the current default `Document`, creating
+  it lazily on first access with only the `metadata.tool` identity trio.
+  `document["..."]` is the primary direct form; `doc = document` is an
+  optional local capture. `Rayweave.document` is the explicit module API and
+  cannot be shadowed by a local variable named `document`.
+- Builder calls (`surface`, `field`, `wavelength`, `glass`, `config`) accept
+  keyword arguments, one settings hash, or both; when both are given the hash
+  is merged first and keyword arguments win. Unknown keys are passed through
+  unchanged (schema validation stays with the next RayWeaver command). A
+  `surface` keeps `radius` / `curvature` keys as given; the builder performs no
+  conversion or conflict check. If `type` is omitted, `surface` writes
+  `type: "sphere"` by default; if `material` is omitted, it writes
+  `material: "AIR"` (both kwargs and hash forms). Non-spherical types and
+  non-air materials must be given explicitly. `diameter` has no default: when
+  omitted, the key stays absent and the surface keeps RayWeaver's fit-managed
+  clear-aperture semantics (see `format.md` / `vignette.md`), rather than
+  receiving a fixed diameter. `material` accepts every form in
+  [`glass-catalog.md`](glass-catalog.md) §6: `"AIR"` / `:AIR` / `""` for air;
+  a catalog key as a String or Symbol (for example `"N-BK7"`, `:NBK7`,
+  `{ key: :NBK7 }`; hyphen-free Symbols resolve through `Catalog.Lookup`); an
+  inline model as `{ nd: ..., vd: ... }` or `"nd:vd"`; and mixed key/nd/vd
+  hashes (a non-empty `key` takes precedence). Symbol values stringify
+  recursively.
+- `glass` accepts both the concise `glass "SK18", nd: ..., vd: ...` form and a
+  complete entry settings hash/kwargs (including `type`, `key`, `label`; the
+  name may be omitted when the entry does not need one). A positional name is
+  merged with a hash/kwargs with keyword arguments winning.
+- `surface` also has a positional shorthand:
+  `surface id, radius, thickness, material = "AIR", diameter = nil, **extras`.
+  It builds the same base attributes (`id`, `type: "sphere"`, `radius`,
+  `thickness`, `material: "AIR"`, and `diameter` when given) and merges
+  trailing keyword arguments (`**extras`) on top with keyword arguments
+  winning. Thus `type:` can override the spherical default (for example
+  `type: :asphere_polynomial`), and attributes such as `conic:`,
+  `coefficients:`, `decenter:`, or `coating:` are accepted. Omitting `material`
+  means `"AIR"`; omitting `diameter` leaves the key absent (fit-managed clear
+  aperture). The dispatch chooses the positional form when the first argument
+  is an integer/ID, and the settings-hash/kwargs form otherwise.
+
+```ruby
+config id: "config1", name: "Config1" do
+  surface 1, 50.0, 8.0, "BK7", 20.0   # type sphere, fixed diameter 20.0
+  surface 2, -50.0, 42.0, :AIR, 20.0
+  surface 3, 0.0, 10.0, :AIR          # fit-managed (no diameter)
+  surface 4, 50.0, 8.0, "BK7", 20.0, type: :asphere_polynomial, conic: -0.6
+end
+```
 - `lens do ... end` is the lens-input builder sugar. It starts a **fresh**
   default Document, evaluates the block in the lens-builder context, makes the
   new document current, and returns it. `lens` requires a block; the module
@@ -435,12 +517,26 @@ invocation's stdout/stderr/status.
 
 `Result#document` parses `stdout` as YAML into a `Document`; this is how a
 terminal command that emits pass-through pipeline YAML (for example
-`graph(output: ...)` or `export(output: ...)`) can be chained.
+`graph(output: ...)` or `export(output: ...)`) can be chained. If stdout is
+not valid YAML, `Result#document` raises `Rayweave::DocumentError` (including the
+command argv where possible). `doc.list` and `doc.query` always return a
+`Result`; use `.stdout`, `.to_s` (stdout), or `.document` as appropriate.
+
+All command methods also accept the reserved keyword `stderr: PATH`. Child
+stderr is still forwarded live, and the same content is also written to PATH
+(relative to the caller's cwd); failure to open/write PATH before the command
+raises `Rayweave::DocumentError` (`path` / `reason`). `check:` and `stderr:`
+are DSL keywords and are never forwarded to the CLI; unknown keywords raise
+`ArgumentError` before spawning.
 
 ### 4.2 Sub-action selectors
 
-Commands with CLI sub-actions take the action as a leading Symbol/string
-positional argument:
+Every CLI sub-action is selected by a leading Symbol positional argument
+(the uniform form is `doc.focus(:mtf, **opts)` rather than a separate method
+name; a bare command uses the CLI default where one exists, while `graph`
+requires a kind and `stop`, `seed` and `glass` require their action). The
+complete selector/alias set is checked against the CLI help and `clispec` by
+drift tests.
 
 | Call | CLI equivalent |
 |---|---|
@@ -531,9 +627,20 @@ exact parity, including `--expr`, `--gate`, `--jsonl`, and `--csv`).
 
 - Standard VM `File.read`, `File.write`, `File.open` (including `"a"` append),
   `File.delete`, `File.exist?`, `File.basename/dirname/extname` are available.
-- Host helpers: `Rayweave.glob(pattern)` (sorted array of matching paths),
-  `Rayweave.mkdir_p(path)`, `Rayweave.clean(paths = [], globs: [])` (delete
-  existing files matching explicit paths/globs, ignoring missing ones).
+- All relative paths in macros (`Document.load_file` / `save`, `Rayweave.glob`
+  / `clean`, `stderr:` files, etc.) resolve against the caller's current
+  working directory; use `Rayweave.script_dir` explicitly for script-relative
+  paths.
+- `Rayweave.glob(pattern)` returns a lexicographically sorted array of
+  matching paths (missing entries yield `[]`). Patterns follow shell-style
+  `*`, `?`, `[...]` per path segment and support recursive `**`; dot files are
+  matched only when the pattern segment explicitly starts with `.`. Directory
+  symbolic links are not followed during recursive expansion.
+- `Rayweave.clean(paths = [], globs: [], except: [])` deletes matching existing
+  regular files and symlinks (removing the symlink itself, not its target),
+  ignores missing paths, and never deletes directories. Entries matching
+  `except` (as an exact normalized path or glob) are kept.
+- `Rayweave.mkdir_p(path)` creates parent directories as needed.
 - Cleanup pattern for scripts:
 
 ```ruby
@@ -564,12 +671,19 @@ There is no separate report DSL.
 
 ### 5.4 Error classes
 
-- `Rayweave::CommandError < StandardError`: `argv`, `status`, `stdout`, `stderr`;
-  raised by command methods and `check: true` runs on non-zero status. The
-  message includes the command line and a stderr excerpt.
+- `Rayweave::CommandError < StandardError`: `argv`, `status`, `signal`,
+  `stdout`, `stderr`; raised by command methods and `check: true` runs on
+  non-zero status. `status` is the normal exit code, or a negative signal
+  number on signal termination (`signal` holds the signal number; for example
+  SIGTERM gives `status == -15`). The message includes the command line and a
+  stderr excerpt. `Result#success?` is `status == 0`.
+- `Rayweave::DocumentError < StandardError`: `path`, `line`, `column`,
+  `reason`; YAML parse/read/write failures in `Document` and `YAML`, and
+  `Result#document` failures.
 - `Rayweave::GateError < StandardError`: raised by `Rayweave.gate`.
-- Ruby `ArgumentError` / `KeyError` / file errors for script mistakes and
-  invalid helper lookups.
+- Ruby `ArgumentError` for unknown keywords / unsupported CSV options;
+  `LoadError` for out-of-root or unsupported `require`; `RuntimeError` for
+  writing read-only `ENV`; other Ruby errors for script mistakes.
 
 ## 6. Examples
 

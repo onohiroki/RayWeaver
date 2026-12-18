@@ -3,12 +3,12 @@
 Status: working memo for branch `feat/macro` (2026-12-19). These are the
 ambiguities and missing contracts found while writing the 18 macro drafts in
 `docs/macro-coverage.md` and the hand-written Ruby versions of the 24 sample
-YAML inputs in `samples.test.ruby/`. This file is a checklist for discussion
-before implementation; where a proposed resolution is marked **proposed**, it
-is not yet normative. The current target behavior remains in
-[`macro.md`](macro.md) and [`macro-design.md`](macro-design.md).
+YAML inputs in `samples.test.ruby/`. The review-time questions were decided on 2026-12-19; §3 records the
+resolved contracts. The analysis in §1 is retained as background for why each
+contract exists. The normative DSL text lives in [`macro.md`](macro.md) and
+[`macro-design.md`](macro-design.md).
 
-## 1. Open ambiguities and missing details
+## 1. Review findings (background; resolutions in §3)
 
 ### 1.1 Default Document and lens builders
 
@@ -151,7 +151,7 @@ is not yet normative. The current target behavior remains in
   `glob` + `File.delete` skip-list pattern), and availability of `File.open`
   append/block forms and common String/Array helpers used by the drafts.
 
-## 2. Simplification proposals
+## 2. Simplification proposals (adopted where reflected in §3)
 
 These are the proposed ways to make the DSL smaller and more predictable.
 They are candidates for a spec decision, not yet required for every item.
@@ -191,29 +191,46 @@ They are candidates for a spec decision, not yet required for every item.
    coating DSL, a large collection of convenience methods, or automatic
    merit builders unless a real sample demands them.
 
-## 3. Contracts to fix before implementation
+## 3. Decided contracts (2026-12-19)
 
-| Contract | Proposed decision / open question | Status |
+All review-time contract questions have been decided. Implementation should
+follow these rules and the normative text in [`macro.md`](macro.md).
+
+| Contract | Decided rule | Status |
 |---|---|---|
-| Default Document direct use and identity | `document["..."]` works directly; `doc = document` is optional; builders mutate the same default Document | Open |
-| Builder arguments, IDs, unknown keys, radius/curvature | Accept kwargs plus hash form; define field/wavelength auto IDs; choose unknown-key and shape-key normalization rules | Open |
-| `config` block extras and handle | Accept scalar config kwargs and yield a Config handle (proposed simplification) | Open |
-| `glass` full catalog entries | Full-entry support or explicitly route non-simple entries to Document tree | Open |
-| `Document#dig` / clone / save / parse errors | Specify missing-path returns, deep copy, path resolution/atomicity, error classes | Open |
-| Complete command/selector coverage | Audit every CLI sub-action and alias; include `focus mtf`; add drift test | Open |
-| `Result` behavior (`document`, `to_s`, `check: false`) | Define non-YAML `document` failure, failed-pipeline inspection, stderr access | Open |
-| Captured stderr for commands | Add `stderr: PATH` or formally standardize `doc.run(...).stderr` | Open |
-| `list`/`query` return shapes | Define text vs YAML/Document vs scalar/rows behavior | Open |
-| Keyword/flag conversion edge cases | Document Bool/BoolString/list/alias/short/positional/reserved cases; test against `clispec` | Open |
-| Error classes, messages, signal exit status | Freeze `CommandError`/`GateError`/keyword errors and child-signal status | Open |
-| JSON supported API and errors | Audit go-mrbvm `JSON` against the documented CRuby subset | Open |
-| YAML full API and errors | Define signatures, multi-doc, aliases/tags, dump formatting, error classes | Open |
-| CSV API, options, limits, errors | Write concrete supported subset and tests; no samples currently cover it | Open |
-| `require` shims and SourceFS | Define return/dedupe semantics, built-in precedence, relative paths, `$LOAD_PATH` bounds | Open |
-| Preload `-r` details | Duplicate handling, relative base, scope, errors, require interaction | Open |
-| Stdin/bytecode edge cases | Empty/invalid input, shebang source, `.mrb` mismatch, preload + stdin, `$0`/`script_dir` | Open |
-| `ENV`, helpers, `clean` exclusions, Ruby feature support | Confirm availability and document or add minimal host helpers | Open |
-| Sample/DSL verification | Use the 18 macro drafts and 24 hand-written Ruby data versions as corpus once runtime exists | Planned |
+| Default Document access and identity | `document["..."] = ...` is a first-class direct use; `doc = document` is an optional local capture; `Rayweave.document` is the explicit module alias and cannot be shadowed by a local variable. Top-level builders and direct `document` operations mutate the same default Document. | Decided |
+| Default Document initial content | A fresh default Document contains only `metadata.tool` (`name: RayWeaver`, `url: https://github.com/onohiroki/RayWeaver`, `schema_version: 1`). `to_yaml` emits only that metadata block; `configs`/`glass_catalog`/`chief` are not auto-created and `notes`/`version`/`created_at`/`generator`/`command` are not auto-filled. | Decided |
+| `config` block form | Config accepts scalar config settings as kwargs or as one settings hash and yields a Config handle (a `cfg` block parameter); both may be combined, hash first with kwargs winning. Complex sections (`merit`, `constraints`, `ray_paths`, `merit_modes`, ...) are assigned through `cfg["..."] = ...`. | Decided |
+| Builder argument forms | `surface`, `field`, `wavelength`, `glass`, `config` accept keyword arguments, one settings hash, or both. With both, hash entries are merged first and kwargs override. | Decided |
+| Builder unknown keys | Keys not known to the schema are passed through unchanged; the builder does not validate schema. Validation remains with the next RayWeaver command. | Decided |
+| ID auto-assignment | `surface`, `field`, and `wavelength` assign `max existing integer id + 1` when `id` is omitted; explicit ids are accepted. Duplicate-id validation is left to the CLI. | Decided |
+| `radius` / `curvature`, default type and material in builders | Keys are preserved exactly as given; no conversion, no conflict check. Passing both is passed through to the CLI. When `surface` omits `type`, the builder writes `type: "sphere"` by default; when it omits `material`, it writes `material: "AIR"`. Non-spherical types and non-air materials must be explicit. `diameter` has no default: omitting it keeps the key absent and preserves RayWeaver's fit-managed clear-aperture semantics (not a fixed diameter). | Decided |
+| `glass` builder | Both concise `glass "name", nd:, vd:` and complete entry hash/kwargs (`type`, `key`, `label`, optional `name`, ...) are accepted; positional name plus hash/kwargs merge with kwargs winning. | Decided |
+| Positional `surface` shorthand | `surface id, radius, thickness, material = "AIR", diameter = nil, **extras` builds the base attributes (`id`, `type: "sphere"`, `radius`, `thickness`, `material: "AIR"`, optional `diameter`) and merges trailing kwargs on top with kwargs winning; `type:` may override the sphere default and `conic`/`coefficients`/`decenter`/`coating` may be passed. Dispatch uses positional form when the first argument is an integer/ID; dedicated `sphere` method is not provided. | Decided |
+| `Document#dig` | Accepts String/Symbol keys and Integer array indices. Missing key, out-of-range index, or non-container on the path returns `nil` (never raises). Raw Ruby containers in the tree use `[]`. | Decided |
+| `Document.load_file` / `parse` errors | Raise `Rayweave::DocumentError` with `path` / `line` / `column` / `reason`. | Decided |
+| `Document#clone` | Deep independent copy including original source bytes and dirty state; edits to clone do not affect the original. | Decided |
+| `Document#save` | Writes original bytes if unedited, otherwise `to_yaml`; atomically replaces the file via same-directory temp file; relative path against caller cwd; returns `self`. Read/write/parse failures raise `Rayweave::DocumentError` (`path` / `line` / `column` / `reason`). | Decided |
+| `Document#to_yaml` formatting | Preserves tree insertion order, normalizes formatting, drops comments, and stringifies Symbol keys/values. | Decided |
+| `list` / `query` return type | Always return `Result`; use `.stdout`, `.to_s` (stdout), and `.document` (YAML parse, raising `DocumentError` with argv when not YAML). | Decided |
+| `Result#document` failure | Raises `Rayweave::DocumentError`, including command argv where possible. | Decided |
+| `check:` scope | Terminal methods and `run`/`cli` accept `check: false` returning a failed `Result`; pipeline methods always raise on non-zero exit because they must return a Document. | Decided |
+| Captured stderr | All command methods accept reserved `stderr: PATH`; stderr is live-forwarded and also written to PATH (cwd-relative). Opening/writing failure before spawn raises `Rayweave::DocumentError` (`path` / `reason`). Return type is unchanged. | Decided |
+| Sub-action selectors | Every CLI sub-action uses a leading Symbol positional argument (`doc.focus(:mtf, ...)`, `doc.seed(:sweep, ...)`, `doc.graph(:spot, ...)`, `doc.trace(:single, ...)`, ...). Bare defaults are kept where the CLI has one; `graph` requires a kind and `stop`/`seed`/`glass` require their action. Drift tests cover the full selector/alias list. | Decided |
+| Keyword conversion / reserved keywords | `check:` and `stderr:` are never forwarded to CLI. Unknown keyword raises `ArgumentError` before spawn. Bool `false`/`nil` omits flag, BoolString emits explicit `true`/`false`, arrays follow clispec repeat/comma forms, short flags use long names, aliases accepted. | Decided |
+| `CommandError` and exit status | `CommandError` has `argv`, `status`, `signal`, `stdout`, `stderr`; normal exit codes are integers, signal exits use negative signal number (`SIGTERM` -> `-15`) plus `signal`. Message names the command and stderr excerpt. `Result#success?` is `status == 0`. | Decided |
+| `JSON` | go-mrbvm native API (`parse`, `generate`, `dump`, `pretty_generate`, ...) is the documented contract; no extra CRuby wrappers; unsupported methods raise `NoMethodError`. | Decided |
+| `YAML` | Only `YAML.load(string)`, `safe_load(string)`, `dump(object)`, `load_file(path)`. Single document, safe data types only, anchors resolved, arbitrary tags rejected, no dump formatting options; errors reuse `Rayweave::DocumentError`. | Decided |
+| `CSV` | Common CRuby subset: `parse`/`parse_line`/`read`/`foreach`/`open`/`generate`/`generate_line`, headers/`Table`/`Row`, basic options and converters; unsupported options raise `ArgumentError`, malformed input raises `CSV::MalformedCSVError`. | Decided |
+| `require` shims and scope | Embedded `json`/`yaml`/`csv` shims take precedence over host files and cannot be shadowed; `require` returns true first time/false on repeat. Other `require`/`require_relative` loads are restricted to the main script directory (cwd for stdin); `$LOAD_PATH` cannot escape it and out-of-root requests raise `LoadError`. | Decided |
+| `load` | Not supported in v1. | Decided |
+| Preload `-r/--require` | Explicit paths relative to caller cwd; duplicate resolved real paths execute only once; each preload runs at top level in the same VM, sharing constants/globals/default Document/`ARGV` but not locals; `$0` remains main script; failure reports preload path and aborts startup. | Decided |
+| `ENV` | Read-only view of inherited environment via `ENV["NAME"]`; assignment/deletion raises `RuntimeError`. | Decided |
+| VM execution limits | Unlimited by default: no instruction, wall-time, memory, or output-byte caps; only the capability sandbox applies. SIGINT/SIGTERM terminate a runaway macro. | Decided |
+| Signals and exit codes | SIGINT/SIGTERM are forwarded to the active child (both stages) and the macro waits for it; with no child the normal signal status (130/143) applies. `Rayweave.exit(n)` runs `ensure` blocks then exits n (default 0). Uncaught exceptions/CommandError/GateError exit 1 (child exit codes are not propagated). | Decided |
+| `clean` / `glob` / paths | All relative paths are cwd-relative. `Rayweave.glob` supports shell `*` / `?` / `[...]` and recursive `**`, matches dot files only when explicitly dotted, returns lexicographically sorted paths, ignores missing, and does not follow directory symlinks recursively. `clean` deletes existing regular files/symlinks only (never directories; symlink itself is removed), ignores missing, and `except` matches exact paths or globs. | Decided |
+| Stdin / bytecode edge cases | Empty stdin is a valid empty Ruby program (exit 0); invalid or unsupported RITE bytecode is a startup error naming the source; `.mrb` with non-RITE data is an error rather than compiled; shebang source is treated as Ruby source; preloads run before stdin program and see `ARGV`; `$0 = "-"` for stdin. | Decided |
+| Sample / implementation checks | Use the 18 macro drafts and 24 hand-written Ruby data versions as test corpus once the runtime exists; validate go-mrbc/go-mrbvm support for keyword splats, `ensure`, `String#sub/scan`, `File.open` append, `Float#nan?`, format specifiers. | Planned (test work) |
 
 ## 4. Related material
 

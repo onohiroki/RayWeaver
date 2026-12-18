@@ -29,6 +29,7 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 | Documentation index and agent map entries | Done | `docs/README.md`, `AGENTS.md` |
 | Sample macro drafts (all 18 scripts) | Done (draft) | `samples/*.rb` beside `.bash`; Ruby syntax-checked; execution/parity not yet verified |
 | Macro CLI invocation rules | Done | `-r/--require` preloads; no-script / `-` stdin (source or RITE bytecode); single main script, arguments after `SCRIPT` are `ARGV`; `macro.md` §1 + `macro-design.md` §7 |
+| Pre-implementation contract decisions | Done | `docs/macro-review-notes.md` §3 records all decided DSL, Document, command/Result, library, require/preload, and helper contracts |
 | Default standard libraries (`JSON`, `YAML`, `CSV`) | Planned | registered before prelude/user scripts; embedded require shims |
 | `.mrb` bytecode script input | Planned | direct RITE 04.00 load via go-mrbvm; same host setup as `.rb` |
 | Embedding spike (`go-mrbc` + `go-mrbvm`) | Planned | dependency check, `.rb`/`.mrb` load, require shims, Windows/staticcheck, prelude cost |
@@ -254,6 +255,7 @@ show what is already expressible and what needs attention.
 - [ ] CSV API/options/limits tests and YAML/JSON default availability tests for both `.rb` and `.mrb`, with and without `require`.
 - [ ] Prelude `Document`, lens builder, command methods, helpers v1.
 - [ ] `clispec` drift test and DSL unit tests.
+- [x] Pre-implementation review contracts decided and recorded in `docs/macro-review-notes.md` §3 and `docs/macro.md`.
 - [x] Draft macro translations for all 18 sample shell scripts (Ruby syntax-checked; execution/parity pending).
 - [ ] Pilot sample parity checks (`.rb` vs `.bash`) once the runtime works.
 - [ ] Verify all 18 sample drafts, then remove the verified `.bash` files.
