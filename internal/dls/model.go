@@ -9,6 +9,8 @@ const (
 	MeritSpotRMSWorst = "spot_rms_worst"
 	MeritSpotWeighted = "spot_rms_weighted"
 	MeritSpotEERadius = "spot_ee_radius"
+	// MeritSoftSpotRMS is the smooth, margin-aware spot RMS (see soft_spot.go).
+	MeritSoftSpotRMS = "soft_spot_rms"
 	// MeritSpotFlatness / MeritSpotAstigmatism are the spot-slope
 	// decomposition kinds (see internal/dls.SpotDecomp): the image-plane
 	// displacement field d(rho) = A*rho is split into the radial part
