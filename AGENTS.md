@@ -196,7 +196,7 @@ everywhere, add it to the document that owns the topic, not to this file.
 | MCP server, tools, jobs, resources, client setup | [docs/mcp.md](docs/mcp.md) |
 | Windows / PowerShell notes | [docs/windows.md](docs/windows.md) |
 | Demo scripts and their inputs, generated outputs | [samples/README.md](samples/README.md) |
-| Ruby macro language: execution model, DSL specification, feature/sample coverage | [docs/macro-design.md](docs/macro-design.md), [docs/macro.md](docs/macro.md), [docs/macro-coverage.md](docs/macro-coverage.md) |
+| Ruby macro language: execution model, DSL specification, feature/sample coverage, review notes | [docs/macro-design.md](docs/macro-design.md), [docs/macro.md](docs/macro.md), [docs/macro-coverage.md](docs/macro-coverage.md), [docs/macro-review-notes.md](docs/macro-review-notes.md) |
 
 ## CLI options vs input YAML (three principles)
 

@@ -83,6 +83,7 @@ win; they are history, not the behaviour reference.
 - [macro-design.md](macro-design.md) — execution model for the planned Ruby macro language: why RayWeaver commands run as child processes, the host/runtime split, and the implementation plan
 - [macro.md](macro.md) — design specification for the planned `rayweave macro` subcommand and Ruby DSL: invocation, document editing, command mapping, helpers and errors (not implemented yet)
 - [macro-coverage.md](macro-coverage.md) — RayWeaver feature → manual → macro specification matrix, sample migration matrix, and implementation progress
+- [macro-review-notes.md](macro-review-notes.md) — open ambiguities, simplification proposals, and contracts to fix before macro implementation
 
 ## Conventions
 
