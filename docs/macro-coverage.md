@@ -27,12 +27,16 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 | Ruby DSL specification | Done | `docs/macro.md` |
 | Feature/documentation coverage matrix | Done | this file |
 | Documentation index and agent map entries | Done | `docs/README.md`, `AGENTS.md` |
-| Embedding spike (`go-mrbc` + `go-mrbvm`) | Planned | dependency check, Windows/staticcheck, prelude cost |
+| Sample macro drafts (all 18 scripts) | Done (draft) | `samples/*.rb` beside `.bash`; Ruby syntax-checked; execution/parity not yet verified |
+| Macro CLI invocation rules | Done | `-r/--require` preloads; no-script / `-` stdin (source or RITE bytecode); single main script, arguments after `SCRIPT` are `ARGV`; `macro.md` §1 + `macro-design.md` §7 |
+| Default standard libraries (`JSON`, `YAML`, `CSV`) | Planned | registered before prelude/user scripts; embedded require shims |
+| `.mrb` bytecode script input | Planned | direct RITE 04.00 load via go-mrbvm; same host setup as `.rb` |
+| Embedding spike (`go-mrbc` + `go-mrbvm`) | Planned | dependency check, `.rb`/`.mrb` load, require shims, Windows/staticcheck, prelude cost |
 | `internal/macro` host runtime and `rayweave macro` | Planned | child runner, YAML/file helpers, signal forwarding, capabilities |
 | Ruby prelude DSL v1 | Planned | `Document`, builder, command methods, helpers |
 | `clispec` drift test | Planned | prove every clispec flag is reachable from kwargs |
-| Pilot sample rewrites (3 scripts) | Planned | `run-demo`, `optimize-demo`, `wavefront-demo` |
-| Remaining sample rewrites and `.bash` removal | Planned | 18 scripts total; `.rb` added beside `.bash`, verified, then `.bash` removed |
+| Pilot sample rewrites (3 scripts) | Planned | drafts exist for `run-demo`, `optimize-demo`, `wavefront-demo`; run parity against `.bash` once the macro runtime works |
+| Remaining sample rewrites and `.bash` removal | Planned | all 18 `.rb` drafts exist beside `.bash`; execute/verify parity, then remove `.bash` files |
 | Final documentation move and gates | Planned | promote macro manual out of Design notes when implemented; run full gates |
 
 ## RayWeaver feature → documentation → macro specification
@@ -44,7 +48,10 @@ it. All macro rows are `Designed` until the host/DSL implementation lands.
 | RayWeaver feature / command | Owning manual(s) | Macro API / specification (`macro.md`) | Status | Notes |
 |---|---|---|---|---|
 | Pipeline document format, `metadata`, write-back | `format.md` | §2, §3 `Document`; child CLI owns results/write-back | Designed | Macro never reimplements YAML semantics. |
-| Glass catalog, AGF + inline model glasses | `glass-catalog.md` | §3.2 `Document#root` / `#[]=`; §3.4 `glass` builder; §3.5 Symbol→String and hyphen-free lookup; CLI flags `glass_dir`, `glass_file` via kwargs | Designed | `:NBK7` resolves to catalog `N-BK7` through existing `glass.NormalizeName`/`Catalog.Lookup`; macro only converts Symbol to String. |
+| Default `JSON`, `YAML`, `CSV` libraries | `format.md`, `glass-catalog.md` | `macro.md` §2 default standard libraries; `JSON`/`YAML`/`CSV` registered before user script | Designed | Available without `require`; `require 'json'/'yaml'/'csv'` compatibility shims; YAML shares `Document` parser; CSV uses Go `encoding/csv` + Ruby shim. |
+| CSV file/API compatibility | `query.md` (CSV output), `glass.md` (campaign reports) | `macro.md` §2 CSV; `CSV.parse/read/open/foreach/generate`, `CSV::Table`/`Row` | Designed | RayWeaver-only; supported options and `encoding/csv` limits documented; unsupported options raise errors. |
+| Compiled `.mrb` script execution | _design only_ | `macro.md` §1/§2 source and bytecode scripts | Designed | `go-mrbc` compiles `require` as a runtime call; `rayweave macro script.mrb` loads RITE 04.00 directly; same default libraries and host API as `.rb`. |
+| Glass catalog, AGF + inline model glasses | `glass-catalog.md` | §3.2 `Document#root` / `#[]=`; §3.4 implicit default Document and `glass` builder; §3.5 Symbol→String and hyphen-free lookup; CLI flags `glass_dir`, `glass_file` via kwargs | Designed | `:NBK7` resolves to catalog `N-BK7` through existing `glass.NormalizeName`/`Catalog.Lookup`; macro only converts Symbol to String. |
 | `import` (foreign formats in) | `import.md` | §3.1 `Rayweave.import(path, format:, **opts)` | Designed | Reads foreign file in host/CLI and returns a `Document`. |
 | `export` (foreign formats out) | `export.md` | §4.1 `doc.export(**opts)` → `Result`; `Result#document` for pass-through YAML | Designed | `output:` maps to `--output`; format inferred by CLI as usual. |
 | `list` (surfaces, glass, paraxial, fields, ... targets) | `list.md` | §4.1 `doc.list(*targets, **opts)` → `Result`; `Result#to_s` = stdout | Designed | Targets are positional symbols, matching `list surfaces glass`. |
@@ -123,24 +130,101 @@ The `.bash` file is removed only after the `.rb` replacement matches its outputs
 
 | Bash script | Main RayWeaver features / shell dependencies | Macro target | Macro building blocks | Status / caveat |
 |---|---|---|---|---|
-| `6elements-optimization-demo.bash` | `optimize`, `vignette`, `paraxial`, `chief`, `trace`, `plot`, `query`, gates, reports, cleanup | `6elements-optimization-demo.rb` | `Document`, command methods, `dig`, `gate`, `File`/`clean` | Planned |
-| `asphere-demo.bash` | `asphere`, `chief`/`trace`/`plot`, `query`, `yq`, `gnuplot --chart`, cleanup | `asphere-demo.rb` | `Document` surface editing, `asphere`, `plot`, `clean` | Planned; `gnuplot --chart` branch Deferred |
-| `asphere-optimize-demo.bash` | `optimize --exclude-param`, `chief`, `trace`, `plot`, `query`, reports/gates | `asphere-optimize-demo.rb` | `Document`, `optimize`, `chief`, `plot`, `gate` | Planned |
+| `6elements-optimization-demo.bash` | `optimize`, `vignette`, `paraxial`, `chief`, `trace`, `plot`, `query`, gates, reports, cleanup | `6elements-optimization-demo.rb` | `Document`, command methods, `dig`, `gate`, `File`/`clean` | Draft |
+| `asphere-demo.bash` | `asphere`, `chief`/`trace`/`plot`, `query`, `yq`, `gnuplot --chart`, cleanup | `asphere-demo.rb` | `Document` surface editing, `asphere`, `plot`, `clean` | Draft; `gnuplot --chart` branch Deferred |
+| `asphere-optimize-demo.bash` | `optimize --exclude-param`, `chief`, `trace`, `plot`, `query`, reports/gates | `asphere-optimize-demo.rb` | `Document`, `optimize`, `chief`, `plot`, `gate` | Draft |
 | `escape-demo.bash` | `escape`, `escape extract`, `psf`, `plot`, `graph element-powers`, `list global`, JSONL `query`, long run, cleanup | `escape-demo.rb` | `escape`, `escape(:extract)`, `psf`, `graph`, `list`, `jsonl`, `File`/`clean` | Planned; verify `rwrun` stop forwarding |
-| `ghost-demo.bash` | `chief --clear-aperture --preserve-rays`, `trace`, `query`, `plot` | `ghost-demo.rb` | `Document`, `chief`, `trace`, `plot`, `dig`, `File` | Planned |
-| `glass-attraction-demo.bash` | `optimize` (base/attraction), `glass rank --merit-cost`, `list glass`/`optimization`, `chief`/`trace`/`plot`, `query` | `glass-attraction-demo.rb` | `Document`, `optimize`, `glass(:rank)`, `list`, `graph`, `jsonl` | Planned |
-| `glass-color-demo.bash` | `optimize --glass-variables --power-solve`, `paraxial`, `query`, cleanup | `glass-color-demo.rb` | `Document`, `optimize`, `paraxial`, `dig`, `clean` | Planned |
-| `glass-optimize-demo.bash` | `optimize` merit schedule, `chief`/`trace`/`plot`, `paraxial`, `query`, role gates/reports | `glass-optimize-demo.rb` | `Document`, `optimize`, `chief`, `plot`, `gate`, report | Planned |
-| `multi-config-zoom-demo.bash` | Multi-config `optimize`, `chief`/`trace`/`plot`, `paraxial`, `query`, per-config gates | `multi-config-zoom-demo.rb` | `Document`, config wrappers, `optimize`, `plot`, `gate` | Planned |
-| `optimize-demo.bash` | Two `optimize` runs, `vignette`, `chief`/`trace`/`plot`, JSONL breakdown `query --expr`, gate, trap report, cleanup | `optimize-demo.rb` | `Document`, `optimize`, `vignette`, `jsonl`, `gate`, `ensure`, report, `clean` | Planned |
-| `polychromatic-demo.bash` | `paraxial`/`chief` wavelength sets, `psf` wavelength/focus options, `focus mtf`, `optimize`, cleanup | `polychromatic-demo.rb` | `Document`, `paraxial`, `chief`, `psf`, `focus`, `optimize`, `clean` | Planned |
-| `psf-mtf-demo.bash` | `psf --yaml`, `graph psf`/`graph mtf`, `query`, reports, cleanup | `psf-mtf-demo.rb` | `psf`, `graph`, `dig`, `File`/`clean` | Planned |
-| `run-demo.bash` | `chief`, `trace`, `plot`, `paraxial`, `tmm`, `graph spot/transverse/longitudinal`, `query` | `run-demo.rb` | `Document`, command chains, `graph`, `tmm`, `dig` | Planned (pilot) |
-| `scale-demo.bash` | `scale`, `chief`, `trace`, `plot`, `paraxial`, `query` | `scale-demo.rb` | `Document`, `scale`, `paraxial`, `plot`, `dig` | Planned |
-| `schmidt-demo.bash` | Folded-Schmidt `chief`/`paraxial`/`trace`/`plot`, `query`, `mktemp` | `schmidt-demo.rb` | `Document`, command chains, in-memory intermediate replaces `mktemp`, `File`/`clean` | Planned |
-| `simple-zoom-demo.bash` | Multi-config `optimize`, `chief --all-configs`, `trace`, `plot --multi-config`, `paraxial`, `query`, gates | `simple-zoom-demo.rb` | `Document`, `optimize`, `chief`, `trace`, `plot`, `gate` | Planned |
-| `vignette-demo.bash` | `chief`, `trace`, `plot`, `vignette`, `chief --marginal-rays`, `query` | `vignette-demo.rb` | `Document`, `chief`, `vignette`, `plot`, `dig` | Planned |
-| `wavefront-demo.bash` | `wavefront --best-focus`, `graph opd`/`opd-map`, `yq --defocus`, defocus variants, cleanup | `wavefront-demo.rb` | `Document` defocus edit (replaces `yq`), `wavefront`, `graph`, `clean` | Planned (pilot) |
+| `ghost-demo.bash` | `chief --clear-aperture --preserve-rays`, `trace`, `query`, `plot` | `ghost-demo.rb` | `Document`, `chief`, `trace`, `plot`, `dig`, `File` | Draft |
+| `glass-attraction-demo.bash` | `optimize` (base/attraction), `glass rank --merit-cost`, `list glass`/`optimization`, `chief`/`trace`/`plot`, `query` | `glass-attraction-demo.rb` | `Document`, `optimize`, `glass(:rank)`, `list`, `graph`, `jsonl` | Draft |
+| `glass-color-demo.bash` | `optimize --glass-variables --power-solve`, `paraxial`, `query`, cleanup | `glass-color-demo.rb` | `Document`, `optimize`, `paraxial`, `dig`, `clean` | Draft |
+| `glass-optimize-demo.bash` | `optimize` merit schedule, `chief`/`trace`/`plot`, `paraxial`, `query`, role gates/reports | `glass-optimize-demo.rb` | `Document`, `optimize`, `chief`, `plot`, `gate`, report | Draft |
+| `multi-config-zoom-demo.bash` | Multi-config `optimize`, `chief`/`trace`/`plot`, `paraxial`, `query`, per-config gates | `multi-config-zoom-demo.rb` | `Document`, config wrappers, `optimize`, `plot`, `gate` | Draft |
+| `optimize-demo.bash` | Two `optimize` runs, `vignette`, `chief`/`trace`/`plot`, JSONL breakdown `query --expr`, gate, trap report, cleanup | `optimize-demo.rb` | `Document`, `optimize`, `vignette`, `jsonl`, `gate`, `ensure`, report, `clean` | Draft |
+| `polychromatic-demo.bash` | `paraxial`/`chief` wavelength sets, `psf` wavelength/focus options, `focus mtf`, `optimize`, cleanup | `polychromatic-demo.rb` | `Document`, `paraxial`, `chief`, `psf`, `focus`, `optimize`, `clean` | Draft |
+| `psf-mtf-demo.bash` | `psf --yaml`, `graph psf`/`graph mtf`, `query`, reports, cleanup | `psf-mtf-demo.rb` | `psf`, `graph`, `dig`, `File`/`clean` | Draft |
+| `run-demo.bash` | `chief`, `trace`, `plot`, `paraxial`, `tmm`, `graph spot/transverse/longitudinal`, `query` | `run-demo.rb` | `Document`, command chains, `graph`, `tmm`, `dig` | Draft (pilot) |
+| `scale-demo.bash` | `scale`, `chief`, `trace`, `plot`, `paraxial`, `query` | `scale-demo.rb` | `Document`, `scale`, `paraxial`, `plot`, `dig` | Draft |
+| `schmidt-demo.bash` | Folded-Schmidt `chief`/`paraxial`/`trace`/`plot`, `query`, `mktemp` | `schmidt-demo.rb` | `Document`, command chains, in-memory intermediate replaces `mktemp`, `File`/`clean` | Draft |
+| `simple-zoom-demo.bash` | Multi-config `optimize`, `chief --all-configs`, `trace`, `plot --multi-config`, `paraxial`, `query`, gates | `simple-zoom-demo.rb` | `Document`, `optimize`, `chief`, `trace`, `plot`, `gate` | Draft |
+| `vignette-demo.bash` | `chief`, `trace`, `plot`, `vignette`, `chief --marginal-rays`, `query` | `vignette-demo.rb` | `Document`, `chief`, `vignette`, `plot`, `dig` | Draft |
+| `wavefront-demo.bash` | `wavefront --best-focus`, `graph opd`/`opd-map`, `yq --defocus`, defocus variants, cleanup | `wavefront-demo.rb` | `Document` defocus edit (replaces `yq`), `wavefront`, `graph`, `clean` | Draft (pilot) |
+
+
+## Findings from the macro drafts
+
+All 18 shell scripts have a draft counterpart `samples/<stem>.rb` beside the
+unchanged `.bash` files (not committed yet). They are Ruby syntax-checked
+(`ruby -c`) but are not runnable until the macro runtime exists. The drafts
+show what is already expressible and what needs attention.
+
+### What translates cleanly
+
+- **Shell control flow** becomes Ruby: option parsing with `ARGV`/`case`,
+  loops, helper methods/lambdas, arithmetic, comparisons, `format`, numeric
+  thresholds and `ensure` cleanup notes.
+- **YAML edits without `yq`**: `wavefront-demo` shifts the image plane with
+  `Document` edits; `asphere-demo --epd/--fno` resizes surface 7 in memory;
+  `glass-attraction-demo` zeroes `weight_from`/`weight_to` in a cloned
+  Document instead of running `sed`.
+- **Pipelines and temporary files** disappear into Documents: `chief -> trace
+  -> plot` chains, multi-config layouts, `mktemp` in `schmidt-demo`, the
+  `plot -o` pass-through chain in `run-demo` (via `Result#document`), and
+  reusing one `vignette` result for both the report and final diagram.
+- **Report/table logic** becomes Ruby: JSONL logs via `Rayweave.jsonl`
+  (merit/status/weights/breakdown events), per-surface intensity products,
+  population standard deviations, distortion formulas, MTF threshold lookup,
+  CSV rows, tee-style `File.write` + `puts`, and `trap ... EXIT`-style
+  append notes via `ensure`.
+- **Files and cleanup**: `File.read/write/open("a")/delete/exist?`,
+  `Rayweave.glob`, and `Rayweave.clean` replace `rm`, glob loops and
+  `cat`/`tee`.
+- **Binary discovery** is unnecessary: the host resolves its own
+  `rayweave` executable for command calls.
+
+### Draft findings and follow-ups
+
+1. **`focus mtf` selector** — `polychromatic-demo` needs `focus mtf`;
+   `docs/macro.md` §4.2 now documents `doc.focus(:mtf, **opts)` and the
+   coverage table records it. Verify the command/sub-action table covers every
+   CLI sub-action in the implementation.
+2. **stderr capture for pipeline methods** — `glass-attraction-demo` and
+   `glass-optimize-demo` need optimize's stderr (`Before:`/`After:` merit
+   lines) and standalone stderr files. The drafts use
+   `doc.run(:optimize, ...).document` plus `.stderr`; high-level
+   `doc.optimize` still forwards stderr live but returns only the Document.
+   Decide whether to add an optional capture/Result-returning mode to pipeline
+   methods or document `run` as the stderr-capture pattern.
+3. **Pass-through terminal outputs** — `plot -o` and `graph -o` emit pipeline
+   YAML on stdout. Drafts call `.document` on their `Result` (`run-demo`,
+   `asphere-demo` uses a Document directly for the working chain). Confirm
+   `Result#document` is implemented for these commands and documented in the
+   `plot`/`graph` coverage rows.
+4. **`list global` as a Document** — `escape-demo` parses
+   `res.list(:global, format: :yaml).document` to read `best_index`,
+   `minima[].merit/element_powers/variables` without dozens of query calls.
+   Verify `list` accepts `:global` as a target and `Result#document` handles
+   its YAML output.
+5. **Cleanup exclusions** — `asphere-demo --clean` must delete
+   `asphere-demo-*` except tracked inputs/scripts; `Rayweave.clean` currently
+   has no exclude option, so the draft uses `Rayweave.glob` +
+   `File.delete` with an explicit skip list. Consider `clean(..., except:)`
+   or keep the documented manual pattern.
+6. **Ruby-only query replacements** — scripts that used `query --stdev`,
+   `--product`, filters, `--expr`, `--gate`, `--len`, `--count`, and
+   `--csv` are rewritten with `Document#dig`, raw `[]`, `Array#find/map/`
+   `select/inject`, `Math.sqrt`, and Ruby format strings. The implementation
+   must cover these Ruby helpers and nested `Document#dig` paths; `query`
+   remains available for parity.
+7. **Deferred external command** — `gnuplot` charts in
+   `asphere-demo --chart` have no shell-execution path. The draft parses
+   `--chart`, skips the chart generation with the documented message, and
+   preserves the core rank/validate/apply/spot/gate workflow. No sample needs
+   `yq` or `mktemp` anymore.
+8. **Runtime-only checks** — drafts rely on `go-mrbc`/`go-mrbvm` supporting
+   keyword splats (`**opts`), `ensure`, `File.open(..., "a")`,
+   `String#sub/scan`, `Float#nan?`, and the `format` specifiers used in
+   report tables; these are syntactically valid Ruby but must be validated by
+   the embedding spike and parity runs.
 
 ## Documentation work remaining
 
@@ -158,13 +242,20 @@ The `.bash` file is removed only after the `.rb` replacement matches its outputs
 
 - [ ] Embedding spike: `go-mrbc` + `go-mrbvm` compile/execute, pure-Go and
       Windows/staticcheck gates, prelude load cost.
-- [ ] Prelude default document: lazy top-level `lens` / `Rayweave.document`,
-      top-level `glass`/`config`, scoped `lens do ... end`, and independent
-      multiple documents.
+- [ ] Prelude default Document: lazy top-level `document` /
+      `Rayweave.document`, top-level `glass`/`config`, scoped `lens do ... end`
+      builder, and independent multiple documents.
 - [ ] `cmd/rayweave/macro.go` + `internal/macro` host primitives and runner.
+- [ ] `.rb`/`.mrb` script loader: RITE magic/extension detection, `State.LoadBytecode`/`Run`, shared host setup, unsupported-version diagnostics.
+- [x] CLI invocation decided: macro-option vs `ARGV` boundary, `-r/--require FILE` preloads for `.mrb`/`.rb`, no-script and `-` stdin accepting source or RITE bytecode, single main script (no sequential positional scripts); documented in `macro.md` §1 and `macro-design.md` §7.
+- [ ] Tests for `ARGV` containing flags/paths ending `.rb`/`.mrb`, multiple preloads, stdin source/bytecode with and without args (no-script and `-`), `$0`/`script_dir`, `-r -` error, and source/bytecode invocation parity.
+- [ ] Default standard libraries before prelude/user code: `JSON` (native), `YAML` (goyaml host module), `CSV` (`encoding/csv` + Ruby shim), and embedded `json.rb`/`yaml.rb`/`csv.rb` require shims.
+- [ ] Composite SourceFS (built-in shims first, script-local helpers restricted), `Options.Compiler` wiring, `Require` capability.
+- [ ] CSV API/options/limits tests and YAML/JSON default availability tests for both `.rb` and `.mrb`, with and without `require`.
 - [ ] Prelude `Document`, lens builder, command methods, helpers v1.
 - [ ] `clispec` drift test and DSL unit tests.
-- [ ] Pilot sample `.rb` files and parity checks.
-- [ ] Remaining 15 sample `.rb` files; remove verified `.bash` files.
+- [x] Draft macro translations for all 18 sample shell scripts (Ruby syntax-checked; execution/parity pending).
+- [ ] Pilot sample parity checks (`.rb` vs `.bash`) once the runtime works.
+- [ ] Verify all 18 sample drafts, then remove the verified `.bash` files.
 - [ ] Final docs/index updates and full gates (`go test ./...`,
       `staticcheck ./...`, Windows build/vet, macro/sample checks).

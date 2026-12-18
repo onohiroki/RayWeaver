@@ -11,7 +11,7 @@ RayWeaver should gain a **Ruby internal DSL as a macro language** for optical
 workflows:
 
 - run every `rayweave` CLI subcommand from a macro;
-- read, create, and edit lens documents (YAML pipeline documents) in Ruby;
+- read, create, and edit pipeline documents (YAML documents) in Ruby;
 - rewrite the shell demo scripts in `samples/` as macros.
 
 The runtime is fixed by the project direction: Ruby source is compiled with
@@ -29,9 +29,12 @@ feature is in scope; invoking a shell command from a macro is not.
 
 | Decision | Choice | Rationale |
 |---|---|---|
-| CLI integration | Add a `rayweave macro SCRIPT.rb [args...]` subcommand | One binary, one help/index entry, and the macro runtime can resolve its own executable for command calls. |
+| CLI integration | Add a `rayweave macro [-r FILE ...] [--] [SCRIPT [ARGV...]]` subcommand | One binary, one help/index entry, and the macro runtime can resolve its own executable for command calls. |
 | RayWeaver execution | Run `rayweave` as a **child process** with stdin/stdout YAML and per-call arguments | Keeps the existing CLI as the single behavioral contract; avoids the process-global refactor described in §3; gives full CLI coverage without duplicating YAML semantics. |
 | DSL location | An embedded Ruby prelude loaded into the VM before the user script | Keeps the Go host surface small; the document, builder, command and error APIs can evolve as ordinary Ruby. |
+| Default standard libraries | `JSON`, `YAML`, `CSV` registered before every user script; embedded `require` compatibility shims | Default availability without `require` while `require`-style scripts still run. JSON uses go-mrbvm's native module, YAML reuses the RayWeaver host parser, and CSV uses Go `encoding/csv` plus a Ruby shim. |
+| Script input | `.rb` source, `.mrb` RITE 04.00 bytecode, or stdin (source or RITE bytecode); no positional script reads stdin like `gomruby` | `go-mrbc` compiles source and `require` calls normally; `go-mrbvm` loads precompiled `.mrb` directly with the same host setup; stdin bytes are selected by the `RITE` magic. |
+| Macros and arguments | Macro options only before `SCRIPT`; everything after `SCRIPT` is `ARGV`; `-r FILE`/`--require FILE` preloads libraries in order; `-` explicitly reads stdin with following tokens as `ARGV`; multiple positional scripts are not executed sequentially | Mirrors Ruby/`gomruby` conventions, avoids ambiguity between library paths, script args and flags, and supports multi-`.mrb` main+library macros. |
 | External commands | No generic shell execution from macros | Not supported by `go-mrbvm`; defer rather than build a second command-execution policy. `yq` is replaced by document editing; `gnuplot` charts remain deferred. |
 | Sample migration | Add `.rb` beside each `.bash`, verify parity and `--clean`, then remove the `.bash` | Allows incremental conversion without losing the working baseline. |
 | Implementation order | Documents first, then code | This branch starts with the execution model, DSL specification, and feature/progress matrix. No Go code is implemented yet. |
@@ -143,26 +146,30 @@ and a dedicated refactor/regression-test budget exists.
 ## 4. Runtime architecture
 
 ```text
-Ruby script (script.rb + ARGV)
-        │  go-mrbc compile
-        ▼
-   RITE 04.00 bytecode
-        │  go-mrbvm + embedded prelude (DSL classes)
-        ▼
- host primitives in internal/macro (Go)
-        │  exec argv, stdin bytes, working dir, env
-        ▼
+Ruby source (script.rb)        RITE bytecode (script.mrb)
+        │ go-mrbc compile              │
+        └──────────────┬───────────────┘
+                       ▼
+   go-mrbvm + default libraries (JSON / YAML / CSV)
+             + embedded prelude (DSL classes)
+                       │
+                       ▼
+        host primitives in internal/macro (Go)
+                       │  exec argv, stdin bytes, working dir, env
+                       ▼
  rayweave child process ── stdout (YAML/text) / stderr / exit code
-        │
-        ▼
- Document / Result returned to Ruby
+                       │
+                       ▼
+        Document / Result returned to Ruby
 ```
 
 ### 4.1 CLI layer
 
 - `cmd/rayweave/macro.go` implements `rayweave macro`.
-- `main` dispatches to it before stdin is read: a macro consumes its script
-  file and `ARGV`, not pipeline YAML on stdin.
+- `main` dispatches to it before any pipeline stdin read: a macro consumes its
+  script file (or, with no `SCRIPT`/`SCRIPT` = `-`, stdin as the program) and
+  `ARGV`; pipeline YAML inputs for commands come from `Document`s, not the
+  macro's stdin.
 - The script path is the first non-option argument; everything after it is
   passed to `ARGV` unchanged (including `--clean` and script-specific flags).
 - `--help` before the script path prints the macro usage; `--` separates macro
@@ -170,23 +177,46 @@ Ruby script (script.rb + ARGV)
 
 ### 4.2 Host layer (`internal/macro`)
 
-- Compiles the embedded prelude and the user script with `go-mrbc`; executes on
-  a `go-mrbvm` `State`. The prelude owns a lazily created default `Document` so
-  top-level lens-building calls (`glass`, `config`, `lens`) work without an
+- Executes both `.rb` source and `.mrb` RITE 04.00 bytecode on a `go-mrbvm`
+  `State`. Source (including the embedded prelude) is compiled with `go-mrbc`;
+  bytecode is detected by `.mrb` extension or `RITE` magic and loaded directly
+  with `State.LoadBytecode`/`State.Run`. The prelude owns a lazily created
+  default `Document` exposed as `document`, so top-level lens-building calls
+  (`glass`, `config`) and the scoped `lens do ... end` builder work without an
   explicit `Rayweave.lens do ... end` wrapper.
+- Initialization order before the user script: Go host primitives, default
+  standard libraries, RayWeaver prelude, then the script. Default libraries
+  are registered so `require` is not needed:
+  - `JSON`: go-mrbvm's native JSON module (no change needed);
+  - `YAML`: a host module backed by `gopkg.in/yaml.v3`, sharing the `Document`
+    parser/dumper;
+  - `CSV`: RayWeaver-only implementation using Go `encoding/csv` host
+    primitives plus an embedded Ruby `CSV` shim (supported API/options and
+    `encoding/csv` limits are documented in `macro.md`).
+- RayWeaver provides embedded `json.rb`, `yaml.rb`, and `csv.rb` compatibility
+  shims so `require` of those names succeeds even though the modules are
+  already registered. A composite SourceFS resolves built-in shims
+  deterministically ahead of host files and limits user helper files to the
+  script directory; `Options.Compiler` is wired to `mrbc.Compile` so `.rb`
+  shims/helpers can be compiled on demand, while `.mrb` helpers load directly.
+  No `go-mrbvm`/`go-mrbc` changes are needed for CSV, YAML, or shims.
 - Sets `ARGV`, `$0`, and exposes the script path/directory.
 - Exposes minimal host primitives to the prelude:
   - run a `rayweave` command with argv and optional stdin string, returning
     stdout, stderr and exit status;
-  - parse/serialize YAML documents;
+  - parse/serialize YAML documents and install the default `YAML` module;
+  - Go `encoding/csv` parse/generate primitives for the default `CSV` module;
   - filesystem helpers the VM lacks (for example glob/mkdir/rename);
   - the `clispec` command/flag metadata used to validate keyword arguments;
   - explicit exit and runtime error reporting.
-- Capability policy: allow `IO`, `FileRead`, `FileWrite`; deny `Network` and
-  `Process`. Script-local `require_relative`/`load` support (with load paths
-  restricted to the script directory) is a planned capability to validate in
-  the embedding spike; it does not grant arbitrary filesystem reach or shell
-  execution.
+- Capability policy: allow `IO`, `FileRead`, `FileWrite`, `Require`; deny
+  `Network` and `Process`. `Require` serves the embedded compatibility shims
+  and script-local helper files; the composite SourceFS restricts host access
+  to the script directory and does not grant arbitrary filesystem reach or
+  shell execution. `load` support for local helpers remains restricted to the
+  script directory. A `.mrb` script is not self-contained for RayWeaver
+  libraries: running the same bytecode under plain `gomruby`/`mruby` will not
+  have the host API or default libraries.
 - The prelude is compiled at startup initially. If the measured cost is
   significant, it can be shipped as precompiled RITE bytecode embedded with
   `go:embed`; this is an implementation detail behind the same API.
@@ -213,11 +243,16 @@ Ruby script (script.rb + ARGV)
 ## 5. Implementation plan
 
 1. **Spike / dependency check.** Add `go-mrbc` and `go-mrbvm`; compile/execute a
-   trivial script; verify Windows build/vet and `staticcheck`; measure prelude
-   load and process start cost; confirm the Ruby subset needed by the prelude.
+   trivial `.rb` script and load the same script as `.mrb` via
+   `State.LoadBytecode`/`Run`; verify `require` with SourceFS/LoadPaths and
+   injected compiler; verify Windows build/vet and `staticcheck`; measure
+   prelude/default-library load and process start cost; confirm the Ruby subset
+   needed by the prelude and CSV/YAML shims.
 2. **Host runtime and `rayweave macro`.** Add `internal/macro` primitives,
-   command runner, signal forwarding, YAML/file helpers, capability policy,
-   error/exit handling, help and documentation wiring.
+   `.rb`/`.mrb` script loader, default `JSON`/`YAML`/`CSV` registration and
+   require shims, composite SourceFS, command runner, signal forwarding,
+   YAML/CSV/file helpers, capability policy, error/exit handling, help and
+   documentation wiring.
 3. **Prelude DSL v1.** Document model and editing, lens builder, clispec-driven
    command methods, raw runner fallback, results/errors, JSONL/gate/cleanup
    helpers, and a drift test proving every `clispec` flag is reachable.
@@ -240,7 +275,14 @@ The per-feature and per-script progress is tracked in
 - `go-mrbc` support for the exact Ruby syntax used by the prelude (keyword
   splats, blocks, `instance_eval` builder style, exception classes) and whether
   `go-mrbvm` needs any host helper for it.
-- Runtime compile cost of the prelude; embed `.mrb` if needed.
+- Runtime compile cost of the prelude and require shims; embed `.mrb` if needed.
+- Default standard libraries are present before prelude/user code for both
+  `.rb` and `.mrb`; `require` shims succeed and repeated require returns false.
+- Composite SourceFS precedence: built-in shims first, script-local helpers
+  restricted to the script directory, no cwd shadowing of built-in names.
+- `encoding/csv` option/limit mapping and CRuby-compatible CSV tests (parse,
+  generate, headers/Table/Row, file open/read/foreach, error cases).
+- `.mrb` RITE 04.00 compatibility diagnostics and source/bytecode parity.
 - `File`/directory helper gaps in the VM and exact host primitives required.
 - Signal forwarding and stop-file behavior for a macro launched under `rwrun`
   on Unix and Windows.
@@ -249,3 +291,64 @@ The per-feature and per-script progress is tracked in
   keep the sugar methods aligned.
 - Output volume of long/streaming commands: buffering the final YAML in the
   runner and live-forwarding stderr must not change CLI behavior.
+## 7. CLI invocation decisions and draft follow-ups
+
+Status: the CLI invocation decisions in §7.2 were adopted on 2026-12-19 and
+are normative in [`macro.md`](macro.md) §1. The draft follow-ups in §7.1
+remain open work for the implementation.
+
+### 7.1 Draft findings (persisted)
+
+The 18 macro drafts (`samples/*.rb`) are recorded in
+[`macro-coverage.md`](macro-coverage.md#findings-from-the-macro-drafts). The
+main follow-ups are:
+
+- add the `focus(:mtf, **opts)` sub-action to the documented selector set
+  (now recorded in `macro.md` §4.2);
+- decide how pipeline methods expose child stderr when a script needs it
+  (`glass-attraction-demo`/`glass-optimize-demo` currently use
+  `doc.run(:optimize, ...).stderr` plus `.document`);
+- verify `Result#document` for pass-through `plot -o` / `graph -o` output
+  and for `list(:global, format: :yaml).document`;
+- consider an exclusion option on `Rayweave.clean` for tracked inputs, or keep
+  the documented `glob` + `File.delete` skip-list pattern used by
+  `asphere-demo`;
+- cover the Ruby helpers used to replace `query` (`Document#dig`, nested raw
+  `[]`, `String#sub/scan`, `Float#nan?`, keyword splats, `ensure`, append
+  files) in the embedding spike;
+- keep `gnuplot` charts in `asphere-demo --chart` deferred (the draft skips
+  them); all other sample shell dependencies (`yq`, `mktemp`, `awk`,
+  `bc`, `sed`, `grep`, `tee`, `rm`) are already expressible without
+  external commands.
+
+### 7.2 Adopted CLI invocation rules
+
+| Issue | Decision |
+|---|---|
+| Grammar | `rayweave macro [MACRO-OPTIONS] [--] [SCRIPT [ARGV...]]`; macro options are parsed only until the first positional token (or `--`), and everything after `SCRIPT` becomes `ARGV` verbatim |
+| Macro options | `-h`/`--help`; repeatable `-r FILE` / `--require FILE`; `--` ends option parsing |
+| Program source | `SCRIPT` path, or stdin when `SCRIPT` is omitted (like `gomruby`) or `SCRIPT = -`; a file is bytecode when its extension is `.mrb` or its contents start with `RITE`, otherwise Ruby source; stdin is bytecode when its bytes start with `RITE`, otherwise Ruby source |
+| stdin arguments | No positional `SCRIPT` reads stdin with empty `ARGV`; `SCRIPT = -` reads stdin and passes all following tokens to `ARGV` |
+| Multiple `.mrb` files | Main script plus repeatable `-r FILE` / `--require FILE` preloads (each `.rb` source or `.mrb`/RITE bytecode), executed in order before `SCRIPT` in the same VM; several positional files are never executed sequentially — the first is `SCRIPT`, the rest are `ARGV` |
+| Preload rules | `-r` is recognized only before `SCRIPT`; `-r -` and missing arguments are errors; preloads share standard libraries, prelude, default `Document`, globals/constants and `ARGV` with the main script; `$0`/`script_path` identify the main script; bytecode must target RITE 04.00 / mruby 4.1.1 and errors name the offending path |
+| stdin consumption | When the program comes from stdin, stdin cannot also carry pipeline YAML for documents; `Document.load_file`/`parse`/`import` are used. With a file script the launcher leaves stdin untouched |
+| Script metadata | `Rayweave.script_path` and `$0` are `SCRIPT` (or `-` for stdin); `Rayweave.script_dir` is the script file's directory, or the caller's cwd for stdin; working directory/env are inherited |
+
+### 7.3 Argument-handling examples
+
+| Invocation | Behavior |
+|---|---|
+| `rayweave macro script.rb --clean --lens foo.yaml` | SCRIPT = `script.rb`; ARGV = `["--clean", "--lens", "foo.yaml"]` |
+| `rayweave macro -- -leading-name.rb arg` | SCRIPT = `-leading-name.rb`; ARGV = `["arg"]` |
+| `rayweave macro main.mrb data.mrb` | SCRIPT = `main.mrb`; ARGV = `["data.mrb"]` (does not execute `data.mrb`) |
+| `rayweave macro -r lib1.mrb --require helpers.rb main.mrb --clean` | preload `lib1.mrb` and `helpers.rb` in order, then run `main.mrb` with ARGV = `["--clean"]` |
+| `rayweave macro < script.rb` | SCRIPT = stdin source; ARGV = `[]` |
+| `rayweave macro < script.mrb` | SCRIPT = stdin RITE bytecode; ARGV = `[]` |
+| `rayweave macro - --clean < script.rb` | SCRIPT = stdin source; ARGV = `["--clean"]` |
+| `rayweave macro - --clean < script.mrb` | SCRIPT = stdin RITE bytecode; ARGV = `["--clean"]` |
+| `rayweave macro script.rb --help` | run `script.rb` with ARGV = `["--help"]` (macro help only before `SCRIPT`) |
+| `rayweave macro -- --help` | `--help` is a script path, not macro help |
+
+These rules need implementation tests for source and bytecode scripts, stdin
+source and stdin bytecode, no-script vs `-` stdin, multiple preloads, `$0` /
+`script_dir`, and argument tokens that look like files or options.

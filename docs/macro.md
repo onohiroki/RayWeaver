@@ -10,24 +10,59 @@ sample progress is in [`macro-coverage.md`](macro-coverage.md).
 ## 1. Invocation
 
 ```text
-rayweave macro [--] SCRIPT.rb [ARGV...]
+rayweave macro [MACRO-OPTIONS] [--] [SCRIPT [ARGV...]]
 rayweave macro --help
 ```
 
-- `rayweave macro` compiles and runs the Ruby script `SCRIPT.rb` with the
-  embedded RayWeaver DSL prelude.
-- Everything after `SCRIPT.rb` is passed verbatim to Ruby's `ARGV` (including
-  script flags such as `--clean`). The macro subcommand itself has no
-  script-specific options.
-- `--help` / `-h` before the script path prints the macro usage. Use `--` before
-  a script path that starts with `-`.
-- The macro does not read pipeline YAML from stdin; inputs are given to
-  `Rayweave.load`, `Rayweave.parse`, or `Rayweave.import`. The VM's standard
-  input remains available if a script reads it directly.
-- `Rayweave.script_path` and `Rayweave.script_dir` identify the script; `$0` is
-  set to the script path. Paths are resolved relative to the caller's current
-  directory (the macro does not change the working directory). The environment
-  is inherited.
+Macro options (recognized only before `SCRIPT`):
+
+- `-h`, `--help` — print the macro usage before running anything.
+- `-r FILE`, `--require FILE` — preload a library before the main script;
+  repeatable and order-preserving. `FILE` is Ruby source or RITE 04.00
+  bytecode (detected by extension/`RITE` magic). `-r -` is rejected, and a
+  missing argument is a usage error.
+- `--` — stop parsing macro options; the next positional token is `SCRIPT`
+  (use this for a script path starting with `-`). A bare `-` still denotes
+  stdin.
+
+Selection and argument rules:
+
+- **No positional `SCRIPT`**: read the program from stdin, mirroring
+  `gomruby`. Stdin may contain Ruby source or RITE 04.00 bytecode (bytecode is
+  detected by the `RITE` magic). `ARGV` is empty in this form.
+- **`SCRIPT = -`**: explicitly read the program from stdin; all following
+  tokens become `ARGV` (for example `rayweave macro - --clean < script.rb`).
+  The same source/bytecode magic detection applies.
+- **`SCRIPT` path**: if the extension is `.mrb` or its contents start with
+  the `RITE` magic, it is RITE 04.00 bytecode loaded directly by `go-mrbvm`
+  (see "Source and bytecode scripts" below); otherwise it is Ruby source
+  compiled with `go-mrbc` (the extension need not be `.rb`).
+- Macro options are parsed only until the first positional token (or `--`).
+  The first positional is `SCRIPT`; **everything after `SCRIPT` is passed
+  verbatim to Ruby's `ARGV`**, including flags, `--`, and paths ending in
+  `.rb`/`.mrb`. `rayweave macro script.rb --help` passes `--help` to the
+  script, and `rayweave macro main.mrb data.mrb` runs `main.mrb` with
+  `ARGV = ["data.mrb"]`.
+- Multiple `.mrb`/`.rb` files are supported as **main script plus preloads**
+  (`rayweave macro -r lib1.mrb --require helpers.rb main.mrb arg`). Preloads
+  run in order, before `SCRIPT`, in the same VM and share the default standard
+  libraries, prelude, default `Document`, constants/globals and `ARGV` with
+  the main script. Several positional script files are not executed
+  sequentially: only the first is `SCRIPT`; the rest are `ARGV`.
+- `ARGV` is available to preloads and the main script; `$0` and
+  `Rayweave.script_path` are `SCRIPT` (or `-` when the program comes from
+  stdin). `Rayweave.script_dir` is the directory of the script file, or the
+  caller's current working directory for stdin. Paths resolve relative to the
+  caller's current directory (the macro does not change the working directory),
+  and the environment is inherited.
+- When the program itself is read from stdin, stdin is consumed as the program
+  and cannot also carry pipeline YAML; documents come from
+  `Document.load_file`, `Document.parse` (or the `Rayweave.load` /
+  `Rayweave.parse` aliases), or `Rayweave.import`. For a file script,
+  stdin is not consumed by the launcher and remains available if the script
+  reads it directly.
+- Preload and main bytecode must target RITE 04.00 / mruby 4.1.1; malformed or
+  unsupported bytecode reports the offending path.
 - Exit status is 0 on normal completion. An uncaught Ruby exception, a failed
   `Rayweave.gate`, or a failed child command terminates with status 1 after
   writing the error to stderr. `Rayweave.exit(status)` exits with an explicit
@@ -35,13 +70,15 @@ rayweave macro --help
 
 ## 2. Execution model
 
-A macro script is compiled with `go-mrbc` and executed on one `go-mrbvm` state
-with the built-in prelude loaded. The prelude is ordinary Ruby code; the Go host
-(`internal/macro`) supplies only:
+A macro script is executed on one `go-mrbvm` state with the built-in prelude
+and default standard libraries loaded. Ruby source is compiled with `go-mrbc`;
+RITE 04.00 bytecode is loaded directly. The prelude is ordinary Ruby code; the
+Go host (`internal/macro`) supplies only:
 
 - `_cli(argv, stdin)` — run the `rayweave` executable as a child process and
   return stdout, stderr, and status;
-- YAML parse/dump for `Document`;
+- YAML parse/dump for `Document`, and the default `YAML` library;
+- Go `encoding/csv` primitives for the default `CSV` library;
 - filesystem helpers (`glob`, `mkdir_p`, `clean`) and file reading where needed;
 - the `clispec` command/flag metadata;
 - exit/error plumbing.
@@ -64,24 +101,157 @@ Macro stdout belongs to the Ruby script only. Command stdout is never forwarded
 raw; a pipeline command's stdout is parsed into a new `Document`, while terminal
 output is available in `Result#stdout`.
 
-Capabilities: `IO`, `FileRead`, and `FileWrite` are permitted; `Network` and
-`Process` are denied. There is no `system`, backtick, `popen`, or process-spawn
-API. Script-local `require_relative`/`load` (restricted to the script directory)
-is planned to be available for helper files, pending the embedding spike.
+Capabilities: `IO`, `FileRead`, `FileWrite`, and `Require` are permitted;
+`Network` and `Process` are denied. There is no `system`, backtick, `popen`, or
+process-spawn API. `Require` covers the embedded compatibility shims
+(`json`, `yaml`, `csv`) and script-local helper files; the SourceFS restricts
+host filesystem access to the script directory and resolves built-ins
+first. `load` support for local helper files is planned alongside this,
+restricted the same way.
+
+### Source and bytecode scripts
+
+- Ruby source (a file whose name does not end in `.mrb` and whose contents do
+  not start with `RITE`, or non-`RITE` stdin) is compiled with `go-mrbc` using
+  the script path (or `-` for stdin) for diagnostics, then executed with
+  `State.Execute`.
+- RITE 04.00 bytecode (a `.mrb` file, any file whose contents start with the
+  `RITE` magic, or stdin starting with that magic) is loaded directly by
+  `go-mrbvm` (`State.LoadBytecode` / `State.Run` / `DecodeBytecode`); the
+  program is not compiled again.
+- `-r FILE` / `--require FILE` preloads use the same source/bytecode loader
+  and execute in order before the main script in the same VM.
+- Both forms run with the same host setup, prelude, default standard libraries,
+  `ARGV`, `$0`, and capability policy. An unsupported bytecode version is a
+  startup error.
+- `go-mrbc` compiles `require 'csv'` (and any other `require`) as an ordinary
+  runtime method call; it does not resolve libraries or need CSV-specific
+  support. Compile a script with `gomrbc -o script.mrb script.rb` and run
+  `rayweave macro script.mrb` with a toolchain targeting RITE 04.00 / mruby
+  4.1.1.
+- Runtime `require` resolution still uses RayWeaver's SourceFS. A `.mrb` script
+  that uses `require 'csv'`, the RayWeaver host API, or the DSL is therefore not
+  self-contained: it works under `rayweave macro` because RayWeaver provides
+  those libraries, but not under a plain `gomruby`/`mruby` runtime without
+  them.
+
+### Default standard libraries
+
+Before any user script runs (`.rb` or `.mrb`), RayWeaver registers `JSON`,
+`YAML`, and `CSV` so they are available **without `require`**. Initialization
+order is: Go host primitives, default standard libraries, RayWeaver prelude,
+user script. `require 'json'`, `require 'yaml'`, and `require 'csv'` are also
+supported through tiny embedded compatibility shims; see the notes below.
+
+#### JSON
+
+`JSON` comes from `go-mrbvm`'s native implementation (`JSON.parse`,
+`JSON.generate`, `JSON.dump`, `JSON.pretty_generate`). It is available from the
+start of the script without `require 'json'`. RayWeaver may add thin
+compatibility wrappers for common CRuby entry points if the spike finds gaps,
+but does not replace the parser.
+
+#### YAML
+
+`YAML` is a RayWeaver host module backed by `gopkg.in/yaml.v3`, sharing the
+parse/dump implementation used by `Document` so the two cannot drift apart.
+
+```ruby
+obj = YAML.load(string)       # Hash / Array / scalars
+obj = YAML.safe_load(string)  # same safe data conversion
+str = YAML.dump(obj)          # Ruby data -> YAML string
+obj = YAML.load_file(path)    # reads via FileRead capability
+```
+
+- Mappings, sequences and scalars convert to Ruby Hash / Array / String /
+  Integer / Float / true / false / nil.
+- Ruby Symbols are normalized to Strings when dumping, matching `Document`.
+- Only safe data tags are accepted; YAML tags that would construct arbitrary
+  objects are rejected. Comments and original formatting are not preserved.
+- `YAML.load`, `YAML.safe_load`, and `YAML.dump` are string operations and need
+  no filesystem capability; `YAML.load_file` obeys `FileRead`.
+
+#### CSV
+
+CSV support is implemented **only in RayWeaver** (no `go-mrbvm`/`go-mrbc`
+changes): Go `encoding/csv` host primitives perform parsing and generation, and
+an embedded Ruby shim provides the user-facing `CSV` module. `CSV` is registered
+at VM initialization and needs no `require`.
+
+Common CRuby-style API covered by the shim:
+
+- `CSV.parse(string, **opts)`, `CSV.parse_line(line, **opts)`
+- `CSV.read(path, **opts)`, `CSV.foreach(path, **opts)`
+- `CSV.open(path, mode = "r", **opts) { |csv| ... }` (reader and writer with
+  `<<`)
+- `CSV.generate(**opts) { |csv| csv << row }`, `CSV.generate_line(row, **opts)`
+- `headers: true`/header arrays, `CSV::Table`, `CSV::Row`, `CSV::MalformedCSVError`
+- options: `headers`, `col_sep`, `row_sep`, `quote_char`, `skip_blanks`,
+  `write_headers`, `return_headers`, and the common converter options
+
+Go `encoding/csv` imposes compatibility limits that the shim documents and
+validates:
+
+- `col_sep` and `quote_char` are single characters (Go uses one rune);
+  multi-character separators are rejected.
+- `row_sep` supports LF and CRLF (`\n` / `\r\n`); arbitrary custom row
+  separators and character encodings are not supported.
+- Only the converters implemented by the shim (numeric/integer/float and
+  custom callable converters) are available.
+- Unsupported options raise `ArgumentError` (or a documented `CSV` error);
+  they are never silently ignored.
+
+String parse/generate calls need no filesystem capability; path-based methods
+use `FileRead`/`FileWrite` through the VM file APIs. This is a practical subset
+of CRuby's `csv` gem, not a byte-for-byte reimplementation; the supported API
+and limits live in this manual and are exercised by tests.
+
+#### `require` compatibility shims
+
+Tiny embedded `json.rb`, `yaml.rb`, and `csv.rb` shims live in RayWeaver's
+SourceFS. Because the functions are already registered at startup, `require`
+of any of these names succeeds without changing behavior: it loads the shim,
+returns `true` the first time, and returns `false` on a repeated require (the
+shim itself defines no replacement API). The composite SourceFS resolves these
+built-in names deterministically before host files, so a stray `csv.rb` in the
+working directory cannot shadow the built-in; script-local `require_relative`
+helpers remain limited to the script directory. `Require` is permitted in the
+sandbox for these shims and local helpers.
 
 ## 3. Documents and lens data
+
+Terminology in this manual: a **document** (formally a *pipeline document*,
+matching [`format.md`](format.md)) is the whole YAML file or stream, including
+`metadata`, `configs`, result sections, campaigns and so on. The **optical
+system** is the physical design data inside a document (`configs` with its
+surfaces, fields, wavelengths, pupil and glass data). **Lens** is used
+colloquially for a physical lens and as the name of the lens-input builder
+(`lens do ... end`); *lens* is not the name of a whole document. The default
+document accessor is therefore `document`.
 
 ### 3.1 Loading and creating
 
 ```ruby
-lens = Rayweave.load("us2645157-degraded.yaml")   # YAML file -> Document
-doc  = Rayweave.parse(yaml_string)                # YAML string -> Document
-doc  = Rayweave.import("lens.zmx", format: :zemax) # CLI import -> Document
+doc = Document.load_file("us2645157-degraded.yaml") # YAML file -> Document
+doc = Document.parse(yaml_string)                   # YAML string -> Document
+
+doc = Rayweave.load("us2645157-degraded.yaml")      # alias of Document.load_file
+doc = Rayweave.parse(yaml_string)                   # alias of Document.parse
+
+doc = Rayweave.import("lens.zmx", format: :zemax)   # CLI import -> Document
 ```
 
-`Rayweave.import(path, format:, **opts)` reads the foreign lens file and calls
-`rayweave import` with `--format` and the remaining keyword options; it returns
-the generated pipeline document. `format` is required, matching the CLI.
+- `Document.load_file(path)` is the class-level file loader; `Rayweave.load(path)`
+  is its convenience alias. `Document.parse(yaml_string)` parses an in-memory
+  YAML string and `Rayweave.parse(yaml_string)` is its alias.
+- `YAML.load_file(path)` returns plain Ruby data (Hash/Array/scalars), while
+  `Document.load_file(path)` returns a `Document` that additionally tracks dirty
+  state/original bytes, exposes `Config`/`Surface` wrappers and carries the
+  RayWeaver command methods. Use `YAML.load_file` for raw data interchange and
+  `Document.load_file` when the data is a RayWeaver document.
+- `Rayweave.import(path, format:, **opts)` reads the foreign lens file and calls
+  `rayweave import` with `--format` and the remaining keyword options; it returns
+  the generated pipeline document. `format` is required, matching the CLI.
 
 ### 3.2 Document model
 
@@ -100,8 +270,8 @@ and the original source bytes:
   serialization normalizes formatting (indentation, quoting, key order as
   represented by the tree) and does not preserve comments. Values and semantics
   round-trip; comments are a known limitation of editing.
-- Commands are non-mutating with respect to the receiver: `lens.chief` returns a
-  new `Document`; it does not replace `lens`'s tree. Editing methods mutate the
+- Commands are non-mutating with respect to the receiver: `doc.chief` returns a
+  new `Document`; it does not replace `doc`'s tree. Editing methods mutate the
   document they are called on.
 
 ### 3.3 Configuration and surface helpers
@@ -133,7 +303,7 @@ accessible through `root`:
 
 ### 3.4 Lens builder and the implicit default document
 
-The prelude owns one lazily created **default document** for each macro run.
+The prelude owns one lazily created **default Document** for each macro run.
 Top-level DSL calls target it, so the common case needs no
 `Rayweave.lens do ... end` wrapper:
 
@@ -150,14 +320,12 @@ config id: "config1", name: "Config1" do
   wavelength id: 0, value: 0.0004861, label: :F, weight: 1.0
 end
 
-# The default Document is available directly...
-lens["configs"][0]["weight"] = 1
-lens["configs"][0]["active"] = true
-lens["chief"] = { pupil: { mode: :aperture_stop, stop_surface: 5 },
-                  reference_surface: 2, reference_wavelength: 0.00058756 }
-
-# ...or captured in a variable when the script needs it
-doc = lens
+# Capture the default Document in a variable when the script needs it.
+doc = document
+doc["configs"][0]["weight"] = 1
+doc["configs"][0]["active"] = true
+doc["chief"] = { pupil: { mode: :aperture_stop, stop_surface: 5 },
+                 reference_surface: 2, reference_wavelength: 0.00058756 }
 doc.save("triplet.yaml")
 ```
 
@@ -165,15 +333,17 @@ doc.save("triplet.yaml")
 - Top-level `config ... do ... end` appends a config to the default document.
   Inside its block `self` is the config builder, so `surface`, `field`, and
   `wavelength` append to that config.
-- `lens` with no block returns the current default `Document`, creating an empty
-  one lazily on first access. `doc = lens` captures it; `Rayweave.document` is
-  an alias that cannot be shadowed by a local variable named `lens`.
-- `lens do ... end` starts a **fresh** default document, evaluates the block in
-  the lens-builder context, makes the new document current, and returns it. It
-  replaces the explicit `Rayweave.lens do ... end` in ordinary scripts; the
-  module form `Rayweave.lens do ... end` remains available as an explicit
-  spelling with the same behavior. Use the block form to scope creation or to
-  create several independent documents:
+- `document` with no block returns the current default `Document`, creating an
+  empty one lazily on first access. `doc = document` captures it;
+  `Rayweave.document` is the explicit module API and cannot be shadowed by a
+  local variable named `document`. The whole YAML is a Document, so `document`
+  (not `lens`) is its getter.
+- `lens do ... end` is the lens-input builder sugar. It starts a **fresh**
+  default Document, evaluates the block in the lens-builder context, makes the
+  new document current, and returns it. `lens` requires a block; the module
+  form `Rayweave.lens do ... end` remains available as an explicit spelling
+  with the same behavior. Use the block form to scope creation or to create
+  several independent documents:
 
 ```ruby
 first = lens do
@@ -198,11 +368,11 @@ first.save("wide.yaml")   # earlier assigned documents remain independent
 - `surface`, `field`, and `wavelength` are scoped to a `config` block; they are
   not defined at top level. `glass` is document-scoped and can be called at top
   level or inside a `lens` block.
-- The default document is local to the macro VM. `Rayweave.load`,
+- The default Document is local to the macro VM. `Rayweave.load`,
   `Rayweave.parse`, `Rayweave.import`, and command methods do not replace it.
-  If a script assigns a local variable named `lens` (`lens = ...`), Ruby
-  shadows the getter in that scope; use `Rayweave.document` or capture
-  `doc = lens` before assigning.
+  If a script assigns a local variable named `document` (`document = ...`),
+  Ruby shadows the getter in that scope; use `Rayweave.document` or capture
+  `doc = document` before assigning.
 - Builder calls accept String or Symbol values; the examples use Symbols for
   enumerations and material names. A Symbol is converted to its String spelling
   before YAML serialization. Use Strings when the exact spelling matters (for
@@ -284,6 +454,7 @@ positional argument:
 | `doc.glass(:rank, **opts)` / `:sweep` / `:select` / `:assign` / `:merge` | `glass rank` / `sweep` / `select` / `assign` / `merge` |
 | `doc.graph(:spot, **opts)` (all graph kinds and CLI aliases) | `graph spot` |
 | `doc.list(:surfaces, :glass, **opts)` | `list surfaces glass` |
+| `doc.focus` / `doc.focus(:mtf, **opts)` | `focus` / `focus mtf` |
 | `doc.query("selector", **opts)` | `query [flags] selector` |
 
 `doc.seed` and `doc.glass` require an action; the other commands default to
@@ -339,9 +510,10 @@ verbatim; keyword conversion still uses clispec when a spec exists.
 ### 5.1 Results and logs
 
 ```ruby
-par = lens.paraxial
+doc = document
+par = doc.paraxial
 efl = par.dig("paraxial_result", "focal_length")
-rms = lens.chief.dig("chief_rays", 0, "spot_stats", "rms_r")
+rms = doc.chief.dig("chief_rays", 0, "spot_stats", "rms_r")
 
 entries = Rayweave.jsonl("optimize-demo-offaxis.log")
 breakdowns = entries.select { |e| e["event"] == "breakdown" }
@@ -404,22 +576,22 @@ There is no separate report DSL.
 ### 6.1 Pipeline and diagram
 
 ```ruby
-lens = Rayweave.load("us2645157.yaml")
+doc = Rayweave.load("us2645157.yaml")
 
-lens.chief(clear_aperture: true, ray_fan: true)
-    .trace
-    .plot(output: "run-demo.png")
+doc.chief(clear_aperture: true, ray_fan: true)
+   .trace
+   .plot(output: "run-demo.png")
 
-lens.graph(:spot, output: "run-demo-spot.png")
+doc.graph(:spot, output: "run-demo-spot.png")
 ```
 
 ### 6.2 Optimization, vignette, reports and gates
 
 ```ruby
-lens = Rayweave.load("us2645157-degraded.yaml")
-log  = "optimize-demo-log.jsonl"
+doc = Rayweave.load("us2645157-degraded.yaml")
+log = "optimize-demo-log.jsonl"
 
-opt  = lens.optimize(verbose: true, log: log)
+opt  = doc.optimize(verbose: true, log: log)
 opt.save("optimize-demo-result.yaml")
 
 vign = opt.vignette(iterations: 3, min_glass_path: 0.5)
@@ -433,10 +605,10 @@ puts format("on-axis RMS = %.4f mm\n", rms)
 ### 6.3 Editing an input document (`yq` replacement)
 
 ```ruby
-lens = Rayweave.load("wavefront-demo.yaml")
-lens["configs"][0]["surfaces"].last["decenter"][0]["shift"][2] = defocus
-lens.config(0).surface(7).diameter = 12.0
-lens.save("wavefront-demo-defocused.yaml")
+doc = Rayweave.load("wavefront-demo.yaml")
+doc["configs"][0]["surfaces"].last["decenter"][0]["shift"][2] = defocus
+doc.config(0).surface(7).diameter = 12.0
+doc.save("wavefront-demo-defocused.yaml")
 ```
 
 ### 6.4 Argument parsing
@@ -485,6 +657,11 @@ not add a shell executor. Consequences for the sample rewrite:
   generated files and stdout/stderr, excluding timestamps, `metadata.tool` build
   and command provenance, and absolute paths; `--clean` must remove exactly the
   generated files.
+- Default `JSON`, `YAML`, and `CSV` are tested without `require` and with the
+  compatibility shims, for both `.rb` and compiled `.mrb` scripts; CSV API,
+  option validation, and supported limits are covered by tests.
+- `.rb` and `.mrb` execution share the same prelude, default libraries, `ARGV`,
+  and host API; both paths are covered by parity tests.
 - The implementation gates are `go test ./...`, `staticcheck ./...`,
   `GOOS=windows go build ./...`, `GOOS=windows go vet ./...`, plus the sample
   checks described in [`macro-coverage.md`](macro-coverage.md).
