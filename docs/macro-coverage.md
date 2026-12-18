@@ -17,6 +17,7 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 - **Deferred** — intentionally postponed (for example, external commands not
   supported by `go-mrbvm`).
 - **Unchanged** — existing component not modified by this feature.
+- **In progress** — partially implemented on `feat/macro`; remaining work is tracked in the checklists below.
 
 ## Current milestones
 
@@ -32,9 +33,9 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 | Pre-implementation contract decisions | Done | `docs/macro-review-notes.md` §3 records all decided DSL, Document, command/Result, library, require/preload, and helper contracts |
 | Default standard libraries (`JSON`, `YAML`, `CSV`) | Planned | registered before prelude/user scripts; embedded require shims |
 | `.mrb` bytecode script input | Planned | direct RITE 04.00 load via go-mrbvm; same host setup as `.rb` |
-| Embedding spike (`go-mrbc` + `go-mrbvm`) | Planned | dependency check, `.rb`/`.mrb` load, require shims, Windows/staticcheck, prelude cost |
-| `internal/macro` host runtime and `rayweave macro` | Planned | child runner, YAML/file helpers, signal forwarding, capabilities |
-| Ruby prelude DSL v1 | Planned | `Document`, builder, command methods, helpers |
+| Embedding spike (`go-mrbc` + `go-mrbvm`) | Done | go-mrbc v0.3.0 + go-mrbvm v0.3.1 embedded; `.rb`/`.mrb`/stdin, require shims, Windows build and staticcheck checked |
+| `internal/macro` host runtime and `rayweave macro` | In progress | child runner, YAML/JSON/CSV host bridge, SourceFS, require shims, signal forwarding, macro CLI/ARGV/stdin/preload wired; tests and edge-case polish remain |
+| Ruby prelude DSL v1 | In progress | `Document`/`Config`/`Surface`, positional + kwargs/hash builders, default metadata, command dispatch/Result/stderr, YAML/CSV/ENV, gate/JSONL/clean/glob implemented; drift tests and full contract coverage remain |
 | `clispec` drift test | Planned | prove every clispec flag is reachable from kwargs |
 | Pilot sample rewrites (3 scripts) | Planned | drafts exist for `run-demo`, `optimize-demo`, `wavefront-demo`; run parity against `.bash` once the macro runtime works |
 | Remaining sample rewrites and `.bash` removal | Planned | all 18 `.rb` drafts exist beside `.bash`; execute/verify parity, then remove `.bash` files |
@@ -241,20 +242,20 @@ show what is already expressible and what needs attention.
 
 ## Implementation checklist
 
-- [ ] Embedding spike: `go-mrbc` + `go-mrbvm` compile/execute, pure-Go and
+- [x] Embedding spike: `go-mrbc` + `go-mrbvm` compile/execute, pure-Go and
       Windows/staticcheck gates, prelude load cost.
 - [ ] Prelude default Document: lazy top-level `document` /
       `Rayweave.document`, top-level `glass`/`config`, scoped `lens do ... end`
       builder, and independent multiple documents.
-- [ ] `cmd/rayweave/macro.go` + `internal/macro` host primitives and runner.
-- [ ] `.rb`/`.mrb` script loader: RITE magic/extension detection, `State.LoadBytecode`/`Run`, shared host setup, unsupported-version diagnostics.
+- [x] `cmd/rayweave/macro.go` + `internal/macro` host primitives and runner.
+- [x] `.rb`/`.mrb` script loader: RITE magic/extension detection, `State.LoadBytecode`/`Run`, shared host setup, unsupported-version diagnostics.
 - [x] CLI invocation decided: macro-option vs `ARGV` boundary, `-r/--require FILE` preloads for `.mrb`/`.rb`, no-script and `-` stdin accepting source or RITE bytecode, single main script (no sequential positional scripts); documented in `macro.md` §1 and `macro-design.md` §7.
 - [ ] Tests for `ARGV` containing flags/paths ending `.rb`/`.mrb`, multiple preloads, stdin source/bytecode with and without args (no-script and `-`), `$0`/`script_dir`, `-r -` error, and source/bytecode invocation parity.
-- [ ] Default standard libraries before prelude/user code: `JSON` (native), `YAML` (goyaml host module), `CSV` (`encoding/csv` + Ruby shim), and embedded `json.rb`/`yaml.rb`/`csv.rb` require shims.
-- [ ] Composite SourceFS (built-in shims first, script-local helpers restricted), `Options.Compiler` wiring, `Require` capability.
+- [x] Default standard libraries before prelude/user code: `JSON` (native), `YAML` (goyaml host module), `CSV` (`encoding/csv` + Ruby shim), and embedded `json.rb`/`yaml.rb`/`csv.rb` require shims.
+- [x] Composite SourceFS (built-in shims first, script-local helpers restricted), `Options.Compiler` wiring, `Require` capability.
 - [ ] CSV API/options/limits tests and YAML/JSON default availability tests for both `.rb` and `.mrb`, with and without `require`.
 - [ ] Prelude `Document`, lens builder, command methods, helpers v1.
-- [ ] `clispec` drift test and DSL unit tests.
+- [ ] `clispec` drift test and full DSL contract tests (initial macro unit tests exist in `internal/macro/macro_test.go`).
 - [x] Pre-implementation review contracts decided and recorded in `docs/macro-review-notes.md` §3 and `docs/macro.md`.
 - [x] Draft macro translations for all 18 sample shell scripts (Ruby syntax-checked; execution/parity pending).
 - [ ] Pilot sample parity checks (`.rb` vs `.bash`) once the runtime works.

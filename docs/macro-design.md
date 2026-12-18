@@ -1,7 +1,8 @@
 # Ruby macro language — execution model and design decisions
 
-Status: design note for branch `feat/macro` (2026-12-18). This records the
-decisions taken before any macro code exists. The macro language itself is
+Status: design note for branch `feat/macro` (2026-12-18, updated 2026-12-19).
+This records the decisions taken before macro code and the execution model;
+an initial implementation is now in progress. The macro language itself is
 specified in [`macro.md`](macro.md); the feature/documentation/progress
 correspondence is in [`macro-coverage.md`](macro-coverage.md).
 
@@ -37,7 +38,7 @@ feature is in scope; invoking a shell command from a macro is not.
 | Macros and arguments | Macro options only before `SCRIPT`; everything after `SCRIPT` is `ARGV`; `-r FILE`/`--require FILE` preloads libraries in order; `-` explicitly reads stdin with following tokens as `ARGV`; multiple positional scripts are not executed sequentially | Mirrors Ruby/`gomruby` conventions, avoids ambiguity between library paths, script args and flags, and supports multi-`.mrb` main+library macros. |
 | External commands | No generic shell execution from macros | Not supported by `go-mrbvm`; defer rather than build a second command-execution policy. `yq` is replaced by document editing; `gnuplot` charts remain deferred. |
 | Sample migration | Add `.rb` beside each `.bash`, verify parity and `--clean`, then remove the `.bash` | Allows incremental conversion without losing the working baseline. |
-| Implementation order | Documents first, then code | This branch starts with the execution model, DSL specification, and feature/progress matrix. No Go code is implemented yet. |
+| Implementation order | Documents first, then code | This branch started with the execution model, DSL specification, and feature/progress matrix; the embedding spike, host runtime, `rayweave macro` subcommand, and initial prelude are now implemented (see `macro-coverage.md`). |
 
 ## 3. Why RayWeaver commands run as child processes
 

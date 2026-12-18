@@ -1,9 +1,10 @@
 # `rayweave macro` — Ruby macro language (design specification)
 
-Status: **design specification** for branch `feat/macro` (2026-12-18). The
-implementation does not exist yet, so this file is the target behavior rather
-than a description of shipped code. Once implemented, the code is the truth and
-this manual moves to the subcommand manual section of the index. The rationale
+Status: **design specification with implementation in progress** for branch
+`feat/macro` (2026-12-18). An initial embedded runtime and `rayweave macro`
+subcommand now exist; the code is the truth where implementation is partial.
+This manual moves to the subcommand manual section of the index once the
+implementation is complete. The rationale
 and runtime decisions are in [`macro-design.md`](macro-design.md); feature and
 sample progress is in [`macro-coverage.md`](macro-coverage.md).
 
