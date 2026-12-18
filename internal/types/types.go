@@ -301,6 +301,14 @@ type Ray struct {
 	// geometric-envelope (extents) trace's scaffolding for feasibility
 	// continuation; a physical merit trace leaves it false.
 	VirtualMiss bool `yaml:"-"`
+	// SoftTrace, when true, traces the ray through every surface recording the
+	// signed clearance of each failure condition (aperture, TIR, glass path,
+	// missed surface) instead of stopping: an over-aperture ray still refracts,
+	// a TIR ray reflects, a missed ray is extended to the surface's vertex
+	// tangent plane, and a glass-path violation continues. The recorded margins
+	// let the soft_spot_rms merit build a smooth survival weight and progress.
+	// It does not change the physical failure semantics of any other trace.
+	SoftTrace bool `yaml:"-"`
 	// IncludeErrorSurfaces, when true, appends a MISSED SurfaceResult for the
 	// surface where a non-lenient trace stops (aperture, TIR, missed,
 	// glass-path, surface-not-found), so the partial result shows where the ray
@@ -336,6 +344,19 @@ type SurfaceResult struct {
 	CoatingRp        *float64 `yaml:"coating_rp,omitempty"`         // coating power reflection p
 	CoatingTs        *float64 `yaml:"coating_ts,omitempty"`         // coating power transmission s
 	CoatingTp        *float64 `yaml:"coating_tp,omitempty"`         // coating power transmission p
+
+	// Signed soft margins recorded by a SoftTrace ray (yaml:"-" so normal
+	// trace output is unchanged). Aperture/glass/miss margins are in mm and
+	// TIR is in rad; a positive value is a pass with that clearance, zero is
+	// the boundary and negative is a violation.
+	HasApertureMargin  bool    `yaml:"-"`
+	ApertureMargin     float64 `yaml:"-"`
+	HasTIRMargin       bool    `yaml:"-"`
+	TIRMargin          float64 `yaml:"-"`
+	HasGlassPathMargin bool    `yaml:"-"`
+	GlassPathMargin    float64 `yaml:"-"`
+	HasMissMargin      bool    `yaml:"-"`
+	MissMargin         float64 `yaml:"-"`
 }
 
 type RayResult struct {
@@ -659,9 +680,19 @@ type MeritTerm struct {
 	Frequency float64 `yaml:"frequency,omitempty"`
 	// Fraction is the encircled-energy fraction for the spot_ee_radius kind
 	// (0..1, default 0.8 = EE80). Ignored by other kinds.
-	Fraction   float64 `yaml:"fraction,omitempty"`
-	SurfaceSet []int   `yaml:"surface_set"`
-	Weight     float64 `yaml:"weight"`
+	Fraction float64 `yaml:"fraction,omitempty"`
+	// SoftAperture is the smoothstep transition width of soft_spot_rms: the
+	// signed margin (mm; TIR angular margin in rad) over which a ray's weight
+	// rises from 0 at the failure boundary to 1. nil uses the built-in default
+	// (0.05); a non-positive value is rejected and falls back to the default.
+	SoftAperture *float64 `yaml:"soft_aperture,omitempty"`
+	// ProgressWeight is the soft_spot_rms penalty per unit progress loss, in mm
+	// (value = spot RMS + ProgressWeight·(1 − mean progress)). nil uses the
+	// built-in default (0.05); explicit 0 reduces the term to the soft-weighted
+	// spot RMS alone.
+	ProgressWeight *float64 `yaml:"progress_weight,omitempty"`
+	SurfaceSet     []int    `yaml:"surface_set"`
+	Weight         float64  `yaml:"weight"`
 	// Scale is an explicit normalization denominator for this term: the
 	// residual becomes (value - target) / Scale before weighting. 0 = use the
 	// automatic per-kind scale when optimization.merit_normalization is
@@ -669,6 +700,10 @@ type MeritTerm struct {
 	// independent of the term's physical units (e.g. Scale = lambda for a
 	// wavefront RMS, the Airy radius for a spot RMS).
 	Scale float64 `yaml:"scale,omitempty"`
+	// AutoWeight excludes this term from optimization.merit_auto_weighting
+	// when explicitly false: its auto factor stays 1. Nil / true lets the
+	// automatic weighting balance it when that section is active.
+	AutoWeight *bool `yaml:"auto_weight,omitempty"`
 }
 
 // MeritNormalizationConfig enables automatic per-term scale normalization so
@@ -690,6 +725,36 @@ type MeritNormalizationConfig struct {
 type MeritFunction struct {
 	Type  string      `yaml:"type"`
 	Terms []MeritTerm `yaml:"terms"`
+}
+
+// MeritAutoWeightingConfig configures automatic per-term merit-weight
+// balancing (optimization.merit_auto_weighting). The designer's term weights
+// remain the relative priority; a per-term auto factor a_i is adjusted so the
+// active terms' contributions follow their target shares. Disabled by default
+// (empty Mode is off).
+type MeritAutoWeightingConfig struct {
+	// Mode selects the policy: off (default), initial (measure at the
+	// document's initial state and freeze), or adaptive (initialise as
+	// initial, then update each update_interval-th DLS iteration; accepted by
+	// optimize only).
+	Mode string `yaml:"mode,omitempty"`
+	// Share selects target contributions: weight (default, proportional to
+	// the full base weight) or equal (same contribution per pool term).
+	Share string `yaml:"share,omitempty"`
+	// Smoothing is the adaptive log-update rate (0 freezes, 1 jumps); nil or
+	// omitted defaults to 0.5. A pointer preserves an explicit zero.
+	Smoothing *float64 `yaml:"smoothing,omitempty"`
+	// MinFactor / MaxFactor clamp the auto factor a_i (defaults 1e-6 / 1e6).
+	MinFactor float64 `yaml:"min_factor,omitempty"`
+	MaxFactor float64 `yaml:"max_factor,omitempty"`
+	// MinResidual is the relative contribution floor (fraction of the pool
+	// total, default 1e-12) below which a term is left untouched.
+	MinResidual float64 `yaml:"min_residual,omitempty"`
+	// UpdateInterval is the adaptive update cadence in DLS iterations
+	// (default/0/1 = every iteration).
+	UpdateInterval int `yaml:"update_interval,omitempty"`
+	// FixedKinds lists merit kinds whose terms always keep a_i = 1.
+	FixedKinds []string `yaml:"fixed_kinds,omitempty"`
 }
 
 // MeritMode is one named term list of a conditional merit schedule. When a
@@ -1032,6 +1097,7 @@ type OptimizationConfig struct {
 	Glass              *GlassConfig              `yaml:"glass,omitempty"`
 	MeritSchedule      *MeritScheduleConfig      `yaml:"merit_schedule,omitempty"`
 	MeritNormalization *MeritNormalizationConfig `yaml:"merit_normalization,omitempty"`
+	MeritAutoWeighting *MeritAutoWeightingConfig `yaml:"merit_auto_weighting,omitempty"`
 	// WavelengthNormalization selects how a wavelength_set expansion weights
 	// its terms: "sum" (default) normalises the set to Σw = 1 so the expanded
 	// term keeps its balance against the other terms; "none" keeps the raw
@@ -1601,6 +1667,35 @@ type OptimizationResult struct {
 	// weights, so the rows sum to the optical merit (hull and glass-attraction
 	// penalties excluded).
 	WavelengthSummary []WavelengthSummaryRow `yaml:"wavelength_summary,omitempty"`
+	// MeritAutoWeighting reports the final automatic merit-weight state
+	// (present only when optimization.merit_auto_weighting is active).
+	MeritAutoWeighting *MeritAutoWeightingResult `yaml:"merit_auto_weighting,omitempty"`
+}
+
+// MeritAutoWeightingResult is the final automatic merit-weight report: the
+// effective mode/share and one row per active merit term.
+type MeritAutoWeightingResult struct {
+	Mode  string                      `json:"mode,omitempty" yaml:"mode,omitempty"`
+	Share string                      `json:"share,omitempty" yaml:"share,omitempty"`
+	Terms []MeritAutoWeightTermResult `json:"terms,omitempty" yaml:"terms,omitempty"`
+}
+
+// MeritAutoWeightTermResult is one active merit term's final automatic-weight
+// state. BaseWeight is W_i (config × mode × term × field × wavelength);
+// EffectiveWeight = auto_factor × W_i; Contribution = EffectiveWeight × r_i².
+type MeritAutoWeightTermResult struct {
+	Config          string  `json:"config,omitempty" yaml:"config,omitempty"`
+	Source          string  `json:"source,omitempty" yaml:"source,omitempty"`
+	TermIndex       int     `json:"term" yaml:"term"`
+	Kind            string  `json:"kind" yaml:"kind"`
+	Field           int     `json:"field" yaml:"field"`
+	Wavelength      float64 `json:"wavelength" yaml:"wavelength"`
+	BaseWeight      float64 `json:"base_weight" yaml:"base_weight"`
+	AutoFactor      float64 `json:"auto_factor" yaml:"auto_factor"`
+	EffectiveWeight float64 `json:"effective_weight" yaml:"effective_weight"`
+	Contribution    float64 `json:"contribution" yaml:"contribution"`
+	Fixed           bool    `json:"fixed,omitempty" yaml:"fixed,omitempty"`
+	SkipReason      string  `json:"skip_reason,omitempty" yaml:"skip_reason,omitempty"`
 }
 
 // WavelengthSummaryRow is one config's contribution at one wavelength.

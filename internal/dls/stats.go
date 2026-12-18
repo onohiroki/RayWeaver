@@ -20,6 +20,12 @@ type IPoint struct {
 	// × radius; centre applied to Origin). Used by DCO and pupil-pair merit
 	// kinds for pupil-shift pairing.
 	PupilX, PupilY float64
+	// Soft marks a point traced by the soft grid: SoftSurvival is its smooth
+	// through-system weight S_i ∈ [0,1] and SoftProgress is its cumulative
+	// surface progress ρ_i ∈ [0,1]. Both are ignored by the hard spot kinds.
+	Soft         bool
+	SoftSurvival float64
+	SoftProgress float64
 }
 
 func Centroid(points []IPoint) (cx, cy float64, count int) {

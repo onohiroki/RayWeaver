@@ -40,9 +40,36 @@ type MeritTerm struct {
 	Fraction    float64
 	Frequency   float64
 	SurfaceSet  []int
+	// SoftAperture / ProgressWeight configure soft_spot_rms; nil selects the
+	// built-in defaults (0.05 mm each), an explicit 0 ProgressWeight disables
+	// the progress penalty.
+	SoftAperture   *float64
+	ProgressWeight *float64
 	// Scale is an explicit normalization denominator (0 = automatic when
 	// optimization.merit_normalization is enabled, else no normalization).
 	Scale float64
+	// AutoWeight is the merit term's auto_weight option (nil/true = eligible
+	// when optimization.merit_auto_weighting is active; false = fixed a_i = 1).
+	AutoWeight *bool
+}
+
+// resolveSoftOptions applies the soft_spot_rms defaults to optional YAML
+// overrides: soft_aperture defaults (and falls back) to 0.05 mm for
+// non-positive values, progress_weight defaults to 0.05 mm but honours an
+// explicit zero.
+func resolveSoftOptions(softAperture, progressWeight *float64) (float64, float64) {
+	sa := dls.DefaultSoftAperture
+	if softAperture != nil && *softAperture > 0 {
+		sa = *softAperture
+	}
+	pw := dls.DefaultSoftProgressWeight
+	if progressWeight != nil {
+		pw = *progressWeight
+		if pw < 0 {
+			pw = 0
+		}
+	}
+	return sa, pw
 }
 
 // evaluateOpticalMerit evaluates the merit excluding glass-attraction and
@@ -90,23 +117,27 @@ func (o *Optimizer) UpdateMeritWeights(x []float64, iter int) {
 		}
 	}
 
-	if o.meritSchedule == nil {
-		return
-	}
-	s := o.scheduleMetric(x, iter)
-	o.lastMetric = s
-	prev := dominantMode(o.modeWeights)
-	cur := o.setModeWeightsAt(s)
-	if cur != prev {
-		o.modeChanges++
-		if o.logger != nil {
-			if ml, ok := o.logger.(dls.ModeChangeLogger); ok {
-				ml.LogModeChange(iter, prev, cur, copyWeights(o.modeWeights), s)
+	if o.meritSchedule != nil {
+		s := o.scheduleMetric(x, iter)
+		o.lastMetric = s
+		prev := dominantMode(o.modeWeights)
+		cur := o.setModeWeightsAt(s)
+		if cur != prev {
+			o.modeChanges++
+			if o.logger != nil {
+				if ml, ok := o.logger.(dls.ModeChangeLogger); ok {
+					ml.LogModeChange(iter, prev, cur, copyWeights(o.modeWeights), s)
+				}
 			}
 		}
+		o.numRays = o.resolveScheduledNumRays()
+		o.updateBackFocusType()
 	}
-	o.numRays = o.resolveScheduledNumRays()
-	o.updateBackFocusType()
+	// Automatic merit weights resolve after the active mode weights and stay
+	// frozen for the whole iteration (see updateMeritAutoWeights).
+	if o.meritAuto != nil {
+		o.updateMeritAutoWeights(x, iter)
+	}
 }
 
 // OpticalMerit evaluates the merit at x excluding the glass-attraction and
@@ -139,7 +170,9 @@ func buildMeritTermFromTypes(t types.MeritTerm, ci ConfigInput, gc *glass.Catalo
 		fieldDirY:            1,
 		fieldWeight:          1.0,
 		wavWeight:            1.0,
+		fixed:                t.AutoWeight != nil && !*t.AutoWeight,
 	}
+	mt.softAperture, mt.progressWeight = resolveSoftOptions(t.SoftAperture, t.ProgressWeight)
 	// `field` is the field index (documented in merit-and-constraints.md), not
 	// the field's id. Keep an id lookup as the fallback for a non-sequential
 	// id set: the CODE V importer used to give every field id 0, which made
@@ -203,6 +236,11 @@ type gridKey struct {
 	// different trace from the optical merit's (polar, ellipsed, margin)
 	// grid for the same field and wavelength.
 	prescribed bool
+	// soft marks the soft-continuation grid used by soft_spot_rms; its
+	// survival/progress weights depend on the smoothstep width, so the width
+	// is part of the key.
+	soft         bool
+	softAperture float64
 }
 
 // evalGridCache is a per-evaluation cache of pupil-grid traces. The DLS solver
@@ -311,6 +349,32 @@ func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surface
 	return pts
 }
 
+// softGridForTerm returns the cached (or freshly traced) soft-continuation
+// pupil grid for soft_spot_rms. It always traces on the CPU (the GPU kernel
+// has no margin/soft mode) under the same launch and centring as gridForTerm.
+func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
+	angle := o.termFieldAngle(cfg, term, surfaces, gc)
+	width := term.softAperture
+	if !(width > 0) {
+		width = dls.DefaultSoftAperture
+	}
+	trace := func() []dls.IPoint {
+		pupilZ := o.gridCentring(cfg, p, angle)
+		points, _ := dls.TraceFieldSoftGrid(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width)
+		return points
+	}
+	if cache == nil {
+		return trace()
+	}
+	key := gridKey{configID: cfg.id, fieldIndex: term.fieldIndex, fieldAngle: angle, wavelength: term.wavelength, soft: true, softAperture: width}
+	if pts, ok := cache.spots[key]; ok {
+		return pts
+	}
+	pts := trace()
+	cache.spots[key] = pts
+	return pts
+}
+
 // prescribedGridForTerm returns the cached (or freshly traced) full
 // prescribed-pupil grid for the vivacity terms (field_alive / pupil_fill): the
 // hex lattice `zoom` reports, margin 1.0, no declared vignetting ellipse. The
@@ -348,11 +412,13 @@ func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalo
 // fills plus the launch parameters (field angle, wavelength, vignetting, and
 // whether the grid is the prescribed hex lattice).
 type gridJob struct {
-	key        gridKey
-	angle      float64
-	wl         float64
-	vig        *types.VignettingDef
-	prescribed bool
+	key          gridKey
+	angle        float64
+	wl           float64
+	vig          *types.VignettingDef
+	prescribed   bool
+	soft         bool
+	softAperture float64
 }
 
 // collectGridJobs returns the unique grids the scheduled merit terms need for
@@ -379,6 +445,19 @@ func (o *Optimizer) collectGridJobs(cfg *config, surfaces []types.Surface, gc *g
 		seen[key] = true
 		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, prescribed: true})
 	}
+	enqueueSoft := func(t *meritTerm) {
+		angle := o.termFieldAngle(cfg, t, surfaces, gc)
+		width := t.softAperture
+		if !(width > 0) {
+			width = dls.DefaultSoftAperture
+		}
+		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength, soft: true, softAperture: width}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t), soft: true, softAperture: width})
+	}
 	for _, st := range o.scheduledTerms(cfg) {
 		if !isGridTraceKind(st.term.kind) {
 			continue
@@ -386,6 +465,8 @@ func (o *Optimizer) collectGridJobs(cfg *config, surfaces []types.Surface, gc *g
 		switch st.term.kind {
 		case MeritFieldAlive, MeritPupilFill:
 			enqueuePrescribed(st.term)
+		case MeritSoftSpotRMS:
+			enqueueSoft(st.term)
 		default:
 			enqueue(st.term)
 		}
@@ -434,6 +515,11 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 	pending := make([]gridJob, 0, len(jobs))
 	for i := range jobs {
 		j := &jobs[i]
+		if j.soft {
+			// The GPU merit kernel has no soft-margin continuation.
+			pending = append(pending, *j)
+			continue
+		}
 		margin, vig, gridType := o.gridMargin, j.vig, types.GridPolar
 		if j.prescribed {
 			margin, vig, gridType = 1.0, nil, types.GridHex
@@ -498,6 +584,10 @@ func (o *Optimizer) traceGridJobCPU(cfg *config, surfaces []types.Surface, gc *g
 	gridTraceSem <- struct{}{}
 	defer func() { <-gridTraceSem }()
 	pupilZ := o.gridCentring(cfg, p, job.angle)
+	if job.soft {
+		pts, _ := dls.TraceFieldSoftGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, job.softAperture)
+		return pts
+	}
 	if job.prescribed {
 		pts, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
 		return pts
@@ -530,7 +620,7 @@ func isGridKind(kind string) bool {
 func isGridTraceKind(kind string) bool {
 	switch kind {
 	case dls.MeritWavefrontShiftSag, dls.MeritWavefrontShiftTan, dls.MeritWavefrontPairPhase,
-		MeritPupilFill, MeritCumulantMTFSag, MeritCumulantMTFTan:
+		MeritPupilFill, MeritCumulantMTFSag, MeritCumulantMTFTan, MeritSoftSpotRMS:
 		return true
 	}
 	return isGridKind(kind)
@@ -911,7 +1001,7 @@ func (o *Optimizer) configMerit(cfg *config, surfaces []types.Surface, gc *glass
 			val = o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
 		}
 		diff := (val - term.residualTarget()) / term.normDivisor()
-		cfgMerit += st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
+		cfgMerit += st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
 	}
 	return cfgMerit
 }
@@ -958,11 +1048,11 @@ func (o *Optimizer) MeritBreakdown(x []float64) map[string]float64 {
 			if isGridKind(term.kind) {
 				val := o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
 				diff := (val - term.residualTarget()) / term.normDivisor()
-				contrib = st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
+				contrib = st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
 			} else {
 				val := o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
 				diff := (val - term.residualTarget()) / term.normDivisor()
-				contrib = st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
+				contrib = st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
 			}
 			kind := term.kind
 			if kind == "" {
@@ -1088,7 +1178,7 @@ func (o *Optimizer) WavelengthBreakdown(x []float64) []types.WavelengthSummaryRo
 				val = o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
 			}
 			diff := (val - term.residualTarget()) / term.normDivisor()
-			contrib := st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff * cfg.weight
+			contrib := st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff * cfg.weight
 			if len(term.wavelengths) > 0 {
 				for _, s := range term.wavelengths {
 					add(cfg.id, s.Value, s.Label, s.Weight, contrib*s.Weight)
@@ -1139,7 +1229,7 @@ func (o *Optimizer) ComputeResiduals(x []float64) []float64 {
 
 		for _, st := range o.scheduledTerms(cfg) {
 			term := st.term
-			w := math.Sqrt(cfg.weight*st.scale*term.weight*term.fieldWeight*term.wavWeight) / term.normDivisor()
+			w := math.Sqrt(cfg.weight*st.autoScale*st.scale*term.weight*term.fieldWeight*term.wavWeight) / term.normDivisor()
 			if isGridKind(term.kind) {
 				val := o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
 				allR = append(allR, w*(val-term.residualTarget()))

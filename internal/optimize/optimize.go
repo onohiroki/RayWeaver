@@ -262,9 +262,15 @@ type meritTerm struct {
 	fraction float64
 	// frequency is the spatial frequency in lp/mm for geometric MTF kinds.
 	frequency float64
+	// softAperture / progressWeight configure soft_spot_rms (resolved defaults).
+	softAperture   float64
+	progressWeight float64
 	// normScale is the normalization denominator applied to the residual
 	// (value - target) / normScale before weighting. 1 = no normalization.
 	normScale float64
+	// fixed marks a term explicitly excluded from automatic merit weighting
+	// (types.MeritTerm.auto_weight: false): its auto factor stays 1.
+	fixed bool
 }
 
 // normDivisor returns the normalization denominator, treating a zero value as
@@ -410,6 +416,9 @@ type Optimizer struct {
 	// weights recomputed at the top of every DLS iteration.
 	meritSchedule *meritSchedule
 	modeWeights   map[string]float64
+	// Automatic per-term merit-weight balancing
+	// (optimization.merit_auto_weighting). Nil when off.
+	meritAuto *meritAutoWeightState
 	// phase holds the current escape-cycle phase metric (0=escape, 0.5=glass,
 	// 1=clean), forwarded by the escape.Wrapper for the "phase" schedule metric.
 	// phaseActive marks that SetEscapePhase has been called (i.e. an escape
@@ -568,7 +577,9 @@ func NewOptimizer(cfg Config) *Optimizer {
 			frequency:            t.Frequency,
 			surfaceSet:           append([]int(nil), t.SurfaceSet...),
 			normScale:            normScaleFor(t.Kind, t.Scale, t.Wavelength, airyFor(t.Wavelength), cfg.Normalization),
+			fixed:                t.AutoWeight != nil && !*t.AutoWeight,
 		}
+		mt.softAperture, mt.progressWeight = resolveSoftOptions(t.SoftAperture, t.ProgressWeight)
 		// A field declared by image_height is resolved to its angle at the start
 		// geometry (see freezeFieldAngles), never read as the declared angle —
 		// which is 0 for such a field, i.e. the on-axis field the document did
@@ -649,7 +660,9 @@ func NewOptimizer(cfg Config) *Optimizer {
 					frequency:            t.Frequency,
 					surfaceSet:           append([]int(nil), t.SurfaceSet...),
 					normScale:            normScaleFor(t.Kind, t.Scale, t.Wavelength, airyFor(t.Wavelength), cfg.Normalization),
+					fixed:                t.AutoWeight != nil && !*t.AutoWeight,
 				}
+				mt.softAperture, mt.progressWeight = resolveSoftOptions(t.SoftAperture, t.ProgressWeight)
 				if fieldIndex >= 0 && c.fields[fieldIndex].ImageHeight != 0 {
 					mt.useImageHeight = true
 					mt.imageHeight = c.fields[fieldIndex].ImageHeight
@@ -969,7 +982,7 @@ func isSpotScaledKind(kind string) bool {
 	switch kind {
 	case dls.MeritSpotRMS, dls.MeritSpotRMST, dls.MeritSpotRMSS,
 		dls.MeritSpotRMSWorst, dls.MeritSpotWeighted, dls.MeritSpotEERadius,
-		MeritPolychromaticSpot, MeritPolychromaticEE:
+		dls.MeritSoftSpotRMS, MeritPolychromaticSpot, MeritPolychromaticEE:
 		return true
 	}
 	return false

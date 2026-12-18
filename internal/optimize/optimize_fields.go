@@ -469,7 +469,8 @@ const fieldThroughputWarn = 0.5
 func (o *Optimizer) configGuardsFieldLiveliness(cfg *config) bool {
 	guards := func(terms []meritTerm) bool {
 		for i := range terms {
-			if terms[i].kind == MeritFieldAlive || terms[i].kind == MeritPupilFill || terms[i].kind == MeritBeamClearance {
+			if terms[i].kind == MeritFieldAlive || terms[i].kind == MeritPupilFill ||
+				terms[i].kind == MeritBeamClearance || terms[i].kind == MeritSoftSpotRMS {
 				return true
 			}
 		}

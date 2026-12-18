@@ -116,6 +116,17 @@ func defaultGlobalSearch() types.GlobalConfig {
 // loaded glass catalog, and handles progress logging, signal handling, single/
 // multi-config dispatch, output, and result validation.
 func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progress, saveBase string, keepInfeasible bool, debug bool, command string, sel *types.SeedSelectionResult, seedLimit int, noSeeds bool, newExplorer func(progress *escape.Progress, seed int64) escape.Explorer) {
+	if input.Optimization == nil {
+		errExitf("Error: 'optimization' section is required")
+	}
+	autoMode, autoSet := optEscapeMeritAutoWeighting, optEscapeMeritAutoWeightingSet
+	if command == "pso" {
+		autoMode, autoSet = optPSOMeritAutoWeighting, optPSOMeritAutoWeightingSet
+	}
+	writeBackMeritAutoWeighting(&input, autoMode, autoSet)
+	if err := optimize.ValidateMeritAutoWeighting(input.Optimization.MeritAutoWeighting, false); err != nil {
+		errExitf("Error: %v", err)
+	}
 	gpuList := optEscapeGPUList
 	devMode, devAdapter, devAllowSW := optEscapeDevice, optEscapeGPUAdapter, optEscapeAllowSoftware
 	if command == "pso" {
@@ -654,6 +665,9 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		if input.Optimization.MeritSchedule != nil {
 			opt.SetMeritSchedule(input.Optimization.MeritSchedule)
 		}
+		if err := opt.SetMeritAutoWeighting(input.Optimization.MeritAutoWeighting); err != nil {
+			errExitf("Error: %v", err)
+		}
 		if gctx.enabled {
 			// NewOptimizer registers the single config under id "config1".
 			for _, terms := range gctx.merit {
@@ -871,6 +885,9 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 		opt.SetDiffractionMTF(input.Optimization.DiffractionMTF)
 		if input.Optimization.MeritSchedule != nil {
 			opt.SetMeritSchedule(input.Optimization.MeritSchedule)
+		}
+		if err := opt.SetMeritAutoWeighting(input.Optimization.MeritAutoWeighting); err != nil {
+			errExitf("Error: %v", err)
 		}
 		if gctx.enabled {
 			opt.SetPowerSolve(gctx.surfaces)
@@ -1854,6 +1871,17 @@ func (d *debugLogger) LogModeChange(iter int, from, to string, weights map[strin
 		"phase":   d.phase,
 		"cycle":   d.cycle,
 		"worker":  d.worker,
+	})
+}
+
+func (d *debugLogger) LogAutoWeights(iter int, mode string, terms []types.MeritAutoWeightTermResult) {
+	d.progress.Event("auto_weights", map[string]any{
+		"iter":   iter,
+		"mode":   mode,
+		"terms":  terms,
+		"phase":  d.phase,
+		"cycle":  d.cycle,
+		"worker": d.worker,
 	})
 }
 

@@ -31,6 +31,21 @@ func TraceFieldGridWithType(gc *glass.Catalog, surfaces []types.Surface, stopSur
 	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, skipGlassPath, false, workers, gridType, epdOverride, vig, 0, 0, 0, 0)
 }
 
+// TraceFieldSoftGrid traces one field's optical merit grid in soft mode: every
+// ray continues through aperture, TIR, glass-path and miss failures recording
+// signed margins, and the returned points carry their smooth survival weight
+// and cumulative surface progress for soft_spot_rms. softAperture is the
+// smoothstep transition width (mm; rad for TIR). The launch matches
+// TraceFieldGrid (polar, vignetting-masked, grid_margin) so the soft and hard
+// spot terms sample the same pupil.
+func TraceFieldSoftGrid(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, softAperture float64) ([]IPoint, map[int]float64) {
+	skipGlassPath := fieldAngle == 0
+	if !(softAperture > 0) {
+		softAperture = DefaultSoftAperture
+	}
+	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, skipGlassPath, false, workers, types.GridPolar, epdOverride, vig, 0, 0, 0, 0, true, softAperture)
+}
+
 // TraceFieldFan is TraceFieldGridWithType with a meridional fan of fanRays
 // equally spaced samples through the pupil centre instead of a 2-D grid. The
 // fan direction follows the field azimuth (YZ for the default Y field
@@ -366,6 +381,10 @@ func initialPath(s pupil.Sample, path []int) []types.Vec3 {
 }
 
 func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int) ([]IPoint, map[int]float64) {
+	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss, workers, gridType, epdOverride, vig, fanRays, fanInset, gridRings, gridSpokes, false, 0)
+}
+
+func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int, soft bool, softAperture float64) ([]IPoint, map[int]float64) {
 	engine := ray.NewEngine(gc, nil)
 	p := BuildPath(surfaces)
 
@@ -398,6 +417,7 @@ func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int,
 		SkipGlassPath:             skipGlassPathCheck,
 		SkipComputedApertureCheck: skipComputedApertureCheck,
 		VirtualMiss:               virtualMiss,
+		SoftTrace:                 soft,
 		Vig:                       vig,
 	}
 	if fanRays > 0 {
@@ -412,12 +432,41 @@ func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int,
 	}
 	samples := pupil.Launch(spec)
 	pupil.Trace(engine, p, surfaces, samples, wavelength, types.NewCircularJones(true), workers)
-	if virtualMiss {
+	if virtualMiss && !soft {
 		solveMissedNodes(samples, surfaces, wavelength, gc)
 	}
 
 	points := make([]IPoint, len(samples))
 	for i, s := range samples {
+		if soft {
+			// A soft ray may carry Virtual/Missed surface results and still
+			// have reached the image plane; its weight, not a hard OK flag,
+			// decides whether it contributes. A structural trace error
+			// (surface not found) leaves a dead point.
+			if len(s.Surfaces) == 0 {
+				points[i] = IPoint{OK: false, Soft: true, Area: s.Area}
+				continue
+			}
+			survival, progress := SoftSurvivalAndProgress(s.Surfaces, softAperture)
+			if s.ErrorCode != "" {
+				survival, progress = 0, 0
+			}
+			last := s.Surfaces[len(s.Surfaces)-1]
+			points[i] = IPoint{
+				X:            last.Position.X,
+				Y:            last.Position.Y,
+				OPL:          s.OPL,
+				OK:           s.ErrorCode == "",
+				Area:         s.Area,
+				Intensity:    s.Intensity,
+				PupilX:       s.PupilX,
+				PupilY:       s.PupilY,
+				Soft:         true,
+				SoftSurvival: survival,
+				SoftProgress: progress,
+			}
+			continue
+		}
 		if !s.OK || len(s.Surfaces) == 0 {
 			points[i] = IPoint{OK: false}
 			continue

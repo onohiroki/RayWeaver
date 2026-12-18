@@ -78,6 +78,9 @@ type LaunchSpec struct {
 	// VirtualMiss forwards types.Ray.VirtualMiss: a missed surface is extended
 	// to its vertex tangent plane instead of ending the ray.
 	VirtualMiss bool
+	// SoftTrace forwards types.Ray.SoftTrace: every surface failure is recorded
+	// as a signed margin instead of ending the trace.
+	SoftTrace bool
 	// HeightOrigin, when non-nil, launches a finite-conjugate bundle from the
 	// object point: every sample origin is HeightOrigin and its direction
 	// points from there through the grid sample. No OPL delta is applied.
@@ -110,6 +113,9 @@ type Sample struct {
 	// VirtualMiss extends the ray through a missed surface's vertex tangent
 	// plane (types.Ray.VirtualMiss).
 	VirtualMiss bool
+	// SoftTrace traces through every failure recording signed margins
+	// (types.Ray.SoftTrace).
+	SoftTrace bool
 	// Filled by Trace.
 	OK        bool
 	Err       string
@@ -203,6 +209,7 @@ func Launch(spec LaunchSpec) []Sample {
 			IgnoreOpenApertureCaps:    spec.IgnoreOpenApertureCaps,
 			SkipGlassPathCheck:        spec.SkipGlassPath,
 			VirtualMiss:               spec.VirtualMiss,
+			SoftTrace:                 spec.SoftTrace,
 		}
 		if spec.HeightOrigin != nil {
 			s.Origin = *spec.HeightOrigin
@@ -299,6 +306,7 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 			IgnoreOpenApertureCaps:    s.IgnoreOpenApertureCaps,
 			SkipGlassPathCheck:        s.SkipGlassPathCheck,
 			VirtualMiss:               s.VirtualMiss,
+			SoftTrace:                 s.SoftTrace,
 		}
 		s.Surfaces, s.ErrorCode = engine.TraceRayInto(r, surfaces, false, s.Surfaces)
 

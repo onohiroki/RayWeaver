@@ -9,6 +9,8 @@ const (
 	MeritSpotRMSWorst = "spot_rms_worst"
 	MeritSpotWeighted = "spot_rms_weighted"
 	MeritSpotEERadius = "spot_ee_radius"
+	// MeritSoftSpotRMS is the smooth, margin-aware spot RMS (see soft_spot.go).
+	MeritSoftSpotRMS = "soft_spot_rms"
 	// MeritSpotFlatness / MeritSpotAstigmatism are the spot-slope
 	// decomposition kinds (see internal/dls.SpotDecomp): the image-plane
 	// displacement field d(rho) = A*rho is split into the radial part
@@ -118,6 +120,12 @@ type Logger interface {
 // only when the dominant mode (largest weight) transitions.
 type ModeChangeLogger interface {
 	LogModeChange(iter int, from, to string, weights map[string]float64, metric float64)
+}
+
+// AutoWeightLogger is an optional Logger capability: report the automatic
+// merit-weight factors when they are initialised or updated.
+type AutoWeightLogger interface {
+	LogAutoWeights(iter int, mode string, terms []types.MeritAutoWeightTermResult)
 }
 
 // ConstraintChecker is an optional Model capability: report whether the model

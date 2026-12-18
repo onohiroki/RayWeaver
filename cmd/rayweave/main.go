@@ -294,6 +294,8 @@ func main() {
 			optPowerSolve = o.Bool("power-solve")
 			optPowerSolveSurfaces = o.String("power-solve-surfaces")
 			optGlassVariables = o.Bool("glass-variables")
+			optOptimizeMeritAutoWeighting = o.String("merit-auto-weighting")
+			optOptimizeMeritAutoWeightingSet = o.Set("merit-auto-weighting")
 			optOptimizeCPUProfile = o.String("cpuprofile")
 			optOptimizeMemProfile = o.String("memprofile")
 			optOptimizeGorProfile = o.String("gorprofile")
@@ -344,6 +346,8 @@ func main() {
 			optEscapePowerSolve = o.Bool("power-solve")
 			optEscapePowerSolveSurfaces = o.String("power-solve-surfaces")
 			optEscapeGlassVariables = o.Bool("glass-variables")
+			optEscapeMeritAutoWeighting = o.String("merit-auto-weighting")
+			optEscapeMeritAutoWeightingSet = o.Set("merit-auto-weighting")
 			optEscapeKeepInfeasible = o.Bool("keep-infeasible")
 			optEscapeDebug = o.Bool("debug")
 			optEscapeStream = o.String("stream")
@@ -406,6 +410,8 @@ func main() {
 			optPSOPowerSolve = o.Bool("power-solve")
 			optPSOPowerSolveSurfaces = o.String("power-solve-surfaces")
 			optPSOGlassVariables = o.Bool("glass-variables")
+			optPSOMeritAutoWeighting = o.String("merit-auto-weighting")
+			optPSOMeritAutoWeightingSet = o.Set("merit-auto-weighting")
 			optPSOKeepInfeasible = o.Bool("keep-infeasible")
 			optPSOStream = o.String("stream")
 			optPSOStreamSet = o.Set("stream")
@@ -642,6 +648,18 @@ var (
 	optEscapeStreamSet bool
 	optPSOStream       string
 	optPSOStreamSet    bool
+)
+
+// --merit-auto-weighting (optimize/escape/pso): an unset flag leaves
+// optimization.merit_auto_weighting untouched; each command parses its own
+// flag set, so only one of the three pairs is ever set per run.
+var (
+	optOptimizeMeritAutoWeighting    string
+	optOptimizeMeritAutoWeightingSet bool
+	optEscapeMeritAutoWeighting      string
+	optEscapeMeritAutoWeightingSet   bool
+	optPSOMeritAutoWeighting         string
+	optPSOMeritAutoWeightingSet      bool
 )
 
 // applyMemLimit applies the Go soft memory limit (runtime/debug.SetMemoryLimit)

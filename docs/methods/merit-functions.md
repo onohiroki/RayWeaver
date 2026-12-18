@@ -15,12 +15,15 @@ M = Σ_configs  w_cfg · M_cfg
 and within a config
 
 ```
-M_cfg = Σ_terms  w_term · r(term)
+M_cfg = Σ_terms  w_mode · a_i · w_term · w_field · w_wavelength · r_i²
 ```
 
-where `r(term)` is the per-term residual (a positive quantity to be made
-small). Weighting lets the designer balance fields, wavelengths and configs
-(zoom positions).
+where `r_i = (value_i − target_i) / scale_i` is the per-term residual
+(including `merit_normalization` and the per-term `scale:`), `w_mode` is the
+active merit-schedule mode weight (1 without a schedule), and `a_i` is the
+automatic weight factor (`a_i = 1` when `optimization.merit_auto_weighting` is
+off, the term is fixed, or no factor applies; see §6). Weighting lets the
+designer balance fields, wavelengths and configs (zoom positions).
 
 ## 2. Term kinds
 
@@ -30,6 +33,7 @@ small). Weighting lets the designer balance fields, wavelengths and configs
 | `spot_rms_t` / `spot_rms_s` / `spot_rms_worst` | flux-weighted tangential / sagittal spot RMS and their maximum (see below) |
 | `spot_rms_weighted` | flux-weighted (pupil-cell-area × intensity) RMS spot size |
 | `spot_ee_radius` | encircled-energy radius (EE fraction via `fraction`, default 0.8) |
+| `soft_spot_rms` | smooth margin-weighted spot RMS plus `progress_weight·(1 − ρ̄)` (mm); soft_aperture/progress_weight default 0.05 |
 | `spot_flatness` | equivalent focus shift `δz` (mm) minus the mean over `config.fields` at that wavelength — the field-curvature **spread** (see below) |
 | `spot_astigmatism` | astigmatic focal deviation (mm) from the same linear spot fit, target 0 |
 | `opd_rms` | RMS optical path difference across the pupil grid |
@@ -84,6 +88,36 @@ All grid-based kinds contribute `(value − target)²`, so `target: 0` minimises
 them and a non-zero target drives them to that value — except `field_alive`,
 whose `target` is an aliveness threshold and whose residual target is always 0
 (see [field_alive / pupil_fill](#field_alive--pupil_fill)).
+
+### Smooth spot kind (`soft_spot_rms`)
+
+`soft_spot_rms` is the continuous counterpart used while aberrations are still
+large; the hard `spot_rms*` kinds are unchanged. Its grid is traced in soft
+mode, where every failure is recorded as a signed margin instead of dropping
+the ray: aperture clearance (mm), TIR clearance (rad), glass-path clearance
+(mm), and an approximate miss clearance (base-sphere radial gap, with the ray
+continued on the vertex tangent plane). Each margin maps through the one-sided
+C¹ ramp `s(m; w)` (`w = soft_aperture`, 0 below 0, `3u²−2u³`, 1 above `w`),
+the per-surface factors multiply into the ray survival `S_i`, and the cumulative
+product over non-object surfaces averaged over `K` surfaces gives the progress
+`ρ_i ∈ [0,1]`:
+
+```
+S_{i,k} = Π_{j≤k} s_j,   ρ_i = (1/K) Σ_k S_{i,k}
+w_i' = area_i × intensity_i × S_i
+x̄    = Σ w_i' x_i / (W_s + ε_w)
+r_s  = sqrt(Σ w_i' |x_i − x̄|² / (W_s + ε_w) + ε_r²) − ε_r
+value = r_s + progress_weight · (1 − ρ̄)     (mm)
+```
+
+where `ρ̄` is the base-weight mean progress. A ray failing at surface `m` keeps
+progress `(m−1)/K`, so changing the first failing surface is continuous; when
+the entire pupil fails, `r_s → 0` but the progress penalty remains
+(`progress_weight` at `ρ̄=0`), defeating the "clip the pupil to shrink the
+spot" incentive. `progress_weight: 0` leaves only `r_s`. The two parameters
+default to 0.05 mm (TIR uses the numeric value as radians for its angular
+margin) and are tuned manually; the kind is CPU-only (no GPU soft-margin
+kernel) and reuses the frozen-pupil grid contract and Airy normalization.
 
 ### spot-slope kinds (spot_flatness / spot_astigmatism)
 
@@ -540,3 +574,155 @@ dominant mode are echoed in the output's `opt_results.active_mode` /
 definition itself changes, the DLS convergence test applies to the blend in its
 current state; a schedule that ends one-hot (`weight_to: 1` on the final mode)
 makes the final optimum the plain optimum of that mode.
+
+## 6. Automatic merit weighting (`optimization.merit_auto_weighting`)
+
+`optimization.merit_auto_weighting` makes the per-term weights self-calibrating
+by introducing a multiplicative auto factor `a_i` on each active merit term; the
+designer's `weight` and the unit-normalisation `scale` stay intact. For term
+`i` let
+
+```
+r_i = (value_i − target_i) / scale_i
+W_i = w_cfg · w_mode · w_term · w_field · w_wavelength
+c_i = a_i · W_i · r_i²
+```
+
+The merit is `M = Σ_i c_i + (outer penalties)` and the least-squares residual
+vector entry for term `i` is `√(a_i W_i) · r_i`, so the sum of squared residual
+entries still equals `M`. The additive outer penalties (`glass_hull`,
+`glass_attraction`) are not auto-weighted.
+
+### 6.1 Participating terms and fixed terms
+
+The candidate pool `P` is the active merit terms at the current state that are
+not fixed: the terms of the active merit configuration (fixed `merit`, or the
+active `merit_modes`; during a glass phase, the active glass-phase merit) with
+positive effective base weight, excluding
+
+- kinds listed in `fixed_kinds`,
+- terms with `auto_weight: false` on the merit term,
+- degenerate evaluations (the bounded `optimization.degenerate` penalty is not
+  used to drive a weight update).
+
+Let `T` be the total contribution of `P` (the candidate pool total). The
+participating adjustable pool `A` is the subset of `P` whose current
+contribution is at least `min_residual × T` (initial mode evaluates the same
+test on the pre-factor contribution `q_i`). Terms below the floor are left
+unchanged rather than amplified.
+
+Fixed terms keep `a_i = 1` and are not part of `P` or `A`; their contributions
+are excluded from the candidate total, so a large fixed guardrail cannot
+inflate the adjustable terms. A term absent from the active merit (a mode with
+zero weight or another inactive source) is not measured; when it becomes active
+with no stored factor it starts at `a_i = 1` (and remains there in `initial`).
+
+### 6.2 Target shares
+
+```
+share: weight (default)   π_i = W_i / Σ_{j∈A} W_j
+share: equal              π_i = 1 / |A|
+```
+
+With `C_A = Σ_{j∈A} c_j`, the target contribution of term `i` is
+`π_i · C_A`, so the target contributions sum to the participating pool total.
+Under `share: weight` a term whose `term.weight` is ten times another's
+receives ten times the target contribution; the factor compensates for units
+and residual magnitude, not for the user's priority preference. A full update
+(`α = 1`) reaches that target when no factor clamp binds; a partial step
+(`α < 1`) moves a fraction of the way in log space, so the instantaneous sum
+of contributions is not strictly constant. Clamping and skipped terms can also
+move it.
+
+### 6.3 Initial mode
+
+At the document's initial state (`InitialState()` — the optimizer's own start
+state, not a worker's perturbed start), start with `a_i = 1` and measure each
+active term's base-weight contribution `q_i = W_i · r_i²` (before the auto
+factor). Let `T_q = Σ_{i∈P} q_i` and `A = {i ∈ P : q_i ≥ min_residual · T_q}`;
+with `Q_A = Σ_{j∈A} q_j`, set
+
+```
+a_i = clamp(π_i · Q_A / q_i, min_factor, max_factor)
+```
+
+for every term in `A`; leave smaller-contribution terms at `a_i = 1`. The
+factors are fixed for the rest of the run. Because the weights depend only on the document's initial state and
+not on worker history or a worker's perturbed/seed start, every `escape`/`pso`
+worker shares the same factors (all workers and stored minima read the same
+merit) and `before_merit` / `after_merit` stay comparable.
+
+### 6.4 Adaptive mode
+
+`adaptive` initialises exactly as §6.3, then at the top of every
+`update_interval`-th DLS iteration (after `UpdatePupils` settles the pupil and
+the merit-schedule mode weights are resolved, before the base residual and
+Jacobian sweep) computes the current candidate contributions
+`c_i = a_i W_i r_i²`, `T_c = Σ_{i∈P} c_i`, `A = {i ∈ P : c_i ≥ min_residual ·
+T_c}`, and `C_A = Σ_{j∈A} c_j`, then updates each adjustable term in `A`
+multiplicatively in log space:
+
+```
+a_i ← clamp( a_i · (π_i · C_A / c_i)^α, min_factor, max_factor )
+```
+
+where `α` is `smoothing` (default 0.5; `0` freezes the factor, `1` jumps to the
+instantaneous target). Equivalently, in log form,
+`log a_i ← log a_i + α · (log(π_i C_A) − log c_i)` followed by the clamp.
+Terms below the `min_residual` threshold or in a degenerate evaluation keep
+their previous factor. The ideal fixed point is `c_i = π_i C_A`; because the
+update uses the current participating pool total and never divides by a term
+whose contribution is below the floor, it does not amplify zero-residual or
+dead terms without bound. `update_interval: 0` and `1` both mean every iteration.
+
+The auto factors are part of `UpdateMeritWeights` and therefore **frozen for
+the whole DLS iteration**: the base-point residual, every Jacobian column and
+the line search share the same `a_i`, and the solver's convergence test sees the
+merit actually minimised. They are recomputed only between iterations, together
+with the merit-schedule mode weights. As with a schedule, the merit definition
+can change between iterations; use `initial` when a fixed objective across the
+run is wanted, and `adaptive` only for plain `optimize` (not `escape`/`pso`,
+whose workers compare merits across different states).
+
+### 6.5 Interaction with existing weighting layers
+
+- `optimization.merit_normalization` and a per-term `scale:` determine `r_i`
+  first; the auto factor multiplies the already-normalised contribution.
+- `optimization.merit_schedule` resolves `w_mode` first (same
+  `UpdateMeritWeights` hook); `W_i` includes it, so mode weights still choose
+  which terms are active and how strongly a mode participates. Inactive mode
+  terms are absent from the pool.
+- `configs[].weight`, `fields[].weight`, `wavelengths[].weight` and
+  `term.weight` all remain in `W_i`; under `share: weight` they define the
+  target contribution shares. Under `share: equal` only the auto factor
+  equalises contributions.
+- Constraints, `glass_hull` and `glass_attraction` are not in the term pool;
+  their augmented-Lagrangian multipliers/weights and run-level schedules are
+  unchanged.
+- Fixed terms (`fixed_kinds` / `auto_weight: false`) keep `a_i = 1`, so
+  feasibility guardrails (`field_alive`, `pupil_fill`, `beam_clearance`) can
+  stay under the designer's explicit weight.
+
+### 6.6 Determinism and diagnostics
+
+Term iteration order and term identity are fixed (config order, active
+source/mode order, term index within the source), not map order, so identical
+runs and different `jacobian_workers` counts produce identical factors. Factors
+are computed before the Jacobian sweep, never inside `applyVariables` or a
+residual evaluation. `initial` is a pure function of the starting state and
+`adaptive` is a deterministic function of the iteration sequence.
+
+`optimize` reports the effective `mode`/`share` and one row per participating
+term in `opt_results.merit_auto_weighting` with config, source, term index,
+kind, field ID, wavelength, `base_weight` (`W_i`), `auto_factor` (`a_i`),
+`effective_weight` (`a_i W_i`), final `contribution`, and `fixed` or skip
+reason. When `--verbose` or `--log` is active in `optimize` (or `--debug` in
+`escape`), an `{"event":"auto_weights", ...}` JSONL event is emitted when
+factors are initialised or changed (carrying the same per-term fields), and the
+final `breakdown` event reports contributions under the effective weights. The
+input term `weight:` is never rewritten on output; the effective mode is written back
+to `optimization.merit_auto_weighting.mode` only when
+`--merit-auto-weighting` was given on the command line. `escape` and `pso` have
+no `opt_results` section and report the effective setting through the echoed
+`optimization.merit_auto_weighting` configuration. `list optimization` shows
+the configured `merit_auto_weighting` section.
