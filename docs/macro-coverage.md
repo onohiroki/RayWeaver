@@ -161,8 +161,10 @@ All 18 original shell demos are now Ruby macros `samples/*-demo.rb`; the
 legacy `samples/asphere-demo.bash` remains only for the gnuplot `--chart`
 diagnostics. Lens data is `samples/*-input.yaml` with concise Ruby DSL versions
 `samples/*-input.rb`. The runtime, macro execution, all 24 input pairs and the
-demo macros were verified from temp copies, and the 17 non-chart `.bash`
-scripts were removed.
+18 demo macros (their default modes, including `--clean`) were verified from
+temp copies after the stdout-routing change, and the 17 non-chart `.bash`
+scripts were removed. `escape-demo.rb --lens 6elements` was additionally
+smoke-tested with a reduced optimization budget for its long SVG-save path.
 
 ### What translates cleanly
 

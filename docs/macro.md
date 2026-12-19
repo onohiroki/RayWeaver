@@ -742,7 +742,9 @@ stderr and exits 1 (matching a failed sample gate). It does not call `exit`
 inside nested commands, so `ensure` blocks still run. Reports and `tee`
 behavior are plain Ruby: call `Rayweave.suppress_document_output!` at the top
 of a report script, build a string, write it to a file, and `puts` it (stdout
-is available only after suppression). There is no separate report DSL.
+is available only after suppression). `warn(*messages)` is built into the
+prelude and always writes its string forms to stderr, independent of the
+output mode. There is no separate report DSL.
 
 ### 5.4 Error classes
 

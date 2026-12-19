@@ -61,8 +61,9 @@ remaining bash script is the legacy gnuplot chart demo `asphere-demo.bash`.
 
 ## External dependencies
 
-The Ruby macro demo scripts (`*-demo.rb`) run with `rayweave macro SCRIPT` and
-depend only on the `rayweave` binary itself (built with `go build -o rayweave
+The Ruby macro demo scripts (`*-demo.rb`) run with `rayweave macro SCRIPT`
+(each suppresses automatic default-document output so its report uses stdout)
+and depend only on the `rayweave` binary itself (built with `go build -o rayweave
 ./cmd/rayweave` from the repository root). No external plotting or YAML
 editing tool is required: spot diagrams, aberration graphs, PSF maps, MTF
 curves, OPD graphs (line and pseudo-colour maps), raytrace diagrams and the
