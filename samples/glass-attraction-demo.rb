@@ -2,6 +2,8 @@
 # Replaces the sed-generated base YAML with in-memory Document editing and uses
 # raw doc.run where stderr capture is needed.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/glass-attraction-demo-input.yaml"

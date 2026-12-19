@@ -3,6 +3,8 @@
 # --epd/--fno variants edit the surface-7 diameter via Document instead of yq.
 # The gnuplot-based --chart diagnostics live only in asphere-demo.bash.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 base_init_path = "#{outdir}/asphere-demo-input.yaml"

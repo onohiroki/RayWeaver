@@ -1,6 +1,8 @@
 # Macro draft of scale-demo.rb (design example).
 # Shows the ensure/append report pattern replacing `trap ... EXIT`.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/us2645157-input.yaml"

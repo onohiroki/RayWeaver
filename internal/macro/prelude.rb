@@ -71,7 +71,29 @@ module Rayweave
   end
 
   def self.document
+    $rayweave_document_used = true
     $rayweave_document ||= Document.new(default_document_root)
+  end
+
+  # Suppress automatic default-document output and let Ruby stdout reach the
+  # real stdout (normally script stdout is routed to stderr so stdout carries
+  # only the document YAML).
+  def self.suppress_document_output!
+    RayweaveNative._suppress_document_output
+    $rayweave_document_output_suppressed = true
+    nil
+  end
+
+  def self.document_output_suppressed?
+    $rayweave_document_output_suppressed == true
+  end
+
+  def self.__finish_document_output__
+    return nil if $rayweave_document_output_suppressed == true
+    return nil unless $rayweave_document_used == true
+    return nil unless $rayweave_document
+    RayweaveNative._write_document($rayweave_document.to_yaml)
+    nil
   end
 
   def self.normalize_key(k)
@@ -154,6 +176,7 @@ module Rayweave
     raise ArgumentError.new("lens requires a block") unless block
     doc = Document.new(default_document_root)
     $rayweave_document = doc
+    $rayweave_document_used = true
     block.call
     doc
   end
@@ -1390,6 +1413,11 @@ module CSV
 end
 
 # Top-level DSL methods (implicit default Document).
+def warn(*messages)
+  messages.each { |message| STDERR.puts message.to_s }
+  nil
+end
+
 def load(*args)
   raise LoadError.new("load is not supported in RayWeaver macros: #{args[0]}")
 end

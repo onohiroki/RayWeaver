@@ -2,6 +2,8 @@
 # Demonstrates reusing the vignetted Document for both the report and the final
 # chain instead of running vignette twice.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/vignette-demo-input.yaml"

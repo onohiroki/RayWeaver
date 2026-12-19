@@ -2,6 +2,8 @@
 # Shows chained Documents, Result#document from file-output commands, YAML
 # default module, and in-memory result tables replacing query --each.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/us2645157-input.yaml"

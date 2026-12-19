@@ -136,9 +136,10 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	policy := sandbox.New().Permit(sandbox.IO, sandbox.FileRead, sandbox.FileWrite, sandbox.Require)
+	rt := &Runtime{binary: opts.Binary, stdout: opts.Stdout, stderr: opts.Stderr}
 	state := mrbvm.New(mrbvm.Options{
 		Stdin:      vmStdin,
-		Stdout:     opts.Stdout,
+		Stdout:     scriptOutputWriter{rt: rt},
 		Stderr:     opts.Stderr,
 		Compiler:   compileRuby,
 		LoadMrblib: true,
@@ -147,7 +148,6 @@ func Run(ctx context.Context, opts Options) error {
 	})
 	defer state.Close()
 
-	rt := &Runtime{binary: opts.Binary, stdout: opts.Stdout, stderr: opts.Stderr}
 	registerHost(state, rt)
 	state.SetGlobal("$0", mrbvm.StringValue(displayPath))
 	argvVals := make([]mrbvm.Value, len(opts.Args))
@@ -199,8 +199,14 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		return err
 	}
-	if code, ok := rt.exitStatus(); ok && code != 0 {
-		return &ExitError{Code: code}
+	if code, ok := rt.exitStatus(); ok {
+		if code != 0 {
+			return &ExitError{Code: code}
+		}
+		return nil
+	}
+	if err := runProgram(ctx, state, "<document-output>", []byte("Rayweave.__finish_document_output__\n")); err != nil {
+		return err
 	}
 	return nil
 }

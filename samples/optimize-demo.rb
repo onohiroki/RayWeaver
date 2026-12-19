@@ -1,6 +1,8 @@
 # Macro draft of optimize-demo.rb (design example).
 # Replaces query --expr/grep/bc breakdown extraction with JSONL + Ruby math.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 offax_yaml = "#{outdir}/us2645157-degraded-input.yaml"

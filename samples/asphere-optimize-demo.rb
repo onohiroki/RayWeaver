@@ -1,5 +1,7 @@
 # Macro draft of asphere-optimize-demo.rb (design example).
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/asphere-optimize-input.yaml"

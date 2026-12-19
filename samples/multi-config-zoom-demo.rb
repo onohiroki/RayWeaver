@@ -2,6 +2,8 @@
 # Per-config results, vignetting-factor calculation, and gates are all
 # expressed in Ruby instead of query pipelines.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/multi-config-zoom-input.yaml"

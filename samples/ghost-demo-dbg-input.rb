@@ -56,5 +56,3 @@ doc.rays = {
     },
   ],
 }
-
-puts doc.to_yaml

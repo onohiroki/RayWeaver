@@ -201,5 +201,3 @@ doc.optimization = {
     { active: true, max: 80, min: 20, name: "s12_sk18_vd", target: { id: 12, param: "vd", type: "surface" } },
   ],
 }
-
-puts doc.to_yaml

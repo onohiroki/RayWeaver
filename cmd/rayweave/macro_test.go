@@ -52,6 +52,9 @@ func runMacroCLI(t *testing.T, dir string, args []string, stdin []byte) (string,
 func writeMacroFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
+	if strings.HasSuffix(name, ".rb") {
+		content = "Rayweave.suppress_document_output!\n" + content
+	}
 	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -146,9 +149,39 @@ puts "dir=" + Rayweave.script_dir
 	}
 }
 
+func TestMacroCLIDefaultDocumentOutput(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("lens.rb", "doc = document\ndoc[\"custom\"] = 42\n")
+	out, stderr, exit := runMacroCLI(t, dir, []string{"macro", "lens.rb"}, nil)
+	if exit != 0 || !strings.Contains(out, "custom: 42") || stderr != "" {
+		t.Errorf("auto output: exit=%d out=%q stderr=%q", exit, out, stderr)
+	}
+
+	write("report.rb", "doc = document\nputs \"debug line\"\ndoc[\"custom\"] = 42\n")
+	out, stderr, exit = runMacroCLI(t, dir, []string{"macro", "report.rb"}, nil)
+	if exit != 0 || !strings.Contains(out, "custom: 42") || strings.Contains(out, "debug line") {
+		t.Errorf("mixed output: exit=%d out=%q stderr=%q", exit, out, stderr)
+	}
+	if !strings.Contains(stderr, "debug line") {
+		t.Errorf("mixed stderr missing puts output: %q", stderr)
+	}
+
+	write("suppressed.rb", "Rayweave.suppress_document_output!\ndoc = document\nputs \"report line\"\n")
+	out, stderr, exit = runMacroCLI(t, dir, []string{"macro", "suppressed.rb"}, nil)
+	if exit != 0 || out != "report line\n" || stderr != "" {
+		t.Errorf("suppressed output: exit=%d out=%q stderr=%q", exit, out, stderr)
+	}
+}
+
 func TestMacroCLIStdinAndBytecode(t *testing.T) {
 	dir := t.TempDir()
-	src := "puts ARGV.inspect\nputs Rayweave.script_path\nputs Rayweave.script_dir\nputs 42\n"
+	src := "Rayweave.suppress_document_output!\nputs ARGV.inspect\nputs Rayweave.script_path\nputs Rayweave.script_dir\nputs 42\n"
 	out, stderr, exit := runMacroCLI(t, dir, []string{"macro"}, []byte(src))
 	if exit != 0 {
 		t.Fatalf("stdin source: exit=%d stderr=%s out=%s", exit, stderr, out)
@@ -167,13 +200,13 @@ func TestMacroCLIStdinAndBytecode(t *testing.T) {
 	}
 
 	// '-': read stdin, following tokens are ARGV.
-	out, stderr, exit = runMacroCLI(t, dir, []string{"macro", "-", "--clean", "lens.rb"}, []byte("puts ARGV.inspect\n"))
+	out, stderr, exit = runMacroCLI(t, dir, []string{"macro", "-", "--clean", "lens.rb"}, []byte("Rayweave.suppress_document_output!\nputs ARGV.inspect\n"))
 	if exit != 0 || strings.TrimSpace(out) != `["--clean", "lens.rb"]` {
 		t.Errorf("stdin dash: exit=%d out=%q stderr=%q", exit, out, stderr)
 	}
 
 	// stdin RITE bytecode.
-	mrb := compileMacroMRB(t, "puts \"byte\"\nputs ARGV.inspect\n")
+	mrb := compileMacroMRB(t, "Rayweave.suppress_document_output!\nputs \"byte\"\nputs ARGV.inspect\n")
 	out, stderr, exit = runMacroCLI(t, dir, []string{"macro"}, mrb)
 	if exit != 0 || !strings.Contains(out, "byte\n[]\n") {
 		t.Errorf("stdin bytecode: exit=%d out=%q stderr=%q", exit, out, stderr)
@@ -185,6 +218,7 @@ func TestMacroCLIStdinAndBytecode(t *testing.T) {
 
 	// stdin bytecode with default libraries and require shims.
 	libsMRB := compileMacroMRB(t, `
+Rayweave.suppress_document_output!
 require "json"
 require "yaml"
 require "csv"

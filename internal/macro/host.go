@@ -20,6 +20,9 @@ type Runtime struct {
 	stdout io.Writer
 	stderr io.Writer
 
+	outputMu          sync.Mutex
+	documentOutputOff bool
+
 	activeMu sync.Mutex
 	active   *exec.Cmd
 
@@ -53,6 +56,34 @@ func (rt *Runtime) exitStatus() (int, bool) {
 	rt.exitMu.Lock()
 	defer rt.exitMu.Unlock()
 	return rt.exitVal, rt.exitSet
+}
+
+// scriptOutputWriter routes Ruby stdout to stderr while the default document
+// owns stdout, and to stdout only after document output is suppressed.
+type scriptOutputWriter struct{ rt *Runtime }
+
+func (w scriptOutputWriter) Write(p []byte) (int, error) {
+	if w.rt.documentOutputSuppressed() {
+		return w.rt.stdout.Write(p)
+	}
+	return w.rt.stderr.Write(p)
+}
+
+func (rt *Runtime) suppressDocumentOutput() {
+	rt.outputMu.Lock()
+	rt.documentOutputOff = true
+	rt.outputMu.Unlock()
+}
+
+func (rt *Runtime) documentOutputSuppressed() bool {
+	rt.outputMu.Lock()
+	defer rt.outputMu.Unlock()
+	return rt.documentOutputOff
+}
+
+func (rt *Runtime) writeDocument(text string) error {
+	_, err := io.WriteString(rt.stdout, text)
+	return err
 }
 
 func (rt *Runtime) forwardSignal(sig os.Signal) bool {
@@ -184,6 +215,22 @@ func registerHost(state *mrbvm.State, rt *Runtime) {
 			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
 		}
 		return mrbvm.True, nil
+	})
+
+	mod.DefineClassMethod("_suppress_document_output", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		rt.suppressDocumentOutput()
+		return mrbvm.Nil, nil
+	})
+
+	mod.DefineClassMethod("_write_document", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		text, err := argString(s, args, 0, "document YAML")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		if err := rt.writeDocument(text); err != nil {
+			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
+		}
+		return mrbvm.Nil, nil
 	})
 
 	mod.DefineClassMethod("_exit_notify", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {

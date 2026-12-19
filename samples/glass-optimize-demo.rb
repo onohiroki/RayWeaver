@@ -2,6 +2,8 @@
 # Uses JSONL parsing instead of grep, Ruby gates collected before diagrams, and
 # raw doc.run for stderr merit extraction.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/glass-optimize-demo-input.yaml"

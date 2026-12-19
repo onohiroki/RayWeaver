@@ -31,6 +31,9 @@ func runScript(t *testing.T, script string, args []string, preloads []string, st
 func writeScript(t *testing.T, dir, name, source string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
+	if strings.HasSuffix(name, ".rb") {
+		source = "Rayweave.suppress_document_output!\n" + source
+	}
 	if err := os.WriteFile(p, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -74,9 +77,94 @@ puts doc.dig("configs", 0, "active").to_s
 	}
 }
 
+func TestDefaultDocumentOutputRouting(t *testing.T) {
+	dir := t.TempDir()
+	writeRaw := func(name, source string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// Normal mode: the used default document goes to stdout, while Ruby puts
+	// stays on stderr so stdout cannot be polluted by debug/report text.
+	script := writeRaw("auto.rb", "doc = document\ndoc[\"custom\"] = {\"x\" => 1}\n")
+	out, stderr, err := runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("auto run: %v stderr=%s", err, stderr)
+	}
+	if !strings.Contains(out, "custom:") || !strings.Contains(out, "x: 1") {
+		t.Errorf("auto stdout missing document:\n%s", out)
+	}
+	if stderr != "" {
+		t.Errorf("auto stderr = %q, want empty", stderr)
+	}
+
+	script = writeRaw("puts-with-doc.rb", "doc = document\nputs \"note\"\ndoc[\"custom\"] = 1\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("mixed run: %v stderr=%s", err, stderr)
+	}
+	if !strings.Contains(out, "custom: 1") || strings.Contains(out, "note") {
+		t.Errorf("stdout must contain only the document:\n%s", out)
+	}
+	if !strings.Contains(stderr, "note\n") {
+		t.Errorf("puts did not go to stderr: %q", stderr)
+	}
+
+	script = writeRaw("puts-only.rb", "puts \"only text\"\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("puts-only run: %v stderr=%s", err, stderr)
+	}
+	if out != "" {
+		t.Errorf("puts-only stdout = %q, want empty", out)
+	}
+	if !strings.Contains(stderr, "only text\n") {
+		t.Errorf("puts-only stderr = %q", stderr)
+	}
+
+	// Suppression turns off document output and lets Ruby stdout reach stdout.
+	script = writeRaw("suppressed.rb", "Rayweave.suppress_document_output!\ndoc = document\nputs \"report\"\nwarn \"diagnostic\"\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("suppressed run: %v stderr=%s", err, stderr)
+	}
+	if out != "report\n" {
+		t.Errorf("suppressed stdout = %q, want report\\n", out)
+	}
+	if !strings.Contains(stderr, "diagnostic\n") || strings.Contains(stderr, "report") {
+		t.Errorf("suppressed stderr = %q", stderr)
+	}
+
+	// Preload suppression also switches main-script output to stdout.
+	pre := writeRaw("pre_suppress.rb", "Rayweave.suppress_document_output!\n")
+	main := writeRaw("after_preload.rb", "puts \"from main\"\n")
+	out, stderr, err = runScript(t, main, nil, []string{pre}, "")
+	if err != nil {
+		t.Fatalf("preload suppress run: %v stderr=%s", err, stderr)
+	}
+	if out != "from main\n" || stderr != "" {
+		t.Errorf("preload suppress stdout=%q stderr=%q", out, stderr)
+	}
+
+	// Explicit exit does not auto-print a document.
+	script = writeRaw("exit-doc.rb", "doc = document\nRayweave.exit(3)\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	ee, ok := err.(*ExitError)
+	if !ok || ee.Code != 3 {
+		t.Fatalf("exit doc error = %T %v, want ExitError{3}; stderr=%s", err, err, stderr)
+	}
+	if out != "" {
+		t.Errorf("exit-doc stdout = %q, want empty", out)
+	}
+}
+
 func TestBytecodeAndStdin(t *testing.T) {
 	dir := t.TempDir()
-	src := []byte("puts \"from bytecode\"; puts ARGV.inspect\n")
+	src := []byte("Rayweave.suppress_document_output!\nputs \"from bytecode\"; puts ARGV.inspect\n")
 	irep, err := mrbc.Compile(context.Background(), src, mrbc.Options{FilePath: "test.rb"})
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +186,7 @@ func TestBytecodeAndStdin(t *testing.T) {
 	}
 
 	// stdin source
-	out, stderr, err = runScript(t, "-", []string{"a", "b"}, nil, "puts ARGV.inspect\n")
+	out, stderr, err = runScript(t, "-", []string{"a", "b"}, nil, "Rayweave.suppress_document_output!\nputs ARGV.inspect\n")
 	if err != nil {
 		t.Fatalf("stdin source: %v\nstderr=%s", err, stderr)
 	}
@@ -472,6 +560,9 @@ func TestGlobCleanAndRequireContracts(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		if strings.HasSuffix(name, ".rb") {
+			content = "Rayweave.suppress_document_output!\n" + content
+		}
 		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -622,7 +713,7 @@ puts "dat=" + [File.exist?("x1.dat"), File.exist?("x2.dat")].join(",")
 		preLink = pre
 	}
 	preMain := filepath.Join(dir, "pre_main.rb")
-	if err := os.WriteFile(preMain, []byte("puts \"pre=#{$pre_runs.to_s}:#{$pre_argv.inspect}:#{ARGV.inspect}\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(preMain, []byte("Rayweave.suppress_document_output!\nputs \"pre=#{$pre_runs.to_s}:#{$pre_argv.inspect}:#{ARGV.inspect}\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var preOut, preErr bytes.Buffer

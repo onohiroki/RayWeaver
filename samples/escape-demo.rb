@@ -3,6 +3,8 @@
 # stays live. `list global --format yaml` is parsed into a Document instead of
 # invoking many query processes.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 lens = "triplet"

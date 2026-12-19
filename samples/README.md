@@ -6,10 +6,12 @@ This directory contains sample optical system data and demo scripts for the
 ## Source files (input data and demo scripts)
 
 Each `<name>-input.yaml` has a concise Ruby DSL equivalent `<name>-input.rb`
-that builds the same lens document with the macro builders
-(`rayweave macro samples/<name>-input.rb` prints it as YAML). Demo macros are
-`samples/*-demo.rb`; the only remaining bash script is the legacy gnuplot
-chart demo `asphere-demo.bash`.
+that builds the same lens document with the macro builders; on normal exit the
+default document is written to stdout, so `rayweave macro
+samples/<name>-input.rb` prints the YAML without an explicit `puts`. Demo
+macros are `samples/*-demo.rb`; they call
+`Rayweave.suppress_document_output!` so their reports use stdout. The only
+remaining bash script is the legacy gnuplot chart demo `asphere-demo.bash`.
 
 | File | Description |
 |---|---|

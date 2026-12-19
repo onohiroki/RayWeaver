@@ -60,5 +60,3 @@ config id: 0, name: "degraded_start", active: true do |cfg|
     ],
   }
 end
-
-puts doc.to_yaml

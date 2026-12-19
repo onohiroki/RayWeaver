@@ -23,6 +23,10 @@ Options:
 With no SCRIPT (or SCRIPT = -), the program is read from stdin. Stdin may be
 Ruby source or RITE 04.00 bytecode (detected by the RITE magic). Tokens after
 SCRIPT (or after '-' for stdin) are passed verbatim to Ruby ARGV.
+
+Normally stdout carries only the default Document YAML emitted at normal exit;
+Ruby puts/print go to stderr until Rayweave.suppress_document_output! opens
+stdout for report scripts.
 `
 
 func runMacro(args []string) int {

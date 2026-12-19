@@ -2,6 +2,8 @@
 # Illustrates per-config command options, multi-config layouts, and collecting
 # gate results in Ruby instead of query --gate exit statuses.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/simple-zoom-input.yaml"

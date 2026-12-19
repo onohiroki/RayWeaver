@@ -2,6 +2,8 @@
 # Shows psf --yaml/--csv side outputs returning a pipeline Document, Ruby
 # table assembly from psf_results, and graph terminal commands.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 lens_choice = "triplet"

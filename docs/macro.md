@@ -101,9 +101,22 @@ A RayWeaver command call spawns `rayweave` directly (no shell) with:
   inheriting `RAYWEAVE_STOP_FILE` under `rwrun` (Windows and Unix stop-file
   path).
 
-Macro stdout belongs to the Ruby script only. Command stdout is never forwarded
-raw; a pipeline command's stdout is parsed into a new `Document`, while terminal
-output is available in `Result#stdout`.
+Output discipline:
+
+- **Default-document mode (normal):** stdout is reserved for the default
+  `Document`. Ruby `puts` / `print` / `p` / `$stdout` are routed to stderr; when
+  the script completes normally after using the default Document (`document`,
+  `lens do ... end`, or a top-level builder), the prelude writes that document's
+  YAML to stdout. `warn` always writes to stderr. A script that does not use the
+  default Document produces no automatic stdout output.
+- **Suppressed mode:** calling `Rayweave.suppress_document_output!` disables the
+  automatic default-document output and switches Ruby stdout back to the real
+  stdout. This is how report/demo scripts print tables and diagrams paths.
+  The switch can be made in a preload or at the top of the script. Explicit
+  `Rayweave.exit` and uncaught exceptions skip the automatic document output,
+  so `--clean` branches and errors never mix YAML into stdout.
+- Command stdout is never forwarded raw; a pipeline command's stdout is parsed
+  into a new `Document`, while terminal output is available in `Result#stdout`.
 
 Capabilities: `IO`, `FileRead`, `FileWrite`, and `Require` are permitted;
 `Network` and `Process` are denied. There is no `system`, backtick, `popen`, or
@@ -427,6 +440,16 @@ document.save("triplet.yaml")
   `document["..."]` is the primary direct form; `doc = document` is an
   optional local capture. `Rayweave.document` is the explicit module API and
   cannot be shadowed by a local variable named `document`.
+- **Automatic output and suppression:** accessing `document`, running `lens do
+  ... end`, or calling a top-level builder marks the default Document as used.
+  On normal exit it is serialized to stdout unless
+  `Rayweave.suppress_document_output!` was called. In normal mode Ruby stdout
+  methods (`puts`, `print`, `p`, `$stdout`) go to stderr; after suppression no
+  automatic YAML is emitted and Ruby stdout goes to stdout. `warn` always goes
+  to stderr. Thus pipeline data on stdout never mixes with report/debug text.
+  `samples/*-input.rb` rely on automatic output, while `samples/*-demo.rb`
+  call `Rayweave.suppress_document_output!` near the top so their reports keep
+  using stdout.
 - Builder calls (`surface`, `field`, `wavelength`, `glass`, `config`) accept
   keyword arguments, one settings hash, or both; when both are given the hash
   is merged first and keyword arguments win. Unknown keys are passed through
@@ -717,8 +740,9 @@ File.write(result_path, report)
 raises `Rayweave::GateError` with `message`, which the macro command reports on
 stderr and exits 1 (matching a failed sample gate). It does not call `exit`
 inside nested commands, so `ensure` blocks still run. Reports and `tee`
-behavior are plain Ruby: build a string, write it to a file, and `puts` it.
-There is no separate report DSL.
+behavior are plain Ruby: call `Rayweave.suppress_document_output!` at the top
+of a report script, build a string, write it to a file, and `puts` it (stdout
+is available only after suppression). There is no separate report DSL.
 
 ### 5.4 Error classes
 
@@ -753,6 +777,7 @@ doc.graph(:spot, output: "run-demo-spot.png")
 ### 6.2 Optimization, vignette, reports and gates
 
 ```ruby
+Rayweave.suppress_document_output!   # reports use stdout instead of auto YAML
 doc = Rayweave.load("us2645157-degraded-input.yaml")
 log = "optimize-demo-log.jsonl"
 

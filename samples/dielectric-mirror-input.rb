@@ -22,5 +22,3 @@ doc.layers = [
   { thickness: 58.5, n: 2.35 },
   { thickness: 94.2, n: 1.46 },
 ]
-
-puts doc.to_yaml

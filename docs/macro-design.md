@@ -221,7 +221,11 @@ Ruby source (script.rb)        RITE bytecode (script.mrb)
 - The prelude is compiled at startup initially. If the measured cost is
   significant, it can be shipped as precompiled RITE bytecode embedded with
   `go:embed`; this is an implementation detail behind the same API.
-- stdout discipline: the macro's stdout belongs to the Ruby script. A child
+- stdout discipline: by default the macro's stdout belongs to the default
+  `Document`: Ruby `puts` / `print` / `p` / `$stdout` are routed to stderr, and
+  on normal completion the used default Document is written to stdout.
+  `Rayweave.suppress_document_output!` switches off that automatic output and
+  routes Ruby stdout to the real stdout for report/demo scripts. A child
   command's stdout is captured (YAML to `Document`, text to `Result`), never
   forwarded raw. The child's stderr is forwarded live to the macro's stderr
   (progress/verbose JSONL/warnings) and also retained for error reporting.

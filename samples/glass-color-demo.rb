@@ -2,6 +2,8 @@
 # Uses optimize's glass-variable / power-solve flags and Ruby result access
 # instead of query pipelines.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 yaml_path = "#{dir}/glass-color-demo-input.yaml"
 after_path = "#{dir}/glass-color-after.yaml"

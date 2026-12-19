@@ -2,6 +2,8 @@
 # Distortion and logarithmic merit summaries are computed in Ruby from the
 # in-memory Documents and JSONL log.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/6elements-input.yaml"

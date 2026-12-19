@@ -1,6 +1,8 @@
 # Macro draft of schmidt-demo.rb (design example).
 # The mktemp fan stage disappears because Documents stay in memory.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/schmidt-flattener-input.yaml"

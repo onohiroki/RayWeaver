@@ -139,5 +139,3 @@ doc.chief_rays = [
     },
   },
 ]
-
-puts doc.to_yaml

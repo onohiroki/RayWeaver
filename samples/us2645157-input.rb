@@ -30,5 +30,3 @@ doc.chief = {
   grid_type: "hex",
   dump_map: true,
 }
-
-puts doc.to_yaml

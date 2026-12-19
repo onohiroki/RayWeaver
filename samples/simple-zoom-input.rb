@@ -281,5 +281,3 @@ config id: "config2", name: "Config2", weight: 2.0, active: true do |cfg|
     { id: "edge_t5", kind: "inequality_lower", measure: "edge_thickness", surface: 5, lower: 8.0, weight: 100.0, active: true },
   ]
 end
-
-puts doc.to_yaml

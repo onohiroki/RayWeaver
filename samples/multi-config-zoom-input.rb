@@ -441,5 +441,3 @@ config id: "config2", name: "Tele", weight: 1.0, active: true do |cfg|
     { id: "center_t10", kind: "inequality_lower", measure: "thickness", surface: 10, lower: 8.0, weight: 100.0, active: true },
   ]
 end
-
-puts doc.to_yaml

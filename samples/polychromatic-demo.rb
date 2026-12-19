@@ -2,6 +2,8 @@
 # runtime is implemented). Demonstrates paraxial/chief/psf/focus/optimize on
 # the four-wavelength design set without shell piping or query processes.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 input = "#{dir}/polychromatic-4wl-input.yaml"
 out_paraxial = "#{dir}/polychromatic-paraxial.yaml"

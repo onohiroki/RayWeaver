@@ -280,5 +280,3 @@ doc.chief = {
   dump_map: true,
   reference_wavelength: 0.0005876,
 }
-
-puts doc.to_yaml

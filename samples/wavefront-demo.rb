@@ -2,6 +2,8 @@
 # Replaces the yq --defocus edit with in-memory Document editing and uses
 # Ruby sorting/formatting instead of awk/sort/query pipelines.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 lens_choice = "triplet"

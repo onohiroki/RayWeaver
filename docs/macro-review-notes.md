@@ -212,6 +212,7 @@ follow these rules and the normative text in [`macro.md`](macro.md).
 | `Document#clone` | Deep independent copy including original source bytes and dirty state; edits to clone do not affect the original. | Decided |
 | `Document#save` | Writes original bytes if unedited, otherwise `to_yaml`; atomically replaces the file via same-directory temp file; relative path against caller cwd; returns `self`. Read/write/parse failures raise `Rayweave::DocumentError` (`path` / `line` / `column` / `reason`). | Decided |
 | `Document#to_yaml` formatting | Preserves tree insertion order, normalizes formatting, drops comments, and stringifies Symbol keys/values. | Decided |
+| Default document stdout and suppression | Normal mode routes Ruby `puts`/`print`/`p`/`$stdout` to stderr and prints the used default Document to stdout on normal exit; `Rayweave.suppress_document_output!` disables auto output and routes Ruby stdout to stdout. `warn` stays on stderr; explicit exit/errors skip auto output. | Decided |
 | `list` / `query` return type | Always return `Result`; use `.stdout`, `.to_s` (stdout), and `.document` (YAML parse, raising `DocumentError` with argv when not YAML). | Decided |
 | `Result#document` failure | Raises `Rayweave::DocumentError`, including command argv where possible. | Decided |
 | `check:` scope | Terminal methods and `run`/`cli` accept `check: false` returning a failed `Result`; pipeline methods always raise on non-zero exit because they must return a Document. | Decided |

@@ -2,6 +2,8 @@
 # Shows Ruby aggregation of per-surface Fresnel intensities replacing
 # query --product/--each, and a trace diagram without temporary files.
 
+Rayweave.suppress_document_output!
+
 dir = Rayweave.script_dir
 outdir = dir
 yaml_path = "#{outdir}/ghost-demo-dbg-input.yaml"

@@ -46,5 +46,3 @@ config id: "cfg1", active: true do |cfg|
     ],
   }
 end
-
-puts doc.to_yaml

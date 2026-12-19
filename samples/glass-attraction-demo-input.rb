@@ -93,5 +93,3 @@ config id: 0, name: "nominal", active: true do |cfg|
     ],
   }
 end
-
-puts doc.to_yaml

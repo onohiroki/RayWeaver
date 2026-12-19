@@ -14,5 +14,3 @@ doc.theta_deg = 0
 doc.layers = [
   { thickness: 99.6, n: 1.38 },
 ]
-
-puts doc.to_yaml

@@ -39,5 +39,3 @@ doc.chief = {
 }
 
 doc.psf = { mtf_config: { max_frequency: 200 } }
-
-puts doc.to_yaml

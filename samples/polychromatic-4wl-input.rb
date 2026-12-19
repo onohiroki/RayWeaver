@@ -47,5 +47,3 @@ doc.optimization = {
     { name: "s1_curvature", target: { type: "surface", id: 1, param: "curvature" }, min: 0.01, max: 0.04, active: true },
   ],
 }
-
-puts doc.to_yaml

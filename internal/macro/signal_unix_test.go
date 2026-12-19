@@ -60,7 +60,7 @@ func TestSignalForwardingToChild(t *testing.T) {
 				t.Fatal(err)
 			}
 			script := filepath.Join(dir, "script.rb")
-			if err := os.WriteFile(script, []byte("doc = document\nres = doc.run(:paraxial, check: false)\nputs \"status=\" + res.status.to_s + \" signal=\" + res.signal.to_s\n"), 0o644); err != nil {
+			if err := os.WriteFile(script, []byte("Rayweave.suppress_document_output!\ndoc = document\nres = doc.run(:paraxial, check: false)\nputs \"status=\" + res.status.to_s + \" signal=\" + res.signal.to_s\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^TestMacroSignalHelper$")
