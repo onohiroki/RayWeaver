@@ -14,7 +14,7 @@ import (
 // shortEscape returns the escape demo with a budget a test can finish.
 func shortEscape(t *testing.T, cycles string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "escape-demo.yaml"))
+	data, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "escape-demo-input.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

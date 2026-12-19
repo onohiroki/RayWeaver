@@ -14,7 +14,7 @@ import (
 // fitted surfaces get a finite validation block with a sensible merit
 // improvement direction.
 func TestAsphereValidateReportsImprovement(t *testing.T) {
-	data, err := os.ReadFile("../../samples/us2645157-degraded.yaml")
+	data, err := os.ReadFile("../../samples/us2645157-degraded-input.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

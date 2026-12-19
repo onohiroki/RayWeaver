@@ -31,7 +31,7 @@ func TestCalibrateScaleRecoversQuadraticMinimum(t *testing.T) {
 	}
 }
 
-// Real measured data from the α-dependence experiment on asphere-demo-init.yaml
+// Real measured data from the α-dependence experiment on asphere-demo-input.yaml
 // surface 8 (see REPORT.md): the calibration must land near the known optimum.
 func TestCalibrateScaleRealProbeCases(t *testing.T) {
 	coeffs := types.AsphereCoeffs{

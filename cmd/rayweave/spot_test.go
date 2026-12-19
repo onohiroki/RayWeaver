@@ -88,7 +88,7 @@ func TestSpotWavelengthSamples(t *testing.T) {
 }
 
 func TestRunSpot(t *testing.T) {
-	data, err := os.ReadFile("../../samples/polychromatic-4wl.yaml")
+	data, err := os.ReadFile("../../samples/polychromatic-4wl-input.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

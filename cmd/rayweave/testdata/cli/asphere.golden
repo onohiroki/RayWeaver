@@ -1,5 +1,5 @@
 exit: 0
 stderr:
-probe -r asphere_candidate_result.rankings[0].surface_id: 7
-probe -r asphere_candidate_result.rankings[0].score: 0.35792104465355556
-probe -r asphere_candidate_result.rankings[0].conflict: 0.008207659941093506
+probe -r asphere_candidate_result.rankings[0].surface_id: 8
+probe -r asphere_candidate_result.rankings[0].score: 0.4099925197378041
+probe -r asphere_candidate_result.rankings[0].conflict: 0.02139851054500264
