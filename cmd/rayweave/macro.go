@@ -75,6 +75,13 @@ func runMacro(args []string) int {
 				continue
 			}
 		}
+		if !haveScript {
+			// The token after `--` is SCRIPT even when it starts with '-'.
+			script = a
+			haveScript = true
+			i++
+			continue
+		}
 		scriptArgs = append(scriptArgs, a)
 		i++
 	}
