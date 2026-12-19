@@ -25,8 +25,10 @@ const (
 	MeritSpotEERadius    = "spot_ee_radius"
 	// MeritSoftSpotRMS is the smooth, margin-aware spot RMS: rays are traced
 	// through failures with soft survival weights, and the value adds a
-	// progress-loss penalty in mm (spot RMS + progress_weight·(1−ρ̄)). It is
-	// independent of the hard spot_rms family.
+	// progress-loss penalty in mm (equal-weight spot RMS +
+	// progress_weight·(1−ρ̄)). The penalty is zero and the value reduces to
+	// plain spot_rms when every ray passes; differences appear only smoothly
+	// around failures.
 	MeritSoftSpotRMS = dls.MeritSoftSpotRMS
 	// MeritSpotFlatness penalises field curvature straight from the geometric
 	// spot: the flux-weighted least-squares fit d(rho) = A*rho of the

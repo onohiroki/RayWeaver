@@ -33,7 +33,7 @@ designer balance fields, wavelengths and configs (zoom positions).
 | `spot_rms_t` / `spot_rms_s` / `spot_rms_worst` | flux-weighted tangential / sagittal spot RMS and their maximum (see below) |
 | `spot_rms_weighted` | flux-weighted (pupil-cell-area × intensity) RMS spot size |
 | `spot_ee_radius` | encircled-energy radius (EE fraction via `fraction`, default 0.8) |
-| `soft_spot_rms` | smooth margin-weighted spot RMS plus `progress_weight·(1 − ρ̄)` (mm); soft_aperture/progress_weight default 0.05 |
+| `soft_spot_rms` | smooth margin-aware equal-weight spot RMS plus a vanishing `progress_weight·(1 − ρ̄)` term; equals plain `spot_rms` when all rays pass (mm); soft_aperture/progress_weight default 0.05 |
 | `spot_flatness` | equivalent focus shift `δz` (mm) minus the mean over `config.fields` at that wavelength — the field-curvature **spread** (see below) |
 | `spot_astigmatism` | astigmatic focal deviation (mm) from the same linear spot fit, target 0 |
 | `opd_rms` | RMS optical path difference across the pupil grid |
@@ -92,32 +92,46 @@ whose `target` is an aliveness threshold and whose residual target is always 0
 ### Smooth spot kind (`soft_spot_rms`)
 
 `soft_spot_rms` is the continuous counterpart used while aberrations are still
-large; the hard `spot_rms*` kinds are unchanged. Its grid is traced in soft
-mode, where every failure is recorded as a signed margin instead of dropping
-the ray: aperture clearance (mm), TIR clearance (rad), glass-path clearance
-(mm), and an approximate miss clearance (base-sphere radial gap, with the ray
-continued on the vertex tangent plane). Each margin maps through the one-sided
-C¹ ramp `s(m; w)` (`w = soft_aperture`, 0 below 0, `3u²−2u³`, 1 above `w`),
-the per-surface factors multiply into the ray survival `S_i`, and the cumulative
+large; the hard `spot_rms*` kinds are unchanged. It uses the same equal-weight
+spot statistic as plain `spot_rms` (not the flux-weighted off-axis kinds), so
+once every ray passes it returns exactly the `spot_rms` value and the
+progress penalty is zero; the two only differ smoothly around actual failures.
+Its grid is traced in soft mode, where every failure is recorded as a signed
+margin instead of dropping the ray: aperture clearance (mm), TIR clearance
+(rad), glass-path clearance (mm), and an approximate miss clearance (base-sphere
+radial gap, with the ray continued on the vertex tangent plane). Each margin
+maps through a C¹ ramp of width `w = soft_aperture`:
+
+- Clear aperture and glass path (continued path continuous): failure-side ramp
+  `s(m)=1` for `m≥0`, `0` for `m≤−w`, `3u²−2u³` with `u=(m+w)/w` between.
+  Passing rays keep full weight even near the edge.
+- TIR and missed surface (continued path jumps): two-sided ramp `s(m)=0` for
+  `m≤0`, `1` for `m≥w`, `3u²−2u³` with `u=m/w` between; well-corrected designs
+  keep these margins far above `w`.
+
+The per-surface factors multiply into the ray survival `S_i`, and the cumulative
 product over non-object surfaces averaged over `K` surfaces gives the progress
 `ρ_i ∈ [0,1]`:
 
 ```
 S_{i,k} = Π_{j≤k} s_j,   ρ_i = (1/K) Σ_k S_{i,k}
-w_i' = area_i × intensity_i × S_i
+w_i' = S_i                      (equal weight per ray)
 x̄    = Σ w_i' x_i / (W_s + ε_w)
-r_s  = sqrt(Σ w_i' |x_i − x̄|² / (W_s + ε_w) + ε_r²) − ε_r
+r_s  = sqrt(Σ w_i' |x_i − x̄|² / (W_s + ε_w))   (C¹-regularised only near zero)
+ρ̄   = (1/N) Σ ρ_i
 value = r_s + progress_weight · (1 − ρ̄)     (mm)
 ```
 
-where `ρ̄` is the base-weight mean progress. A ray failing at surface `m` keeps
-progress `(m−1)/K`, so changing the first failing surface is continuous; when
-the entire pupil fails, `r_s → 0` but the progress penalty remains
-(`progress_weight` at `ρ̄=0`), defeating the "clip the pupil to shrink the
-spot" incentive. `progress_weight: 0` leaves only `r_s`. The two parameters
-default to 0.05 mm (TIR uses the numeric value as radians for its angular
-margin) and are tuned manually; the kind is CPU-only (no GPU soft-margin
-kernel) and reuses the frozen-pupil grid contract and Airy normalization.
+where `N` is the number of grid points. When all rays pass aperture/glass with
+non-negative clearance and TIR/miss margins `≥ w`, `S_i=1` and `ρ_i=1`, so
+`value == r_s == spot_rms` exactly. A ray failing at surface `m` keeps progress
+`(m−1)/K`, so changing the first failing surface is continuous; when the entire
+pupil fails, `r_s → 0` but the progress penalty remains (`progress_weight` at
+`ρ̄=0`), defeating the "clip the pupil to shrink the spot" incentive.
+`progress_weight: 0` leaves only `r_s`. The two parameters default to 0.05 mm
+(TIR uses the numeric value as radians for its angular margin) and are tuned
+manually; the kind is CPU-only (no GPU soft-margin kernel) and reuses the
+frozen-pupil grid contract and Airy normalization.
 
 ### spot-slope kinds (spot_flatness / spot_astigmatism)
 

@@ -97,7 +97,10 @@ func TestSoftSpotYAMLFieldsAndBuilder(t *testing.T) {
 }
 
 func TestSoftSpotEvaluationMatchesSoftGridAndSharesCache(t *testing.T) {
-	gc, surfaces := softSpotTestLens(17.60)
+	// 17.51 mm puts the outer ring inside the failure-side transition band
+	// (-soft_aperture < margin < 0), so the soft grid differs from both the
+	// hard clipped spot and a wider soft_aperture.
+	gc, surfaces := softSpotTestLens(17.51)
 	const wl = 0.00058756
 	sa, pw := 0.05, 0.05
 	cfg := Config{

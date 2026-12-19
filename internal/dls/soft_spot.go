@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	// DefaultSoftAperture is the default smoothstep transition width of
-	// soft_spot_rms (mm for aperture/glass/miss margins, rad for TIR margins).
+	// DefaultSoftAperture is the default C¹ transition width of soft_spot_rms:
+	// failure-side for aperture/glass-path margins (mm) and threshold-side for
+	// TIR (rad) and missed-surface (mm) margins.
 	DefaultSoftAperture = 0.05
 	// DefaultSoftProgressWeight is the default spot-radius penalty per unit
 	// progress loss (mm) of soft_spot_rms.
@@ -22,10 +23,41 @@ const (
 	softSpotEpsilonWeight = 1e-12
 )
 
-// SmoothStepMargin maps a signed margin to a one-sided C¹ ramp: 0 for m <= 0
-// (on or beyond the failure boundary), 1 for m >= width, and 3u²−2u³ between.
-// width must be positive; a non-positive width degrades to the hard step.
+// SmoothStepMargin maps a signed clearance to a failure-side C¹ ramp for a
+// condition whose continued path is continuous through the boundary (clear
+// aperture, glass path): 1 for m >= 0 (the ray passes and keeps full weight),
+// 0 for m <= -width, and 3u²−2u³ between with u = (m + width)/width. The
+// ramp is C¹ at both ends, so a passing ray is never attenuated merely because
+// it runs close to an aperture edge; only a ray that actually violates the
+// condition fades out. width must be positive; a non-positive width degrades
+// to the hard step.
 func SmoothStepMargin(margin, width float64) float64 {
+	if width <= 0 {
+		if margin >= 0 {
+			return 1
+		}
+		return 0
+	}
+	if margin >= 0 {
+		return 1
+	}
+	u := (margin + width) / width
+	if u <= 0 {
+		return 0
+	}
+	if u >= 1 {
+		return 1
+	}
+	return u * u * (3 - 2*u)
+}
+
+// smoothStepThreshold is the two-sided ramp for threshold conditions (TIR,
+// missed surface) whose continued path jumps at the boundary: 0 for m <= 0,
+// 1 for m >= width, and 3u²−2u³ between with u = m/width. It must vanish on
+// both sides of the boundary so the objective stays continuous when the trace
+// switches to the reflected/vertex-tangent branch. Good designs keep these
+// margins far above width, giving factor 1.
+func smoothStepThreshold(margin, width float64) float64 {
 	if width <= 0 {
 		if margin > 0 {
 			return 1
@@ -43,20 +75,23 @@ func SmoothStepMargin(margin, width float64) float64 {
 }
 
 // surfaceSoftFactor is the product of the smooth through-factors of every
-// failure condition recorded on one surface result.
+// failure condition recorded on one surface result. Aperture and glass-path
+// failures are weighted on the failure side only (their continued path is
+// physical); TIR and missed-surface thresholds fade across both sides because
+// the continued path is discontinuous at the boundary.
 func surfaceSoftFactor(sr types.SurfaceResult, width float64) float64 {
 	f := 1.0
 	if sr.HasApertureMargin {
 		f *= SmoothStepMargin(sr.ApertureMargin, width)
 	}
 	if sr.HasTIRMargin {
-		f *= SmoothStepMargin(sr.TIRMargin, width)
+		f *= smoothStepThreshold(sr.TIRMargin, width)
 	}
 	if sr.HasGlassPathMargin {
 		f *= SmoothStepMargin(sr.GlassPathMargin, width)
 	}
 	if sr.HasMissMargin {
-		f *= SmoothStepMargin(sr.MissMargin, width)
+		f *= smoothStepThreshold(sr.MissMargin, width)
 	}
 	return f
 }
@@ -67,8 +102,9 @@ func surfaceSoftFactor(sr types.SurfaceResult, width float64) float64 {
 //	ρ_i = (1/K) Σ_{k=1..K} Π_{j=1..k} s_j,
 //
 // over the non-object surfaces in trace order (K = number of such surfaces).
-// A ray that clears every surface gives (1, 1); a ray that fails at surface m
-// with zero factor keeps progress (m−1)/K, so a failure deep in the system is
+// A ray that clears every aperture/glass path and stays at least width above
+// every TIR/miss threshold gives (1, 1); a ray that fails at surface m with
+// zero factor keeps progress (m−1)/K, so a failure deep in the system is
 // distinguishable from one at the first surface while remaining continuous as
 // the surface factors change.
 func SoftSurvivalAndProgress(results []types.SurfaceResult, width float64) (survival, progress float64) {
@@ -94,28 +130,26 @@ func SoftSurvivalAndProgress(results []types.SurfaceResult, width float64) (surv
 //
 //	r_s + progressWeight · (1 − ρ̄)
 //
-// where r_s is the flux-weighted RMS spot radius about the flux-weighted
-// centroid using the effective weights w_i' = Area_i × Intensity_i × S_i, and
-// ρ̄ is the base-weight mean progress. Failed rays keep a finite virtual image
+// where r_s is the equal-weight (one vote per grid ray) RMS spot radius about
+// the equal-weight centroid using the effective weights w_i' = S_i, and ρ̄ is
+// the unweighted mean progress. Equal weights match plain spot_rms: once every
+// ray passes (S_i = 1, ρ_i = 1) the value is exactly ComputeSpotRMS and the
+// progress penalty is zero, so the soft surrogate reduces to the hard metric
+// in the well-corrected regime. Failed rays keep a finite virtual image
 // coordinate; as S_i → 0 their contribution to r_s vanishes smoothly, while the
 // progress deficit keeps a fully clipped pupil from looking like a perfect
 // zero spot. With progressWeight = 0 the term reduces to r_s alone.
 //
-// Returns 1e6 when the grid is empty or has no positive nominal weight so the
-// evaluator maps it to the bounded degenerate penalty; a fully clipped grid
-// with positive nominal weight returns the finite progress penalty (when
-// progressWeight > 0) instead of that sentinel.
+// Returns 1e6 when the grid is empty so the evaluator maps it to the bounded
+// degenerate penalty; a fully clipped non-empty grid returns the finite
+// progress penalty (when progressWeight > 0) instead of that sentinel.
 func ComputeSoftSpotRMS(points []IPoint, progressWeight float64) float64 {
 	if len(points) == 0 {
 		return 1e6
 	}
-	var wNom, wSurv, sumX, sumY, sumProg float64
+	var wSurv, sumX, sumY, sumProg float64
 	for i := range points {
 		p := &points[i]
-		w := pointWeight(*p)
-		if w <= 0 {
-			continue
-		}
 		survival, progress := 1.0, 1.0
 		if p.Soft {
 			survival, progress = p.SoftSurvival, p.SoftProgress
@@ -137,16 +171,12 @@ func ComputeSoftSpotRMS(points []IPoint, progressWeight float64) float64 {
 		if progress > 1 {
 			progress = 1
 		}
-		wNom += w
-		wSurv += w * survival
-		sumX += w * survival * p.X
-		sumY += w * survival * p.Y
-		sumProg += w * progress
+		wSurv += survival
+		sumX += survival * p.X
+		sumY += survival * p.Y
+		sumProg += progress
 	}
-	if wNom <= 0 {
-		return 1e6
-	}
-	progressBar := sumProg / wNom
+	progressBar := sumProg / float64(len(points))
 	if wSurv <= 0 && progressWeight <= 0 {
 		return 1e6
 	}
@@ -156,10 +186,6 @@ func ComputeSoftSpotRMS(points []IPoint, progressWeight float64) float64 {
 	var varR float64
 	for i := range points {
 		p := &points[i]
-		w := pointWeight(*p)
-		if w <= 0 {
-			continue
-		}
 		survival := 1.0
 		if p.Soft {
 			survival = p.SoftSurvival
@@ -174,9 +200,22 @@ func ComputeSoftSpotRMS(points []IPoint, progressWeight float64) float64 {
 		}
 		dx := p.X - meanX
 		dy := p.Y - meanY
-		varR += w * survival * (dx*dx + dy*dy)
+		varR += survival * (dx*dx + dy*dy)
 	}
 	varR /= denom
-	r := math.Sqrt(varR+softSpotEpsilonRadius*softSpotEpsilonRadius) - softSpotEpsilonRadius
-	return r + progressWeight*(1-progressBar)
+	return softSpotRadius(varR) + progressWeight*(1-progressBar)
+}
+
+// softSpotRadius regularises sqrt(varR) near zero while staying exactly equal
+// to sqrt(varR) for any meaningful spot (varR >= ε²), so an all-passing grid
+// matches ComputeSpotRMS bit-for-bit. Below ε² a quadratic C¹ continuation
+// keeps the derivative finite when every ray lands on one point.
+func softSpotRadius(varR float64) float64 {
+	e := softSpotEpsilonRadius
+	e2 := e * e
+	if varR >= e2 {
+		return math.Sqrt(varR)
+	}
+	u := varR / e2
+	return e * (1.5*u - 0.5*u*u)
 }
