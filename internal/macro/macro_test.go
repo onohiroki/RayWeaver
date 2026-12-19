@@ -196,6 +196,517 @@ func TestExitStatus(t *testing.T) {
 	_ = mrbvm.Nil
 }
 
+func TestToYAMLPreservesOrderAndDocumentErrors(t *testing.T) {
+	dir := t.TempDir()
+	missingErr := filepath.Join(dir, "no-such-dir", "child.err")
+	missingOut := filepath.Join(dir, "no-such-dir", "out.yaml")
+	badYAML := writeScript(t, dir, "bad.yaml", "a: [1, 2\n")
+	script := writeScript(t, dir, "order-errors.rb", `
+doc = Document.parse("z: 1\na: [2, 3]\nm: {q: 4, b: 5}\n")
+begin
+  doc.save("`+missingOut+`")
+rescue => e
+  puts "save:" + [e.class, e.path, e.line.inspect, e.column.inspect, !e.reason.to_s.empty?].join("|")
+end
+begin
+  Document.load_file("`+badYAML+`")
+rescue => e
+  puts "load:" + [e.class, e.path, e.line.to_s, e.column.inspect, !e.reason.to_s.empty?].join("|")
+end
+doc["z"] = 2
+serialized = doc.to_yaml
+puts "order:" + [serialized.index("z: 2"), serialized.index("a:"), serialized.index("m:"), serialized.index("q: 4"), serialized.index("b: 5")].map(&:to_s).join(",")
+copy = doc.clone
+copy["z"] = 3
+puts "clone:" + [copy["z"].to_s, doc["z"].to_s, copy.to_yaml.include?("z: 3"), doc.to_yaml.include?("z: 2")].join("|")
+orig_doc = Document.parse("z: 1\n")
+orig_copy = orig_doc.clone
+orig_copy["z"] = 9
+puts "clone-orig:" + [orig_doc.to_yaml == "z: 1\n", orig_copy.to_yaml.include?("z: 9")].join("|")
+loaded = YAML.load("z: 1\na: [2, 3]\nm: {q: 4, b: 5}\n")
+puts "keys:" + loaded.keys.join(",")
+puts "dump-order:" + YAML.dump({ "z" => 1, "a" => { "q" => 2, "b" => 3 }, "sym" => :d }).include?("z: 1\na:\n    q: 2\n    b: 3\nsym: d").to_s
+begin
+  YAML.load("a: [1, 2")
+rescue Rayweave::DocumentError => e
+  puts "parse:" + [e.line.to_s, e.column.inspect, e.reason.to_s.include?("did not find")].join("|")
+end
+begin
+  doc.run(:paraxial, stderr: "`+missingErr+`")
+rescue Rayweave::DocumentError => e
+  puts "stderr:" + [e.path == "`+missingErr+`", !e.reason.to_s.empty?, e.line.inspect, e.column.inspect].join("|")
+end
+`)
+	out, stderr, err := runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	wantLines := []string{
+		"save:Rayweave::DocumentError|" + missingOut + "|nil|nil|true",
+		"load:Rayweave::DocumentError|" + badYAML + "|1|nil|true",
+		"order:0,5,24,31,40",
+		"clone:3|2|true|true",
+		"clone-orig:true|true",
+		"keys:z,a,m",
+		"dump-order:true",
+		"parse:1|nil|true",
+		"stderr:true|true|nil|nil",
+	}
+	for _, want := range wantLines {
+		found := false
+		for _, line := range strings.Split(out, "\n") {
+			if strings.TrimSpace(line) == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("output missing line %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCSVSubsetContract(t *testing.T) {
+	dir := t.TempDir()
+	script := writeScript(t, dir, "csv-contract.rb", `
+def show(label, value)
+  puts label + "=" + JSON.generate(value)
+end
+def errclass
+  yield
+  "none"
+rescue => e
+  e.class.to_s
+end
+
+show("basic", CSV.parse("a,b\n1,2\n"))
+show("line", CSV.parse_line("a,b"))
+show("empty", CSV.parse(""))
+show("semi", CSV.parse("a;b\n1;2\n", col_sep: ";"))
+show("quote", CSV.parse("'a,b','c''d'\r\n", quote_char: "'", row_sep: "\r\n"))
+show("multiline", CSV.parse("a,'b\nc',d\n", quote_char: "'"))
+show("blanks", CSV.parse("a,b\n\n1,2\n"))
+show("skipblanks", CSV.parse("a,b\n\n1,2\n", skip_blanks: true))
+show("trailblank", CSV.parse("a,b\n\n"))
+show("genquote", CSV.generate_line(["a,b", "c'd"], quote_char: "'"))
+show("genquote2", CSV.generate_line(["a'b", "c"], quote_char: "'"))
+show("gencrlf", CSV.generate_line(["a", "b"], row_sep: "\r\n"))
+show("gensemi", CSV.generate_line(["a", "b"], col_sep: ";"))
+show("genhead", CSV.generate(headers: ["a", "b"], write_headers: true) { |csv| csv << [1, 2] })
+show("gennohead", CSV.generate(headers: ["a", "b"]) { |csv| csv << [1, 2] })
+show("malformed", [
+  errclass { CSV.parse("a,\"b\n") },
+  errclass { CSV.parse("a,b\"c\n") },
+  errclass { CSV.parse("\"a\"x,b\n") }
+])
+show("badopts", [
+  errclass { CSV.parse("a\n", col_sep: "::") },
+  errclass { CSV.parse("a\n", quote_char: "''") },
+  errclass { CSV.parse("a\n", quote_char: ",") },
+  errclass { CSV.parse("a\n", row_sep: ";") },
+  errclass { CSV.parse("a\n", headers: "A") },
+  errclass { CSV.parse("a\n", converters: :date) },
+  errclass { CSV.parse("a\n", converters: 123) },
+  errclass { CSV.parse("a\n", bogus: 1) },
+  errclass { CSV.generate(skip_blanks: true) { |csv| } },
+  errclass { CSV.generate_line(["a"], headers: []) },
+  errclass { CSV.open("x", "r+") }
+])
+
+table = CSV.parse("A,B\n1,2\n3,4\n", headers: true)
+table[0]["A"] = "9"
+show("table", [table.headers, table.length, table.size, table.to_a, table[0]["A"], table[0][:B], table["A"], table[1]["B"], table[0].to_h["B"]])
+provided = CSV.parse("1,2\n3,4\n", headers: ["x", "y"], header_converters: :symbol)
+show("provided", [provided.headers.map { |h| h.to_s }, provided.to_a, provided[:x], provided[0][:y]])
+down = CSV.parse(" A , B \n1,2\n", headers: true, header_converters: [:strip, :downcase])
+show("hconv", [down.headers, down[0]["a"], down[0]["b"]])
+customh = CSV.parse("A,B\n1,2\n", headers: true, header_converters: ->(h) { h.downcase })
+show("hconv2", [customh.headers, customh[0]["a"]])
+reth = CSV.parse("A,B\n1,2\n", headers: true, header_converters: :symbol, return_headers: true)
+show("reth", [reth.length, reth.to_a, reth[0].headers.map { |h| h.to_s }, reth[0]["a"], reth[1]["a"]])
+reth2 = CSV.parse("1,2\n", headers: ["x", "y"], return_headers: true)
+show("reth2", reth2.to_a)
+
+show("convint", CSV.parse("1,01,1.5,a\n", converters: :integer))
+show("convfloat", CSV.parse("1,1,1.5,a\n", converters: :float))
+show("convfloatclass", CSV.parse("1\n", converters: :float)[0][0].class.to_s)
+show("convnum", CSV.parse("1,1.5,1e3,a\n", converters: :numeric))
+show("convnumclass", CSV.parse("1,1.5\n", converters: :numeric).map { |r| r.map { |v| v.class.to_s } })
+show("convorder", CSV.parse("1,2.5,x\n", converters: [:integer, :float]))
+show("convcustom", CSV.parse("1,2\n", converters: ->(f) { f == "1" ? nil : "X" }))
+info_conv = ->(f, info) { info[:index].to_s + ":" + info[:line].to_s + ":" + f }
+show("convinfo", CSV.parse("a,b\nc,d\n", converters: info_conv))
+head_conv = ->(f, info) { info[:header].to_s + "=" + f }
+show("convhead", CSV.parse("N,S\n1,x\n", headers: true, converters: head_conv).to_a)
+
+root = `+strconvQuote(dir)+`
+p1 = root + "/t1.csv"
+p2 = root + "/t2.csv"
+CSV.open(p1, "w", headers: ["x", "y"], write_headers: true) { |csv| csv << [1, "a,b"]; csv << ["2", "c"] }
+show("openwrite", File.read(p1))
+show("openret", CSV.open(p1 + ".ret", "w") { |csv| 123 })
+w = CSV.open(p2, "w")
+w << ["u", "v"]
+w.close
+show("writernoblock", File.read(p2))
+CSV.open(p2, "a") { |csv| csv << ["w", "z"] }
+show("append", File.read(p2))
+show("openreadblock", CSV.open(p1, "r", headers: true) { |csv| [csv.headers, csv.read.to_a] })
+show("readerread", CSV.open(p1, "r").read)
+r = CSV.open(p1, "r", headers: true)
+vals = []
+r.each { |row| vals << row["x"] }
+show("readereach", [vals, r.headers])
+show("readmethod", CSV.read(p1, headers: true).to_a)
+hit = nil
+foreach_ret = CSV.foreach(p1) { |row| hit = row if row[0] == "2" }
+show("foreach", [foreach_ret.nil?, hit, CSV.foreach(p1)])
+`)
+	out, stderr, err := runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	expected := map[string]string{
+		"basic":          `[["a","b"],["1","2"]]`,
+		"line":           `["a","b"]`,
+		"empty":          `[]`,
+		"semi":           `[["a","b"],["1","2"]]`,
+		"quote":          `[["a,b","c'd"]]`,
+		"multiline":      `[["a","b\nc","d"]]`,
+		"blanks":         `[["a","b"],[],["1","2"]]`,
+		"skipblanks":     `[["a","b"],["1","2"]]`,
+		"trailblank":     `[["a","b"],[]]`,
+		"genquote":       `"'a,b','c''d'\n"`,
+		"genquote2":      `"'a''b',c\n"`,
+		"gencrlf":        `"a,b\r\n"`,
+		"gensemi":        `"a;b\n"`,
+		"genhead":        `"a,b\n1,2\n"`,
+		"gennohead":      `"1,2\n"`,
+		"malformed":      `["CSV::MalformedCSVError","CSV::MalformedCSVError","CSV::MalformedCSVError"]`,
+		"badopts":        `["ArgumentError","ArgumentError","ArgumentError","ArgumentError","ArgumentError","ArgumentError","ArgumentError","ArgumentError","ArgumentError","ArgumentError","ArgumentError"]`,
+		"table":          `[["A","B"],2,2,[["9","2"],["3","4"]],"9","2",["9","3"],"4","2"]`,
+		"provided":       `[["x","y"],[["1","2"],["3","4"]],["1","3"],"2"]`,
+		"hconv":          `[["a","b"],"1","2"]`,
+		"hconv2":         `[["a","b"],"1"]`,
+		"reth":           `[2,[["A","B"],["1","2"]],["a","b"],"A","1"]`,
+		"reth2":          `[["x","y"],["1","2"]]`,
+		"convint":        `[[1,1,"1.5","a"]]`,
+		"convfloat":      `[[1,1,1.5,"a"]]`,
+		"convfloatclass": `"Float"`,
+		"convnum":        `[[1,1.5,1000,"a"]]`,
+		"convnumclass":   `[["Integer","Float"]]`,
+		"convorder":      `[[1,2.5,"x"]]`,
+		"convcustom":     `[[null,"X"]]`,
+		"convinfo":       `[["0:1:a","1:1:b"],["0:2:c","1:2:d"]]`,
+		"convhead":       `[["N=1","S=x"]]`,
+	}
+	lines := strings.Split(out, "\n")
+	seen := map[string]bool{}
+	for _, line := range lines {
+		idx := strings.Index(line, "=")
+		if idx < 0 {
+			continue
+		}
+		key := line[:idx]
+		val := line[idx+1:]
+		if want, ok := expected[key]; ok {
+			if val != want {
+				t.Errorf("%s = %s, want %s", key, val, want)
+			}
+			seen[key] = true
+		}
+	}
+	for key := range expected {
+		if !seen[key] {
+			t.Errorf("missing output for %s in:\n%s", key, out)
+		}
+	}
+	for _, prefix := range []string{"openwrite=", "openret=", "writernoblock=", "append=", "openreadblock=", "readerread=", "readereach=", "readmethod=", "foreach="} {
+		if !strings.Contains(out, prefix) {
+			t.Errorf("missing CSV file output %q:\n%s", prefix, out)
+		}
+	}
+	if !strings.Contains(out, `openwrite="x,y\n1,\"a,b\"\n2,c\n"`) {
+		t.Errorf("openwrite mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, `openret=123`) {
+		t.Errorf("openret mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, `writernoblock="u,v\n"`) {
+		t.Errorf("writernoblock mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, `append="u,v\nw,z\n"`) {
+		t.Errorf("append mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, `openreadblock=[["x","y"],[["1","a,b"],["2","c"]]]`) {
+		t.Errorf("openreadblock mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, `readerread=[["x","y"],["1","a,b"],["2","c"]]`) {
+		t.Errorf("readerread mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, `readereach=[["1","2"],["x","y"]]`) {
+		t.Errorf("readereach mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, `readmethod=[["1","a,b"],["2","c"]]`) {
+		t.Errorf("readmethod mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, `foreach=[true,["2","c"],[["x","y"],["1","a,b"],["2","c"]]]`) {
+		t.Errorf("foreach mismatch:\n%s", out)
+	}
+}
+
+func TestGlobCleanAndRequireContracts(t *testing.T) {
+	dir := t.TempDir()
+	oldCwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(oldCwd)
+
+	writeTree := func(name, content string) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"a.txt", "b.txt", ".hidden.txt", "sub/c.txt", "sub/d.log", "sub/deep/e.txt", "sub/deep/.sec.txt", ".hdir/h.txt"} {
+		writeTree(name, "x\n")
+	}
+	symlinkOK := os.Symlink("a.txt", filepath.Join(dir, "link.txt")) == nil
+	dirLinkOK := os.Symlink("sub", filepath.Join(dir, "dirlink")) == nil
+	escapedDir := t.TempDir()
+	outside := filepath.Join(escapedDir, "outside.rb")
+	if err := os.WriteFile(outside, []byte("def outside_value; 99; end\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	escapeOK := os.Symlink(outside, filepath.Join(dir, "escape_link.rb")) == nil
+	writeTree("lib/b.rb", "def bval; 2; end\n")
+	writeTree("lib/a.rb", "require_relative \"b\"\ndef aval; bval + 1; end\n")
+	writeTree("csv.rb", "raise \"stray csv.rb was loaded\"\n")
+	writeTree("main.rb", `
+require_relative "lib/a"
+puts "aval=" + aval.to_s
+puts "again=" + require_relative("lib/a").to_s
+puts "builtin=" + require("csv").to_s
+puts "builtin2=" + require("csv").to_s
+puts "csv=" + CSV.respond_to?(:parse).to_s
+begin
+  load "lib/b.rb"
+  puts "load=none"
+rescue LoadError => e
+  puts "load=LoadError"
+rescue => e
+  puts "load=" + e.class.to_s
+end
+begin
+  require_relative "escape_link"
+  puts "escape=loaded"
+rescue LoadError
+  puts "escape=LoadError"
+end
+$LOAD_PATH.unshift("`+escapedDir+`")
+begin
+  require "outside"
+  puts "loadpath=loaded"
+rescue LoadError
+  puts "loadpath=LoadError"
+end
+`)
+	out, stderr, err := runScript(t, filepath.Join(dir, "main.rb"), nil, nil, "")
+	if err != nil {
+		t.Fatalf("require run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	for _, want := range []string{"aval=3", "again=false", "builtin=true", "builtin2=false", "csv=true", "load=LoadError"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("require output missing %q:\n%s", want, out)
+		}
+	}
+	if symlinkOK && !strings.Contains(out, "escape=LoadError") {
+		t.Errorf("symlink escape was not rejected:\n%s", out)
+	}
+	if escapeOK && !strings.Contains(out, "loadpath=LoadError") {
+		t.Errorf("$LOAD_PATH escape was not rejected:\n%s", out)
+	}
+
+	globExpected := func() (one, recursive, subRec, absRec string) {
+		top := `["a.txt","b.txt"]`
+		all := `["a.txt","b.txt","sub/c.txt","sub/deep/e.txt"]`
+		if symlinkOK {
+			top = `["a.txt","b.txt","link.txt"]`
+			all = `["a.txt","b.txt","link.txt","sub/c.txt","sub/deep/e.txt"]`
+		}
+		return top, all, `["sub/c.txt","sub/deep/e.txt"]`, `["` + filepath.ToSlash(filepath.Join(dir, "sub/c.txt")) + `","` + filepath.ToSlash(filepath.Join(dir, "sub/deep/e.txt")) + `"]`
+	}
+	top, all, subRec, absRec := globExpected()
+	writeTree("files.rb", `
+puts "one=" + JSON.generate(Rayweave.glob("*.txt"))
+puts "rec=" + JSON.generate(Rayweave.glob("**/*.txt"))
+puts "subrec=" + JSON.generate(Rayweave.glob("sub/**/*.txt"))
+puts "absrec=" + JSON.generate(Rayweave.glob("`+filepath.ToSlash(dir)+`/sub/**/*.txt"))
+puts "hidden=" + JSON.generate(Rayweave.glob(".*.txt"))
+puts "hiddenrec=" + JSON.generate(Rayweave.glob("**/.*.txt"))
+puts "bracket=" + JSON.generate(Rayweave.glob("sub/[cd].*"))
+puts "missing=" + JSON.generate(Rayweave.glob("no-such-*"))
+`)
+	out, stderr, err = runScript(t, filepath.Join(dir, "files.rb"), nil, nil, "")
+	if err != nil {
+		t.Fatalf("glob run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	for label, want := range map[string]string{
+		"one":       `["a.txt","b.txt","link.txt"]`,
+		"rec":       all,
+		"subrec":    subRec,
+		"absrec":    absRec,
+		"hidden":    `[".hidden.txt"]`,
+		"hiddenrec": `[".hidden.txt","sub/deep/.sec.txt"]`,
+		"bracket":   `["sub/c.txt","sub/d.log"]`,
+		"missing":   `[]`,
+	} {
+		if label == "one" {
+			want = top
+		}
+		if !strings.Contains(out, label+"="+want) {
+			t.Errorf("glob %s expected %s, got:\n%s", label, want, out)
+		}
+	}
+	_ = dirLinkOK
+
+	// clean: except exact/glob, directories untouched, symlinks removed not followed
+	for _, name := range []string{"keep.tmp", "rm1.tmp", "rm2.tmp", "dir.tmp/inside.tmp", "sub2/keep.log", "sub2/drop.log", "x1.dat", "x2.dat"} {
+		writeTree(name, "x\n")
+	}
+	cleanLinkOK := os.Symlink("keep.tmp", filepath.Join(dir, "slink.tmp")) == nil
+	writeTree("clean.rb", `
+puts "clean1=" + Rayweave.clean(["keep.tmp", "missing.tmp"], globs: ["*.tmp", "sub2/*.log"], except: ["keep.tmp", "sub2/keep.log"]).to_s
+puts "exists=" + [File.exist?("keep.tmp"), File.exist?("rm1.tmp"), File.exist?("rm2.tmp"), File.exist?("slink.tmp"), File.exist?("sub2/keep.log"), File.exist?("sub2/drop.log"), File.exist?("dir.tmp"), File.exist?("dir.tmp/inside.tmp")].join(",")
+puts "clean2=" + Rayweave.clean(globs: ["*.dat"], except: ["x1*"]).to_s
+puts "dat=" + [File.exist?("x1.dat"), File.exist?("x2.dat")].join(",")
+`)
+	out, stderr, err = runScript(t, filepath.Join(dir, "clean.rb"), nil, nil, "")
+	if err != nil {
+		t.Fatalf("clean run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	wantClean1 := 3
+	if cleanLinkOK {
+		wantClean1 = 4
+	}
+	if !strings.Contains(out, "clean1="+strconv.Itoa(wantClean1)) {
+		t.Errorf("clean1 mismatch:\n%s", out)
+	}
+	wantExists := "exists=true,false,false,false,true,false,true,true"
+	if !cleanLinkOK {
+		// slink.tmp was not created, so File.exist? is false as well; same result.
+	}
+	if !strings.Contains(out, wantExists) {
+		t.Errorf("clean exists mismatch:\n%s", out)
+	}
+	if !strings.Contains(out, "clean2=1") || !strings.Contains(out, "dat=true,false") {
+		t.Errorf("clean except glob mismatch:\n%s", out)
+	}
+
+	// preload symlink/duplicate paths run once; ARGV is shared with the script.
+	pre := filepath.Join(dir, "pre.rb")
+	if err := os.WriteFile(pre, []byte("$pre_runs = ($pre_runs || 0) + 1\n$pre_argv = ARGV.dup\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	preLink := filepath.Join(dir, "pre_link.rb")
+	if err := os.Symlink(pre, preLink); err != nil {
+		// Skip only the symlink dedupe detail; duplicate paths still checked.
+		preLink = pre
+	}
+	preMain := filepath.Join(dir, "pre_main.rb")
+	if err := os.WriteFile(preMain, []byte("puts \"pre=#{$pre_runs.to_s}:#{$pre_argv.inspect}:#{ARGV.inspect}\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var preOut, preErr bytes.Buffer
+	err = Run(context.Background(), Options{
+		Script:   preMain,
+		Args:     []string{"a", "--flag"},
+		Preloads: []string{pre, preLink, filepath.Join(dir, ".", "pre.rb")},
+		Stdin:    strings.NewReader(""),
+		Stdout:   &preOut,
+		Stderr:   &preErr,
+		Binary:   "/bin/sh",
+	})
+	if err != nil {
+		t.Fatalf("preload run: %v\nstderr=%s\nout=%s", err, preErr.String(), preOut.String())
+	}
+	if !strings.Contains(preOut.String(), `pre=1:["a", "--flag"]:["a", "--flag"]`) {
+		t.Errorf("preload dedupe/ARGV mismatch: %q", preOut.String())
+	}
+}
+
+func TestRayweaveImport(t *testing.T) {
+	dir := t.TempDir()
+	lensPath := filepath.Join(dir, "lens.zmx")
+	if err := os.WriteFile(lensPath, []byte("ZEMAXDATA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	argsLog := filepath.Join(dir, "import-args.txt")
+	stdinLog := filepath.Join(dir, "import-stdin.txt")
+	helper := filepath.Join(dir, "fake-rayweave")
+	helperSrc := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$@\" > '" + argsLog + "'\n" +
+		"cat > '" + stdinLog + "'\n" +
+		"printf 'metadata:\\n  tool:\\n    name: RayWeaver\\n    schema_version: 1\\nconfigs:\\n  - id: imported\\n    name: lens\\n'\n"
+	if err := os.WriteFile(helper, []byte(helperSrc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := writeScript(t, dir, "import.rb", `
+doc = Rayweave.import("lens.zmx", format: :zemax, config_id: "cfg9", no_chief: true)
+puts "id=" + doc.dig("configs", 0, "id").to_s
+begin
+  Rayweave.import("missing.zmx", format: :zemax)
+rescue Rayweave::DocumentError => e
+  puts "missing=" + (e.path == "missing.zmx").to_s + "|" + (!e.reason.to_s.empty?).to_s
+end
+begin
+  Rayweave.import("lens.zmx")
+  puts "format=none"
+rescue ArgumentError
+  puts "format=ArgumentError"
+end
+`)
+	oldCwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(oldCwd)
+	var out, errBuf bytes.Buffer
+	err = Run(context.Background(), Options{Script: script, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errBuf, Binary: helper})
+	if err != nil {
+		t.Fatalf("run: %v\nstderr=%s\nout=%s", err, errBuf.String(), out.String())
+	}
+	for _, want := range []string{"id=imported", "missing=true|true", "format=ArgumentError"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("import output missing %q:\n%s", want, out.String())
+		}
+	}
+	argsData, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotArgs := strings.Fields(string(argsData))
+	wantArgs := []string{"import", "--format", "zemax", "--config-id", "cfg9", "--no-chief"}
+	if !equalStringSlices(gotArgs, wantArgs) {
+		t.Errorf("import argv = %#v, want %#v", gotArgs, wantArgs)
+	}
+	stdinData, err := os.ReadFile(stdinLog)
+	if err != nil || string(stdinData) != "ZEMAXDATA\n" {
+		t.Errorf("import stdin = %q, err=%v", string(stdinData), err)
+	}
+}
+
 func strconvQuote(s string) string { return strconv.Quote(s) }
 
 func TestCommandDispatchStderrAndErrors(t *testing.T) {
@@ -214,7 +725,7 @@ func TestCommandDispatchStderrAndErrors(t *testing.T) {
 	}
 	script := writeScript(t, dir, "cmd.rb", `
 doc = document
-res = doc.run(:paraxial, verbose: true, num_rays: 5, stderr: `+strconvQuote(errPath)+`)
+res = doc.run(:paraxial, wavelengths: [0.5, 0.6], wavelength_set: :design, stderr: `+strconvQuote(errPath)+`)
 puts res.status
 parsed = res.document
 puts parsed.dig("metadata", "tool", "name")
