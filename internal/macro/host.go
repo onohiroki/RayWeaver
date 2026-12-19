@@ -3,7 +3,6 @@ package macro
 import (
 	"bytes"
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -80,24 +79,28 @@ func argString(s *mrbvm.State, args []mrbvm.Value, i int, what string) (string, 
 func registerHost(state *mrbvm.State, rt *Runtime) {
 	mod := state.DefineModule("RayweaveNative", nil)
 
-	mod.DefineClassMethod("_yaml_load_json", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+	mod.DefineClassMethod("_clispec_json", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		return mrbvm.StringValue(cliSpecJSON()), nil
+	})
+
+	mod.DefineClassMethod("_yaml_load_tagged", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
 		src, err := argString(s, args, 0, "yaml source")
 		if err != nil {
 			return mrbvm.Nil, err
 		}
-		out, err := yamlToJSON([]byte(src))
+		out, err := yamlToTaggedJSON([]byte(src))
 		if err != nil {
 			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
 		}
 		return mrbvm.StringValue(out), nil
 	})
 
-	mod.DefineClassMethod("_yaml_dump_json", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
-		src, err := argString(s, args, 0, "json source")
+	mod.DefineClassMethod("_yaml_dump_tagged", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		src, err := argString(s, args, 0, "tagged yaml JSON")
 		if err != nil {
 			return mrbvm.Nil, err
 		}
-		out, err := jsonToYAML([]byte(src))
+		out, err := taggedJSONToYAML([]byte(src))
 		if err != nil {
 			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
 		}
@@ -199,29 +202,34 @@ func registerHost(state *mrbvm.State, rt *Runtime) {
 		if err != nil {
 			return mrbvm.Nil, err
 		}
-		comma := ','
-		if len(args) > 1 && args[1].Kind() == mrbvm.KindString && args[1].String() != "" {
-			r := []rune(args[1].String())
-			if len(r) != 1 {
-				return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "col_sep must be a single character")
-			}
-			comma = r[0]
+		colSep, err := argString(s, args, 1, "col_sep")
+		if err != nil {
+			return mrbvm.Nil, err
 		}
-		quote := '"'
-		if len(args) > 2 && args[2].Kind() == mrbvm.KindString && args[2].String() != "" {
-			r := []rune(args[2].String())
-			if len(r) != 1 {
-				return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "quote_char must be a single character")
-			}
-			quote = r[0]
+		quoteChar, err := argString(s, args, 2, "quote_char")
+		if err != nil {
+			return mrbvm.Nil, err
 		}
-		if quote != '"' {
-			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "only the default quote_char is supported by encoding/csv")
+		rowSep, err := argString(s, args, 3, "row_sep")
+		if err != nil {
+			return mrbvm.Nil, err
 		}
-		r := csv.NewReader(strings.NewReader(text))
-		r.Comma = comma
-		r.FieldsPerRecord = -1
-		rows, err := r.ReadAll()
+		comma, err := csvSingleRune(colSep, "col_sep")
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, err.Error())
+		}
+		quote, err := csvSingleRune(quoteChar, "quote_char")
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, err.Error())
+		}
+		if comma == quote {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "col_sep and quote_char must differ")
+		}
+		if rowSep != "\n" && rowSep != "\r\n" {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "row_sep must be \\n or \\r\\n")
+		}
+		skipBlanks := len(args) > 4 && args[4].IsTruthy()
+		rows, err := parseCSV(text, comma, quote, rowSep, skipBlanks)
 		if err != nil {
 			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
 		}
@@ -234,31 +242,41 @@ func registerHost(state *mrbvm.State, rt *Runtime) {
 		if err != nil {
 			return mrbvm.Nil, err
 		}
-		comma := ','
-		if len(args) > 1 && args[1].Kind() == mrbvm.KindString && args[1].String() != "" {
-			r := []rune(args[1].String())
-			if len(r) != 1 {
-				return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "col_sep must be a single character")
-			}
-			comma = r[0]
+		colSep, err := argString(s, args, 1, "col_sep")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		quoteChar, err := argString(s, args, 2, "quote_char")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		rowSep, err := argString(s, args, 3, "row_sep")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		comma, err := csvSingleRune(colSep, "col_sep")
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, err.Error())
+		}
+		quote, err := csvSingleRune(quoteChar, "quote_char")
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, err.Error())
+		}
+		if comma == quote {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "col_sep and quote_char must differ")
+		}
+		if rowSep != "\n" && rowSep != "\r\n" {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "row_sep must be \\n or \\r\\n")
 		}
 		var rows [][]string
 		if err := json.Unmarshal([]byte(rowsJSON), &rows); err != nil {
 			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "invalid rows JSON: "+err.Error())
 		}
-		var buf bytes.Buffer
-		w := csv.NewWriter(&buf)
-		w.Comma = comma
-		for _, row := range rows {
-			if err := w.Write(row); err != nil {
-				return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
-			}
-		}
-		w.Flush()
-		if err := w.Error(); err != nil {
+		out, err := generateCSV(rows, comma, quote, rowSep)
+		if err != nil {
 			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
 		}
-		return mrbvm.StringValue(buf.String()), nil
+		return mrbvm.StringValue(out), nil
 	})
 
 	// ENV is a read-only view of the inherited environment.
@@ -286,7 +304,11 @@ func (rt *Runtime) runCLI(ctx context.Context, s *mrbvm.State, argv []string, st
 	if stderrPath != "" {
 		f, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 		if err != nil {
-			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, fmt.Sprintf("cannot open stderr file %s: %v", stderrPath, err))
+			// Let the prelude raise Rayweave::DocumentError with path/reason.
+			return mrbvm.ArrayValue([]mrbvm.Value{
+				mrbvm.BoolValue(false),
+				mrbvm.StringValue(err.Error()),
+			}), nil
 		}
 		stderrFile = f
 		defer stderrFile.Close()
@@ -308,6 +330,7 @@ func (rt *Runtime) runCLI(ctx context.Context, s *mrbvm.State, argv []string, st
 	}
 	status, sig := processStatus(cmd.ProcessState)
 	return mrbvm.ArrayValue([]mrbvm.Value{
+		mrbvm.BoolValue(true),
 		mrbvm.StringValue(outBuf.String()),
 		mrbvm.StringValue(errBuf.String()),
 		mrbvm.IntValue(int64(status)),

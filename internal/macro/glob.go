@@ -13,53 +13,34 @@ import (
 // dotfiles matched only by an explicitly dotted pattern segment. Directory
 // symlinks are not followed while walking.
 func globPaths(pattern string) []string {
-	pattern = filepath.ToSlash(pattern)
+	pattern = normalizeGlobPattern(filepath.ToSlash(pattern))
+	if pattern == "" {
+		return []string{}
+	}
 	if !strings.Contains(pattern, "**") {
 		matches, _ := filepath.Glob(filepath.FromSlash(pattern))
 		out := make([]string, 0, len(matches))
 		for _, m := range matches {
-			if dotRulesOK(pattern, filepath.ToSlash(m)) {
+			slash := filepath.ToSlash(m)
+			if matchParts(splitGlobPath(pattern), splitGlobPath(slash)) {
 				out = append(out, filepath.ToSlash(filepath.Clean(m)))
 			}
 		}
 		sort.Strings(out)
 		return out
 	}
-	parts := strings.Split(pattern, "/")
-	baseParts := []string{}
-	for _, p := range parts {
-		if p == "**" {
-			break
-		}
-		baseParts = append(baseParts, p)
-	}
-	base := "."
-	if len(baseParts) > 0 {
-		b := strings.Join(baseParts, "/")
-		if b != "" {
-			base = b
-		}
-	} else if strings.HasPrefix(pattern, "/") {
-		base = "/"
-	}
+	base := globWalkBase(pattern)
 	var out []string
-	_ = filepath.WalkDir(filepath.FromSlash(base), func(path string, d fs.DirEntry, err error) error {
+	root := filepath.FromSlash(base)
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		slash := filepath.ToSlash(path)
-		if path != filepath.FromSlash(base) {
-			rel, rerr := filepath.Rel(filepath.FromSlash(base), path)
-			if rerr == nil {
-				slash = filepath.ToSlash(rel)
-				if strings.HasPrefix(pattern, "/") {
-					slash = "/" + slash
-				}
-			}
-		} else if strings.HasPrefix(pattern, "/") {
-			slash = "/"
+		if base == "." && slash == "." {
+			return nil
 		}
-		if matchDoubleStar(pattern, slash) && dotRulesOK(pattern, slash) {
+		if matchParts(splitGlobPath(pattern), splitGlobPath(slash)) {
 			out = append(out, slash)
 		}
 		return nil
@@ -68,10 +49,51 @@ func globPaths(pattern string) []string {
 	return out
 }
 
-func matchDoubleStar(pattern, name string) bool {
-	p := strings.Split(filepath.ToSlash(pattern), "/")
-	n := strings.Split(filepath.ToSlash(name), "/")
-	return matchParts(p, n)
+func normalizeGlobPattern(pattern string) string {
+	for strings.HasPrefix(pattern, "./") {
+		pattern = pattern[2:]
+	}
+	if pattern == "" {
+		return "."
+	}
+	return pattern
+}
+
+func splitGlobPath(path string) []string {
+	if path == "/" {
+		return []string{""}
+	}
+	return strings.Split(path, "/")
+}
+
+func globWalkBase(pattern string) string {
+	parts := splitGlobPath(pattern)
+	absolute := strings.HasPrefix(pattern, "/")
+	var literal []string
+	start := 0
+	if absolute {
+		start = 1
+	}
+	for i := start; i < len(parts); i++ {
+		if segmentHasGlobMeta(parts[i]) {
+			break
+		}
+		literal = append(literal, parts[i])
+	}
+	if absolute {
+		if len(literal) == 0 {
+			return "/"
+		}
+		return "/" + strings.Join(literal, "/")
+	}
+	if len(literal) == 0 {
+		return "."
+	}
+	return strings.Join(literal, "/")
+}
+
+func segmentHasGlobMeta(segment string) bool {
+	return strings.ContainsAny(segment, "*?[")
 }
 
 func matchParts(p, n []string) bool {
@@ -82,12 +104,15 @@ func matchParts(p, n []string) bool {
 		if matchParts(p[1:], n) {
 			return true
 		}
-		if len(n) > 0 {
+		if len(n) > 0 && !isHiddenSegment(n[0]) {
 			return matchParts(p, n[1:])
 		}
 		return false
 	}
 	if len(n) == 0 {
+		return false
+	}
+	if isHiddenSegment(n[0]) && !strings.HasPrefix(p[0], ".") {
 		return false
 	}
 	ok, _ := filepath.Match(p[0], n[0])
@@ -97,18 +122,13 @@ func matchParts(p, n []string) bool {
 	return matchParts(p[1:], n[1:])
 }
 
-func dotRulesOK(pattern, name string) bool {
-	p := strings.Split(filepath.ToSlash(pattern), "/")
-	n := strings.Split(filepath.ToSlash(name), "/")
-	if len(p) != len(n) {
-		return true
-	}
-	for i := range p {
-		if strings.HasPrefix(n[i], ".") && n[i] != "." && n[i] != ".." && !strings.HasPrefix(p[i], ".") && p[i] != "**" {
-			return false
-		}
-	}
-	return true
+func isHiddenSegment(segment string) bool {
+	return strings.HasPrefix(segment, ".") && segment != "." && segment != ".."
+}
+
+// matchDoubleStar is kept for except matching (no filesystem walk).
+func matchDoubleStar(pattern, name string) bool {
+	return matchParts(splitGlobPath(normalizeGlobPattern(pattern)), splitGlobPath(filepath.ToSlash(name)))
 }
 
 func cleanFiles(pathsArg, globsArg, exceptArg string) (int, error) {
@@ -159,11 +179,13 @@ func cleanFiles(pathsArg, globsArg, exceptArg string) (int, error) {
 }
 
 func exceptMatch(patterns []string, path string) bool {
+	slashPath := filepath.ToSlash(path)
 	for _, pat := range patterns {
-		if filepath.Clean(filepath.FromSlash(pat)) == path {
+		cleanPat := filepath.Clean(filepath.FromSlash(pat))
+		if cleanPat == path {
 			return true
 		}
-		if matchDoubleStar(pat, filepath.ToSlash(path)) {
+		if matchDoubleStar(pat, slashPath) {
 			return true
 		}
 	}

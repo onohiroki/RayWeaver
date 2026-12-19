@@ -121,6 +121,9 @@ func Run(ctx context.Context, opts Options) error {
 			return fmt.Errorf("preload %s: %w", p, err)
 		}
 		key := filepath.Clean(abs)
+		if resolved, err := filepath.EvalSymlinks(key); err == nil {
+			key = resolved
+		}
 		if seenPreload[key] {
 			continue
 		}

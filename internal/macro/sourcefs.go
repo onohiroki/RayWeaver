@@ -17,7 +17,8 @@ var builtinLibs embed.FS
 // main script's directory or cwd for stdin). Absolute paths and paths that
 // escape root are rejected.
 type sourceFS struct {
-	root string
+	root     string
+	realRoot string
 }
 
 func newSourceFS(root string) *sourceFS {
@@ -25,7 +26,12 @@ func newSourceFS(root string) *sourceFS {
 	if err == nil {
 		root = abs
 	}
-	return &sourceFS{root: filepath.Clean(root)}
+	root = filepath.Clean(root)
+	realRoot := root
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		realRoot = resolved
+	}
+	return &sourceFS{root: root, realRoot: realRoot}
 }
 
 func (s *sourceFS) ReadFile(name string) ([]byte, error) {
@@ -82,7 +88,17 @@ func (s *sourceFS) resolve(name string) (string, error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return "", os.ErrNotExist
 	}
-	return p, nil
+	// Resolve symlinks after the lexical check so a symlink inside the script
+	// directory cannot pull in files outside the permitted root.
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", err
+	}
+	realRel, err := filepath.Rel(s.realRoot, real)
+	if err != nil || realRel == ".." || strings.HasPrefix(realRel, ".."+string(filepath.Separator)) || filepath.IsAbs(realRel) {
+		return "", os.ErrNotExist
+	}
+	return real, nil
 }
 
 type builtinFileInfo struct {

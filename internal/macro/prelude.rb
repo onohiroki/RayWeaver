@@ -158,19 +158,96 @@ module Rayweave
     )
   end
 
+  def self.encode_yaml_value(v)
+    case v
+    when nil
+      ["null"]
+    when true
+      ["bool", true]
+    when false
+      ["bool", false]
+    when Integer
+      ["int", v.to_s]
+    when Float
+      ["float", v.to_s]
+    when String
+      ["str", v]
+    when Symbol
+      ["str", v.to_s]
+    when Hash
+      pairs = []
+      v.each do |k, val|
+        pairs << [k.to_s, encode_yaml_value(val)]
+      end
+      ["map", pairs]
+    when Array
+      ["seq", v.map { |x| encode_yaml_value(x) }]
+    else
+      raise TypeError.new("unsupported YAML value: #{v.class}")
+    end
+  end
+
+  def self.decode_yaml_value(v)
+    unless v.is_a?(Array) && !v.empty?
+      raise "invalid tagged YAML value"
+    end
+    case v[0]
+    when "null"
+      nil
+    when "bool"
+      v[1]
+    when "str"
+      v[1]
+    when "int"
+      v[1].to_i
+    when "float"
+      v[1].to_f
+    when "seq"
+      v[1].map { |x| decode_yaml_value(x) }
+    when "map"
+      out = {}
+      v[1].each { |pair| out[pair[0].to_s] = decode_yaml_value(pair[1]) }
+      out
+    else
+      raise "unknown tagged YAML kind #{v[0].inspect}"
+    end
+  end
+
+  def self.yaml_signature(obj)
+    JSON.generate(encode_yaml_value(normalize_value(obj)))
+  end
+
+  def self.yaml_error_position(message)
+    text = message.to_s
+    line = nil
+    column = nil
+    m = text.match(/line[ :]+([0-9]+)/)
+    line = m[1].to_i if m
+    m = text.match(/column[ :]+([0-9]+)/)
+    column = m[1].to_i if m
+    [line, column]
+  end
+
   def self.parse_yaml_data(text, path = nil)
     begin
-      json = RayweaveNative._yaml_load_json(text.to_s)
-      JSON.parse(json)
+      tagged = RayweaveNative._yaml_load_tagged(text.to_s)
+      decode_yaml_value(JSON.parse(tagged))
+    rescue DocumentError
+      raise
     rescue => e
-      raise DocumentError.new("cannot parse YAML#{path ? " #{path}" : ""}: #{e.message}", path, nil, nil, e.message)
+      line, column = yaml_error_position(e.message)
+      msg = "cannot parse YAML"
+      msg += " #{path}" if path
+      msg += ": #{e.message}"
+      raise DocumentError.new(msg, path, line, column, e.message)
     end
   end
 
   def self.dump_yaml_data(obj)
     begin
-      json = JSON.generate(normalize_value(obj))
-      RayweaveNative._yaml_dump_json(json)
+      RayweaveNative._yaml_dump_tagged(yaml_signature(obj))
+    rescue DocumentError
+      raise
     rescue => e
       raise DocumentError.new("cannot dump YAML: #{e.message}", nil, nil, nil, e.message)
     end
@@ -389,21 +466,13 @@ module Rayweave
       parse(src, path)
     end
     def self.parse(yaml, path = nil)
-      begin
-        json = RayweaveNative._yaml_load_json(yaml.to_s)
-        root = JSON.parse(json)
-        Document.new(root, yaml, path)
-      rescue DocumentError
-        raise
-      rescue => e
-        raise DocumentError.new("cannot parse YAML#{path ? " #{path}" : ""}: #{e.message}", path, nil, nil, e.message)
-      end
+      Document.new(Rayweave.parse_yaml_data(yaml, path), yaml, path)
     end
-    def initialize(root = nil, original = nil, path = nil)
+    def initialize(root = nil, original = nil, path = nil, snapshot = nil)
       @root = root.nil? ? {} : root
       @original = original
       @path = path
-      @snapshot = JSON.generate(Rayweave.normalize_value(@root))
+      @snapshot = snapshot.nil? ? Rayweave.yaml_signature(@root) : snapshot
     end
     def [](key)
       @root[Rayweave.normalize_key(key)]
@@ -434,13 +503,12 @@ module Rayweave
       cur
     end
     def to_yaml
-      norm = Rayweave.normalize_value(@root)
-      json = JSON.generate(norm)
-      if !@original.nil? && json == @snapshot
+      tagged = Rayweave.yaml_signature(@root)
+      if !@original.nil? && tagged == @snapshot
         return @original
       end
       begin
-        RayweaveNative._yaml_dump_json(json)
+        RayweaveNative._yaml_dump_tagged(tagged)
       rescue => e
         raise DocumentError.new("cannot serialize document: #{e.message}", @path, nil, nil, e.message)
       end
@@ -454,7 +522,7 @@ module Rayweave
       self
     end
     def clone
-      Document.new(Rayweave.deep_copy(@root), @original, @path)
+      Document.new(Rayweave.deep_copy(@root), @original, @path, @snapshot)
     end
     def configs
       arr = @root["configs"]
@@ -482,40 +550,66 @@ module Rayweave
     end
   end
 
+  def self.action_token(value)
+    value.to_s.gsub("_", "-")
+  end
+
   def self.action_tokens(name, args)
     tokens = [name]
     rest = args.dup
     case name
     when "graph"
       raise ArgumentError.new("graph requires a kind") if rest.empty?
-      tokens << rest.shift.to_s
+      tokens << action_token(rest.shift)
     when "list", "query"
       rest.each { |a| tokens << a.to_s }
       rest = []
     when "stop", "seed", "glass"
       raise ArgumentError.new("#{name} requires an action") if rest.empty?
-      tokens << rest.shift.to_s
+      action = action_token(rest.shift)
+      allowed = case name
+        when "stop" then ["insert", "remove"]
+        when "seed" then ["run", "sweep", "merge", "select"]
+        else ["rank", "sweep", "select", "assign", "merge"]
+      end
+      unless allowed.include?(action)
+        raise ArgumentError.new("unknown #{name} action: #{action}")
+      end
+      tokens << action
     when "trace", "optimize", "cam"
       allowed = name == "trace" ? ["single"] : (name == "optimize" ? ["snap"] : ["prune"])
-      if !rest.empty? && allowed.include?(rest[0].to_s)
-        tokens << rest.shift.to_s
+      if !rest.empty? && allowed.include?(action_token(rest[0]))
+        tokens << action_token(rest.shift)
       end
     when "escape", "pso"
-      if !rest.empty? && rest[0].to_s == "extract"
-        tokens << rest.shift.to_s
+      if !rest.empty? && action_token(rest[0]) == "extract"
+        tokens << action_token(rest.shift)
       end
     when "focus"
-      if !rest.empty? && rest[0].to_s == "mtf"
-        tokens << rest.shift.to_s
+      if !rest.empty? && ["mtf", "psf", "spot"].include?(action_token(rest[0]))
+        tokens << action_token(rest.shift)
       end
     end
     rest.each { |a| tokens << (a.is_a?(Symbol) ? a.to_s : a.to_s) }
     tokens
   end
 
-  BOOLSTRING_FLAGS = %w[stream converge_check stop_materialize paraxial_repair cluster include_model calibrate_scale converge-check]
+  def self.clispec_meta
+    @clispec_meta ||= JSON.parse(RayweaveNative._clispec_json)
+  end
 
-  def self.build_flags(opts)
+  def self.spec_key_for_tokens(tokens)
+    return nil if tokens.empty?
+    meta = clispec_meta
+    first = tokens[0].to_s
+    if tokens.length > 1
+      pair = first + " " + tokens[1].to_s
+      return pair if meta.key?(pair)
+    end
+    meta.key?(first) ? first : nil
+  end
+
+  def self.build_generic_flags(opts)
     argv = []
     opts.each do |k, v|
       key = k.to_s
@@ -523,16 +617,81 @@ module Rayweave
       if v == true
         argv << flag
       elsif v == false || v.nil?
-        if BOOLSTRING_FLAGS.include?(key) || BOOLSTRING_FLAGS.include?(key.gsub("_", "-"))
-          argv << flag
-          argv << "false"
-        end
+        # Omitted: false/nil leaves a boolean flag unset.
       elsif v.is_a?(Array)
         v.each { |x| argv << flag; argv << x.to_s }
       else
         argv << flag
         argv << v.to_s
       end
+    end
+    argv
+  end
+
+  def self.append_typed_flag(argv, flag, kind, v)
+    case kind
+    when "bool"
+      if v == true
+        argv << flag
+      elsif v == false || v.nil?
+        # Omitted: false/nil leaves a boolean flag unset.
+      else
+        raise ArgumentError.new("#{flag} expects true, false, or nil")
+      end
+    when "bool_string"
+      if v == true
+        argv << flag
+        argv << "true"
+      elsif v == false
+        argv << flag
+        argv << "false"
+      elsif v.nil?
+        # Omitted: nil leaves the flag unset.
+      else
+        raise ArgumentError.new("#{flag} expects true, false, or nil")
+      end
+    when "int_list", "float_list"
+      if v.is_a?(Array)
+        unless v.empty?
+          argv << flag
+          argv << v.map { |x| x.to_s }.join(",")
+        end
+      elsif !(v.nil? || v == false)
+        argv << flag
+        argv << v.to_s
+      end
+    when "string_list"
+      if v.is_a?(Array)
+        v.each { |x| argv << flag; argv << x.to_s }
+      elsif !(v.nil? || v == false)
+        argv << flag
+        argv << v.to_s
+      end
+    else
+      unless v.nil? || v == false
+        argv << flag
+        argv << v.to_s
+      end
+    end
+    argv
+  end
+
+  def self.build_flags(opts, command_key = nil)
+    spec = command_key.nil? ? nil : clispec_meta[command_key]
+    return build_generic_flags(opts) if spec.nil?
+    flags = spec["flags"]
+    argv = []
+    opts.each do |k, v|
+      raw = k.to_s
+      normalized = raw.gsub("_", "-")
+      meta = flags[normalized]
+      meta = flags[raw] if meta.nil?
+      if meta.nil?
+        raise ArgumentError.new("unknown keyword #{raw} for #{command_key}")
+      end
+      name = meta["name"].to_s
+      kind = meta["kind"].to_s
+      append_typed_flag(argv, "--" + name, kind, v)
     end
     argv
   end
@@ -549,7 +708,13 @@ module Rayweave
   end
 
   def self.run_raw(stdin, argv, check, stderr_path)
-    out, err, status, sig = RayweaveNative._cli(JSON.generate(argv.map { |x| x.to_s }), stdin.to_s, stderr_path)
+    res = RayweaveNative._cli(JSON.generate(argv.map { |x| x.to_s }), stdin.to_s, stderr_path)
+    if res[0] != true
+      reason = res[1].to_s
+      path = stderr_path.nil? ? nil : stderr_path.to_s
+      raise DocumentError.new("cannot open stderr file #{path}: #{reason}", path, nil, nil, reason)
+    end
+    out, err, status, sig = res[1], res[2], res[3], res[4]
     result = Result.new(out, err, status, sig, argv)
     if status != 0 && check
       msg = "command failed: rayweave #{argv.join(' ')} (status #{status})"
@@ -568,7 +733,7 @@ module Rayweave
     check = true unless opts.key?(:check) || opts.key?("check")
     _, stderr_path = extract_option(rest, "stderr")
     tokens = argv.map { |a| a.is_a?(Symbol) ? a.to_s : a.to_s }
-    tokens = tokens + build_flags(rest)
+    tokens = tokens + build_flags(rest, spec_key_for_tokens(tokens))
     run_raw(doc.to_yaml, tokens, check, stderr_path)
   end
 
@@ -587,7 +752,8 @@ module Rayweave
       stderr_path = rest.delete("stderr")
     end
     stdin = input.is_a?(Document) ? input.to_yaml : (input.nil? ? "" : input.to_s)
-    tokens = argv.map { |a| a.to_s } + build_flags(rest)
+    base_tokens = argv.map { |a| a.to_s }
+    tokens = base_tokens + build_flags(rest, spec_key_for_tokens(base_tokens))
     run_raw(stdin, tokens, check, stderr_path)
   end
 
@@ -600,14 +766,16 @@ module Rayweave
   end
 
   def self.import(path, format: nil, **opts)
+    raise ArgumentError.new("Rayweave.import requires format:") if format.nil?
     begin
       data = File.read(path)
     rescue => e
       raise DocumentError.new("cannot read #{path}: #{e.message}", path, nil, nil, e.message)
     end
-    rest = opts.dup
-    rest[:format] = format unless format.nil?
-    tokens = ["import"] + build_flags(rest)
+    rest = {}
+    rest[:format] = format
+    opts.each { |k, v| rest[k] = v }
+    tokens = ["import"] + build_flags(rest, "import")
     res = run_raw(data, tokens, true, nil)
     Document.parse(res.stdout)
   end
@@ -633,7 +801,7 @@ module Rayweave
     elsif rest.key?("stderr")
       stderr_path = rest.delete("stderr")
     end
-    tokens = tokens + build_flags(rest)
+    tokens = tokens + build_flags(rest, spec_key_for_tokens(tokens))
     if PIPELINE_COMMANDS.include?(name)
       res = run_raw(doc.to_yaml, tokens, true, stderr_path)
       Document.parse(res.stdout)
@@ -671,6 +839,17 @@ module YAML
 end
 
 module CSV
+  class MalformedCSVError < RuntimeError
+  end
+
+  READ_OPTIONS = [:headers, :col_sep, :row_sep, :quote_char, :skip_blanks, :converters, :header_converters, :return_headers]
+  WRITE_OPTIONS = [:col_sep, :row_sep, :quote_char, :headers, :write_headers]
+  FORMAT_OPTIONS = [:col_sep, :row_sep, :quote_char]
+  DATA_CONVERTERS = ["integer", "float", "numeric"]
+  HEADER_CONVERTERS = ["symbol", "symbol_raw", "downcase", "strip", "integer", "float", "numeric"]
+  INTEGER_RE = /\A[-+]?[0-9]+\z/
+  FLOAT_RE = /\A[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?\z/
+
   class Row
     attr_reader :headers, :fields
     def initialize(headers, fields)
@@ -678,11 +857,25 @@ module CSV
       @fields = fields
     end
     def [](key)
+      idx = index_for(key)
+      idx.nil? ? nil : @fields[idx]
+    end
+    def []=(key, value)
+      idx = index_for(key)
+      @fields[idx] = value unless idx.nil?
+      value
+    end
+    def index_for(key)
       if key.is_a?(Integer)
-        @fields[key]
+        key
       else
-        idx = @headers.index(key)
-        idx.nil? ? nil : @fields[idx]
+        found = nil
+        @headers.each_with_index do |header, i|
+          if found.nil? && (header == key || header.to_s == key.to_s)
+            found = i
+          end
+        end
+        found
       end
     end
     def each(&block)
@@ -723,6 +916,9 @@ module CSV
     def size
       @rows.length
     end
+    def empty?
+      @rows.empty?
+    end
   end
 
   class Writer
@@ -733,65 +929,311 @@ module CSV
       @rows << row
       self
     end
+    def write(row)
+      self << row
+    end
     def rows
       @rows
     end
   end
 
-  def self.check_opts!(opts)
-    allowed = [:col_sep, :row_sep, :quote_char, :headers, :write_headers, :return_headers, :skip_blanks, :converters, :header_converters]
+  class FileWriter
+    def initialize(path, col_sep, quote_char, row_sep)
+      @path = path
+      @col_sep = col_sep
+      @quote_char = quote_char
+      @row_sep = row_sep
+    end
+    def <<(row)
+      line = CSV.generate_line(row, col_sep: @col_sep, quote_char: @quote_char, row_sep: @row_sep)
+      f = File.open(@path, "a")
+      begin
+        f.write(line)
+      ensure
+        f.close
+      end
+      self
+    end
+    def write(row)
+      self << row
+    end
+    def close
+      self
+    end
+    def flush
+      self
+    end
+  end
+
+  class Reader
+    attr_reader :data
+    def initialize(data)
+      @data = data
+    end
+    def read
+      @data
+    end
+    def to_a
+      if @data.is_a?(Table)
+        out = []
+        @data.each { |row| out << row }
+        out
+      else
+        @data
+      end
+    end
+    def each(&block)
+      if @data.is_a?(Table)
+        @data.each(&block)
+      else
+        @data.each(&block)
+      end
+    end
+    def headers
+      @data.is_a?(Table) ? @data.headers : nil
+    end
+    def [](key)
+      @data[key]
+    end
+  end
+
+  def self.opt(opts, key, default)
+    opts.key?(key) ? opts[key] : default
+  end
+
+  def self.ensure_allowed!(opts, allowed, context)
     opts.each_key do |k|
       unless allowed.include?(k)
-        raise ArgumentError.new("unsupported CSV option: #{k}")
+        raise ArgumentError.new("unsupported CSV option for #{context}: #{k}")
       end
     end
   end
 
-  def self.sep(obj, key, default)
-    obj.key?(key) ? obj[key] : default
+  def self.validate_headers_option!(opts)
+    if opts.key?(:headers)
+      h = opts[:headers]
+      unless h.nil? || h == true || h == false || h.is_a?(Array)
+        raise ArgumentError.new("headers must be true, false, nil, or an Array")
+      end
+    end
+  end
+
+  def self.format_options(opts)
+    col_sep = opt(opts, :col_sep, ",")
+    col_sep = "," if col_sep.nil?
+    col_sep = col_sep.to_s
+    quote_char = opt(opts, :quote_char, "\"")
+    quote_char = "\"" if quote_char.nil?
+    quote_char = quote_char.to_s
+    row_sep = opt(opts, :row_sep, "\n")
+    row_sep = "\n" if row_sep.nil?
+    row_sep = row_sep.to_s
+    if col_sep.length != 1 || col_sep == "\r" || col_sep == "\n"
+      raise ArgumentError.new("col_sep must be a single character")
+    end
+    if quote_char.length != 1 || quote_char == "\r" || quote_char == "\n"
+      raise ArgumentError.new("quote_char must be a single character")
+    end
+    if col_sep == quote_char
+      raise ArgumentError.new("col_sep and quote_char must differ")
+    end
+    unless row_sep == "\n" || row_sep == "\r\n"
+      raise ArgumentError.new("row_sep must be \\n or \\r\\n")
+    end
+    [col_sep, quote_char, row_sep]
+  end
+
+  def self.converters_option(opts, key, names)
+    raw = opt(opts, key, nil)
+    return [] if raw.nil?
+    list = raw.is_a?(Array) ? raw : [raw]
+    out = []
+    list.each do |conv|
+      if conv.is_a?(Symbol) || conv.is_a?(String)
+        name = conv.to_s
+        unless names.include?(name)
+          raise ArgumentError.new("unsupported CSV #{key}: #{conv}")
+        end
+        out << name
+      elsif conv.respond_to?(:call)
+        out << conv
+      else
+        raise ArgumentError.new("invalid CSV #{key}: #{conv.inspect}")
+      end
+    end
+    out
+  end
+
+  def self.convert_integer(value)
+    value.match(INTEGER_RE) ? value.to_i : value
+  end
+
+  def self.convert_float(value)
+    value.match(FLOAT_RE) ? value.to_f : value
+  end
+
+  def self.convert_builtin(name, value)
+    case name
+    when "integer"
+      convert_integer(value)
+    when "float"
+      convert_float(value)
+    when "numeric"
+      converted = convert_integer(value)
+      converted.is_a?(Integer) ? converted : convert_float(value)
+    when "symbol"
+      value.downcase.gsub(/[^0-9a-zA-Z_ \t\r\n]+/, "").strip.gsub(/[ \t\r\n]+/, "_").to_sym
+    when "symbol_raw"
+      value.to_sym
+    when "downcase"
+      value.downcase
+    when "strip"
+      value.strip
+    else
+      raise ArgumentError.new("unsupported CSV converter: #{name}")
+    end
+  end
+
+  def self.convert_value(value, converters, info)
+    current = value
+    converters.each do |conv|
+      break unless current.is_a?(String)
+      if conv.is_a?(Symbol) || conv.is_a?(String)
+        current = convert_builtin(conv.to_s, current)
+      elsif conv.respond_to?(:call)
+        if conv.respond_to?(:arity) && conv.arity == 2
+          current = conv.call(current, info)
+        else
+          current = conv.call(current)
+        end
+      else
+        raise ArgumentError.new("invalid CSV converter: #{conv.inspect}")
+      end
+    end
+    current
+  end
+
+  def self.apply_header_converters(headers, converters)
+    return headers if converters.empty?
+    out = []
+    headers.each_with_index do |header, idx|
+      info = { index: idx, line: 1, header: nil }
+      out << convert_value(header, converters, info)
+    end
+    out
+  end
+
+  def self.convert_row(row, converters, line, headers)
+    return row if converters.empty?
+    out = []
+    row.each_with_index do |value, idx|
+      header = headers.nil? ? nil : headers[idx]
+      info = { index: idx, line: line, header: header }
+      out << convert_value(value, converters, info)
+    end
+    out
+  end
+
+  def self.row_fields(row)
+    if row.is_a?(Row)
+      row.fields
+    elsif row.is_a?(Array)
+      row
+    elsif row.respond_to?(:to_a)
+      row.to_a
+    else
+      raise ArgumentError.new("CSV row must be an Array or CSV::Row")
+    end
+  end
+
+  def self.fields_strings(row)
+    row_fields(row).map { |v| v.nil? ? "" : v.to_s }
+  end
+
+  def self.header_row_for(opts)
+    unless opts.key?(:write_headers) && opts[:write_headers]
+      return nil
+    end
+    headers = opts.key?(:headers) ? opts[:headers] : nil
+    return nil unless headers.is_a?(Array)
+    headers.map { |v| v.nil? ? "" : v.to_s }
   end
 
   def self.parse_line(line, **opts)
-    p_opts = {}
-    opts.each { |k, v| p_opts[k] = v }
-    p_opts[:headers] = false
-    rows = parse(line, **p_opts)
+    ensure_allowed!(opts, [:col_sep, :row_sep, :quote_char, :skip_blanks, :converters], "parse_line")
+    rows = parse(line, **opts)
     rows.empty? ? nil : rows[0]
   end
 
   def self.parse(text, **opts)
-    check_opts!(opts)
-    headers = sep(opts, :headers, nil)
-    col_sep = sep(opts, :col_sep, ",")
-    quote_char = sep(opts, :quote_char, "\"")
-    json = RayweaveNative._csv_parse(text.to_s, col_sep.to_s, quote_char.to_s)
-    raw = JSON.parse(json)
-    if headers == true
+    ensure_allowed!(opts, READ_OPTIONS, "parse")
+    validate_headers_option!(opts)
+    headers_opt = opt(opts, :headers, nil)
+    col_sep, quote_char, row_sep = format_options(opts)
+    skip_blanks = opt(opts, :skip_blanks, false) ? true : false
+    converters = converters_option(opts, :converters, DATA_CONVERTERS)
+    header_converters = converters_option(opts, :header_converters, HEADER_CONVERTERS)
+    return_headers = opt(opts, :return_headers, false) ? true : false
+    raw = nil
+    begin
+      json = RayweaveNative._csv_parse(text.to_s, col_sep, quote_char, row_sep, skip_blanks)
+      raw = JSON.parse(json)
+    rescue RuntimeError => e
+      raise MalformedCSVError.new(e.message)
+    end
+    if headers_opt == true
       return Table.new([], []) if raw.empty?
-      hs = raw[0]
-      rows = raw[1..-1]
-      Table.new(hs, rows.map { |r| Row.new(hs, r) })
-    elsif headers.is_a?(Array)
-      hs = headers.map { |h| h.to_s }
-      Table.new(hs, raw.map { |r| Row.new(hs, r) })
+      raw_header = raw[0].map { |v| v.to_s }
+      converted_headers = apply_header_converters(raw_header, header_converters)
+      data_raw = raw.length > 1 ? raw[1..-1] : []
+      rows = []
+      data_raw.each_with_index do |row, i|
+        fields = convert_row(row, converters, i + 2, converted_headers)
+        rows << Row.new(converted_headers, fields)
+      end
+      if return_headers
+        rows = [Row.new(converted_headers, raw_header)] + rows
+      end
+      return Table.new(converted_headers, rows)
+    elsif headers_opt.is_a?(Array)
+      raw_header = headers_opt.map { |v| v.to_s }
+      converted_headers = apply_header_converters(raw_header, header_converters)
+      rows = []
+      raw.each_with_index do |row, i|
+        fields = convert_row(row, converters, i + 1, converted_headers)
+        rows << Row.new(converted_headers, fields)
+      end
+      if return_headers
+        rows = [Row.new(converted_headers, raw_header)] + rows
+      end
+      return Table.new(converted_headers, rows)
     else
-      raw
+      rows = []
+      raw.each_with_index do |row, i|
+        rows << convert_row(row, converters, i + 1, nil)
+      end
+      return rows
     end
   end
 
   def self.generate_line(row, **opts)
-    check_opts!(opts)
-    col_sep = sep(opts, :col_sep, ",")
-    RayweaveNative._csv_generate(JSON.generate([row.map { |v| v.nil? ? "" : v.to_s }]), col_sep.to_s)
+    ensure_allowed!(opts, FORMAT_OPTIONS, "generate_line")
+    col_sep, quote_char, row_sep = format_options(opts)
+    rows = [fields_strings(row)]
+    RayweaveNative._csv_generate(JSON.generate(rows), col_sep, quote_char, row_sep)
   end
 
   def self.generate(**opts)
-    check_opts!(opts)
+    ensure_allowed!(opts, WRITE_OPTIONS, "generate")
+    validate_headers_option!(opts)
+    col_sep, quote_char, row_sep = format_options(opts)
+    headers = header_row_for(opts)
     writer = Writer.new
     yield writer if block_given?
-    col_sep = sep(opts, :col_sep, ",")
-    rows = writer.rows.map { |r| r.map { |v| v.nil? ? "" : v.to_s } }
-    RayweaveNative._csv_generate(JSON.generate(rows), col_sep.to_s)
+    rows = []
+    rows << headers unless headers.nil?
+    writer.rows.each { |row| rows << fields_strings(row) }
+    RayweaveNative._csv_generate(JSON.generate(rows), col_sep, quote_char, row_sep)
   end
 
   def self.read(path, **opts)
@@ -799,7 +1241,7 @@ module CSV
   end
 
   def self.foreach(path, **opts)
-    data = parse(File.read(path), **opts)
+    data = read(path, **opts)
     if block_given?
       data.each { |row| yield row }
       return nil
@@ -808,29 +1250,39 @@ module CSV
   end
 
   def self.open(path, mode = "r", **opts)
-    if mode.start_with?("w")
-      writer = Writer.new
+    if mode == "r" || mode == "rb"
+      reader = Reader.new(read(path, **opts))
       if block_given?
-        yield writer
-        # Serialize collected rows with the requested options.
-        check_opts!(opts)
-        col_sep = sep(opts, :col_sep, ",")
-        rows = writer.rows.map { |r| r.map { |v| v.nil? ? "" : v.to_s } }
-        File.write(path, RayweaveNative._csv_generate(JSON.generate(rows), col_sep.to_s))
-        return nil
+        return yield reader
+      end
+      return reader
+    elsif mode == "w" || mode == "wb" || mode == "a" || mode == "ab"
+      ensure_allowed!(opts, WRITE_OPTIONS, "open write")
+      validate_headers_option!(opts)
+      col_sep, quote_char, row_sep = format_options(opts)
+      headers = header_row_for(opts)
+      if mode == "w" || mode == "wb"
+        File.write(path, "")
+      else
+        File.write(path, "") unless File.exist?(path)
+      end
+      writer = FileWriter.new(path, col_sep, quote_char, row_sep)
+      writer << headers unless headers.nil?
+      if block_given?
+        return yield writer
       end
       return writer
+    else
+      raise ArgumentError.new("unsupported CSV open mode: #{mode}")
     end
-    data = read(path, **opts)
-    if block_given?
-      data.each { |row| yield row }
-      return nil
-    end
-    data
   end
 end
 
 # Top-level DSL methods (implicit default Document).
+def load(*args)
+  raise LoadError.new("load is not supported in RayWeaver macros: #{args[0]}")
+end
+
 def document
   Rayweave.document
 end
