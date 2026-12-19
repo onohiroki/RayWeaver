@@ -187,31 +187,53 @@ obj = YAML.load_file(path)    # reads via FileRead capability
 #### CSV
 
 CSV support is implemented **only in RayWeaver** (no `go-mrbvm`/`go-mrbc`
-changes): Go `encoding/csv` host primitives perform parsing and generation, and
-an embedded Ruby shim provides the user-facing `CSV` module. `CSV` is registered
-at VM initialization and needs no `require`.
+changes): Go host primitives in `internal/macro/csv.go` perform parsing and
+generation, and an embedded Ruby shim provides the user-facing `CSV` module.
+`CSV` is registered at VM initialization and needs no `require`.
 
 The v1 supported subset is a common CRuby-style API:
 
-- `CSV.parse(string, **opts)`, `CSV.parse_line(line, **opts)`
-- `CSV.read(path, **opts)`, `CSV.foreach(path, **opts)`
-- `CSV.open(path, mode = "r", **opts) { |csv| ... }` (reader and writer with
-  `<<`)
-- `CSV.generate(**opts) { |csv| csv << row }`, `CSV.generate_line(row, **opts)`
-- `headers: true`/header arrays, `CSV::Table`, `CSV::Row`, `CSV::MalformedCSVError`
-- options: `headers`, `col_sep`, `row_sep`, `quote_char`, `skip_blanks`,
-  `write_headers`, `return_headers`, and the common converter options
+- Parsing: `CSV.parse(string, **opts)`, `CSV.parse_line(line, **opts)`,
+  `CSV.read(path, **opts)`, `CSV.foreach(path, **opts)`.
+- Files: `CSV.open(path, mode = "r", **opts) { |csv| ... }`. Reader modes are
+  `"r"`/`"rb"`; writer modes are `"w"`/`"wb"` and append `"a"`/`"ab"`. A
+  reader handle supports `read`, `each`, `to_a`, `headers`, and `[]`. A writer
+  handle supports `<<`, `write`, `close`, and `flush`; `<<` writes each row
+  immediately. With a block, `CSV.open` returns the block's value; without a
+  block it returns the handle.
+- Generation: `CSV.generate(**opts) { |csv| csv << row }` and
+  `CSV.generate_line(row, **opts)`. `write_headers: true` with
+  `headers: [..]` emits that header row first (also for `CSV.open` writers).
+- Parse options: `headers`, `col_sep`, `row_sep`, `quote_char`, `skip_blanks`,
+  `converters`, `header_converters`, `return_headers`. Generate options:
+  `col_sep`, `row_sep`, `quote_char`, `headers`, `write_headers`.
+  `parse_line` accepts the format/converter options, and `generate_line`
+  accepts only the format options; options outside an operation's set raise
+  `ArgumentError`.
+- `headers: true` consumes the first row as headers and returns a `CSV::Table`
+  whose rows are `CSV::Row` objects; `headers: [..]` supplies headers for every
+  input row. `return_headers: true` includes a header `Row` as the first table
+  row. `CSV::Row#[]`/`#[]=` accept an integer index or a header name (String or
+  Symbol), and `Table#[]` selects a row by integer or a column array by
+  header. `Table#to_a` returns row field arrays from `Table#rows`.
+- `skip_blanks` defaults to false (empty records parse as `[]`); true omits
+  them. `row_sep` defaults to `"\n"` and accepts only `"\n"` or `"\r\n"`.
 
-Go `encoding/csv` imposes compatibility limits that the shim documents and
-validates:
+Compatibility limits validated by the shim:
 
-- `col_sep` and `quote_char` are single characters (Go uses one rune);
-  multi-character separators are rejected.
+- `col_sep` and `quote_char` are single characters (one rune), must differ,
+  and cannot be CR/LF; multi-character or invalid separators are rejected.
 - `row_sep` supports LF and CRLF (`\n` / `\r\n`); arbitrary custom row
-  separators and character encodings are not supported.
-- Only the converters implemented by the shim (numeric/integer/float and
-  custom callable converters) are available.
-- Unsupported options raise `ArgumentError`; malformed CSV raises
+  separators and character encodings are not supported. Input with the default
+  `row_sep` accepts both LF and CRLF.
+- Built-in data converters are `:integer`, `:float`, `:numeric`; built-in
+  header converters are `:symbol` (CRuby-style lowercased underscore symbol),
+  `:symbol_raw`, `:downcase`, and `:strip`, plus the numeric ones. Each accepts
+  a single converter or an Array, applied in order while the value remains a
+  String; custom callables are accepted (one argument, or two with
+  `(field, field_info)` where `field_info` has `:index`, `:line`, `:header`).
+- Unsupported options or converters raise `ArgumentError`; malformed CSV
+  (unclosed quote, bare quote, characters after a closing quote) raises
   `CSV::MalformedCSVError`. They are never silently ignored.
 
 String parse/generate calls need no filesystem capability; path-based methods
@@ -236,11 +258,11 @@ sandbox for these shims and local helpers.
 - Other `require` / `require_relative` loads are restricted to the main script
   directory (or the caller's cwd when the program comes from stdin).
   `$LOAD_PATH` entries cannot escape that root and out-of-root requests raise
-  `LoadError`.
+  `LoadError`; symlinks that resolve outside the root are rejected too.
 - `require` returns `true` the first time a feature is loaded and `false` on a
-  repeated require. `load` is not supported in v1.
+  repeated require. `load` is not supported in v1 and raises `LoadError`.
 - `ENV` is available read-only; assignment or deletion raises
-  `RuntimeError`.`
+  `RuntimeError`.
 
 ## 3. Documents and lens data
 
@@ -275,7 +297,8 @@ doc = Rayweave.import("lens.zmx", format: :zemax)   # CLI import -> Document
   `Document.load_file` when the data is a RayWeaver document.
 - `Rayweave.import(path, format:, **opts)` reads the foreign lens file and calls
   `rayweave import` with `--format` and the remaining keyword options; it returns
-  the generated pipeline document. `format` is required, matching the CLI.
+  the generated pipeline document. `format` is required, matching the CLI; an
+  omitted/nil `format` raises `ArgumentError` before reading or spawning.
 
 ### 3.2 Document model
 
@@ -579,6 +602,7 @@ Conversion rules (driven by `internal/clispec`):
 | Array on a repeatable list flag | repeated `--flag VALUE` for each element |
 | Array on a comma-list flag | rendered in the CLI's documented list form (clispec kind decides) |
 | alias flag | accepted under the alias's snake_case name |
+| `nil` on any flag | omitted (flag left unset) |
 
 Short flags use their long name (`plot(output: "lens.png")` → `--output
 lens.png`, not `-o lens.png`). Keywords are validated against the command's
@@ -634,9 +658,10 @@ exact parity, including `--expr`, `--gate`, `--jsonl`, and `--csv`).
   paths.
 - `Rayweave.glob(pattern)` returns a lexicographically sorted array of
   matching paths (missing entries yield `[]`). Patterns follow shell-style
-  `*`, `?`, `[...]` per path segment and support recursive `**`; dot files are
-  matched only when the pattern segment explicitly starts with `.`. Directory
-  symbolic links are not followed during recursive expansion.
+  `*`, `?`, `[...]` per path segment and support recursive `**` (zero or more
+  non-hidden path segments); dot files are matched only when the pattern
+  segment explicitly starts with `.`. Directory symbolic links are not
+  followed during recursive expansion.
 - `Rayweave.clean(paths = [], globs: [], except: [])` deletes matching existing
   regular files and symlinks (removing the symlink itself, not its target),
   ignores missing paths, and never deletes directories. Entries matching
