@@ -670,7 +670,7 @@ the first-discovery values of a streamed document. Its structured output
 (`list global --format yaml`) is the ranking a script should read instead of
 the raw section: `minima[]` rows with `index`, `merit`, `status`, `file`,
 `element_powers` and `variables`, plus `best_index` / `best_merit` — the way
-`samples/escape-demo.bash` renders its minima summary, chart and glass gate.
+`samples/escape-demo.rb` renders its minima summary, chart and glass gate.
 `graph element-powers` draws the same `global_result.minima[].features[]`
 fingerprints (and the same shape of data from `pso`, `seed_result` and
 `seed_candidates`) as a chart; see [graph.md](graph.md#element-powers-chart).
@@ -795,11 +795,11 @@ clearance the seed's shape needs at every position.
 
 ```sh
 # Run the global optimization, keep the result, and draw the best solution
-rayweave escape < samples/escape-demo.yaml | tee escape-result.yaml \
+rayweave escape < samples/escape-demo-input.yaml | tee escape-result.yaml \
   | rayweave trace | rayweave plot -o best.svg
 
-# Save every discovered minimum to result0.yaml, result1.yaml, ...
-rayweave escape --save result < samples/escape-demo.yaml > escape-result.yaml
+# Save every discovered minimum as embedded-document SVG (result0.svg, ...)
+rayweave escape --save result.svg < samples/escape-demo-input.yaml > escape-result.yaml
 
 # Extract a specific local minimum as a clean lens
 rayweave escape extract --index 1 < escape-result.yaml > min1.yaml
@@ -812,7 +812,7 @@ rayweave query --each 'global_result.minima[]:index,merit' \
 
 # List the same results from the JSONL run log (auto-detected), which also
 # reports when each worker finished and why
-rayweave escape --log run.jsonl < samples/escape-demo.yaml > escape-result.yaml
+rayweave escape --log run.jsonl < samples/escape-demo-input.yaml > escape-result.yaml
 rayweave list global < run.jsonl
 ```
 
@@ -861,9 +861,9 @@ sleep 300; kill -TERM %1
 rayweave list global < run.jsonl        # Log Events: interrupt | terminated
 ```
 
-The sample script `samples/escape-demo.bash` runs the same pipeline end to end:
+The sample script `samples/escape-demo.rb` runs the same pipeline end to end:
 the default lens is the degraded US2645157 triplet, and `--lens 6elements`
-switches to `samples/escape-6elements-init.yaml` (which carries its own
+switches to `samples/escape-6elements-input.yaml` (which carries its own
 `optimization.escape` section). The 6-element run is slower (37 variables).
 
 ## Method

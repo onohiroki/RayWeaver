@@ -180,6 +180,16 @@ func main() {
 		return
 	}
 
+	// Macro has its own option/ARGV boundary: dispatch before the global
+	// subcommand help scan so `rayweave macro script.rb --help` reaches the
+	// script's ARGV.
+	if args[0] == "macro" {
+		if code := runMacro(args[1:]); code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
+
 	// Subcommand help (no stdin required) — check before any flag parsing.
 	// The words before --help name the topic, so "seed sweep --help" reaches
 	// the sweep help rather than the parent seed help.

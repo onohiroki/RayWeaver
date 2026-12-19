@@ -1,7 +1,7 @@
 exit: 0
 stderr:
 === Scale complete ===
-  EFL:      49.6527 -> 50.0000 mm
-  Factor:   1.006994
+  EFL:      57.1353 -> 50.0000 mm
+  Factor:   0.875116
 probe -r scale.efl: 50
 probe --len configs: 1

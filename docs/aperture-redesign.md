@@ -498,13 +498,13 @@ known physical stop explicitly rather than relying on the estimator.
 
 | Sample | Why |
 |---|---|
-| `asphere-optimize.yaml`, `asphere-optimize-spherical.yaml` | `chief.pupil.stop_surface: 1` |
-| `glass-attraction-demo.yaml`, `glass-color-demo.yaml`, `glass-optimize-demo.yaml` | `chief.pupil.stop_surface: 4` |
-| `polychromatic-4wl.yaml` | `chief.pupil.stop_surface: 1` |
-| `schmidt-flattener.yaml` | `chief.pupil.stop_surface: 1` |
-| `us2645157-degraded.yaml` | `chief.pupil.stop_surface: 4` |
-| `escape-6elements-init.yaml` | already states an `entrance_pupil_position` + diameter |
-| `ar-coating.yaml`, `dielectric-mirror.yaml`, `optimize-demo.yaml` | no chief/pupil consumed by a beam command |
+| `asphere-optimize-input.yaml`, `asphere-optimize-spherical-input.yaml` | `chief.pupil.stop_surface: 1` |
+| `glass-attraction-demo-input.yaml`, `glass-color-demo-input.yaml`, `glass-optimize-demo-input.yaml` | `chief.pupil.stop_surface: 4` |
+| `polychromatic-4wl-input.yaml` | `chief.pupil.stop_surface: 1` |
+| `schmidt-flattener-input.yaml` | `chief.pupil.stop_surface: 1` |
+| `us2645157-degraded-input.yaml` | `chief.pupil.stop_surface: 4` |
+| `escape-6elements-input.yaml` | already states an `entrance_pupil_position` + diameter |
+| `ar-coating-input.yaml`, `dielectric-mirror-input.yaml`, `optimize-demo-input.yaml` | no chief/pupil consumed by a beam command |
 
 ### A physical stop is identifiable — add it explicitly
 
@@ -514,19 +514,19 @@ explicitly, so their runs do not depend on the estimator.
 
 | Samples | Surface | Evidence |
 |---|---|---|
-| `us2645157.yaml`, `us2645157-degraded-spotrms.yaml`, `escape-demo.yaml`, `psf-mtf-demo.yaml` | 5 | D = 3.7825 mm, neighbours 6–10 mm |
-| `6elements-init.yaml`, `ai-agent-optical-design-50mm-f4-demo.yaml`, `asphere-demo-init.yaml`, `doublegauss-ghost.yaml`, `ghost-demo-dbg.yaml`, `vignette-demo.yaml` | 7 | D = 12.5–18 mm, all other real surfaces larger |
-| `multi-config-zoom.yaml` | 1 | front aperture D = 20 mm; this is the surface whose paraxial image gives the declared 20 mm EPD. Surface 4 also has D = 20 mm, but its entrance pupil is 50.66 mm, so it is not the stop. The 15 mm field was not reachable with that stop; the sample now declares 12 mm (all three positions) and the demo gates say 10/12 mm. |
+| `us2645157-input.yaml`, `us2645157-degraded-spotrms-input.yaml`, `escape-demo-input.yaml`, `psf-mtf-demo-input.yaml` | 5 | D = 3.7825 mm, neighbours 6–10 mm |
+| `6elements-input.yaml`, `ai-agent-optical-design-50mm-f4-input.yaml`, `asphere-demo-input.yaml`, `doublegauss-ghost-input.yaml`, `ghost-demo-dbg-input.yaml`, `vignette-demo-input.yaml` | 7 | D = 12.5–18 mm, all other real surfaces larger |
+| `multi-config-zoom-input.yaml` | 1 | front aperture D = 20 mm; this is the surface whose paraxial image gives the declared 20 mm EPD. Surface 4 also has D = 20 mm, but its entrance pupil is 50.66 mm, so it is not the stop. The 15 mm field was not reachable with that stop; the sample now declares 12 mm (all three positions) and the demo gates say 10/12 mm. |
 
-`vignette-demo.yaml` now declares `chief.pupil.stop_surface: 7`; its comments,
-`vignette-demo.bash` prose and the `samples/README.md` entry were updated to
+`vignette-demo-input.yaml` now declares `chief.pupil.stop_surface: 7`; its comments,
+`vignette-demo.rb` prose and the `samples/README.md` entry were updated to
 describe a physical stop rather than the retired dynamic pupil.
 
 ### No unique fixed limiter — declare a stop or derive a pupil
 
 | Sample | Situation |
 |---|---|
-| `simple-zoom.yaml` | every surface D = 40 mm, so the first fixed aperture (surface 1) is the practical limiter; `ray_paths[].stop_surface` was render-only metadata and was moved to 1. `chief.pupil.stop_surface: 1` gives the same 40 mm EPD the estimator used. |
+| `simple-zoom-input.yaml` | every surface D = 40 mm, so the first fixed aperture (surface 1) is the practical limiter; `ray_paths[].stop_surface` was render-only metadata and was moved to 1. `chief.pupil.stop_surface: 1` gives the same 40 mm EPD the estimator used. |
 
 A zoom whose front group changes may need a per-config pupil; `configs[].pupil`
 now states one per position when the document-wide plane cannot cover all of

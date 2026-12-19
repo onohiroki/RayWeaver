@@ -263,11 +263,11 @@ validation rules.
 
 ```sh
 # Run PSO global optimization and draw the best solution
-rayweave pso < samples/escape-demo.yaml | tee pso-result.yaml \
+rayweave pso < samples/escape-demo-input.yaml | tee pso-result.yaml \
   | rayweave trace | rayweave plot -o best.svg
 
-# Save every discovered minimum
-rayweave pso --save result < samples/escape-demo.yaml > pso-result.yaml
+# Save every discovered minimum as embedded-document SVG
+rayweave pso --save result.svg < samples/escape-demo-input.yaml > pso-result.yaml
 
 # Extract a specific local minimum
 rayweave pso extract --index 1 < pso-result.yaml > min1.yaml

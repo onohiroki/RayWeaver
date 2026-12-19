@@ -3204,7 +3204,7 @@ func searchAngleForImageHeight(
 // request. The bisection converges to 1e-12 deg, so a smooth crossing passes
 // with orders of magnitude to spare, and the fraction is loose enough to absorb
 // the resolution-limited plateaus the traced height shows near a branch switch
-// (0.013% measured on samples/multi-config-zoom.yaml) while still rejecting the
+// (0.013% measured on samples/multi-config-zoom-input.yaml) while still rejecting the
 // switch itself, where the delivered height is off by tens of percent.
 //
 // It is exported because the optimiser resolves image-height fields with its

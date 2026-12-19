@@ -2,9 +2,11 @@
 
 RayWeaver is a pure-Go implementation with no cgo dependencies, so Windows is a
 first-class platform: there are no Windows-specific code paths, and the only
-differences from Linux/macOS are the build output name, the shell that drives
-the stdin/stdout pipe, and the `samples/*.bash` demo scripts. There are no
-prebuilt binaries; build from source with the Go toolchain.
+differences from Linux/macOS are the build output name and the shell that
+drives the stdin/stdout pipe. The Ruby macro demos run identically through
+`rayweave.exe macro`; only the legacy gnuplot chart demo (`asphere-demo.bash`)
+needs a POSIX shell. There are no prebuilt binaries; build from source with the
+Go toolchain.
 
 ## Requirements
 
@@ -13,8 +15,9 @@ prebuilt binaries; build from source with the Go toolchain.
   mechanism downloads 1.26.4 automatically (network required the first time).
 - No other build tools; the module dependencies in `go.mod` are fetched by
   `go build`.
-- Git Bash / MSYS2 / WSL are **only** needed to run the `samples/*.bash` demo
-  scripts; the core CLI runs fine from any shell.
+- Git Bash / MSYS2 / WSL are **only** needed for the legacy
+  `samples/asphere-demo.bash --chart` gnuplot demo; the CLI and all Ruby macro
+  demos run from any shell (PowerShell or cmd included).
 
 ## Installing Go on Windows
 
@@ -69,10 +72,11 @@ as one string and preserves line endings, so prefer it for pipe input.
 go build -o rayweaver.exe ./cmd/rayweaver/
 ```
 
-The result is a native PE executable. For the bash demo scripts the binary is
-looked up as `rayweaver` (no extension) — either build without the extension
-(`go build -o rayweaver ./cmd/rayweaver/`; Windows runs an extensionless PE
-fine) or point `RAYWEAVE` at the `.exe` explicitly.
+The result is a native PE executable. Ruby macro demos run directly through
+it: `.\rayweaver.exe macro samples\run-demo.rb`. The host launches child
+`rayweave` commands from the same executable, so no extra `RAYWEAVE` lookup is
+needed for Ruby demos; only the legacy `asphere-demo.bash` script uses the
+`RAYWEAVE` / extensionless-binary lookup.
 
 ## MCP server and `rwrun`
 
@@ -152,9 +156,9 @@ platform-neutral and is exercised on Unix by
 From a **PowerShell 7.2+** prompt, the standard redirect and pipe work:
 
 ```powershell
-.\rayweaver.exe trace < samples\us2645157.yaml
+.\rayweaver.exe trace < samples\us2645157-input.yaml
 
-.\rayweaver.exe chief < samples\us2645157.yaml | .\rayweaver.exe paraxial
+.\rayweaver.exe chief < samples\us2645157-input.yaml | .\rayweaver.exe paraxial
 ```
 
 On **PowerShell 5.1** there is no `<`, and the default output encoding is ASCII,
@@ -163,7 +167,7 @@ text (glass names, `notes`, ...):
 
 ```powershell
 $OutputEncoding = [System.Text.Encoding]::UTF8
-Get-Content -Raw samples\us2645157.yaml | .\rayweaver.exe trace
+Get-Content -Raw samples\us2645157-input.yaml | .\rayweaver.exe trace
 ```
 
 Capturing stdout to a file works with plain `>` on 7.2+. On 5.1, `>` writes
@@ -174,33 +178,29 @@ input; use `Set-Content -Encoding utf8` instead (or `Out-File -Encoding utf8`).
 through untouched and output files keep the UTF-8 convention:
 
 ```
-rayweaver.exe trace < samples\us2645157.yaml
+rayweaver.exe trace < samples\us2645157-input.yaml
 ```
 
-## Sample demos are bash scripts
+## Sample demos are Ruby macros
 
-The `samples/*.bash` demo scripts are bash-dependent (`set -euo pipefail`,
-`${BASH_SOURCE[0]}`, arrays, `[[ ]]`) and cannot run directly from cmd.exe or
-PowerShell. Three ways to run them:
+The demo scripts are Ruby macros (`samples/*-demo.rb`) driven by the
+`rayweave.exe` that runs them:
 
-1. **Git Bash** (ships with Git for Windows) or **MSYS2**:
-   `bash samples/run-demo.bash`. The scripts resolve their own directory and
-   locate the binary as `rayweaver` (no extension); build extensionless or set
-   `RAYWEAVE`:
-   ```bash
-   RAYWEAVE="C:\path\to\rayweaver.exe" bash samples/run-demo.bash
-   ```
-2. **WSL** — the scripts are Linux-native. Build the Linux binary and keep the
-   input data inside the WSL filesystem:
-   `GOOS=linux go build -o rayweaver ./cmd/rayweaver/`, then
-   `bash samples/run-demo.bash`.
-3. **Manual commands** — run the underlying `rayweaver` commands by hand from
-   the root [README](../README.md#pipeline-examples) ("Pipeline examples"),
-   which is exactly what the scripts do internally.
+```powershell
+.\rayweaver.exe macro samples\run-demo.rb
+.\rayweaver.exe macro samples\optimize-demo.rb
+```
 
-`yq` is optional and used only by YAML-editing demo options:
-`asphere-demo.bash --epd` / `--fno` / `--chart` and `wavefront-demo.bash
---defocus D`.
+They use `Rayweave.script_dir` and the macro file API, so they run from
+PowerShell, cmd, Git Bash or WSL without a shell-script dependency. The input
+files live beside the scripts (`samples/*-input.yaml`). Each demo accepts
+`--clean` to remove its generated files.
+
+The only remaining bash script is the legacy
+`samples/asphere-demo.bash` used solely for the gnuplot `--chart`
+diagnostics. To run it on Windows, use Git Bash / MSYS2 / WSL with
+`RAYWEAVE=C:\path\to\rayweaver.exe`, or run the core workflow through
+`samples/asphere-demo.rb`.
 
 ## Encoding
 
@@ -233,6 +233,6 @@ Flags that take a file path (`--glass-dir`, `--log`, `--yaml`, `--csv`,
 ## Linux and macOS
 
 No special handling is needed on Linux or macOS: the build command, the
-`docs/` manuals, and the `samples/*.bash` demos all work as documented. This
-page exists only because the Windows-specific concerns (shell, encoding, bash
-demos) need explaining.
+`docs/` manuals, and the Ruby macro demos all work as documented. This page
+exists only because the Windows-specific concerns (shell, encoding, legacy
+bash chart demo) need explaining.

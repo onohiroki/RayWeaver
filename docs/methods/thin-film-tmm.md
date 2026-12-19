@@ -81,6 +81,6 @@ or resolved from the glass catalog at the ray's wavelength.
 
 ## Example: quarter-wave stack
 
-A 9-layer alternating high/low stack (see `samples/dielectric-mirror.yaml`)
+A 9-layer alternating high/low stack (see `samples/dielectric-mirror-input.yaml`)
 approximates a Bragg reflector: each layer has optical thickness λ/4, so the
 partial reflections add in phase and `R → 1` across the design band.

@@ -93,7 +93,7 @@ trace degenerates. (`internal/paraxial.GlassRoles` maps its records onto
 ## Examples
 
 ```sh
-rayweave paraxial < samples/us2645157.yaml
+rayweave paraxial < samples/us2645157-input.yaml
 rayweave chief < lens.yaml | rayweave paraxial
 
 # Read one quantity with query

@@ -83,7 +83,7 @@ func testSessionOpts(t *testing.T, opts *mcp.ClientOptions) *mcp.ClientSession {
 
 func sampleDocument(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(srcdir(t), "..", "..", "samples", "us2645157.yaml")
+	path := filepath.Join(srcdir(t), "..", "..", "samples", "us2645157-input.yaml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -305,7 +305,7 @@ func firstN(s string, n int) string {
 
 func TestOptimizeSummaryAndDiagnostics(t *testing.T) {
 	session := testSession(t)
-	data, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "optimize-demo.yaml"))
+	data, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "optimize-demo-input.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestOptimizeSendsProgress(t *testing.T) {
 			mu.Unlock()
 		},
 	})
-	data, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "optimize-demo.yaml"))
+	data, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "optimize-demo-input.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestScaleAndTMMStages(t *testing.T) {
 	if id == "" {
 		t.Error("scale returned no document")
 	}
-	coat, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "ar-coating.yaml"))
+	coat, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "ar-coating-input.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestScaleAndTMMStages(t *testing.T) {
 
 func TestPSFAndWavefrontSummaries(t *testing.T) {
 	session := testSession(t)
-	data, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "psf-mtf-demo.yaml"))
+	data, err := os.ReadFile(filepath.Join(srcdir(t), "..", "..", "samples", "psf-mtf-demo-input.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

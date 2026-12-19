@@ -40,8 +40,8 @@ Tp: ...    # p-polarisation transmittance
 ## Examples
 
 ```sh
-rayweave tmm < samples/ar-coating.yaml         # single-layer AR
-rayweave tmm < samples/dielectric-mirror.yaml  # 9-layer Bragg reflector
+rayweave tmm < samples/ar-coating-input.yaml         # single-layer AR
+rayweave tmm < samples/dielectric-mirror-input.yaml  # 9-layer Bragg reflector
 ```
 
 ## Method

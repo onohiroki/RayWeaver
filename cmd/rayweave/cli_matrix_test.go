@@ -40,13 +40,13 @@ type cliCase struct {
 var cliCases = []cliCase{
 	{name: "help-chief", steps: [][]string{{"--help", "chief"}}},
 
-	{name: "paraxial", stdin: "us2645157.yaml", steps: [][]string{{"paraxial"}},
+	{name: "paraxial", stdin: "us2645157-input.yaml", steps: [][]string{{"paraxial"}},
 		probes: [][]string{
 			{"-r", "paraxial_result.focal_length"},
 			{"-r", "paraxial_result.entrance_pupil_diameter"},
 		}},
 
-	{name: "paraxial-4wl", stdin: "polychromatic-4wl.yaml",
+	{name: "paraxial-4wl", stdin: "polychromatic-4wl-input.yaml",
 		steps: [][]string{{"paraxial", "--wavelength-set", "design"}},
 		probes: [][]string{
 			{"-r", "paraxial_result.color.secondary_spectrum_mm"},
@@ -54,14 +54,14 @@ var cliCases = []cliCase{
 			{"-r", "paraxial_result.color.white_back_focal"},
 		}},
 
-	{name: "chief", stdin: "us2645157.yaml", steps: [][]string{{"chief"}},
+	{name: "chief", stdin: "us2645157-input.yaml", steps: [][]string{{"chief"}},
 		probes: [][]string{
 			{"--len", "chief_rays"},
 			{"-r", "chief_rays[0].spot_stats.rms_r"},
 			{"-r", "chief_rays[1].field_angle"},
 		}},
 
-	{name: "chief-4wl", stdin: "polychromatic-4wl.yaml",
+	{name: "chief-4wl", stdin: "polychromatic-4wl-input.yaml",
 		steps: [][]string{{"chief"}},
 		probes: [][]string{
 			{"-r", "chief_rays[1].lateral_color.max_mm"},
@@ -69,7 +69,7 @@ var cliCases = []cliCase{
 			{"-r", "chief_rays[1].wavelengths[3].label"},
 		}},
 
-	{name: "chief-spectral-4wl", stdin: "polychromatic-4wl.yaml",
+	{name: "chief-spectral-4wl", stdin: "polychromatic-4wl-input.yaml",
 		steps: [][]string{{"chief", "--wavelength-set", "spectral"}},
 		probes: [][]string{
 			{"-r", "chief_rays[1].lateral_color.rms_mm"},
@@ -80,7 +80,7 @@ var cliCases = []cliCase{
 	// Per-config ray pipeline: chief --all-configs and trace store each zoom
 	// position's own rays inside configs[], while the top-level sections keep
 	// describing the first config.
-	{name: "chief-all-configs", stdin: "simple-zoom.yaml",
+	{name: "chief-all-configs", stdin: "simple-zoom-input.yaml",
 		steps: [][]string{{"chief", "--all-configs", "--marginal-rays"}},
 		probes: [][]string{
 			{"--len", "chief_rays"},
@@ -90,7 +90,7 @@ var cliCases = []cliCase{
 			{"-r", "configs[2].chief_rays[1].field_angle"},
 		}},
 
-	{name: "trace-all-configs", stdin: "simple-zoom.yaml",
+	{name: "trace-all-configs", stdin: "simple-zoom-input.yaml",
 		steps: [][]string{{"chief", "--all-configs", "--marginal-rays"}, {"trace"}},
 		probes: [][]string{
 			{"--len", "results"},
@@ -100,7 +100,7 @@ var cliCases = []cliCase{
 			{"-r", "configs[2].results[0].opl_total"},
 		}},
 
-	{name: "clean-all-configs", stdin: "simple-zoom.yaml",
+	{name: "clean-all-configs", stdin: "simple-zoom-input.yaml",
 		steps: [][]string{{"chief", "--all-configs", "--marginal-rays"}, {"trace"}, {"clean"}},
 		probes: [][]string{
 			{"--len", "results"},
@@ -109,7 +109,7 @@ var cliCases = []cliCase{
 			{"--len", "configs[1].rays.rays"},
 		}},
 
-	{name: "trace", stdin: "us2645157.yaml", steps: [][]string{{"chief"}, {"trace"}},
+	{name: "trace", stdin: "us2645157-input.yaml", steps: [][]string{{"chief"}, {"trace"}},
 		probes: [][]string{
 			{"--len", "results"},
 			{"-r", "results[0].opl_total"},
@@ -117,7 +117,7 @@ var cliCases = []cliCase{
 
 	// `trace single` is the one-ray debugging path: it reads the document
 	// directly (no chief_rays needed) and writes a single trace_single result.
-	{name: "trace-single", stdin: "us2645157.yaml", steps: [][]string{{"trace", "single"}},
+	{name: "trace-single", stdin: "us2645157-input.yaml", steps: [][]string{{"trace", "single"}},
 		probes: [][]string{
 			{"--len", "results"},
 			{"-r", "results[0].opl_total"},
@@ -125,7 +125,7 @@ var cliCases = []cliCase{
 			{"-r", "results[0].intensity_s"},
 		}},
 
-	{name: "zoom", stdin: "simple-zoom.yaml", steps: [][]string{{"zoom"}},
+	{name: "zoom", stdin: "simple-zoom-input.yaml", steps: [][]string{{"zoom"}},
 		probes: [][]string{
 			{"-r", "zoom_summary.configs[0].focal_length"},
 			{"-r", "zoom_summary.configs[2].fields[1].spot_rms"},
@@ -133,7 +133,7 @@ var cliCases = []cliCase{
 			{"-r", "zoom_summary.configs[0].color.white_back_focal"},
 		}},
 
-	{name: "scale", stdin: "6elements-init.yaml", steps: [][]string{{"scale", "--efl", "50"}},
+	{name: "scale", stdin: "6elements-input.yaml", steps: [][]string{{"scale", "--efl", "50"}},
 		probes: [][]string{
 			{"-r", "scale.efl"},
 			{"--len", "configs"},
@@ -154,12 +154,12 @@ var cliCases = []cliCase{
 			{"-r", "optimization.variables[0].name"},
 			{"--len", "configs[0].surfaces"},
 		}},
-	{name: "error-stop-already-stopped", stdin: "us2645157.yaml",
+	{name: "error-stop-already-stopped", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"stop", "insert"}}},
 
 	// The inverse of the stop case: a physical stop becomes a stated plane,
 	// the surface disappears and the reference-naming settings are repaired.
-	{name: "stop-remove", stdin: "vignette-demo.yaml",
+	{name: "stop-remove", stdin: "vignette-demo-input.yaml",
 		steps: [][]string{{"stop", "remove"}},
 		probes: [][]string{
 			{"-r", "chief.pupil.mode"},
@@ -174,31 +174,31 @@ var cliCases = []cliCase{
 	{name: "help-stop-insert", steps: [][]string{{"stop", "insert", "--help"}}},
 	{name: "help-stop-remove", steps: [][]string{{"stop", "remove", "--help"}}},
 
-	{name: "asphere", stdin: "asphere-demo-init.yaml", steps: [][]string{{"asphere"}},
+	{name: "asphere", stdin: "asphere-demo-input.yaml", steps: [][]string{{"asphere"}},
 		probes: [][]string{
 			{"-r", "asphere_candidate_result.rankings[0].surface_id"},
 			{"-r", "asphere_candidate_result.rankings[0].score"},
 			{"-r", "asphere_candidate_result.rankings[0].conflict"},
 		}},
 
-	{name: "psf", stdin: "psf-mtf-demo.yaml",
+	{name: "psf", stdin: "psf-mtf-demo-input.yaml",
 		steps: [][]string{{"psf", "--psf-grid", "16", "--num-rays", "32", "--converge-check", "false"}},
 		probes: [][]string{
 			{"-r", "psf_results[0].strehl_ratio"},
 			{"-r", "psf_results[0].fwhm_x"},
 		}},
 
-	{name: "focus-spot", stdin: "psf-mtf-demo.yaml",
+	{name: "focus-spot", stdin: "psf-mtf-demo-input.yaml",
 		steps: [][]string{{"focus", "spot", "--num-rays", "64"}},
 		probes: [][]string{
 			{"-r", "focus_comparison.spot.rows[0].file.spot_rms"},
 			{"-r", "focus_comparison.spot.rows[0].field_angle"},
 		}},
 
-	{name: "list-wavelengths-4wl", stdin: "polychromatic-4wl.yaml",
+	{name: "list-wavelengths-4wl", stdin: "polychromatic-4wl-input.yaml",
 		steps: [][]string{{"list", "wavelengths"}}},
 
-	{name: "psf-white-4wl", stdin: "polychromatic-4wl.yaml",
+	{name: "psf-white-4wl", stdin: "polychromatic-4wl-input.yaml",
 		steps: [][]string{{"psf", "--wavelength-set", "design", "--focus-plane", "white",
 			"--psf-grid", "12", "--num-rays", "32", "--fields", "0", "--converge-check", "false"}},
 		probes: [][]string{
@@ -206,7 +206,7 @@ var cliCases = []cliCase{
 			{"-r", "psf_results[0].strehl_ratio"},
 		}},
 
-	{name: "focus-white-4wl", stdin: "polychromatic-4wl.yaml",
+	{name: "focus-white-4wl", stdin: "polychromatic-4wl-input.yaml",
 		steps: [][]string{{"focus", "mtf", "--planes", "file,white", "--wavelength-set", "design",
 			"--num-rays", "32", "--psf-grid", "12", "--fields", "0", "--frequencies", "30"}},
 		probes: [][]string{
@@ -214,7 +214,7 @@ var cliCases = []cliCase{
 			{"-r", "focus_comparison.mtf.rows[0].focus_plane_white.strehl"},
 		}},
 
-	{name: "optimize-4wl", stdin: "polychromatic-4wl.yaml",
+	{name: "optimize-4wl", stdin: "polychromatic-4wl-input.yaml",
 		steps: [][]string{{"optimize"}},
 		probes: [][]string{
 			{"-r", "opt_results.status"},
@@ -223,14 +223,14 @@ var cliCases = []cliCase{
 			{"--len", "opt_results.wavelength_summary"},
 		}},
 
-	{name: "wavefront", stdin: "us2645157.yaml",
+	{name: "wavefront", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"wavefront", "--num-rays", "64"}},
 		probes: [][]string{
 			{"-r", "wavefront_result.fields[0].statistics.rms"},
 			{"-r", "wavefront_result.fields[0].statistics.strehl"},
 		}},
 
-	{name: "wavefront-white-4wl", stdin: "polychromatic-4wl.yaml",
+	{name: "wavefront-white-4wl", stdin: "polychromatic-4wl-input.yaml",
 		steps: [][]string{{"wavefront", "--wavelength-set", "design", "--num-rays", "64", "--fields", "0"}},
 		probes: [][]string{
 			{"-r", "wavefront_result.white.fields[0].rms"},
@@ -238,25 +238,25 @@ var cliCases = []cliCase{
 			{"--len", "wavefront_result.white.wavelengths"},
 		}},
 
-	{name: "clean", stdin: "us2645157.yaml", steps: [][]string{{"chief"}, {"clean"}},
+	{name: "clean", stdin: "us2645157-input.yaml", steps: [][]string{{"chief"}, {"clean"}},
 		probes: [][]string{
 			{"-r", "metadata.tool.generator"},
 			{"--len", "configs"},
 		}},
 
-	{name: "list-surfaces-json", stdin: "us2645157.yaml",
+	{name: "list-surfaces-json", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"list", "surfaces", "--format", "json"}}},
-	{name: "list-glass-csv", stdin: "glass-color-demo.yaml",
+	{name: "list-glass-csv", stdin: "glass-color-demo-input.yaml",
 		steps: [][]string{{"list", "glass", "--format", "csv"}}},
-	{name: "list-paraxial", stdin: "us2645157.yaml", steps: [][]string{{"list", "paraxial"}}},
-	{name: "list-fields", stdin: "multi-config-zoom.yaml", steps: [][]string{{"list", "fields"}}},
-	{name: "list-merit", stdin: "optimize-demo.yaml", steps: [][]string{{"list", "merit"}}},
-	{name: "list-optimization", stdin: "optimize-demo.yaml", steps: [][]string{{"list", "optimization"}}},
-	{name: "list-global", stdin: "escape-demo.yaml", steps: [][]string{{"list", "global"}}},
+	{name: "list-paraxial", stdin: "us2645157-input.yaml", steps: [][]string{{"list", "paraxial"}}},
+	{name: "list-fields", stdin: "multi-config-zoom-input.yaml", steps: [][]string{{"list", "fields"}}},
+	{name: "list-merit", stdin: "optimize-demo-input.yaml", steps: [][]string{{"list", "merit"}}},
+	{name: "list-optimization", stdin: "optimize-demo-input.yaml", steps: [][]string{{"list", "optimization"}}},
+	{name: "list-global", stdin: "escape-demo-input.yaml", steps: [][]string{{"list", "global"}}},
 
 	// `list summary` is the compact view the MCP server returns as its tool
 	// summary; it folds the bulk sections and passes the rest through.
-	{name: "list-summary", stdin: "us2645157.yaml",
+	{name: "list-summary", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"chief"}, {"trace"}, {"list", "summary", "--format", "json"}},
 		probes: [][]string{
 			{"--len", "results"},
@@ -264,19 +264,19 @@ var cliCases = []cliCase{
 			{"-r", "chief_rays[0].spot_stats.rms_r"},
 		}},
 
-	{name: "list-rays-json", stdin: "us2645157.yaml",
+	{name: "list-rays-json", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"chief"}, {"trace"}, {"list", "rays", "--format", "json"}},
 		probes: [][]string{
 			{"--len", "summary"},
 			{"-r", "summary[0].opl_total"},
 		}},
 
-	{name: "query-get", stdin: "us2645157.yaml",
+	{name: "query-get", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"query", "-r", "surfaces[3].curvature"}}},
-	{name: "query-count", stdin: "us2645157.yaml",
+	{name: "query-count", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"query", "--count", "surfaces"}}},
-	{name: "tmm", stdin: "ar-coating.yaml", steps: [][]string{{"tmm"}}},
-	{name: "export-codev", stdin: "us2645157.yaml",
+	{name: "tmm", stdin: "ar-coating-input.yaml", steps: [][]string{{"tmm"}}},
+	{name: "export-codev", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"export", "--format", "codev"}}},
 
 	// The global search is the one long-running family the matrix used to skip.
@@ -296,7 +296,7 @@ var cliCases = []cliCase{
 			{"--len", "global_result.minima"},
 		}},
 
-	{name: "error-list-format", stdin: "us2645157.yaml",
+	{name: "error-list-format", stdin: "us2645157-input.yaml",
 		steps: [][]string{{"list", "surfaces", "--format", "nope"}}},
 }
 
