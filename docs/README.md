@@ -42,6 +42,7 @@ system → ray bundle → quantities
 | [wavefront.md](wavefront.md) | `rayweave wavefront` | wavefront analysis: paraboloid, best-focus sphere, Fringe-Zernike, best image plane |
 | [query.md](query.md) | `rayweave query` | read-only YAML/JSONL selector for pipelines |
 | [clean.md](clean.md) | `rayweave clean` | strip calculation results from a pipeline document, back to a loadable input |
+| [macro.md](macro.md) | `rayweave macro` | embedded Ruby macro language: document/property DSL, command wrappers, default libraries, host runtime and errors |
 | [rwrun.md](rwrun.md) | _companion binary_ `cmd/rwrun` | start a long run detached, so an AI agent's shell teardown cannot kill it |
 | [mcp.md](mcp.md) | _companion binary_ `cmd/rayweave-mcp` | serve the subcommands to AI agents over the Model Context Protocol (stdio) |
 | [importsweep.md](importsweep.md) | _companion binary_ `cmd/importsweep` | sweep a lens directory through import → chief → trace → paraxial and write CSV reports |
@@ -80,10 +81,9 @@ win; they are history, not the behaviour reference.
 
 - [seed-gpu-parity.md](seed-gpu-parity.md) — what the `seed` revision changed and what it was measured on: the saved-seed yield, the rim gate the measurements forced, and the device screen's predicate against the CPU's
 - [aperture-redesign.md](aperture-redesign.md) — the entrance-pupil and clear-aperture models that shipped (`chief.pupil` position + `chief.aperture` brightness; a diameter-less surface is fitted into `computed_diameter`), and the survival work still open
-- [macro-design.md](macro-design.md) — execution model for the planned Ruby macro language: why RayWeaver commands run as child processes, the host/runtime split, and the implementation plan
-- [macro.md](macro.md) — specification for the `rayweave macro` subcommand and Ruby DSL: invocation, document editing, command mapping, helpers and errors (implementation in progress)
-- [macro-coverage.md](macro-coverage.md) — RayWeaver feature → manual → macro specification matrix, sample migration matrix, and implementation progress
-- [macro-review-notes.md](macro-review-notes.md) — open ambiguities, simplification proposals, and contracts to fix before macro implementation
+- [macro-design.md](macro-design.md) — execution model for the Ruby macro language: why RayWeaver commands run as child processes and the host/runtime split
+- [macro-coverage.md](macro-coverage.md) — RayWeaver feature → manual → macro specification matrix, sample layout and implementation progress
+- [macro-review-notes.md](macro-review-notes.md) — resolved macro contracts and the background review notes
 
 ## Conventions
 
@@ -113,7 +113,7 @@ win; they are history, not the behaviour reference.
 
 - [windows.md](windows.md) — building and running RayWeaver on Windows:
   installing Go and PowerShell 7.2+, differences from Windows PowerShell 5.1,
-  and how to run the bash demo scripts (Git Bash / MSYS2 / WSL).
+  and how to run the Ruby macro demos (and the legacy bash gnuplot chart demo).
 
 Linux and macOS need no special handling; the build and every documented
 pipeline work as written.

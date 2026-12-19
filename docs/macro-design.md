@@ -1,8 +1,8 @@
 # Ruby macro language — execution model and design decisions
 
 Status: design note for branch `feat/macro` (2026-12-18, updated 2026-12-19).
-This records the decisions taken before macro code and the execution model;
-an initial implementation is now in progress. The macro language itself is
+This records the decisions taken before macro code and the execution model; the
+implementation and sample migration are complete. The macro language itself is
 specified in [`macro.md`](macro.md); the feature/documentation/progress
 correspondence is in [`macro-coverage.md`](macro-coverage.md).
 
@@ -37,7 +37,7 @@ feature is in scope; invoking a shell command from a macro is not.
 | Script input | `.rb` source, `.mrb` RITE 04.00 bytecode, or stdin (source or RITE bytecode); no positional script reads stdin like `gomruby` | `go-mrbc` compiles source and `require` calls normally; `go-mrbvm` loads precompiled `.mrb` directly with the same host setup; stdin bytes are selected by the `RITE` magic. |
 | Macros and arguments | Macro options only before `SCRIPT`; everything after `SCRIPT` is `ARGV`; `-r FILE`/`--require FILE` preloads libraries in order; `-` explicitly reads stdin with following tokens as `ARGV`; multiple positional scripts are not executed sequentially | Mirrors Ruby/`gomruby` conventions, avoids ambiguity between library paths, script args and flags, and supports multi-`.mrb` main+library macros. |
 | External commands | No generic shell execution from macros | Not supported by `go-mrbvm`; defer rather than build a second command-execution policy. `yq` is replaced by document editing; `gnuplot` charts remain deferred. |
-| Sample migration | Add `.rb` beside each `.bash`, verify parity and `--clean`, then remove the `.bash` | Allows incremental conversion without losing the working baseline. |
+| Sample migration | Rename lens data to `samples/*-input.yaml` with concise `*-input.rb` DSL versions; convert all 18 demos to `samples/*-demo.rb`, verify and remove the 17 non-chart `.bash` scripts (keep `asphere-demo.bash` for gnuplot `--chart` only) | Matches the unified sample naming rule and keeps the gnuplot branch available where it is supported. |
 | Implementation order | Documents first, then code | This branch started with the execution model, DSL specification, and feature/progress matrix; the embedding spike, host runtime, `rayweave macro` subcommand, and initial prelude are now implemented (see `macro-coverage.md`). |
 
 ## 3. Why RayWeaver commands run as child processes
@@ -261,9 +261,10 @@ Ruby source (script.rb)        RITE bytecode (script.mrb)
    `run-demo`; long optimization/report: `optimize-demo`; document edit and
    option parsing: `wavefront-demo`) to `.rb`; compare outputs to `.bash`
    modulo timestamps/metadata/command paths; fix DSL gaps.
-5. **Remaining sample rewrites.** Convert all 18 scripts and remove `.bash`
-   only after its `.rb` replacement is verified; update `samples/README.md`.
-   `asphere-demo --chart` keeps the deferred `gnuplot` branch documented.
+5. **Sample migration.** All 18 demos are `samples/*-demo.rb` with
+   `samples/*-input.yaml` / `*-input.rb` data; the 17 non-chart `.bash`
+   scripts are removed. Only the legacy `asphere-demo.bash` remains for the
+   gnuplot `--chart` diagnostics, documented in `samples/README.md`.
 6. **Documentation and gates.** Move/link the macro manuals in `docs/README.md`
    and `AGENTS.md`; run `go test ./...`, `staticcheck ./...`, Windows build/vet,
    sample `--clean` checks and targeted run checks.
@@ -295,32 +296,30 @@ The per-feature and per-script progress is tracked in
 ## 7. CLI invocation decisions and draft follow-ups
 
 Status: the CLI invocation decisions in §7.2 were adopted on 2026-12-19 and
-are normative in [`macro.md`](macro.md) §1. The draft follow-ups in §7.1
-remain open work for the implementation.
+are normative in [`macro.md`](macro.md) §1. The draft follow-ups in §7.1 were
+resolved by the implementation (see [`macro-coverage.md`](macro-coverage.md)).
 
 ### 7.1 Draft findings (persisted)
 
-The 18 macro drafts (`samples/*.rb`) are recorded in
+The 18 demo macros (`samples/*-demo.rb`) and their 24 `samples/*-input.yaml` /
+`samples/*-input.rb` lens-data pairs are recorded in
 [`macro-coverage.md`](macro-coverage.md#findings-from-the-macro-drafts). The
-main follow-ups are:
+main draft follow-ups were resolved as follows:
 
-- add the `focus(:mtf, **opts)` sub-action to the documented selector set
-  (now recorded in `macro.md` §4.2);
-- decide how pipeline methods expose child stderr when a script needs it
-  (`glass-attraction-demo`/`glass-optimize-demo` currently use
-  `doc.run(:optimize, ...).stderr` plus `.document`);
-- verify `Result#document` for pass-through `plot -o` / `graph -o` output
-  and for `list(:global, format: :yaml).document`;
-- consider an exclusion option on `Rayweave.clean` for tracked inputs, or keep
-  the documented `glob` + `File.delete` skip-list pattern used by
-  `asphere-demo`;
-- cover the Ruby helpers used to replace `query` (`Document#dig`, nested raw
-  `[]`, `String#sub/scan`, `Float#nan?`, keyword splats, `ensure`, append
-  files) in the embedding spike;
-- keep `gnuplot` charts in `asphere-demo --chart` deferred (the draft skips
-  them); all other sample shell dependencies (`yq`, `mktemp`, `awk`,
-  `bc`, `sed`, `grep`, `tee`, `rm`) are already expressible without
-  external commands.
+- `focus(:mtf, **opts)` is in the documented selector set (`macro.md` §4.2);
+- pipeline methods expose child stderr through `doc.run(:optimize, ...).stderr`
+  plus `.document` (used by `glass-attraction-demo`/`glass-optimize-demo`);
+- `Result#document` covers pass-through `plot -o` / `graph -o` output and
+  `list(:global, format: :yaml).document`;
+- `asphere-demo` uses the `glob` + `File.delete` skip-list pattern to preserve
+  tracked inputs; `Rayweave.clean` remains the simple removal helper;
+- the Ruby helpers used to replace `query` (`Document#dig`, nested raw `[]`,
+  `String#sub/scan`, `Float#nan?`, keyword splats, `ensure`, append files) are
+  covered in the embedding spike;
+- `gnuplot` charts remain only in the legacy `asphere-demo.bash --chart`;
+  `asphere-demo.rb` rejects `--chart`. All other sample shell dependencies
+  (`yq`, `mktemp`, `awk`, `bc`, `sed`, `grep`, `tee`, `rm`) are replaced by
+  macro features.
 
 ### 7.2 Adopted CLI invocation rules
 

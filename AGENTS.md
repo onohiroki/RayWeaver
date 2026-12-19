@@ -277,15 +277,21 @@ Exemptions (deliberate, documented in the owning manual):
 
 ## Sample scripts
 
-- External dependencies are the POSIX shell utilities; `yq` is optional (only
-  for options that edit YAML inputs) and the optional `asphere-demo.bash
-  --chart` diagnostics use `gnuplot` if present. **No Python** and no other
-  required external tools.
-- Every script uses `set -euo pipefail`, accepts `--clean`, and on `--clean`
-  deletes exactly the files it generated before exiting.
-- Scripts are location-independent: every path resolves against the script's own
-  directory (`SCRIPT_DIR`), and the binary is found as `$RAYWEAVE` →
-  `$SCRIPT_DIR/rayweave` → `$SCRIPT_DIR/../rayweave` → `rayweave` on `$PATH`.
-- A new script is added to the index in [samples/README.md](samples/README.md)
-  with its input files, purpose, options and generated outputs, and its `--clean`
-  path is exercised.
+- Lens inputs are `samples/*-input.yaml` (canonical data) and their concise Ruby
+  DSL equivalents `samples/*-input.rb`. Demo macros are `samples/*-demo.rb`
+  and are run with `rayweave macro samples/<name>-demo.rb`.
+- The only remaining bash sample is `samples/asphere-demo.bash`, kept solely
+  for its optional `gnuplot --chart` diagnostics; Ruby demos otherwise need no
+  POSIX shell utilities, `yq` or `gnuplot`. **No Python** and no other external
+  tools are required.
+- Every demo accepts `--clean`, and on `--clean` deletes exactly the files it
+  generated before exiting. The Ruby macros edit Documents directly instead of
+  shelling out to `yq`, and use the macro file/glob/clean helpers for IO.
+- Scripts are location-independent: Ruby demos resolve inputs against
+  `Rayweave.script_dir` and the host launches child commands with its own
+  `rayweave` executable. The legacy `asphere-demo.bash` still uses `$RAYWEAVE`
+  → script-relative binary → `PATH` and needs a POSIX shell.
+- A new demo is added to the index in [samples/README.md](samples/README.md)
+  with its input files, purpose, options and generated outputs, with both
+  `*-input.yaml` and `*-input.rb` kept equivalent, and its `--clean` path is
+  exercised.

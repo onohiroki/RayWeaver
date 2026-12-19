@@ -290,7 +290,7 @@ Reload the window (or restart Cursor) after editing.
 | Claude Desktop / Cursor | the client's MCP status panel; restart or reload after editing |
 
 Then ask the agent to use the server, for example "run `paraxial` on
-`samples/us2645157.yaml`". A connected server answers with a compact summary
+`samples/us2645157-input.yaml`". A connected server answers with a compact summary
 and a `rayweave://documents/<id>` resource. If no rayweave tools appear:
 
 - check that `RAYWEAVE` points at the engine and not at `rayweave-mcp`;

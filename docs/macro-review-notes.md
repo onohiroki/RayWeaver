@@ -2,8 +2,8 @@
 
 Status: working memo for branch `feat/macro` (2026-12-19). These are the
 ambiguities and missing contracts found while writing the 18 macro drafts in
-`docs/macro-coverage.md` and the hand-written Ruby versions of the 24 sample
-YAML inputs in `samples.test.ruby/`. The review-time questions were decided on 2026-12-19; §3 records the
+`docs/macro-coverage.md` and the Ruby versions of the 24 sample YAML inputs
+(now `samples/*-input.yaml` and `samples/*-input.rb`). The review-time questions were decided on 2026-12-19; §3 records the
 resolved contracts. The analysis in §1 is retained as background for why each
 contract exists. The normative DSL text lives in [`macro.md`](macro.md) and
 [`macro-design.md`](macro-design.md).
@@ -24,7 +24,7 @@ contract exists. The normative DSL text lives in [`macro.md`](macro.md) and
 - **Empty Document.** Define what a freshly created default Document is and
   what `to_yaml` emits for it (empty mapping vs empty string), and whether the
   builder ever injects `metadata` automatically (currently it does not; inputs
-  without metadata such as `optimize-demo.yaml` stay without it).
+  without metadata such as `optimize-demo-input.yaml` stay without it).
 - **`config` block scope and return value.** Confirm that the block runs with
   a config-builder `self` and that outer local variables are visible inside it
   (the sample scripts use `surface_data.each` inside `config do ... end`).
@@ -44,7 +44,7 @@ contract exists. The normative DSL text lives in [`macro.md`](macro.md) and
   recommended for rewrites.
 - **`glass` builder coverage.** The current `glass "name", nd:, vd:` form only
   models simple model glasses. Real inputs also carry `type`, `key`, and
-  `label`, and one input (`asphere-optimize-spherical.yaml`) has a model glass
+  `label`, and one input (`asphere-optimize-spherical-input.yaml`) has a model glass
   without a `name`. Decide whether `glass` accepts full entry hashes / extra
   keys or explicitly document that non-simple catalog entries use `Document`
   tree assignment.
@@ -230,13 +230,14 @@ follow these rules and the normative text in [`macro.md`](macro.md).
 | Signals and exit codes | SIGINT/SIGTERM are forwarded to the active child (both stages) and the macro waits for it; with no child the normal signal status (130/143) applies. `Rayweave.exit(n)` runs `ensure` blocks then exits n (default 0). Uncaught exceptions/CommandError/GateError exit 1 (child exit codes are not propagated). | Decided |
 | `clean` / `glob` / paths | All relative paths are cwd-relative. `Rayweave.glob` supports shell `*` / `?` / `[...]` and recursive `**`, matches dot files only when explicitly dotted, returns lexicographically sorted paths, ignores missing, and does not follow directory symlinks recursively. `clean` deletes existing regular files/symlinks only (never directories; symlink itself is removed), ignores missing, and `except` matches exact paths or globs. | Decided |
 | Stdin / bytecode edge cases | Empty stdin is a valid empty Ruby program (exit 0); invalid or unsupported RITE bytecode is a startup error naming the source; `.mrb` with non-RITE data is an error rather than compiled; shebang source is treated as Ruby source; preloads run before stdin program and see `ARGV`; `$0 = "-"` for stdin. | Decided |
-| Sample / implementation checks | Use the 18 macro drafts and 24 hand-written Ruby data versions as test corpus once the runtime exists; validate go-mrbc/go-mrbvm support for keyword splats, `ensure`, `String#sub/scan`, `File.open` append, `Float#nan?`, format specifiers. | Planned (test work) |
+| Sample / implementation checks | Use the 18 macro demos and 24 hand-written Ruby data versions as test corpus; validate go-mrbc/go-mrbvm support for keyword splats, `ensure`, `String#sub/scan`, `File.open` append, `Float#nan?`, format specifiers. | Done |
 
 ## 4. Related material
 
 - [`macro.md`](macro.md) — target DSL specification
 - [`macro-design.md`](macro-design.md) — execution model and CLI decisions
 - [`macro-coverage.md`](macro-coverage.md) — feature coverage and sample draft
-  findings, including the 18 macro drafts and their open follow-ups
-- `samples.test.ruby/` — hand-written Ruby versions of the 24 sample YAML
-  inputs (untracked scratch/test directory at present)
+  findings, including the 18 demo macros and their resolved follow-ups
+- `samples/*-input.yaml` / `samples/*-input.rb` — the 24 sample lens inputs in
+  YAML and concise Ruby DSL form; `samples/*-demo.rb` are the 18 demo macros
+  (the legacy `samples/asphere-demo.bash` remains for gnuplot charts)

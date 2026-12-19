@@ -827,7 +827,7 @@ but carries no such event (an `optimize --log`, say) is rejected with an error
 instead of being parsed as YAML.
 
 ```sh
-rayweave escape --log run.jsonl --save minima < lens.yaml > out.yaml
+rayweave escape --log run.jsonl --save minima.svg < lens.yaml > out.yaml
 rayweave list global < out.yaml        # pipeline document
 rayweave list global < run.jsonl       # run log
 rayweave list < run.jsonl              # a bare list defaults to the global target
@@ -1448,7 +1448,7 @@ rayweave optimize < lens.yaml | rayweave list merit
 rayweave list optimization < lens.yaml
 
 # Global results from the pipeline document
-rayweave escape --save minima < lens.yaml | rayweave list global
+rayweave escape --save minima.svg < lens.yaml | rayweave list global
 
 # Global results reconstructed from the JSONL run log (adds the worker list)
 rayweave escape --log run.jsonl < lens.yaml > out.yaml

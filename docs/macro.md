@@ -1,10 +1,8 @@
-# `rayweave macro` — Ruby macro language (design specification)
+# `rayweave macro` — Ruby macro language
 
-Status: **design specification with implementation in progress** for branch
-`feat/macro` (2026-12-18). An initial embedded runtime and `rayweave macro`
-subcommand now exist; the code is the truth where implementation is partial.
-This manual moves to the subcommand manual section of the index once the
-implementation is complete. The rationale
+Status: **implemented** on branch `feat/macro` (2026-12-19). The embedded
+`go-mrbc`/`go-mrbvm` runtime, `rayweave macro` subcommand, Ruby DSL prelude,
+host bridges, default libraries and sample layout are in place. The rationale
 and runtime decisions are in [`macro-design.md`](macro-design.md); feature and
 sample progress is in [`macro-coverage.md`](macro-coverage.md).
 
@@ -278,10 +276,10 @@ document accessor is therefore `document`.
 ### 3.1 Loading and creating
 
 ```ruby
-doc = Document.load_file("us2645157-degraded.yaml") # YAML file -> Document
+doc = Document.load_file("us2645157-degraded-input.yaml") # YAML file -> Document
 doc = Document.parse(yaml_string)                   # YAML string -> Document
 
-doc = Rayweave.load("us2645157-degraded.yaml")      # alias of Document.load_file
+doc = Rayweave.load("us2645157-degraded-input.yaml")      # alias of Document.load_file
 doc = Rayweave.parse(yaml_string)                   # alias of Document.parse
 
 doc = Rayweave.import("lens.zmx", format: :zemax)   # CLI import -> Document
@@ -743,7 +741,7 @@ There is no separate report DSL.
 ### 6.1 Pipeline and diagram
 
 ```ruby
-doc = Rayweave.load("us2645157.yaml")
+doc = Rayweave.load("us2645157-input.yaml")
 
 doc.chief(clear_aperture: true, ray_fan: true)
    .trace
@@ -755,7 +753,7 @@ doc.graph(:spot, output: "run-demo-spot.png")
 ### 6.2 Optimization, vignette, reports and gates
 
 ```ruby
-doc = Rayweave.load("us2645157-degraded.yaml")
+doc = Rayweave.load("us2645157-degraded-input.yaml")
 log = "optimize-demo-log.jsonl"
 
 opt  = doc.optimize(verbose: true, log: log)
@@ -781,7 +779,7 @@ doc.save("wavefront-demo-defocused.yaml")
 ### 6.4 Argument parsing
 
 ```ruby
-lens_name = "us2645157.yaml"
+lens_name = "us2645157-input.yaml"
 clean = false
 chart = false
 while (arg = ARGV.shift)
@@ -805,9 +803,9 @@ not add a shell executor. Consequences for the sample rewrite:
 - `awk`, `sed`, `grep`, `bc`, `cut`, `paste`, `tee`, `cat`, `printf`, and shell
   arithmetic are replaced by Ruby control flow, `String`/`Enumerable` methods,
   `format`, and `File.write`.
-- `gnuplot`-based diagnostic charts (`asphere-demo.bash --chart`) are deferred.
-  The macro script reports the same "chart skipped/unavailable" condition as
-  the bash script does when `gnuplot` is absent.
+- `gnuplot`-based diagnostic charts are omitted from the Ruby
+  `asphere-demo.rb`; the legacy `asphere-demo.bash` retains them behind
+  `--chart`.
 - If a future sample needs an external tool that `go-mrbvm` cannot spawn, it
   stays deferred or requires a separate tooling decision; no hidden fallback
   shell execution is added here.
@@ -820,10 +818,12 @@ not add a shell executor. Consequences for the sample rewrite:
   future flags).
 - CLI behavior must not change as part of adding macros: the child process is
   the existing binary, and no command semantics are duplicated in Ruby.
-- Sample `.rb` rewrites are verified against their `.bash` counterparts on
-  generated files and stdout/stderr, excluding timestamps, `metadata.tool` build
-  and command provenance, and absolute paths; `--clean` must remove exactly the
-  generated files.
+- Sample macros are `samples/*-demo.rb` with `samples/*-input.yaml` /
+  `*-input.rb` data; the legacy gnuplot chart demo `samples/asphere-demo.bash`
+  is the only retained bash script. Parity checks compare Ruby outputs/options
+  with the original bash behaviour on generated files and stdout/stderr,
+  excluding timestamps, `metadata.tool` build and command provenance, and
+  absolute paths; `--clean` must remove exactly the generated files.
 - Default `JSON`, `YAML`, and `CSV` are tested without `require` and with the
   compatibility shims, for both `.rb` and compiled `.mrb` scripts; CSV API,
   option validation, and supported limits are covered by tests.

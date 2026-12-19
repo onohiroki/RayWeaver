@@ -64,7 +64,7 @@ exactly one). With `entrance_pupil_position`, the chief ray of **every** field
 is forced through the plane centre `(0, 0, axial_position)`, the grid radius is
 `diameter / 2`, and no stop-based sizing is used. This is the primary
 beam-specification form for initial exploration and escape optimisation
-(`samples/escape-6elements-init.yaml`); the optimizer can vary the position
+(`samples/escape-6elements-input.yaml`); the optimizer can vary the position
 and diameter as `entrance_pupil` variables. A stop-free document is prepared
 into the same representation by the estimator above, so downstream code sees
 one pupil form.
@@ -244,7 +244,7 @@ hug the pupil rim, the survivors lie far from the pupil centre, so a concentric
 probe shrinks away from all of them — measured `traced_rays: 0` with a zeroed
 `rms_*` and `min`/`max` of ±1e18 before the full-grid fallback above existed. The
 ellipse remap is what makes such a field *measurable* rather than merely
-non-empty: the 23° field of `samples/escape-6elements-init.yaml` goes from
+non-empty: the 23° field of `samples/escape-6elements-input.yaml` goes from
 `traced_rays: 0` to `traced_rays: 254`, and those are delivered-spot rays, not a
 shrunk-grid artefact.
 

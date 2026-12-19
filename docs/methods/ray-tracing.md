@@ -123,7 +123,7 @@ forward to surface 4 → reflect (3,4,3) → backward through surface 3
 
 The two REFLECT events (at surfaces 4 and 2) are the ghost reflections; every
 other surface is a Fresnel transmission. The full sample is in
-`samples/doublegauss-ghost.yaml`.
+`samples/doublegauss-ghost-input.yaml`.
 
 ### Reference
 

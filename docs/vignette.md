@@ -229,8 +229,8 @@ command sees fixed diameters:
 rayweave vignette --freeze < lens.yaml | rayweave optimize > opt.yaml
 ```
 
-See `samples/vignette-demo.bash` (double-Gauss, physical stop 7) and the
-`vignette` step of `samples/6elements-optimization-demo.bash` for end-to-end
+See `samples/vignette-demo.rb` (double-Gauss, physical stop 7) and the
+`vignette` step of `samples/6elements-optimization-demo.rb` for end-to-end
 demos.
 
 ## Notes
