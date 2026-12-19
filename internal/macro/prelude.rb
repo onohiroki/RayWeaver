@@ -93,6 +93,44 @@ module Rayweave
     end
   end
 
+  def self.normalize_assigned_value(v)
+    case v
+    when Symbol
+      v.to_s
+    when Hash
+      pairs = []
+      v.each { |k, val| pairs << [normalize_assigned_value(k).to_s, normalize_assigned_value(val)] }
+      v.keys.each { |k| v.delete(k) }
+      pairs.each { |k, val| v[k] = val }
+      v
+    when Array
+      i = 0
+      while i < v.length
+        v[i] = normalize_assigned_value(v[i])
+        i += 1
+      end
+      v
+    else
+      v
+    end
+  end
+
+  def self.property_value(value)
+    value.is_a?(Hash) ? Section.new(value) : value
+  end
+
+  def self.property_missing(hash, name, args, kwargs)
+    key = name.to_s
+    if key.end_with?("=")
+      return [false, nil] unless args.length == 1 && kwargs.empty?
+      prop = key[0, key.length - 1]
+      hash[prop] = normalize_assigned_value(args[0])
+      return [true, args[0]]
+    end
+    return [false, nil] unless args.empty? && kwargs.empty?
+    [true, property_value(hash[key])]
+  end
+
   def self.stringify_keys(h)
     out = {}
     h.each { |k, v| out[k.to_s] = v } if h
@@ -253,6 +291,48 @@ module Rayweave
     end
   end
 
+  class Section
+    def initialize(hash = {})
+      @hash = hash
+    end
+    def [](key)
+      @hash[Rayweave.normalize_key(key)]
+    end
+    def []=(key, value)
+      @hash[Rayweave.normalize_key(key)] = Rayweave.normalize_assigned_value(value)
+    end
+    def to_h
+      @hash
+    end
+    def dig(*path)
+      cur = @hash
+      path.each do |key|
+        if cur.is_a?(Hash)
+          k = Rayweave.normalize_key(key)
+          if cur.key?(k)
+            cur = cur[k]
+          elsif cur.key?(k.to_s)
+            cur = cur[k.to_s]
+          else
+            return nil
+          end
+        elsif cur.is_a?(Array)
+          return nil unless key.is_a?(Integer)
+          return nil if key < 0 || key >= cur.length
+          cur = cur[key]
+        else
+          return nil
+        end
+      end
+      cur
+    end
+    def method_missing(name, *args, **kwargs)
+      handled, value = Rayweave.property_missing(@hash, name, args, kwargs)
+      return value if handled
+      raise NoMethodError.new("undefined method '#{name}' for #{self.class}")
+    end
+  end
+
   class Surface
     def initialize(hash = {})
       @hash = hash
@@ -261,10 +341,15 @@ module Rayweave
       @hash[Rayweave.normalize_key(key)]
     end
     def []=(key, value)
-      @hash[Rayweave.normalize_key(key)] = value
+      @hash[Rayweave.normalize_key(key)] = Rayweave.normalize_assigned_value(value)
     end
     def to_h
-      @hash
+      @hash.dup
+    end
+    def method_missing(name, *args, **kwargs)
+      handled, value = Rayweave.property_missing(@hash, name, args, kwargs)
+      return value if handled
+      raise NoMethodError.new("undefined method '#{name}' for #{self.class}")
     end
     def id
       @hash["id"]
@@ -322,7 +407,12 @@ module Rayweave
       @config[Rayweave.normalize_key(key)]
     end
     def []=(key, value)
-      @config[Rayweave.normalize_key(key)] = value
+      @config[Rayweave.normalize_key(key)] = Rayweave.normalize_assigned_value(value)
+    end
+    def method_missing(name, *args, **kwargs)
+      handled, value = Rayweave.property_missing(@config, name, args, kwargs)
+      return value if handled
+      raise NoMethodError.new("undefined method '#{name}' for #{self.class}")
     end
     def id
       @config["id"]
@@ -478,7 +568,19 @@ module Rayweave
       @root[Rayweave.normalize_key(key)]
     end
     def []=(key, value)
-      @root[Rayweave.normalize_key(key)] = value
+      @root[Rayweave.normalize_key(key)] = Rayweave.normalize_assigned_value(value)
+      value
+    end
+    def section(key)
+      k = Rayweave.normalize_key(key)
+      unless @root.key?(k)
+        @root[k] = {}
+      end
+      value = @root[k]
+      unless value.is_a?(Hash)
+        raise TypeError.new("document section #{k} is not a mapping")
+      end
+      Section.new(value)
     end
     def dig(*path)
       cur = @root
@@ -546,7 +648,16 @@ module Rayweave
       Rayweave.run_command(self, argv, opts)
     end
     def method_missing(name, *args, **kwargs)
-      Rayweave.dispatch_document(self, name.to_s, args, kwargs)
+      n = name.to_s
+      if n.end_with?("=")
+        unless args.length == 1 && kwargs.empty?
+          raise NoMethodError.new("undefined method '#{name}' for Document")
+        end
+        key = n[0, n.length - 1]
+        self[key] = args[0]
+        return args[0]
+      end
+      Rayweave.dispatch_document(self, n, args, kwargs)
     end
   end
 
