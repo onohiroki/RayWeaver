@@ -12,42 +12,88 @@ import (
 
 func TestSmoothStepMargin(t *testing.T) {
 	const w = 0.05
-	if got := SmoothStepMargin(-0.01, w); got != 0 {
-		t.Errorf("negative margin = %v, want 0", got)
+	// Failure-side ramp: passing rays (m >= 0) keep full weight, and only the
+	// violated side fades over [-w, 0].
+	if got := SmoothStepMargin(-0.01, w); got < 0 || got > 1 {
+		t.Errorf("negative margin = %v, want in [0,1]", got)
 	}
-	if got := SmoothStepMargin(0, w); got != 0 {
-		t.Errorf("zero margin = %v, want 0", got)
+	if got := SmoothStepMargin(-w, w); got != 0 {
+		t.Errorf("failure-width margin = %v, want 0", got)
+	}
+	if got := SmoothStepMargin(-2*w, w); got != 0 {
+		t.Errorf("beyond failure width = %v, want 0", got)
+	}
+	if got := SmoothStepMargin(0, w); got != 1 {
+		t.Errorf("zero margin = %v, want 1 (passing ray keeps full weight)", got)
+	}
+	if got := SmoothStepMargin(w/2, w); got != 1 {
+		t.Errorf("passing margin = %v, want 1", got)
 	}
 	if got := SmoothStepMargin(w, w); got != 1 {
 		t.Errorf("width margin = %v, want 1", got)
 	}
-	if got := SmoothStepMargin(2*w, w); got != 1 {
-		t.Errorf("beyond width = %v, want 1", got)
+	if got := SmoothStepMargin(-w/2, w); math.Abs(got-0.5) > 1e-12 {
+		t.Errorf("failure midpoint = %v, want 0.5", got)
 	}
-	if got := SmoothStepMargin(w/2, w); math.Abs(got-0.5) > 1e-12 {
-		t.Errorf("midpoint = %v, want 0.5", got)
-	}
-	// Symmetry and monotonicity.
 	prev := -1.0
 	for i := 0; i <= 20; i++ {
-		m := float64(i) / 20 * w
+		m := -w + float64(i)/20*w
 		s := SmoothStepMargin(m, w)
 		if s < prev {
 			t.Fatalf("not monotone at i=%d: %v < %v", i, s, prev)
 		}
 		prev = s
-		comp := SmoothStepMargin(w-m, w)
+		comp := SmoothStepMargin(-w-m, w) // reflected about the midpoint -w/2
+		if math.Abs(s+comp-1) > 1e-12 {
+			t.Errorf("symmetry at m=%v: s=%v, complement=%v", m, s, comp)
+		}
+	}
+	// C¹ at both ends of the failure-side ramp: the derivative vanishes at
+	// m=0 (where the passing branch meets the ramp) and at m=-w.
+	h := 1e-8
+	if d := (1 - SmoothStepMargin(-h, w)) / h; math.Abs(d) > 1e-4 {
+		t.Errorf("left derivative at 0 = %v, want ~0", d)
+	}
+	if d := SmoothStepMargin(-w+h, w) / h; math.Abs(d) > 1e-4 {
+		t.Errorf("right derivative at -width = %v, want ~0", d)
+	}
+}
+
+func TestSmoothStepThreshold(t *testing.T) {
+	const w = 0.05
+	if got := smoothStepThreshold(-0.01, w); got != 0 {
+		t.Errorf("negative margin = %v, want 0", got)
+	}
+	if got := smoothStepThreshold(0, w); got != 0 {
+		t.Errorf("zero margin = %v, want 0", got)
+	}
+	if got := smoothStepThreshold(w, w); got != 1 {
+		t.Errorf("width margin = %v, want 1", got)
+	}
+	if got := smoothStepThreshold(2*w, w); got != 1 {
+		t.Errorf("beyond width = %v, want 1", got)
+	}
+	if got := smoothStepThreshold(w/2, w); math.Abs(got-0.5) > 1e-12 {
+		t.Errorf("midpoint = %v, want 0.5", got)
+	}
+	prev := -1.0
+	for i := 0; i <= 20; i++ {
+		m := float64(i) / 20 * w
+		s := smoothStepThreshold(m, w)
+		if s < prev {
+			t.Fatalf("not monotone at i=%d: %v < %v", i, s, prev)
+		}
+		prev = s
+		comp := smoothStepThreshold(w-m, w)
 		if math.Abs(s+comp-1) > 1e-12 {
 			t.Errorf("symmetry at u=%v: s=%v, complement=%v", m/w, s, comp)
 		}
 	}
-	// One-sided C¹: the derivative vanishes at both endpoints (the right
-	// derivative at 0 is 3·h/w², which is O(h) → 0).
 	h := 1e-8
-	if d := SmoothStepMargin(h, w) / h; math.Abs(d) > 1e-4 {
+	if d := smoothStepThreshold(h, w) / h; math.Abs(d) > 1e-4 {
 		t.Errorf("right derivative at 0 = %v, want ~0", d)
 	}
-	if d := (1 - SmoothStepMargin(w-h, w)) / h; math.Abs(d) > 1e-4 {
+	if d := (1 - smoothStepThreshold(w-h, w)) / h; math.Abs(d) > 1e-4 {
 		t.Errorf("left derivative at width = %v, want ~0", d)
 	}
 }
@@ -55,11 +101,16 @@ func TestSmoothStepMargin(t *testing.T) {
 func TestSoftSurvivalAndProgress(t *testing.T) {
 	const w = 0.05
 	clear := types.SurfaceResult{SurfaceID: 1, HasApertureMargin: true, ApertureMargin: 1.0}
-	half := types.SurfaceResult{SurfaceID: 1, HasApertureMargin: true, ApertureMargin: w / 2}
+	// Continuous aperture clearance fades on the failure side only: a passing
+	// ray at the edge (m=0) or just inside keeps factor 1; only negative
+	// clearance takes the 3u²−2u³ ramp.
+	atEdge := types.SurfaceResult{SurfaceID: 1, HasApertureMargin: true, ApertureMargin: 0}
+	nearEdge := types.SurfaceResult{SurfaceID: 1, HasApertureMargin: true, ApertureMargin: w / 2}
+	half := types.SurfaceResult{SurfaceID: 1, HasApertureMargin: true, ApertureMargin: -w / 2}
 	clear2 := types.SurfaceResult{SurfaceID: 2, HasApertureMargin: true, ApertureMargin: 1.0}
-	half2 := types.SurfaceResult{SurfaceID: 2, HasApertureMargin: true, ApertureMargin: w / 2}
+	half2 := types.SurfaceResult{SurfaceID: 2, HasApertureMargin: true, ApertureMargin: -w / 2}
 	fail1 := types.SurfaceResult{SurfaceID: 1, HasApertureMargin: true, ApertureMargin: -w}
-	fail2 := types.SurfaceResult{SurfaceID: 2, HasApertureMargin: true, ApertureMargin: -w}
+	fail2 := types.SurfaceResult{SurfaceID: 2, HasTIRMargin: true, TIRMargin: -w / 2}
 	object := types.SurfaceResult{SurfaceID: 0}
 
 	cases := []struct {
@@ -71,13 +122,15 @@ func TestSoftSurvivalAndProgress(t *testing.T) {
 		{"no surfaces", nil, 1, 1},
 		{"object only", []types.SurfaceResult{object}, 1, 1},
 		{"all clear", []types.SurfaceResult{object, clear, clear2}, 1, 1},
-		{"second half", []types.SurfaceResult{object, clear, half2}, 0.5, (1 + 0.5) / 2},
+		{"passing at aperture edge", []types.SurfaceResult{object, atEdge}, 1, 1},
+		{"passing near aperture edge", []types.SurfaceResult{object, nearEdge}, 1, 1},
+		{"second half on failure side", []types.SurfaceResult{object, clear, half2}, 0.5, (1 + 0.5) / 2},
 		{"first fail then clear", []types.SurfaceResult{object, fail1, clear2}, 0, 0},
-		{"first clear then fail", []types.SurfaceResult{object, clear, fail2}, 0, 0.5},
-		{"two halfs", []types.SurfaceResult{object, half, half2}, 0.25, (0.5 + 0.25) / 2},
+		{"first clear then TIR failure", []types.SurfaceResult{object, clear, fail2}, 0, 0.5},
+		{"two failure halves", []types.SurfaceResult{object, half, half2}, 0.25, (0.5 + 0.25) / 2},
 		{"combined margins", []types.SurfaceResult{object, {
 			SurfaceID:         1,
-			HasApertureMargin: true, ApertureMargin: w / 2,
+			HasApertureMargin: true, ApertureMargin: -w / 2,
 			HasTIRMargin: true, TIRMargin: w / 2,
 		}}, 0.25, 0.25},
 	}
@@ -90,21 +143,23 @@ func TestSoftSurvivalAndProgress(t *testing.T) {
 }
 
 func TestComputeSoftSpotRMS_WeightsProgressAndPenalty(t *testing.T) {
+	// Soft RMS uses equal weights (one vote per grid point), matching plain
+	// spot_rms; the Area/Intensity fields must not change the result.
 	points := []IPoint{
-		{X: -1, Y: 0, OK: true, Area: 1, Intensity: 1, Soft: true, SoftSurvival: 1, SoftProgress: 1},
-		{X: 3, Y: 0, OK: true, Area: 1, Intensity: 1, Soft: true, SoftSurvival: 1, SoftProgress: 1},
+		{X: -1, Y: 0, OK: true, Area: 1, Intensity: 3, Soft: true, SoftSurvival: 1, SoftProgress: 1},
+		{X: 3, Y: 0, OK: true, Area: 7, Intensity: 0.2, Soft: true, SoftSurvival: 1, SoftProgress: 1},
 		// Dead ray far away: survival 0 removes it from the RMS, but its
 		// progress 0.5 still contributes to the mean progress.
-		{X: 1000, Y: 1000, OK: true, Area: 2, Intensity: 1, Soft: true, SoftSurvival: 0, SoftProgress: 0.5},
+		{X: 1000, Y: 1000, OK: true, Area: 50, Intensity: 1, Soft: true, SoftSurvival: 0, SoftProgress: 0.5},
 	}
 	// Surviving weights: 1 at -1 and 1 at 3 → centroid 1, variance 4.
-	// Nominal weights: 1+1+2=4; progress mean = (1+1+2*0.5)/4 = 0.75.
+	// Mean progress = (1+1+0.5)/3 = 5/6.
 	got := ComputeSoftSpotRMS(points, 0.2)
-	want := 2.0 + 0.2*(1-0.75)
+	want := 2.0 + 0.2*(1-2.5/3.0)
 	if math.Abs(got-want) > 1e-8 {
 		t.Errorf("soft spot = %v, want %v", got, want)
 	}
-	// progressWeight=0 reduces to the soft-weighted RMS.
+	// progressWeight=0 reduces to the soft equal-weight RMS.
 	if got0 := ComputeSoftSpotRMS(points, 0); math.Abs(got0-2.0) > 1e-8 {
 		t.Errorf("zero progress weight = %v, want 2", got0)
 	}
@@ -136,6 +191,26 @@ func TestComputeSoftSpotRMS_WeightsProgressAndPenalty(t *testing.T) {
 	}
 	if got := ComputeSoftSpotRMS(shifted, 0); math.Abs(got-2.0) > 1e-8 {
 		t.Errorf("translated soft spot = %v, want 2", got)
+	}
+}
+
+func TestSoftSpotMatchesHardSpotWhenAllRaysPass(t *testing.T) {
+	gc, surfaces := softGridTestSystem(30.0)
+	const wl = 0.00058756
+	softPts, _ := TraceFieldSoftGrid(gc, surfaces, 1, 0, 0, []float64{0, 1}, wl, 1.0, 32, 0, 1, 0, nil, 0.05)
+	hardPts, _ := TraceFieldGrid(gc, surfaces, 1, 0, 0, []float64{0, 1}, wl, 1.0, 32, 0, 1, 0, nil)
+	if len(softPts) == 0 || len(softPts) != len(hardPts) {
+		t.Fatalf("grid length soft=%d hard=%d", len(softPts), len(hardPts))
+	}
+	for i, p := range softPts {
+		if p.SoftSurvival != 1 || p.SoftProgress != 1 {
+			t.Fatalf("ray %d all-pass soft weights = (S=%v ρ=%v), want (1,1)", i, p.SoftSurvival, p.SoftProgress)
+		}
+	}
+	softVal := ComputeSoftSpotRMS(softPts, 0.05)
+	hardVal := ComputeSpotRMS(hardPts)
+	if math.Abs(softVal-hardVal) > 1e-12*(1+hardVal) {
+		t.Errorf("all-pass soft spot = %v, hard spot_rms = %v; soft must reduce to hard", softVal, hardVal)
 	}
 }
 
