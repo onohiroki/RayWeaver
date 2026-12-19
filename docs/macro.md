@@ -308,11 +308,27 @@ and the original source bytes:
 - `doc.root` returns the live Ruby tree (Hash/Array/scalars). `doc["key"]`,
   `doc["key"] = value`, `doc.dig("configs", 0, "surfaces")` operate on the tree;
   edits mark the document dirty. Symbols are accepted for String data in both
-  mapping keys and scalar values; YAML serialization converts them to Strings
-  recursively (`:sphere` → `"sphere"`, `label: :d` → `label: d`).
+  mapping keys and scalar values; assignment through `doc[...]=`, `doc.key=`,
+  and the Config/Surface/Section setters normalizes Symbol keys/values to
+  Strings recursively (`:sphere` → `"sphere"`, `label: :d` → `label: d`).
+  YAML serialization also normalizes any remaining Symbols.
 - `doc.dig(*path)` accepts String/Symbol keys and Integer array indices. A
   missing key, out-of-range index, or non-container on the path returns `nil`
   (never raises). Raw Ruby containers inside the tree use `[]`.
+- `doc["key"]` / `doc["key"] = value` read and write raw top-level tree entries.
+  `doc.key = value` is accepted as a top-level section setter (`doc.chief = { ... }`,
+  `doc.metadata = { ... }`). `Document` intentionally has no generic property
+  getter: command methods such as `doc.chief` must keep executing the CLI
+  command, so data lookup uses `doc["key"]`, `doc.section(:key)`, or `doc.dig`.
+- `doc.section(:key)` returns a `Rayweave::Section` editing proxy for a mapping
+  section. A missing key is created as `{}`; an existing non-mapping value
+  raises `TypeError`. A `Section` supports property-style reads/writes over its
+  string keys (`chief.pupil = {...}`, `chief.reference_surface = 8`), `[]`/`[]=`,
+  `dig`, and `to_h`; nested Hash values are returned as another `Section`,
+  while arrays and scalars are returned raw. On Config/Surface/Section, an
+  unknown property getter returns `nil` and a setter creates the key; explicit
+  methods/accessors take precedence over properties. Mutation through the
+  proxy edits the live document tree and participates in dirty tracking.
 - `doc.to_yaml` returns YAML in tree insertion order with normalized formatting
   and no comments; Symbol keys/values become Strings. `doc.clone` is a deep
   independent copy preserving original bytes and dirty state.
@@ -351,7 +367,14 @@ accessible through `root`:
   `"thickness"`, `"material"`, `"diameter"`, `"conic"`, `"coefficients"`,
   `"decenter"`, ...); `#to_h` returns a shallow copy. Convenience accessors:
   `#id`, `#type`, and read/write accessors for `curvature`, `thickness`,
-  `material`, `diameter`, `computed_diameter`.
+  `material`, `diameter`, `computed_diameter`. Property-style assignment also
+  works for any schema key (`surface.conic = -0.5`,
+  `surface.coefficients = [...]`, `surface.radius = 11.5`), with the explicit
+  accessors above taking precedence; `Config` accepts the same property-style
+  access for its fields (`cfg.weight = 2`, `cfg.active = true`,
+  `cfg.merit.type = "weighted_sum"`). Hash-valued properties return a
+  `Section` proxy, arrays/scalars are raw, missing property reads return `nil`,
+  and property writes create the key.
 - `Surface#set_curvature(value)` writes `curvature` and removes `radius`;
   `Surface#set_radius(value)` writes `radius` and removes `curvature`. This
   prevents a document from carrying two conflicting shape fields. The raw
@@ -383,9 +406,13 @@ config id: "config1", name: "Config1", weight: 1, active: true do |cfg|
   wavelength id: 0, value: 0.0004861, label: :F, weight: 1.0
 end
 
-# Direct document[...] use is official; doc = document is optional.
+# Direct document[...] or section editing is official; doc = document is optional.
 document["chief"] = { pupil: { mode: :aperture_stop, stop_surface: 5 },
                       reference_surface: 2, reference_wavelength: 0.00058756 }
+
+chief = document.section(:chief)
+chief.pupil = { mode: :aperture_stop, stop_surface: 5 }
+chief.reference_surface = 2
 document.save("triplet.yaml")
 ```
 
