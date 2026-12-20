@@ -210,14 +210,14 @@ Ruby source (script.rb)        RITE bytecode (script.mrb)
   - filesystem helpers the VM lacks (for example glob/mkdir/rename);
   - the `clispec` command/flag metadata used to validate keyword arguments;
   - explicit exit and runtime error reporting.
-- Capability policy: allow `IO`, `FileRead`, `FileWrite`, `Require`; deny
-  `Network` and `Process`. `Require` serves the embedded compatibility shims
-  and script-local helper files; the composite SourceFS restricts host access
-  to the script directory and does not grant arbitrary filesystem reach or
-  shell execution. `load` support for local helpers remains restricted to the
-  script directory. A `.mrb` script is not self-contained for RayWeaver
-  libraries: running the same bytecode under plain `gomruby`/`mruby` will not
-  have the host API or default libraries.
+- Capability policy: allow `IO`, `FileRead`, `FileWrite`, `Require`, and
+  `Load`; deny `Network` and `Process`. `Require` serves the embedded
+  compatibility shims and script-local helper files; `Load` permits explicit
+  `load` calls under the same composite SourceFS restriction to the script
+  directory, and neither grants arbitrary filesystem reach or shell execution.
+  A `.mrb` script is not self-contained for RayWeaver libraries: running the
+  same bytecode under plain `gomruby`/`mruby` will not have the host API or
+  default libraries.
 - The prelude is compiled at startup initially. If the measured cost is
   significant, it can be shipped as precompiled RITE bytecode embedded with
   `go:embed`; this is an implementation detail behind the same API.

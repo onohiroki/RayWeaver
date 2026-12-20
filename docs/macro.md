@@ -118,16 +118,17 @@ Output discipline:
 - Command stdout is never forwarded raw; a pipeline command's stdout is parsed
   into a new `Document`, while terminal output is available in `Result#stdout`.
 
-Capabilities: `IO`, `FileRead`, `FileWrite`, and `Require` are permitted;
-`Network` and `Process` are denied. There is no `system`, backtick, `popen`, or
-process-spawn API. `Require` covers the embedded compatibility shims
-(`json`, `yaml`, `csv`) and script-local helper files; the SourceFS restricts
-host filesystem access to the main script directory (or cwd for stdin) and
-resolves built-ins first; `load` is not supported in v1. Execution limits are
-unlimited by default (no instruction, wall-time, memory, or output-byte cap),
-so long-running child commands and long local loops are not artificially
-terminated; the sandbox capability policy is the only resource restriction.
-Terminate a runaway macro with SIGINT/SIGTERM.
+Capabilities: `IO`, `FileRead`, `FileWrite`, `Require`, and `Load` are
+permitted; `Network` and `Process` are denied. There is no `system`, backtick,
+`popen`, or process-spawn API. `Require` covers the embedded compatibility
+shims (`json`, `yaml`, `csv`) and script-local helper files; `Load` permits
+explicit `load` calls under the same SourceFS root restriction. The SourceFS
+restricts host filesystem access to the main script directory (or cwd for
+stdin) and resolves built-ins first. Execution limits are unlimited by default
+(no instruction, wall-time, memory, or output-byte cap), so long-running child
+commands and long local loops are not artificially terminated; the sandbox
+capability policy is the only resource restriction. Terminate a runaway macro
+with SIGINT/SIGTERM.
 
 ### Source and bytecode scripts
 
@@ -261,17 +262,27 @@ returns `true` the first time, and returns `false` on a repeated require (the
 shim itself defines no replacement API). The composite SourceFS resolves these
 built-in names deterministically before host files, so a stray `csv.rb` in the
 working directory cannot shadow the built-in; script-local `require_relative`
-helpers remain limited to the script directory. `Require` is permitted in the
-sandbox for these shims and local helpers.
+helpers remain limited to the script directory. `Require` and `Load` are
+permitted in the sandbox for these shims and local helpers.
 
 - Built-in names (`json`, `yaml`, `csv`) always resolve to the embedded shims
   first and cannot be shadowed by host files.
-- Other `require` / `require_relative` loads are restricted to the main script
-  directory (or the caller's cwd when the program comes from stdin).
-  `$LOAD_PATH` entries cannot escape that root and out-of-root requests raise
-  `LoadError`; symlinks that resolve outside the root are rejected too.
+- Other `require` / `require_relative` / `load` loads are restricted to the
+  main script directory (or the caller's cwd when the program comes from
+  stdin). `$LOAD_PATH` entries cannot escape that root and out-of-root
+  requests raise `LoadError`; absolute paths and symlinks that resolve outside
+  the root are rejected too.
 - `require` returns `true` the first time a feature is loaded and `false` on a
-  repeated require. `load` is not supported in v1 and raises `LoadError`.
+  repeated require; it searches `$LOAD_PATH` and appends `.rb`/`.mrb` when no
+  extension is given. `require_relative` resolves relative to the requiring
+  file.
+- `load` follows Ruby's reload semantics: the path is exact (no automatic
+  `.rb`/`.mrb` extension search), it resolves relative to the SourceFS root
+  (the main script directory, or cwd for stdin), executes every call and
+  returns `true`, accepts source or RITE bytecode, and `load(path, true)` runs
+  the file in a fresh anonymous module so its constants do not leak into the
+  main scope. `load` does not affect `require`'s once-only cache. `YAML.load`
+  and `Rayweave.load` are separate APIs and are unaffected.
 - `ENV` is available read-only; assignment or deletion raises
   `RuntimeError`.
 
@@ -856,6 +867,9 @@ not add a shell executor. Consequences for the sample rewrite:
   option validation, and supported limits are covered by tests.
 - `.rb` and `.mrb` execution share the same prelude, default libraries, `ARGV`,
   and host API; both paths are covered by parity tests.
+- `load` is covered by tests for repeated execution, exact-path extension
+  behavior, `.mrb` loading, `wrap=true` constant isolation, SourceFS escape
+  rejection, and stdout routing inside loaded files.
 - The implementation gates are `go test ./...`, `staticcheck ./...`,
   `GOOS=windows go build ./...`, `GOOS=windows go vet ./...`, plus the sample
   checks described in [`macro-coverage.md`](macro-coverage.md).

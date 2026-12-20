@@ -1418,10 +1418,6 @@ def warn(*messages)
   nil
 end
 
-def load(*args)
-  raise LoadError.new("load is not supported in RayWeaver macros: #{args[0]}")
-end
-
 def document
   Rayweave.document
 end

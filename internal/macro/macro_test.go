@@ -622,7 +622,7 @@ puts "builtin2=" + require("csv").to_s
 puts "csv=" + CSV.respond_to?(:parse).to_s
 begin
   load "lib/b.rb"
-  puts "load=none"
+  puts "load=ok"
 rescue LoadError => e
   puts "load=LoadError"
 rescue => e
@@ -646,7 +646,7 @@ end
 	if err != nil {
 		t.Fatalf("require run: %v\nstderr=%s\nout=%s", err, stderr, out)
 	}
-	for _, want := range []string{"aval=3", "again=false", "builtin=true", "builtin2=false", "csv=true", "load=LoadError"} {
+	for _, want := range []string{"aval=3", "again=false", "builtin=true", "builtin2=false", "csv=true", "load=ok"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("require output missing %q:\n%s", want, out)
 		}
@@ -763,6 +763,104 @@ puts "dat=" + [File.exist?("x1.dat"), File.exist?("x2.dat")].join(",")
 	}
 	if !strings.Contains(preOut.String(), `pre=1:["a", "--flag"]:["a", "--flag"]`) {
 		t.Errorf("preload dedupe/ARGV mismatch: %q", preOut.String())
+	}
+}
+
+func TestLoadSemantics(t *testing.T) {
+	dir := t.TempDir()
+	writeRaw := func(name, source string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	writeRaw("load_helper.rb", "$load_count = ($load_count || 0) + 1\nLOAD_CONST = \"loaded\"\ndef loaded_value; \"v\" + $load_count.to_s; end\nputs \"helper-run-#{$load_count}\"\n")
+	script := writeScript(t, dir, "load_main.rb", `
+load "load_helper.rb"
+first = [$load_count, loaded_value]
+load "load_helper.rb"
+second = [$load_count, loaded_value]
+puts "counts=" + first[0].to_s + "," + second[0].to_s
+puts "values=" + first[1] + "," + second[1]
+begin
+  load "load_helper"
+rescue LoadError
+  puts "noext=LoadError"
+end
+begin
+  load "/etc/passwd"
+rescue LoadError
+  puts "abs=LoadError"
+end
+begin
+  load "../outside.rb"
+rescue LoadError
+  puts "escape=LoadError"
+end
+puts "yaml=" + YAML.load("a: 1")["a"].to_s
+`)
+	out, stderr, err := runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("load run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	for _, want := range []string{
+		"helper-run-1", "helper-run-2",
+		"counts=1,2", "values=v1,v2",
+		"noext=LoadError", "abs=LoadError", "escape=LoadError", "yaml=1",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("load output missing %q:\n%s", want, out)
+		}
+	}
+
+	// load accepts .mrb bytecode.
+	irep, err := mrbc.Compile(context.Background(), []byte("def byte_loaded; \"byte\"; end\n"), mrbc.Options{FilePath: "load_byte.rb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bytecode, err := mrbc.Dump(irep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw("load_byte.mrb", string(bytecode))
+	script = writeScript(t, dir, "load_mrb.rb", "load \"load_byte.mrb\"\nputs \"byte=\" + byte_loaded.to_s\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("load mrb run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	if !strings.Contains(out, "byte=byte") {
+		t.Errorf("load mrb output missing byte=byte:\n%s", out)
+	}
+
+	// wrap=true keeps the loaded constants isolated from the main scope.
+	writeRaw("wrap_helper.rb", "WRAP_CONST = \"inside\"\n")
+	script = writeScript(t, dir, "load_wrap.rb", `
+load "wrap_helper.rb", true
+begin
+  puts "wrap_const=" + WRAP_CONST
+rescue NameError
+  puts "wrap_const=isolated"
+end
+`)
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("load wrap run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	if !strings.Contains(out, "wrap_const=isolated") {
+		t.Errorf("load wrap did not isolate constant:\n%s", out)
+	}
+
+	// Loaded files follow the active stdout routing.
+	writeRaw("loaded_puts.rb", "puts \"from-loaded\"\n")
+	rawMain := writeRaw("loaded_routing.rb", "doc = document\nload \"loaded_puts.rb\"\ndoc[\"custom\"] = 1\n")
+	out, stderr, err = runScript(t, rawMain, nil, nil, "")
+	if err != nil {
+		t.Fatalf("loaded routing run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	if !strings.Contains(out, "custom: 1") || strings.Contains(out, "from-loaded") || !strings.Contains(stderr, "from-loaded\n") {
+		t.Errorf("loaded puts routing: stdout=%q stderr=%q", out, stderr)
 	}
 }
 
