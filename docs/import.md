@@ -61,7 +61,8 @@ writes those for ordinary systems.
 | Optiland JSON | RayWeaver |
 |---|---|
 | `aperture.type` `EPD` / `imageFNO` / `objectNA` | `chief.aperture` entrance pupil diameter / F-number / numerical aperture |
-| `fields.field_definition.field_type`: `AngleField`, `ObjectHeightField`, `ParaxialImageHeightField`, `RealImageHeightField` | field type angle, object height (with `object_z` from the ObjectSurface `z`), image height (paraxial and real collapse to `image_height`) |
+| `aperture.type` `float_by_stop_size` (`value`) | the stop surface clear `diameter` (when the surface has no `RadialAperture`); no `chief.aperture` brightness is set, matching the stop-size aperture definition |
+| `fields.field_definition.field_type`: `AngleField`, `ObjectHeightField`, `ParaxialImageHeightField`, `RealImageHeightField` | field type angle, object height (with `object_z` from the ObjectSurface `z`), image height (`image_height`, with `image_height_kind: paraxial|real` preserved) |
 | field `x`/`y`/`weight`; `vx`/`vy` | field angle or height / weight; `vignetting` compression factors `compression_x = vx`, `compression_y = vy` |
 | `wavelengths[]` `value`/`unit` (`nm`, `um`, `mm`)/`weight`, `is_primary` | `value` in mm and `weight`; primary ↔ `chief.reference_wavelength` |
 | `geometry.cs` `x`/`y`/`z`, `rx`/`ry`/`rz` (radians, `R = Rz·Ry·Rx`; `reference_cs` composed) | `decenter` steps relative to the nominal surface frame (tilt in degrees). Multi-axis poses use ordered steps because one RayWeaver step composes `Rx·Ry·Rz`; a single-axis decenter/tilt collapses to one step. Surfaces after a decentered one keep their own axis, matching Optiland's absolute per-surface coordinate systems, including absolute-coordinate files (zero thickness → `shift.z`) |

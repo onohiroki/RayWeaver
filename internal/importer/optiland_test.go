@@ -412,6 +412,9 @@ func TestParseOptilandUnsupportedAndApertures(t *testing.T) {
 	if result.Fields[0].ImageHeight != 0 {
 		t.Errorf("on-axis image height = %g, want 0", result.Fields[0].ImageHeight)
 	}
+	if result.Fields[0].ImageHeightKind != "paraxial" {
+		t.Errorf("image height kind = %q, want paraxial", result.Fields[0].ImageHeightKind)
+	}
 	s := result.Surfaces[0]
 	if math.Abs(s.Curvature-1.0/40.0) > 1e-12 || s.Material.ND != 1.7 || s.Material.VD != 30.0 {
 		t.Errorf("surface 1 = curvature %g material %+v, want 0.025 and 1.7/30", s.Curvature, s.Material)
@@ -620,5 +623,51 @@ func TestOptilandFormulaMapping(t *testing.T) {
 		if err != nil || math.Abs(n-tc.want) > 1e-6 {
 			t.Errorf("%s: mapped n(0.5876) = %g (%v), want %g", tc.name, n, err, tc.want)
 		}
+	}
+}
+
+// TestParseOptilandStopSizeAndFieldKind covers float_by_stop_size (its value
+// is the stop's full clear diameter) and the real image-height field kind.
+func TestParseOptilandStopSizeAndFieldKind(t *testing.T) {
+	input := `{
+  "version": 1.0,
+  "aperture": {"type": "float_by_stop_size", "value": 6.0},
+  "fields": {
+    "fields": [{"x": 0, "y": 0, "vx": 0, "vy": 0, "weight": 1},
+               {"x": 0, "y": 5.0, "vx": 0, "vy": 0, "weight": 1}],
+    "field_definition": {"field_type": "RealImageHeightField"}
+  },
+  "wavelengths": {"wavelengths": [{"value": 0.587, "is_primary": true, "unit": "um", "weight": 1}], "polarization": "ignore"},
+  "surface_group": {"surfaces": [
+    {"type": "ObjectSurface", "geometry": {"type": "Plane", "cs": {"z": -Infinity}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0}},
+    {"type": "Surface", "thickness": 5.0, "is_stop": true,
+     "geometry": {"type": "Plane", "cs": {"z": 0}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0},
+     "aperture": null, "interaction_model": {"type": "RefractiveReflectiveModel", "is_reflective": false, "coating": null, "bsdf": null}},
+    {"type": "Surface", "thickness": 0.0,
+     "geometry": {"type": "Plane", "cs": {"z": 5}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0},
+     "aperture": null, "interaction_model": {"type": "RefractiveReflectiveModel", "is_reflective": false, "coating": null, "bsdf": null}}
+  ]}
+}`
+	result, err := ParseOptiland(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	if len(result.Fields) != 2 || result.Fields[1].ImageHeight != 5 || result.Fields[1].ImageHeightKind != "real" {
+		t.Errorf("fields = %+v, want real image height 5", result.Fields)
+	}
+	if result.StopSurface != 1 {
+		t.Errorf("stop = %d, want 1", result.StopSurface)
+	}
+	if result.Surfaces[0].Diameter != 6 {
+		t.Errorf("stop diameter = %g, want 6 (float_by_stop_size value)", result.Surfaces[0].Diameter)
+	}
+	if result.EntrancePupilDiameter != 0 || result.FNO != 0 || result.NumericalAperture != 0 {
+		t.Errorf("float_by_stop_size should not set a brightness aperture: %+v", result)
 	}
 }

@@ -237,7 +237,7 @@ func buildOptilandOptic(input *types.Input, configIdx int, gc *glass.Catalog, wa
 	case fieldObjectHeight:
 		fieldType = "ObjectHeightField"
 	case fieldImageHeight:
-		fieldType = "ParaxialImageHeightField"
+		fieldType = optilandImageHeightFieldType(fields, warn)
 	}
 	outFields := make([]optilandOutField, 0, len(fields))
 	for i := range fields {
@@ -278,6 +278,11 @@ func buildOptilandOptic(input *types.Input, configIdx int, gc *glass.Catalog, wa
 
 	aperture := optilandOutApertureFor(cfg.EffectiveAperture(input.Chief))
 	stopIdx := resolveStop(cfg, input.Chief)
+	if aperture == nil && stopIdx >= 0 && stopIdx < len(cfg.Surfaces) {
+		if d := cfg.Surfaces[stopIdx].ReportDiameter(); d > 0 {
+			aperture = map[string]any{"type": "float_by_stop_size", "value": d}
+		}
+	}
 
 	surfaces := make([]any, 0, len(cfg.Surfaces)+1)
 	// Object surface (index 0 in Optiland's surface group).
@@ -385,6 +390,28 @@ func buildOptilandOptic(input *types.Input, configIdx int, gc *glass.Catalog, wa
 	}
 
 	return doc, nil
+}
+
+// optilandImageHeightFieldType picks the Optiland field definition from the
+// preserved image-height kind; mixed kinds warn and use the majority (paraxial
+// on a tie). Empty kinds keep the historical paraxial default.
+func optilandImageHeightFieldType(fields []types.FieldItem, warn Warn) string {
+	paraxial, real := 0, 0
+	for i := range fields {
+		switch fields[i].ImageHeightKind {
+		case "real":
+			real++
+		case "paraxial":
+			paraxial++
+		}
+	}
+	if real > 0 && paraxial > 0 {
+		warnf(warn, "mixed paraxial/real image-height fields; exported as %s", map[bool]string{true: "RealImageHeightField", false: "ParaxialImageHeightField"}[real > paraxial])
+	}
+	if real > paraxial {
+		return "RealImageHeightField"
+	}
+	return "ParaxialImageHeightField"
 }
 
 // optilandCSFromMat converts an absolute RayWeaver pose (LocalToGlobal) to an

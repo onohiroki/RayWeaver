@@ -398,6 +398,7 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 	}
 
 	// System aperture: the brightness specification, not a per-surface stop.
+	stopSizeDiameter := 0.0
 	if doc.Aperture != nil {
 		switch doc.Aperture.Type {
 		case "EPD":
@@ -407,7 +408,11 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 		case "objectNA":
 			result.NumericalAperture = float64(doc.Aperture.Value)
 		case "float_by_stop_size":
-			warn("aperture type float_by_stop_size is not supported; stop aperture left unset")
+			// The value is the stop surface's full clear diameter; apply it
+			// below once the stop surface is known.
+			if v := float64(doc.Aperture.Value); v > 0 {
+				stopSizeDiameter = v
+			}
 		default:
 			if doc.Aperture.Type != "" {
 				warn("aperture type %q is not supported; ignored", doc.Aperture.Type)
@@ -494,7 +499,13 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 			} else {
 				item.ObjectZ = objectZ
 			}
-		case "paraxialimageheightfield", "paraxial_image_height", "realimageheightfield", "real_image_height", "image_height":
+		case "paraxialimageheightfield", "paraxial_image_height":
+			item.ImageHeight = mag
+			item.ImageHeightKind = "paraxial"
+		case "realimageheightfield", "real_image_height":
+			item.ImageHeight = mag
+			item.ImageHeightKind = "real"
+		case "image_height":
 			item.ImageHeight = mag
 		default:
 			warn("field definition %q is not supported; interpreted as angle", fieldType)
@@ -721,6 +732,20 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 	}
 
 	result.StopSurface = stopID
+	if stopSizeDiameter > 0 {
+		if stopID <= 0 {
+			warn("float_by_stop_size aperture has no stop surface; diameter %g ignored", stopSizeDiameter)
+		} else {
+			for i := range result.Surfaces {
+				if result.Surfaces[i].ID == stopID {
+					if result.Surfaces[i].Diameter == 0 {
+						result.Surfaces[i].Diameter = stopSizeDiameter
+					}
+					break
+				}
+			}
+		}
+	}
 	if len(result.Surfaces) > 0 {
 		result.ImageSurface = result.Surfaces[len(result.Surfaces)-1].ID
 	}

@@ -136,10 +136,15 @@ wavelengths, apertures and stops.
   importer's `OPTILAND_IDEAL_*`) → `IdealMaterial`. Absorption/extinction is
   not written.
 - Object-height fields write the object surface `z` from `object_z`; fields
-  of other types leave the object plane at `-Infinity`. Infinite radii and
-  object planes are written as bare `Infinity` / `-Infinity` tokens following
-  Optiland's Python JSON convention (standard JSON parsers, including Go's
-  `encoding/json`, reject them).
+  of other types leave the object plane at `-Infinity`. Image-height fields
+  use `RealImageHeightField` when `image_height_kind: real`, otherwise
+  `ParaxialImageHeightField` (mixed kinds are warned and the majority wins).
+  Infinite radii and object planes are written as bare `Infinity` /
+  `-Infinity` tokens following Optiland's Python JSON convention (standard
+  JSON parsers, including Go's `encoding/json`, reject them).
+- When `chief.aperture` states no brightness but the physical stop carries a
+  clear diameter, the system aperture is written as `float_by_stop_size` with
+  that diameter; a stated EPD/F-number/NA takes precedence.
 - Per-surface `decenter` steps (shift/tilt, including multi-step and
   frame-bending steps) are resolved with the same frame walk RayWeaver traces
   into each surface's absolute global pose: translation `x`/`y`/`z` (mm) and

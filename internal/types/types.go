@@ -581,13 +581,17 @@ type RayTraceConfig struct {
 }
 
 type FieldItem struct {
-	ID          int       `yaml:"id"`
-	AngleDeg    float64   `yaml:"angle_deg"`
-	ImageHeight float64   `yaml:"image_height,omitempty"`
-	Height      float64   `yaml:"height,omitempty"`
-	ObjectZ     float64   `yaml:"object_z,omitempty"`
-	Direction   []float64 `yaml:"direction,omitempty"`
-	Weight      float64   `yaml:"weight"`
+	ID          int     `yaml:"id"`
+	AngleDeg    float64 `yaml:"angle_deg"`
+	ImageHeight float64 `yaml:"image_height,omitempty"`
+	// ImageHeightKind preserves the external tool's image-height definition:
+	// "paraxial" or "real". Empty means the tool-neutral default (paraxial
+	// when exporting to Optiland).
+	ImageHeightKind string    `yaml:"image_height_kind,omitempty"`
+	Height          float64   `yaml:"height,omitempty"`
+	ObjectZ         float64   `yaml:"object_z,omitempty"`
+	Direction       []float64 `yaml:"direction,omitempty"`
+	Weight          float64   `yaml:"weight"`
 	// PupilFraction scales the fan's marginal-ray radius (1 = the full
 	// prescribed pupil). `seed --rays fan` reads it per field; the grid modes
 	// ignore it.

@@ -430,3 +430,75 @@ func TestWriteOptilandInlineMaterials(t *testing.T) {
 		t.Errorf("warnings = %v, want a tabulated-fallback warning", warns)
 	}
 }
+
+// TestWriteOptilandFieldKindAndStopSize checks image_height_kind preservation
+// and the float_by_stop_size aperture fallback when no chief.aperture exists.
+func TestWriteOptilandFieldKindAndStopSize(t *testing.T) {
+	// Real image height fields keep their kind.
+	in := testInput()
+	in.Configs[0].Fields = []types.FieldItem{
+		{ID: 0, ImageHeight: 5, ImageHeightKind: "real", Weight: 1},
+		{ID: 1, ImageHeight: 10, ImageHeightKind: "real", Weight: 1},
+	}
+	out, err := WriteOptiland(in, []int{0}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte(`"field_type": "RealImageHeightField"`)) {
+		t.Errorf("output does not use RealImageHeightField:\n%s", out)
+	}
+	pr, err := importer.ParseOptiland(string(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pr.Fields) != 2 || pr.Fields[0].ImageHeightKind != "real" || pr.Fields[1].ImageHeight != 10 {
+		t.Errorf("real image-height roundtrip = %+v", pr.Fields)
+	}
+
+	// Paraxial/empty kinds keep the historical ParaxialImageHeightField.
+	in.Configs[0].Fields = []types.FieldItem{
+		{ID: 0, ImageHeight: 5, Weight: 1},
+		{ID: 1, ImageHeight: 10, ImageHeightKind: "paraxial", Weight: 1},
+	}
+	out, err = WriteOptiland(in, []int{0}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte(`"field_type": "ParaxialImageHeightField"`)) {
+		t.Errorf("output does not use ParaxialImageHeightField")
+	}
+	pr, err = importer.ParseOptiland(string(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr.Fields[0].ImageHeightKind != "paraxial" {
+		t.Errorf("paraxial kind = %q, want paraxial", pr.Fields[0].ImageHeightKind)
+	}
+
+	// No chief.aperture: the fixed stop diameter is exported as
+	// float_by_stop_size so the stop-size aperture survives a round trip.
+	in = testInput()
+	if in.Chief.Aperture != nil {
+		t.Fatal("testInput unexpectedly has a chief aperture")
+	}
+	out, err = WriteOptiland(in, []int{0}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte(`"type": "float_by_stop_size"`)) {
+		t.Errorf("output missing float_by_stop_size aperture:\n%s", out)
+	}
+	pr, err = importer.ParseOptiland(string(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pr.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", pr.Warnings)
+	}
+	if pr.StopSurface != 2 {
+		t.Errorf("stop = %d, want 2", pr.StopSurface)
+	}
+	if d := pr.Surfaces[1].Diameter; d != 20 {
+		t.Errorf("stop diameter = %g, want 20", d)
+	}
+}
