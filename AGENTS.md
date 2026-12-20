@@ -280,17 +280,15 @@ Exemptions (deliberate, documented in the owning manual):
 - Lens inputs are `samples/*-input.yaml` (canonical data) and their concise Ruby
   DSL equivalents `samples/*-input.rb`. Demo macros are `samples/*-demo.rb`
   and are run with `rayweave macro samples/<name>-demo.rb`.
-- The only remaining bash sample is `samples/asphere-demo.bash`, kept solely
-  for its optional `gnuplot --chart` diagnostics; Ruby demos otherwise need no
-  POSIX shell utilities, `yq` or `gnuplot`. **No Python** and no other external
-  tools are required.
+- All sample demos are Ruby macros; `asphere-demo.rb --chart` uses the
+  built-in Go plot renderer. They need no POSIX shell utilities, `yq` or
+  `gnuplot`. **No Python** and no other external tools are required.
 - Every demo accepts `--clean`, and on `--clean` deletes exactly the files it
   generated before exiting. The Ruby macros edit Documents directly instead of
   shelling out to `yq`, and use the macro file/glob/clean helpers for IO.
 - Scripts are location-independent: Ruby demos resolve inputs against
   `Rayweave.script_dir` and the host launches child commands with its own
-  `rayweave` executable. The legacy `asphere-demo.bash` still uses `$RAYWEAVE`
-  → script-relative binary → `PATH` and needs a POSIX shell.
+  `rayweave` executable.
 - A new demo is added to the index in [samples/README.md](samples/README.md)
   with its input files, purpose, options and generated outputs, with both
   `*-input.yaml` and `*-input.rb` kept equivalent, and its `--clean` path is

@@ -36,8 +36,8 @@ feature is in scope; invoking a shell command from a macro is not.
 | Default standard libraries | `JSON`, `YAML`, `CSV` registered before every user script; embedded `require` compatibility shims | Default availability without `require` while `require`-style scripts still run. JSON uses go-mrbvm's native module, YAML reuses the RayWeaver host parser, and CSV uses Go `encoding/csv` plus a Ruby shim. |
 | Script input | `.rb` source, `.mrb` RITE 04.00 bytecode, or stdin (source or RITE bytecode); no positional script reads stdin like `gomruby` | `go-mrbc` compiles source and `require` calls normally; `go-mrbvm` loads precompiled `.mrb` directly with the same host setup; stdin bytes are selected by the `RITE` magic. |
 | Macros and arguments | Macro options only before `SCRIPT`; everything after `SCRIPT` is `ARGV`; `-r FILE`/`--require FILE` preloads libraries in order; `-` explicitly reads stdin with following tokens as `ARGV`; multiple positional scripts are not executed sequentially | Mirrors Ruby/`gomruby` conventions, avoids ambiguity between library paths, script args and flags, and supports multi-`.mrb` main+library macros. |
-| External commands | No generic shell execution from macros | Not supported by `go-mrbvm`; defer rather than build a second command-execution policy. `yq` is replaced by document editing; `gnuplot` charts remain deferred. |
-| Sample migration | Rename lens data to `samples/*-input.yaml` with concise `*-input.rb` DSL versions; convert all 18 demos to `samples/*-demo.rb`, verify and remove the 17 non-chart `.bash` scripts (keep `asphere-demo.bash` for gnuplot `--chart` only) | Matches the unified sample naming rule and keeps the gnuplot branch available where it is supported. |
+| External commands | No generic shell execution from macros | Not supported by `go-mrbvm`; defer rather than build a second command-execution policy. `yq` is replaced by document editing; generic charts use the built-in Go `Rayweave.plot` renderer instead of gnuplot. |
+| Sample migration | Rename lens data to `samples/*-input.yaml` with concise `*-input.rb` DSL versions; convert all 18 demos to `samples/*-demo.rb`, verify and remove all `.bash` scripts | Matches the unified sample naming rule; the Ruby demo covers `--chart` without gnuplot. |
 | Implementation order | Documents first, then code | This branch started with the execution model, DSL specification, and feature/progress matrix; the embedding spike, host runtime, `rayweave macro` subcommand, and initial prelude are now implemented (see `macro-coverage.md`). |
 
 ## 3. Why RayWeaver commands run as child processes
@@ -208,6 +208,8 @@ Ruby source (script.rb)        RITE bytecode (script.mrb)
   - parse/serialize YAML documents and install the default `YAML` module;
   - Go `encoding/csv` parse/generate primitives for the default `CSV` module;
   - filesystem helpers the VM lacks (for example glob/mkdir/rename);
+  - generic 2D plot building/rendering for `Rayweave.plot` (via
+    `internal/graph/plot` and `internal/graph/ggrender`);
   - the `clispec` command/flag metadata used to validate keyword arguments;
   - explicit exit and runtime error reporting.
 - Capability policy: allow `IO`, `FileRead`, `FileWrite`, `Require`, and
@@ -263,12 +265,11 @@ Ruby source (script.rb)        RITE bytecode (script.mrb)
    helpers, and a drift test proving every `clispec` flag is reachable.
 4. **Pilot sample rewrites.** Convert representative scripts (plain pipeline:
    `run-demo`; long optimization/report: `optimize-demo`; document edit and
-   option parsing: `wavefront-demo`) to `.rb`; compare outputs to `.bash`
-   modulo timestamps/metadata/command paths; fix DSL gaps.
+   option parsing: `wavefront-demo`) to `.rb`; compare outputs to the original
+   shell scripts modulo timestamps/metadata/command paths; fix DSL gaps.
 5. **Sample migration.** All 18 demos are `samples/*-demo.rb` with
-   `samples/*-input.yaml` / `*-input.rb` data; the 17 non-chart `.bash`
-   scripts are removed. Only the legacy `asphere-demo.bash` remains for the
-   gnuplot `--chart` diagnostics, documented in `samples/README.md`.
+   `samples/*-input.yaml` / `*-input.rb` data; all `.bash` scripts are removed
+   and documented in `samples/README.md`.
 6. **Documentation and gates.** Move/link the macro manuals in `docs/README.md`
    and `AGENTS.md`; run `go test ./...`, `staticcheck ./...`, Windows build/vet,
    sample `--clean` checks and targeted run checks.
@@ -325,10 +326,10 @@ main draft follow-ups were resolved as follows:
 - the Ruby helpers used to replace `query` (`Document#dig`, nested raw `[]`,
   `String#sub/scan`, `Float#nan?`, keyword splats, `ensure`, append files) are
   covered in the embedding spike;
-- `gnuplot` charts remain only in the legacy `asphere-demo.bash --chart`;
-  `asphere-demo.rb` rejects `--chart`. All other sample shell dependencies
-  (`yq`, `mktemp`, `awk`, `bc`, `sed`, `grep`, `tee`, `rm`) are replaced by
-  macro features.
+- `gnuplot` is no longer needed: `asphere-demo.rb --chart` uses
+  `Rayweave.plot` / `internal/graph/plot` + gg/gg-svg. All sample shell
+  dependencies (`yq`, `mktemp`, `awk`, `bc`, `sed`, `grep`, `tee`, `rm`) are
+  replaced by macro features.
 
 ### 7.2 Adopted CLI invocation rules
 

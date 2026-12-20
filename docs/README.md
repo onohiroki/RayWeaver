@@ -113,7 +113,7 @@ win; they are history, not the behaviour reference.
 
 - [windows.md](windows.md) — building and running RayWeaver on Windows:
   installing Go and PowerShell 7.2+, differences from Windows PowerShell 5.1,
-  and how to run the Ruby macro demos (and the legacy bash gnuplot chart demo).
+  and how to run the Ruby macro demos.
 
 Linux and macOS need no special handling; the build and every documented
 pipeline work as written.

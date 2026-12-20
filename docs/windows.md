@@ -4,9 +4,8 @@ RayWeaver is a pure-Go implementation with no cgo dependencies, so Windows is a
 first-class platform: there are no Windows-specific code paths, and the only
 differences from Linux/macOS are the build output name and the shell that
 drives the stdin/stdout pipe. The Ruby macro demos run identically through
-`rayweave.exe macro`; only the legacy gnuplot chart demo (`asphere-demo.bash`)
-needs a POSIX shell. There are no prebuilt binaries; build from source with the
-Go toolchain.
+`rayweave.exe macro` and need no POSIX shell. There are no prebuilt binaries;
+build from source with the Go toolchain.
 
 ## Requirements
 
@@ -15,9 +14,8 @@ Go toolchain.
   mechanism downloads 1.26.4 automatically (network required the first time).
 - No other build tools; the module dependencies in `go.mod` are fetched by
   `go build`.
-- Git Bash / MSYS2 / WSL are **only** needed for the legacy
-  `samples/asphere-demo.bash --chart` gnuplot demo; the CLI and all Ruby macro
-  demos run from any shell (PowerShell or cmd included).
+- The CLI and all Ruby macro demos run from any shell (PowerShell or cmd
+  included); Git Bash / MSYS2 / WSL are not required.
 
 ## Installing Go on Windows
 
@@ -75,8 +73,7 @@ go build -o rayweaver.exe ./cmd/rayweaver/
 The result is a native PE executable. Ruby macro demos run directly through
 it: `.\rayweaver.exe macro samples\run-demo.rb`. The host launches child
 `rayweave` commands from the same executable, so no extra `RAYWEAVE` lookup is
-needed for Ruby demos; only the legacy `asphere-demo.bash` script uses the
-`RAYWEAVE` / extensionless-binary lookup.
+needed for Ruby demos.
 
 ## MCP server and `rwrun`
 
@@ -196,11 +193,8 @@ PowerShell, cmd, Git Bash or WSL without a shell-script dependency. The input
 files live beside the scripts (`samples/*-input.yaml`). Each demo accepts
 `--clean` to remove its generated files.
 
-The only remaining bash script is the legacy
-`samples/asphere-demo.bash` used solely for the gnuplot `--chart`
-diagnostics. To run it on Windows, use Git Bash / MSYS2 / WSL with
-`RAYWEAVE=C:\path\to\rayweaver.exe`, or run the core workflow through
-`samples/asphere-demo.rb`.
+The `--chart` diagnostics in `samples/asphere-demo.rb` use the built-in Go
+plot renderer, so they run on Windows through `rayweave.exe macro` as well.
 
 ## Encoding
 
@@ -234,5 +228,5 @@ Flags that take a file path (`--glass-dir`, `--log`, `--yaml`, `--csv`,
 
 No special handling is needed on Linux or macOS: the build command, the
 `docs/` manuals, and the Ruby macro demos all work as documented. This page
-exists only because the Windows-specific concerns (shell, encoding, legacy
-bash chart demo) need explaining.
+exists only because the Windows-specific concerns (shell, encoding) need
+explaining.

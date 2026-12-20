@@ -361,8 +361,10 @@ carries `max_r` and a per-field `t_radius` / `opd_plus` / `opd_minus` triple.
 
 Reading a profile: separation of the +s and -s curves indicates beam-frame
 non-radial structure. Smooth field-to-field low-order trends are captured by
-`field_consistency`; sign flips and incoherent trends remain penalised. This is
-the data behind the beam-frame chart in `samples/asphere-demo.bash`.
+`field_consistency`; sign flips and incoherent trends remain penalised. This
+beam-frame data is reported by `asphere --diagnostics opd`; the radial overlap
+profiles (`ring_radius` / `opd`) and the focus diagnostics are charted by
+`samples/asphere-demo.rb --chart`.
 
 ## 11. What the analysis deliberately does *not* do
 

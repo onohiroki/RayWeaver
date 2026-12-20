@@ -19,6 +19,17 @@ const (
 	KindOPDMap        Kind = "opd-map"
 	KindElementPowers Kind = "element-powers"
 	KindSheet         Kind = "sheet"
+	KindPlot          Kind = "plot"
+)
+
+// MarkerShape selects the marker drawn for a scatter point or line vertex.
+type MarkerShape uint8
+
+const (
+	MarkerSquare MarkerShape = iota
+	MarkerCircle
+	MarkerTriangle
+	MarkerCross
 )
 
 // ParseKind accepts a sub-command word and its documented aliases.
@@ -76,6 +87,11 @@ type Series struct {
 	Width  float64
 	Dash   []float64
 	Points []Point
+	// ShowPoints draws a marker at each Point; Marker and MarkerRadius select
+	// the shape and size (zero radius uses the renderer default).
+	ShowPoints   bool
+	Marker       MarkerShape
+	MarkerRadius float64
 }
 
 // PointSeries is a set of markers (a spot diagram). Radius is in pixels.
@@ -83,6 +99,7 @@ type PointSeries struct {
 	Label  string
 	Color  color.NRGBA
 	Radius float64
+	Shape  MarkerShape
 	Points []Point
 }
 

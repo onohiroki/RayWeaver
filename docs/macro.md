@@ -83,6 +83,8 @@ Go host (`internal/macro`) supplies only:
   return stdout, stderr, and status;
 - YAML parse/dump for `Document`, and the default `YAML` library;
 - Go `encoding/csv` primitives for the default `CSV` library;
+- generic 2D plot building/rendering for `Rayweave.plot` (`internal/graph/plot`
+  plus the existing gg/gg-svg renderer);
 - filesystem helpers (`glob`, `mkdir_p`, `clean`) and file reading where needed;
 - the `clispec` command/flag metadata;
 - exit/error plumbing.
@@ -759,6 +761,9 @@ output mode. There is no separate report DSL.
 
 ### 5.4 Error classes
 
+- `Rayweave::PlotError < StandardError`: plotting/render/write failures from
+  `Rayweave.plot`; invalid plot specifications and data rows raise
+  `ArgumentError` before reaching the host.
 - `Rayweave::CommandError < StandardError`: `argv`, `status`, `signal`,
   `stdout`, `stderr`; raised by command methods and `check: true` runs on
   non-zero status. `status` is the normal exit code, or a negative signal
@@ -772,6 +777,71 @@ output mode. There is no separate report DSL.
 - Ruby `ArgumentError` for unknown keywords / unsupported CSV options;
   `LoadError` for out-of-root or unsupported `require`; `RuntimeError` for
   writing read-only `ENV`; other Ruby errors for script mistakes.
+
+### 5.5 Generic plots (`Rayweave.plot`)
+
+`Rayweave.plot(spec, output: nil, embed_document: false, document: nil, scale: 1.0)`
+draws a 2D graph with the Go `internal/graph/plot` builder and the existing
+gg/gg-svg renderer. It does not invoke an external plotting program and does not
+read CSV files itself: a macro reads CSV with the default `CSV` library (or
+builds arrays/hashes from any other source) and passes the resulting data.
+
+The plot spec is a Hash (String or Symbol keys):
+
+```ruby
+rows = CSV.read("data.csv", headers: true).rows.map { |r| r.to_h }
+
+Rayweave.plot(
+  {
+    title: "Line chart",
+    width: 1000,
+    columns: 1,
+    legend: true,
+    panels: [
+      {
+        title: "Field 0",
+        x_label: "r", x_unit: "mm",
+        y_label: "OPD", y_unit: "mm",
+        series: [
+          { data: rows, x: "r", y: "opd", label: "field 0", color: "#1f77b4" }
+        ]
+      }
+    ]
+  },
+  output: "chart.svg",
+  embed_document: true
+)
+```
+
+- **Series / scatter data** accepts `points: [[x, y], ...]` or `data:` plus
+  `x:` / `y:` selectors. `data` may be an Array of Arrays (selectors are
+  0-based Integer indices) or an Array of Hashes (selectors are String/Symbol
+  keys). Integer/Float and numeric Strings are accepted; invalid values, missing
+  keys/columns and non-finite numbers raise `ArgumentError` with the row context.
+- **Line series** support `label`, `color`, `width`, `dash`, and optional
+  `marker` (`square` / `circle` / `triangle` / `cross`) with `marker_size`.
+- **Scatter series** support `label`, `color`, `radius`, and `marker` (default
+  `circle`). Colors may be hex (`#rgb`, `#rrggbb`, `#rrggbbaa`) or basic names
+  (`red`, `blue`, `green`, `orange`, `purple`, `gray`, ...); omitted colors use
+  a built-in palette.
+- **Heatmap** accepts either `values: [[...], ...]` (row 0 is at `y0`, bottom;
+  `nil` cells are blank) with optional `x0`, `y0`, `dx`, `dy` (defaults
+  0/0/1/1), or `data:` rows with `x:`, `y:` and `value:` selectors on a regular
+  grid (non-uniform spacing or duplicate points raise `ArgumentError`).
+  `palette:` is `sequential`/`pseudo` (default) or `diverging`;
+  `colorbar: false` hides the scale; `min:`/`max:` override the automatic range
+  (both must be set).
+- **Axes** (`x_label`, `y_label`, `x_unit`, `y_unit`, `x_range`, `y_range`) use
+  automatic nice ranges/ticks from the data when ranges are omitted. Panels
+  share the graph legend; multiple panels use `columns:`.
+- **Output**: `output:` omitted returns the SVG String; `output: "file.svg"`
+  writes SVG atomically and returns `true`; `output: "file.png"` writes PNG
+  (`scale:` sets the raster scale) and returns `true`.
+- **Document embedding**: `embed_document: true` embeds the default Document;
+  `embed_document: doc` (or `document: doc`) embeds that Document in the SVG
+  `<metadata>` block (using the same `svgmeta` format as `plot`/`graph`).
+  PNG output ignores embedding. SVG returned without an embed option contains no
+  document metadata.
 
 ## 6. Examples
 
@@ -841,9 +911,10 @@ not add a shell executor. Consequences for the sample rewrite:
 - `awk`, `sed`, `grep`, `bc`, `cut`, `paste`, `tee`, `cat`, `printf`, and shell
   arithmetic are replaced by Ruby control flow, `String`/`Enumerable` methods,
   `format`, and `File.write`.
-- `gnuplot`-based diagnostic charts are omitted from the Ruby
-  `asphere-demo.rb`; the legacy `asphere-demo.bash` retains them behind
-  `--chart`.
+- `gnuplot` is not used by Ruby macros. `asphere-demo.rb --chart` draws its
+  OPD-overlap, focus-footprint and field-defocus diagnostics through the
+  built-in generic `Rayweave.plot` / Go graph renderer; no shell-based plotting
+  remains.
 - If a future sample needs an external tool that `go-mrbvm` cannot spawn, it
   stays deferred or requires a separate tooling decision; no hidden fallback
   shell execution is added here.
@@ -857,11 +928,11 @@ not add a shell executor. Consequences for the sample rewrite:
 - CLI behavior must not change as part of adding macros: the child process is
   the existing binary, and no command semantics are duplicated in Ruby.
 - Sample macros are `samples/*-demo.rb` with `samples/*-input.yaml` /
-  `*-input.rb` data; the legacy gnuplot chart demo `samples/asphere-demo.bash`
-  is the only retained bash script. Parity checks compare Ruby outputs/options
-  with the original bash behaviour on generated files and stdout/stderr,
-  excluding timestamps, `metadata.tool` build and command provenance, and
-  absolute paths; `--clean` must remove exactly the generated files.
+  `*-input.rb` data; all sample demos are Ruby macros and no bash script
+  remains. Parity checks compare Ruby outputs/options with the original bash
+  behaviour on generated files and stdout/stderr, excluding timestamps,
+  `metadata.tool` build and command provenance, and absolute paths; `--clean`
+  must remove exactly the generated files.
 - Default `JSON`, `YAML`, and `CSV` are tested without `require` and with the
   compatibility shims, for both `.rb` and compiled `.mrb` scripts; CSV API,
   option validation, and supported limits are covered by tests.

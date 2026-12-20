@@ -56,8 +56,8 @@ module cache: `gopkg.in/yaml.v3` (the YAML pipeline format),
 Windows usage is covered in [docs/windows.md](docs/windows.md): installing Go
 and PowerShell 7.2+ (the recommended shell), and the `rayweaver.exe` build.
 Linux and macOS need no special handling — the build, `docs/`, and Ruby macro
-demos (`rayweave macro samples/*-demo.rb`) all work as written; only the
-legacy `samples/asphere-demo.bash --chart` gnuplot demo needs a POSIX shell.
+demos (`rayweave macro samples/*-demo.rb`) all work as written, with no POSIX
+shell or external plotting tool required.
 
 ## Quick start
 
