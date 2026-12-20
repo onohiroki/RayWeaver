@@ -215,6 +215,8 @@ func collectFiles(root string) (files []fileEntry, skipped []string) {
 			format = "oslo"
 		case ".seq":
 			format = "codev"
+		case ".opt":
+			format = "optiland"
 		case ".zda", ".zar":
 			skipped = append(skipped, path)
 			return nil
@@ -250,9 +252,12 @@ func processFile(abs, format string, agfGlasses []types.Glass) record {
 	}
 
 	var result *importer.ParseResult
-	if format == "oslo" {
+	switch format {
+	case "oslo":
 		result, err = importer.ParseOslo(string(data))
-	} else {
+	case "optiland":
+		result, err = importer.ParseOptiland(string(data))
+	default:
 		result, err = importer.ParseZemax(string(data))
 	}
 	if err != nil {
@@ -265,6 +270,9 @@ func processFile(abs, format string, agfGlasses []types.Glass) record {
 		return rec
 	}
 	rec.ParseOK = true
+	for _, w := range result.Warnings {
+		fmt.Fprintf(os.Stderr, "warning: %s: %s\n", abs, w)
+	}
 
 	if len(agfGlasses) > 0 {
 		result.GlassEntries = importer.EnhanceGlassEntriesFromAGF(result.GlassEntries, agfGlasses)
@@ -322,11 +330,17 @@ func processFile(abs, format string, agfGlasses []types.Glass) record {
 		}
 	}
 
-	// --- FNO -> stop diameter fill (replicates import.go) ---
-	if result.FNO > 0 && !rec.HasDiameter {
+	// --- FNO / objectNA -> stop diameter fill (replicates import.go) ---
+	if !rec.HasDiameter {
 		pr := paraxial.Compute(types.System{Surfaces: surfaces}, wavelength, gc, 0, nil)
-		if pr.FocalLength > 0 {
-			epD := pr.FocalLength / result.FNO
+		epD := 0.0
+		switch {
+		case result.FNO > 0 && pr.FocalLength > 0:
+			epD = pr.FocalLength / result.FNO
+		case result.NumericalAperture > 0 && pr.FocalLength != 0:
+			epD = 2 * math.Abs(pr.FocalLength) * result.NumericalAperture
+		}
+		if epD > 0 {
 			for i := range surfaces {
 				if surfaces[i].ID == stopSurface {
 					surfaces[i].Diameter = epD

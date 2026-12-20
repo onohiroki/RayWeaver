@@ -21,6 +21,16 @@ type ParseResult struct {
 	// per-surface diameters.
 	EntrancePupilDiameter float64
 
+	// NumericalAperture is the object-space numerical aperture stated by the
+	// file (Optiland aperture type objectNA), applied to the stop surface when
+	// the file carries no per-surface diameters.
+	NumericalAperture float64
+
+	// Warnings carries non-fatal import notes (unsupported features that were
+	// approximated or dropped). Callers print them on stderr; other importers
+	// leave it empty.
+	Warnings []string
+
 	// ReferenceWavelengthIdx is the 0-based index of the reference wavelength
 	// selected by the source format, or -1 when absent.
 	ReferenceWavelengthIdx int

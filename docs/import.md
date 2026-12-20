@@ -9,13 +9,14 @@ directly into `rayweave trace` and `rayweave plot`.
 rayweave import --format zemax < lens.zmx > system.yaml
 rayweave import --format oslo  < lens.len > system.yaml
 rayweave import --format codev < lens.seq > system.yaml
+rayweave import --format optiland < lens.opt > system.yaml
 ```
 
 ## Options
 
 | Flag | Description |
 |---|---|
-| `--format zemax\|oslo\|codev` | input format (required) |
+| `--format zemax\|oslo\|codev\|optiland` | input format (required; the format is never inferred from the content or a file name) |
 | `--config-id name` | config id in the output YAML (default `config1`) |
 | `--config-name name` | config display name (default `Config1`) |
 | `--no-chief` | skip automatic chief ray computation |
@@ -29,6 +30,7 @@ rayweave import --format codev < lens.seq > system.yaml
 | ZEMAX | `STANDARD`, `EVENASPH` | `sphere`, `asphere_polynomial` |
 | OSLO | `SRF` (`RD`/`TH`/`GL`/`AP`/`CV`), `NXT` | `sphere` |
 | CODE V | `RDY`/`THI`/`GLA`/`K`/`CIR`/`STO`; `ASP`/`A..J` | `sphere`, `asphere_polynomial` |
+| Optiland | JSON `StandardGeometry`/`Plane`, `EvenAsphere`, `Material`/`IdealMaterial`/`AbbeMaterial`, `RadialAperture` | `sphere`, `asphere_polynomial` |
 
 Conic constants (`K`, `CON`, `CONI`) map to the `conic` field. Even asphere
 polynomial coefficients (`A`/`B`/`C`/`D`/`E`/`F`/`G`/`H`/`J`, `A4`/`A6`/
@@ -38,6 +40,41 @@ and is ignored. CODE V glass names use the `NAME_MANUFACTURER` spelling
 (`NBK7_SCHOTT` for `N-BK7`); the importer strips the separators and the
 manufacturer suffix when resolving the built-in glass dictionary, so the
 dispersion is recovered without an AGF catalog.
+
+## Optiland native JSON
+
+Optiland's native format is JSON written by `save_optiland_file`
+(`Optic.to_dict` / `Optic.from_dict`, schema `version: 1.0`). It is the only
+format whose object plane is explicit: the first surface group entry is an
+`ObjectSurface` and becomes RayWeaver's implicit surface 0; the remaining
+surfaces (including the image plane) get surface IDs `1..n`. One document
+holds one config.
+
+The loader accepts Python's `allow_nan` JSON tokens (`Infinity` /
+`-Infinity` for plane radii and infinite object distances), since Optiland
+writes those for ordinary systems.
+
+| Optiland JSON | RayWeaver |
+|---|---|
+| `aperture.type` `EPD` / `imageFNO` / `objectNA` | `chief.aperture` entrance pupil diameter / F-number / numerical aperture |
+| `fields.field_definition.field_type`: `AngleField`, `ObjectHeightField`, `ParaxialImageHeightField`, `RealImageHeightField` | field type angle, object height (with `object_z` from the ObjectSurface `z`), image height (paraxial and real collapse to `image_height`) |
+| field `x`/`y`/`weight`; `vx`/`vy` | field angle or height / weight; `vignetting` compression factors `compression_x = vx`, `compression_y = vy` |
+| `wavelengths[]` `value`/`unit` (`nm`, `um`, `mm`)/`weight`, `is_primary` | `value` in mm and `weight`; primary ↔ `chief.reference_wavelength` |
+| `material_post.type` `Material` (name) | catalog glass key (resolved by the AGF catalog or built-in fallback) |
+| `material_post.type` `AbbeMaterial` (`index`/`abbe`) | inline model glass (`nd`/`vd`). `AbbeMaterialE` is approximated as d-line with a warning |
+| `material_post.type` `IdealMaterial` (`index`, `absorp`) | constant-index catalog glass `OPTILAND_IDEAL_<n>`; nonzero absorption is dropped with a warning |
+| surface `aperture.type` `RadialAperture` | clear `diameter = 2·r_max`; `r_min > 0` (obscuration) is warned and dropped |
+| surface `is_stop` | stop surface (`chief.pupil.stop_surface`) |
+| `StandardGeometry` `radius`/`conic`, `Plane`, `EvenAsphere` `coefficients` | sphere + conic, plane, `asphere_polynomial` (Optiland's list starts at `r²`; that leading term is dropped with a warning when nonzero and the rest maps to RayWeaver's `r⁴...` coefficients) |
+
+Unsupported features are reported on stderr and imported best-effort rather
+than silently approximated: other geometry types (freeform, toroidal, NURBS,
+Zernike, gratings, …) are imported as a sphere when a radius/conic exists;
+coordinate-system translations/tilts (decenters) are ignored; reflective
+interaction models are treated as refractive; coatings, BSDFs, pickups,
+solves, apodization, object-space telecentricity, polarization and extra
+sequences are not imported (resolved surface values are kept); and a document
+with a `version` other than `1.0` is read best-effort with a warning.
 
 ## ZEMAX fields and vignetting
 
@@ -112,6 +149,7 @@ without re-passing the flag.
 rayweave import --format zemax < lens.zmx > system.yaml
 rayweave import --format oslo  < lens.len | rayweave trace
 rayweave import --format zemax < lens.zmx | rayweave plot -o lens.svg
+rayweave import --format optiland < lens.json > system.yaml
 ```
 
 See `samples/` for imported designs and the `import` demo flows.

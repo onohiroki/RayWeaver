@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 
@@ -26,7 +27,7 @@ func runImport(data []byte) {
 	format := opts.String("format")
 
 	if format == "" {
-		errExitf("Error: --format is required (zemax|oslo|codev)")
+		errExitf("Error: --format is required (zemax|oslo|codev|optiland)")
 	}
 
 	var result *importer.ParseResult
@@ -38,6 +39,8 @@ func runImport(data []byte) {
 		result, err = importer.ParseOslo(string(data))
 	case "codev":
 		result, err = importer.ParseCodeV(string(data))
+	case "optiland":
+		result, err = importer.ParseOptiland(string(data))
 	default:
 		errExitf("Error: unknown format %q", format)
 	}
@@ -46,6 +49,9 @@ func runImport(data []byte) {
 	}
 	if len(result.Surfaces) == 0 {
 		errExitf("Error: no surfaces found in input")
+	}
+	for _, w := range result.Warnings {
+		errOut("Warning: %s", w)
 	}
 
 	var mfrOrder []string
@@ -137,6 +143,19 @@ func runImport(data []byte) {
 				}
 			}
 			importedAperture = &types.ApertureConfig{EntrancePupilDiameter: result.EntrancePupilDiameter}
+		case result.NumericalAperture > 0:
+			wl := importedReferenceWavelength(result)
+			pr := paraxial.Compute(types.System{Surfaces: surfaces}, wl, gc, 0, nil)
+			if efl := math.Abs(pr.FocalLength); efl > 0 {
+				epDiam := 2 * efl * result.NumericalAperture
+				for i := range surfaces {
+					if surfaces[i].ID == stopSurface {
+						surfaces[i].Diameter = epDiam
+						break
+					}
+				}
+				importedAperture = &types.ApertureConfig{NumericalAperture: result.NumericalAperture}
+			}
 		}
 	}
 

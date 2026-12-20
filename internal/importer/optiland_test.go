@@ -1,0 +1,228 @@
+package importer
+
+import (
+	"math"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// TestParseOptilandFixture reads a document written by Optiland 0.6.3
+// (save_optiland_file) and checks the core mapping: object-height fields with
+// the object plane coordinate, um/nm wavelengths, an even asphere whose r^2
+// coefficient is dropped, catalog and ideal materials, radial apertures and
+// the explicit stop.
+func TestParseOptilandFixture(t *testing.T) {
+	data, err := os.ReadFile("testdata/optiland-ideal-asphere.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ParseOptiland(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Surfaces) != 4 {
+		t.Fatalf("surfaces = %d, want 4", len(result.Surfaces))
+	}
+	s := result.Surfaces[0]
+	if s.ID != 1 || s.Type != types.AspherePolynomial {
+		t.Errorf("surface 1 = id %d type %q, want 1 asphere_polynomial", s.ID, s.Type)
+	}
+	if math.Abs(s.Curvature-0.02) > 1e-12 || s.Conic != -0.5 {
+		t.Errorf("surface 1 curvature/conic = %g/%g, want 0.02/-0.5", s.Curvature, s.Conic)
+	}
+	if math.Abs(s.Thickness-4) > 1e-12 || math.Abs(s.Diameter-12) > 1e-12 {
+		t.Errorf("surface 1 thickness/diameter = %g/%g, want 4/12", s.Thickness, s.Diameter)
+	}
+	if s.Material.Key != "N-BK7" {
+		t.Errorf("surface 1 material = %q, want N-BK7", s.Material.Key)
+	}
+	wantCoeffs := []float64{1e-5, 2e-8}
+	if len(s.Coefficients) != len(wantCoeffs) {
+		t.Fatalf("surface 1 coefficients = %v, want %v", s.Coefficients, wantCoeffs)
+	}
+	for i, want := range wantCoeffs {
+		if s.Coefficients[i] != want {
+			t.Errorf("surface 1 coefficient[%d] = %g, want %g", i, s.Coefficients[i], want)
+		}
+	}
+	if result.Surfaces[1].Material.Key != "OPTILAND_IDEAL_1.7" {
+		t.Errorf("surface 2 material = %q, want synthetic constant glass", result.Surfaces[1].Material.Key)
+	}
+	var ideal *types.Glass
+	for i := range result.GlassEntries {
+		if result.GlassEntries[i].Label == "OPTILAND_IDEAL_1.7" {
+			ideal = &result.GlassEntries[i]
+		}
+	}
+	if ideal == nil || ideal.DispersionFormula != types.Constant || ideal.ND != 1.7 || ideal.Type != types.GlassTypeCatalog {
+		t.Errorf("ideal glass entry = %+v, want constant n=1.7 catalog entry", ideal)
+	}
+	if result.StopSurface != 3 {
+		t.Errorf("stop = %d, want 3", result.StopSurface)
+	}
+	if result.EntrancePupilDiameter != 8 {
+		t.Errorf("EPD = %g, want 8", result.EntrancePupilDiameter)
+	}
+	if len(result.Fields) != 2 {
+		t.Fatalf("fields = %d, want 2", len(result.Fields))
+	}
+	if result.Fields[1].Height != 10 || result.Fields[1].ObjectZ != -100 {
+		t.Errorf("field 1 height/object_z = %g/%g, want 10/-100", result.Fields[1].Height, result.Fields[1].ObjectZ)
+	}
+	if len(result.Wavelengths) != 2 {
+		t.Fatalf("wavelengths = %d, want 2", len(result.Wavelengths))
+	}
+	if math.Abs(result.Wavelengths[0].Value-0.0005876) > 1e-12 ||
+		math.Abs(result.Wavelengths[1].Value-0.0004861) > 1e-12 {
+		t.Errorf("wavelengths = %+v, want 0.0005876 and 0.0004861 mm", result.Wavelengths)
+	}
+	if result.ReferenceWavelengthIdx != 0 {
+		t.Errorf("reference wavelength index = %d, want 0", result.ReferenceWavelengthIdx)
+	}
+	if result.Wavelengths[1].Weight != 0.5 {
+		t.Errorf("wavelength 1 weight = %g, want 0.5", result.Wavelengths[1].Weight)
+	}
+	// The radial aperture has r_min=2 (an obscuration) which RayWeaver does
+	// not represent: the full aperture is used and a warning is recorded.
+	if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "central obscuration") {
+		t.Errorf("warnings = %v, want one central-obscuration warning", result.Warnings)
+	}
+}
+
+// TestParseOptilandNonFiniteJSON checks the Python allow_nan tokens
+// (Infinity/-Infinity) that Optiland writes for plane radii and infinite
+// object planes; plain encoding/json rejects them.
+func TestParseOptilandNonFiniteJSON(t *testing.T) {
+	input := `{
+  "version": 1.0,
+  "name": "planes",
+  "aperture": {"type": "imageFNO", "value": 4.0},
+  "fields": {
+    "fields": [{"x": 0.0, "y": 0.0, "vx": 0.0, "vy": 0.0, "weight": 1.0},
+               {"x": 0.0, "y": 5.0, "vx": 0.1, "vy": -0.2, "weight": 0.5}],
+    "telecentric": false,
+    "field_definition": {"field_type": "AngleField"}
+  },
+  "wavelengths": {
+    "wavelengths": [{"value": 587.6, "is_primary": true, "unit": "nm", "weight": 1.0}],
+    "polarization": "ignore"
+  },
+  "apodization": null,
+  "pickups": [],
+  "solves": {"solves": []},
+  "surface_group": {"surfaces": [
+    {"type": "ObjectSurface",
+     "geometry": {"type": "Plane", "cs": {"x": 0, "y": 0, "z": -Infinity, "rx": 0, "ry": 0, "rz": 0, "reference_cs": null}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0}, "comment": ""},
+    {"type": "Surface", "thickness": 5.0,
+     "geometry": {"type": "Plane", "cs": {"x": 0, "y": 0, "z": 0, "rx": 0, "ry": 0, "rz": 0, "reference_cs": null}, "radius": Infinity},
+     "material_post": {"type": "Material", "name": "SK16", "reference": "hikari"},
+     "is_stop": true, "aperture": null, "comment": "",
+     "interaction_model": {"type": "RefractiveReflectiveModel", "is_reflective": false, "coating": null, "bsdf": null}},
+    {"type": "Surface", "thickness": 0.0,
+     "geometry": {"type": "StandardGeometry", "cs": {"x": 0, "y": 0, "z": 5, "rx": 0, "ry": 0, "rz": 0, "reference_cs": null}, "radius": -50.0, "conic": -0.25},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0},
+     "is_stop": false, "aperture": null, "comment": "",
+     "interaction_model": {"type": "RefractiveReflectiveModel", "is_reflective": false, "coating": null, "bsdf": null}}
+  ]}
+}`
+	result, err := ParseOptiland(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Surfaces) != 2 {
+		t.Fatalf("surfaces = %d, want 2", len(result.Surfaces))
+	}
+	if result.Surfaces[0].Curvature != 0 || result.Surfaces[0].Thickness != 5 {
+		t.Errorf("plane = curvature %g thickness %g, want 0/5", result.Surfaces[0].Curvature, result.Surfaces[0].Thickness)
+	}
+	if result.Surfaces[0].Material.Key != "SK16" {
+		t.Errorf("material = %q, want SK16", result.Surfaces[0].Material.Key)
+	}
+	if result.Surfaces[1].Curvature != -0.02 || result.Surfaces[1].Conic != -0.25 {
+		t.Errorf("sphere = curvature %g conic %g, want -0.02/-0.25", result.Surfaces[1].Curvature, result.Surfaces[1].Conic)
+	}
+	if result.FNO != 4 {
+		t.Errorf("FNO = %g, want 4", result.FNO)
+	}
+	if math.Abs(result.Wavelengths[0].Value-0.0005876) > 1e-12 {
+		t.Errorf("nm wavelength = %g mm, want 0.0005876", result.Wavelengths[0].Value)
+	}
+	if result.Fields[1].Vignetting == nil ||
+		result.Fields[1].Vignetting.CompressionX != 0.1 ||
+		result.Fields[1].Vignetting.CompressionY != -0.2 {
+		t.Errorf("vignetting = %+v, want compression 0.1/-0.2", result.Fields[1].Vignetting)
+	}
+	if result.StopSurface != 1 {
+		t.Errorf("stop = %d, want 1", result.StopSurface)
+	}
+}
+
+// TestParseOptilandUnsupported warnings: unsupported geometry, decenter,
+// reflection, coating, pickups/solves and AbbeMaterial mapping.
+func TestParseOptilandUnsupportedAndApertures(t *testing.T) {
+	input := `{
+  "version": 2.0,
+  "name": "warn",
+  "aperture": {"type": "objectNA", "value": 0.2},
+  "fields": {
+    "fields": [{"x": 0, "y": 0, "vx": 0, "vy": 0, "weight": 1}],
+    "telecentric": true,
+    "field_definition": {"field_type": "ParaxialImageHeightField"}
+  },
+  "wavelengths": {"wavelengths": [{"value": 0.55, "is_primary": true, "unit": "um", "weight": 1}], "polarization": "ignore"},
+  "apodization": {"type": "Gaussian"},
+  "pickups": [{"source_surface_idx": 1}],
+  "solves": {"solves": [{"type": "x"}]},
+  "sequences": {"ghost": [0, 1]},
+  "surface_group": {"surfaces": [
+    {"type": "ObjectSurface", "geometry": {"type": "Plane", "cs": {"z": -Infinity}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0}},
+    {"type": "Surface", "thickness": 3.0,
+     "geometry": {"type": "ZernikePolynomialGeometry", "cs": {"x": 1.0, "rx": 2.0, "z": 0}, "radius": 40.0, "conic": 0.0},
+     "material_post": {"type": "AbbeMaterial", "index": 1.7, "abbe": 30.0},
+     "is_stop": false, "aperture": {"type": "RectangularAperture"}, "comment": "",
+     "interaction_model": {"type": "RefractiveReflectiveModel", "is_reflective": true, "coating": {"type": "SimpleCoating"}, "bsdf": null}},
+    {"type": "Surface", "thickness": 0.0,
+     "geometry": {"type": "EvenAsphere", "cs": {"z": 3}, "radius": 0.0, "conic": 0.0, "coefficients": [0.01, 0.0, 2e-8]},
+     "material_post": {"type": "AbbeMaterialE", "index": 1.8, "abbe": 25.0},
+     "is_stop": false, "aperture": null, "comment": "",
+     "interaction_model": {"type": "RefractiveReflectiveModel", "is_reflective": false, "coating": null, "bsdf": null}}
+  ]}
+}`
+	result, err := ParseOptiland(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.NumericalAperture != 0.2 {
+		t.Errorf("NA = %g, want 0.2", result.NumericalAperture)
+	}
+	if result.Fields[0].ImageHeight != 0 {
+		t.Errorf("on-axis image height = %g, want 0", result.Fields[0].ImageHeight)
+	}
+	s := result.Surfaces[0]
+	if s.Curvature != 1.0/40.0 || s.Material.ND != 1.7 || s.Material.VD != 30.0 {
+		t.Errorf("surface 1 = curvature %g material %+v, want 0.025 and 1.7/30", s.Curvature, s.Material)
+	}
+	// EvenAsphere coefficients[0] is r^2 and was dropped; the rest become
+	// RayWeaver's r^4.. list (index 0 and 2 survive).
+	if len(result.Surfaces[1].Coefficients) != 2 || result.Surfaces[1].Coefficients[1] != 2e-8 {
+		t.Errorf("surface 2 coefficients = %v, want [0 2e-8]", result.Surfaces[1].Coefficients)
+	}
+	if !result.Surfaces[1].Material.HasModel() || result.Surfaces[1].Material.ND != 1.8 {
+		t.Errorf("surface 2 material = %+v, want model 1.8/25", result.Surfaces[1].Material)
+	}
+	joined := strings.Join(result.Warnings, "\n")
+	for _, want := range []string{
+		"0.01", "not supported; imported as a sphere", "coordinate-system",
+		"aperture type", "AbbeMaterialE", "reflective", "coating", "apodization",
+		"pickups", "solves", "multi-sequence", "telecentric", "version 2",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("warnings missing %q:\n%s", want, joined)
+		}
+	}
+}

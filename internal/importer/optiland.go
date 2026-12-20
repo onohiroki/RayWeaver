@@ -1,0 +1,608 @@
+package importer
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// Optiland's native JSON is Python json output with allow_nan enabled, so
+// plane radii and infinite object distances appear as bare Infinity/-Infinity
+// tokens. Standard JSON parsers reject them, hence the optiFloat decoder and
+// the token quoting pass below.
+type optiFloat float64
+
+func (f *optiFloat) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if s == "" || s == "null" {
+		*f = 0
+		return nil
+	}
+	if s[0] == '"' {
+		var lit string
+		if err := json.Unmarshal(b, &lit); err != nil {
+			return err
+		}
+		switch lit {
+		case "Infinity", "+Infinity", "Inf":
+			*f = optiFloat(math.Inf(1))
+		case "-Infinity", "-Inf":
+			*f = optiFloat(math.Inf(-1))
+		case "NaN", "-NaN":
+			*f = optiFloat(math.NaN())
+		default:
+			return fmt.Errorf("invalid numeric literal %q", lit)
+		}
+		return nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return err
+	}
+	*f = optiFloat(v)
+	return nil
+}
+
+// quoteOptilandNonFinite rewrites bare Infinity/NaN tokens outside JSON
+// strings as quoted literals. Strings are copied byte for byte (respecting
+// backslash escapes) so user comments containing the same words are untouched.
+func quoteOptilandNonFinite(input []byte) []byte {
+	var b strings.Builder
+	b.Grow(len(input) + 16)
+	inString := false
+	escaped := false
+	for i := 0; i < len(input); {
+		c := input[i]
+		if inString {
+			b.WriteByte(c)
+			i++
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
+			}
+			continue
+		}
+		if c == '"' {
+			inString = true
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if c == '-' || c == '+' || c == 'I' || c == 'N' {
+			sign := ""
+			body := i
+			if c == '-' || c == '+' {
+				sign = string(c)
+				body++
+			}
+			rest := input[body:]
+			for _, tok := range []string{"Infinity", "NaN"} {
+				if len(rest) >= len(tok) && string(rest[:len(tok)]) == tok {
+					// Only rewrite a complete token: the next byte must not
+					// continue an identifier or number.
+					next := byte(0)
+					if len(rest) > len(tok) {
+						next = rest[len(tok)]
+					}
+					if isJSONWordByte(next) {
+						continue
+					}
+					lit := sign + tok
+					b.WriteByte('"')
+					b.WriteString(lit)
+					b.WriteByte('"')
+					i = body + len(tok)
+					goto nextByte
+				}
+			}
+		}
+		b.WriteByte(c)
+		i++
+	nextByte:
+	}
+	return []byte(b.String())
+}
+
+func isJSONWordByte(c byte) bool {
+	return c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+}
+
+type optilandDocument struct {
+	Version      optiFloat             `json:"version"`
+	Name         *string               `json:"name"`
+	Aperture     *optilandAperture     `json:"aperture"`
+	Fields       optilandFieldGroup    `json:"fields"`
+	Wavelengths  optilandWavelengths   `json:"wavelengths"`
+	Apodization  json.RawMessage       `json:"apodization"`
+	Pickups      json.RawMessage       `json:"pickups"`
+	Solves       json.RawMessage       `json:"solves"`
+	Sequences    json.RawMessage       `json:"sequences"`
+	RayTracer    json.RawMessage       `json:"ray_tracer"`
+	SurfaceGroup *optilandSurfaceGroup `json:"surface_group"`
+}
+
+type optilandAperture struct {
+	Type  string    `json:"type"`
+	Value optiFloat `json:"value"`
+}
+
+type optilandFieldGroup struct {
+	Fields          []optilandField   `json:"fields"`
+	Telecentric     bool              `json:"telecentric"`
+	FieldDefinition *optilandFieldDef `json:"field_definition"`
+	FieldType       string            `json:"field_type"`
+}
+
+type optilandFieldDef struct {
+	FieldType string `json:"field_type"`
+}
+
+type optilandField struct {
+	X      optiFloat `json:"x"`
+	Y      optiFloat `json:"y"`
+	VX     optiFloat `json:"vx"`
+	VY     optiFloat `json:"vy"`
+	Weight optiFloat `json:"weight"`
+}
+
+type optilandWavelengths struct {
+	Wavelengths  []optilandWavelength `json:"wavelengths"`
+	Polarization json.RawMessage      `json:"polarization"`
+}
+
+type optilandWavelength struct {
+	Value     optiFloat `json:"value"`
+	IsPrimary bool      `json:"is_primary"`
+	Unit      string    `json:"unit"`
+	Weight    optiFloat `json:"weight"`
+}
+
+type optilandSurfaceGroup struct {
+	Surfaces []optilandSurface `json:"surfaces"`
+}
+
+type optilandSurface struct {
+	Type             string               `json:"type"`
+	Thickness        optiFloat            `json:"thickness"`
+	Geometry         optilandGeometry     `json:"geometry"`
+	MaterialPost     optilandMaterial     `json:"material_post"`
+	IsStop           bool                 `json:"is_stop"`
+	Aperture         *optilandSurfApert   `json:"aperture"`
+	Comment          string               `json:"comment"`
+	InteractionModel *optilandInteraction `json:"interaction_model"`
+	// Pre-interaction-model files carried these on the surface itself.
+	IsReflective bool            `json:"is_reflective"`
+	Coating      json.RawMessage `json:"coating"`
+	BSDF         json.RawMessage `json:"bsdf"`
+}
+
+type optilandGeometry struct {
+	Type         string      `json:"type"`
+	CS           optilandCS  `json:"cs"`
+	Radius       optiFloat   `json:"radius"`
+	Conic        optiFloat   `json:"conic"`
+	NormRadius   optiFloat   `json:"norm_radius"`
+	Coefficients []optiFloat `json:"coefficients"`
+}
+
+type optilandCS struct {
+	X           optiFloat       `json:"x"`
+	Y           optiFloat       `json:"y"`
+	Z           optiFloat       `json:"z"`
+	RX          optiFloat       `json:"rx"`
+	RY          optiFloat       `json:"ry"`
+	RZ          optiFloat       `json:"rz"`
+	ReferenceCS json.RawMessage `json:"reference_cs"`
+}
+
+type optilandMaterial struct {
+	Type     string    `json:"type"`
+	Name     string    `json:"name"`
+	Filename string    `json:"filename"`
+	Index    optiFloat `json:"index"`
+	Absorp   optiFloat `json:"absorp"`
+	Abbe     optiFloat `json:"abbe"`
+	Model    string    `json:"model"`
+}
+
+type optilandSurfApert struct {
+	Type string    `json:"type"`
+	RMax optiFloat `json:"r_max"`
+	RMin optiFloat `json:"r_min"`
+}
+
+type optilandInteraction struct {
+	Type         string          `json:"type"`
+	IsReflective bool            `json:"is_reflective"`
+	Coating      json.RawMessage `json:"coating"`
+	BSDF         json.RawMessage `json:"bsdf"`
+}
+
+// ParseOptiland converts an Optiland native JSON Optic document (to_dict /
+// save_optiland_file) into the shared ParseResult. The core mapping covers
+// standard/plane/even-asphere surfaces, catalog and ideal/Abbe materials,
+// angle/object-height/image-height fields, wavelengths, stop, surface radii
+// as clear diameters and the system aperture. Unsupported features are kept
+// at their closest representable approximation and reported through
+// ParseResult.Warnings for the caller to print.
+func ParseOptiland(input string) (*ParseResult, error) {
+	raw := quoteOptilandNonFinite([]byte(decodeBOM(input)))
+	var doc optilandDocument
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("invalid Optiland JSON: %w", err)
+	}
+	if doc.SurfaceGroup == nil || len(doc.SurfaceGroup.Surfaces) == 0 {
+		return nil, fmt.Errorf("missing surface_group.surfaces in Optiland JSON")
+	}
+
+	result := &ParseResult{ReferenceWavelengthIdx: -1}
+	warn := func(format string, args ...any) {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(format, args...))
+	}
+
+	// System aperture: the brightness specification, not a per-surface stop.
+	if doc.Aperture != nil {
+		switch doc.Aperture.Type {
+		case "EPD":
+			result.EntrancePupilDiameter = float64(doc.Aperture.Value)
+		case "imageFNO":
+			result.FNO = float64(doc.Aperture.Value)
+		case "objectNA":
+			result.NumericalAperture = float64(doc.Aperture.Value)
+		case "float_by_stop_size":
+			warn("aperture type float_by_stop_size is not supported; stop aperture left unset")
+		default:
+			if doc.Aperture.Type != "" {
+				warn("aperture type %q is not supported; ignored", doc.Aperture.Type)
+			}
+		}
+	}
+
+	// Wavelengths (convert the stated unit to mm).
+	for i, w := range doc.Wavelengths.Wavelengths {
+		val := float64(w.Value)
+		if val <= 0 {
+			continue
+		}
+		switch strings.ToLower(w.Unit) {
+		case "nm":
+			val *= 1e-6
+		case "mm":
+			// already the internal unit
+		case "um", "µm", "micron", "":
+			val *= 1e-3
+		default:
+			warn("wavelength unit %q is not supported; interpreted as um", w.Unit)
+			val *= 1e-3
+		}
+		weight := float64(w.Weight)
+		if weight == 0 {
+			weight = 1.0
+		}
+		item := types.WavelengthItem{
+			ID:     i,
+			Value:  val,
+			Weight: weight,
+		}
+		if w.IsPrimary {
+			result.ReferenceWavelengthIdx = len(result.Wavelengths)
+		}
+		result.Wavelengths = append(result.Wavelengths, item)
+	}
+	if pol := strings.TrimSpace(string(doc.Wavelengths.Polarization)); pol != "" && pol != `"ignore"` && pol != "null" {
+		warn("wavelengths.polarization is not imported")
+	}
+
+	// Object plane: the first ObjectSurface carries the object height/z.
+	var objectZ float64
+	for i := range doc.SurfaceGroup.Surfaces {
+		s := &doc.SurfaceGroup.Surfaces[i]
+		if strings.EqualFold(s.Type, "ObjectSurface") {
+			objectZ = float64(s.Geometry.CS.Z)
+			break
+		}
+	}
+
+	// Field type and fields.
+	fieldType := "AngleField"
+	if doc.Fields.FieldDefinition != nil && doc.Fields.FieldDefinition.FieldType != "" {
+		fieldType = doc.Fields.FieldDefinition.FieldType
+	} else if doc.Fields.FieldType != "" {
+		fieldType = doc.Fields.FieldType
+	}
+	if doc.Fields.Telecentric {
+		warn("telecentric object space is not imported")
+	}
+	for i, f := range doc.Fields.Fields {
+		x, y := float64(f.X), float64(f.Y)
+		mag := math.Hypot(x, y)
+		weight := float64(f.Weight)
+		if weight == 0 {
+			weight = 1.0
+		}
+		item := types.FieldItem{
+			ID:     i,
+			Weight: weight,
+		}
+		if x != 0 {
+			item.Direction = []float64{x, y}
+		}
+		switch strings.ToLower(fieldType) {
+		case "anglefield", "angle":
+			item.AngleDeg = mag
+		case "objectheightfield", "object_height":
+			item.Height = mag
+			if math.IsInf(objectZ, 0) || math.IsNaN(objectZ) {
+				warn("field %d: object_height requires a finite object surface z; object_z left 0", i)
+			} else {
+				item.ObjectZ = objectZ
+			}
+		case "paraxialimageheightfield", "paraxial_image_height", "realimageheightfield", "real_image_height", "image_height":
+			item.ImageHeight = mag
+		default:
+			warn("field definition %q is not supported; interpreted as angle", fieldType)
+			item.AngleDeg = mag
+		}
+		vx, vy := float64(f.VX), float64(f.VY)
+		if vx != 0 || vy != 0 {
+			item.Vignetting = &types.VignettingDef{CompressionX: vx, CompressionY: vy}
+		}
+		result.Fields = append(result.Fields, item)
+	}
+
+	// Surfaces: the ObjectSurface is RayWeaver's implicit surface 0, so every
+	// other Optiland surface (including the image plane) gets a RayWeaver ID
+	// starting at 1.
+	stopID := 0
+	for i := range doc.SurfaceGroup.Surfaces {
+		src := &doc.SurfaceGroup.Surfaces[i]
+		if strings.EqualFold(src.Type, "ObjectSurface") {
+			continue
+		}
+		id := len(result.Surfaces) + 1
+		s := types.Surface{
+			ID:        id,
+			Type:      types.Sphere,
+			Thickness: parseThickness(float64(src.Thickness)),
+		}
+		if math.IsInf(float64(src.Thickness), 0) {
+			warn("surface %d: infinite thickness treated as 0", id)
+			s.Thickness = 0
+		} else if s.Thickness < 0 {
+			warn("surface %d: negative thickness %g made positive", id, s.Thickness)
+			s.Thickness = -s.Thickness
+		}
+
+		geom := &src.Geometry
+		radius := float64(geom.Radius)
+		conic := float64(geom.Conic)
+		if math.IsNaN(radius) {
+			radius = 0
+		}
+		switch geom.Type {
+		case "StandardGeometry":
+			if !math.IsInf(radius, 0) && radius != 0 {
+				s.Curvature = 1.0 / radius
+			}
+			s.Conic = conic
+		case "Plane":
+			// curvature stays zero
+		case "EvenAsphere":
+			if !math.IsInf(radius, 0) && radius != 0 {
+				s.Curvature = 1.0 / radius
+			}
+			s.Conic = conic
+			s.Type = types.AspherePolynomial
+			coeffs := make([]float64, 0, len(geom.Coefficients))
+			for j, c := range geom.Coefficients {
+				v := float64(c)
+				if j == 0 {
+					// Optiland's list starts at C1*r^2; RayWeaver's even
+					// polynomial starts at r^4.
+					if v != 0 {
+						warn("surface %d: even-asphere r^2 term %g is not representable and was dropped", id, v)
+					}
+					continue
+				}
+				coeffs = append(coeffs, v)
+			}
+			s.Coefficients = coeffs
+		default:
+			warn("surface %d: geometry type %q is not supported; imported as a sphere", id, geom.Type)
+			if !math.IsInf(radius, 0) && radius != 0 {
+				s.Curvature = 1.0 / radius
+			}
+			s.Conic = conic
+		}
+
+		cs := &geom.CS
+		if cs.X != 0 || cs.Y != 0 || cs.RX != 0 || cs.RY != 0 || cs.RZ != 0 || hasJSONValue(cs.ReferenceCS) {
+			warn("surface %d: coordinate-system decenter/tilt is not imported", id)
+		}
+
+		if src.IsStop {
+			stopID = id
+		}
+
+		if src.Aperture != nil {
+			switch src.Aperture.Type {
+			case "RadialAperture":
+				rmax := float64(src.Aperture.RMax)
+				if rmax > 0 && !math.IsInf(rmax, 0) && !math.IsNaN(rmax) {
+					s.Diameter = 2 * rmax
+				}
+				if float64(src.Aperture.RMin) > 0 {
+					warn("surface %d: central obscuration (r_min=%g) is not represented; full aperture used", id, float64(src.Aperture.RMin))
+				}
+			default:
+				if src.Aperture.Type != "" {
+					warn("surface %d: aperture type %q is not supported; ignored", id, src.Aperture.Type)
+				}
+			}
+		}
+
+		// Material after the surface.
+		mat := &src.MaterialPost
+		switch mat.Type {
+		case "", "IdealMaterial":
+			idx := float64(mat.Index)
+			if float64(mat.Absorp) != 0 {
+				warn("surface %d: absorption is not supported and was dropped", id)
+			}
+			if idx > 0 && math.Abs(idx-1.0) > 1e-12 {
+				s.Material = types.Material{Key: addOptilandIdealGlass(result, idx)}
+			}
+		case "Material":
+			name := strings.TrimSpace(mat.Name)
+			if name == "" {
+				if mat.Filename != "" {
+					name = filenameGlassName(mat.Filename)
+				}
+			}
+			if name == "" {
+				warn("surface %d: material has no name", id)
+			} else if isAir(name) {
+				s.Material = types.Material{}
+			} else {
+				addGlassEntry(result, name)
+				s.Material = types.Material{Key: name}
+			}
+		case "AbbeMaterial":
+			idx, abbe := float64(mat.Index), float64(mat.Abbe)
+			if idx > 0 && abbe > 0 {
+				s.Material = types.Material{ND: idx, VD: abbe}
+			} else {
+				warn("surface %d: AbbeMaterial needs positive index and abbe", id)
+			}
+		case "AbbeMaterialE":
+			idx, abbe := float64(mat.Index), float64(mat.Abbe)
+			if idx > 0 && abbe > 0 {
+				warn("surface %d: AbbeMaterialE (e-line) approximated as d-line AbbeMaterial", id)
+				s.Material = types.Material{ND: idx, VD: abbe}
+			} else {
+				warn("surface %d: AbbeMaterialE needs positive index and abbe", id)
+			}
+		default:
+			name := strings.TrimSpace(mat.Name)
+			if name == "" && mat.Filename != "" {
+				name = filenameGlassName(mat.Filename)
+			}
+			if name != "" && !isAir(name) {
+				warn("surface %d: material type %q not fully supported; imported by name %q", id, mat.Type, name)
+				addGlassEntry(result, name)
+				s.Material = types.Material{Key: name}
+			} else {
+				warn("surface %d: material type %q is not supported", id, mat.Type)
+			}
+		}
+
+		reflective := src.IsReflective
+		if src.InteractionModel != nil {
+			reflective = src.InteractionModel.IsReflective
+			if hasJSONValue(src.InteractionModel.Coating) {
+				warn("surface %d: coating is not imported", id)
+			}
+			if hasJSONValue(src.InteractionModel.BSDF) {
+				warn("surface %d: BSDF scattering is not imported", id)
+			}
+		} else if hasJSONValue(src.Coating) || hasJSONValue(src.BSDF) {
+			warn("surface %d: coating/BSDF is not imported", id)
+		}
+		if reflective {
+			warn("surface %d: reflective surface is not supported in this import; treated as refractive", id)
+		}
+
+		result.Surfaces = append(result.Surfaces, s)
+	}
+
+	if hasJSONValue(doc.Apodization) {
+		warn("apodization is not imported")
+	}
+	if nonEmptyJSONArray(doc.Pickups) {
+		warn("pickups are not imported; the resolved surface values are used")
+	}
+	if jsonObjectHasArray(doc.Solves, "solves") {
+		warn("solves are not imported; the resolved surface values are used")
+	}
+	if jsonObjectNonEmpty(doc.Sequences) {
+		warn("multi-sequence definitions are not imported")
+	}
+
+	result.StopSurface = stopID
+	if len(result.Surfaces) > 0 {
+		result.ImageSurface = result.Surfaces[len(result.Surfaces)-1].ID
+	}
+	if doc.Version != 0 && math.Abs(float64(doc.Version)-1.0) > 1e-9 {
+		warn("Optiland document version %g is newer than the supported 1.0; read best-effort", float64(doc.Version))
+	}
+	fillDefaults(result)
+	return result, nil
+}
+
+// addOptilandIdealGlass registers a constant-index material for an Optiland
+// IdealMaterial whose index differs from air. RayWeaver model glasses require
+// an Abbe number, so a catalog entry with the constant dispersion formula
+// preserves the exact indices instead.
+func addOptilandIdealGlass(result *ParseResult, index float64) string {
+	key := fmt.Sprintf("OPTILAND_IDEAL_%g", index)
+	for _, g := range result.GlassEntries {
+		if strings.EqualFold(g.Label, key) {
+			return key
+		}
+	}
+	result.GlassEntries = append(result.GlassEntries, types.Glass{
+		Type:              types.GlassTypeCatalog,
+		Label:             key,
+		Name:              key,
+		ND:                index,
+		DispersionFormula: types.Constant,
+	})
+	return key
+}
+
+func filenameGlassName(filename string) string {
+	base := filename
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
+	}
+	for _, ext := range []string{".yml", ".yaml", ".json", ".txt"} {
+		if strings.HasSuffix(strings.ToLower(base), ext) {
+			return base[:len(base)-len(ext)]
+		}
+	}
+	return base
+}
+
+func hasJSONValue(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s != "" && s != "null" && s != "false"
+}
+
+func nonEmptyJSONArray(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return strings.HasPrefix(s, "[") && s != "[]"
+}
+
+func jsonObjectHasArray(raw json.RawMessage, key string) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return false
+	}
+	return nonEmptyJSONArray(m[key])
+}
+
+func jsonObjectNonEmpty(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return strings.HasPrefix(s, "{") && s != "{}"
+}

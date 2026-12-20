@@ -241,9 +241,11 @@ func semiDiameter(d float64) float64 {
 }
 
 // FormatFromExt maps an output file extension to the export format it selects
-// (.zmx -> zemax, .seq -> codev, .len -> oslo), or "" when the extension names
-// no format. The CLI's -o inference and the MCP export tool share it, so the
-// mapping has one definition.
+// (.zmx -> zemax, .seq -> codev, .len -> oslo, .opt -> optiland), or "" when
+// the extension names no format. The CLI's -o inference and the MCP export tool
+// share it, so the mapping has one definition. Optiland's native file is plain
+// JSON; .json is deliberately not inferred because it is too generic, so a
+// .json Optiland file needs --format optiland.
 func FormatFromExt(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".zmx":
@@ -252,6 +254,8 @@ func FormatFromExt(path string) string {
 		return "codev"
 	case ".len":
 		return "oslo"
+	case ".opt":
+		return "optiland"
 	}
 	return ""
 }

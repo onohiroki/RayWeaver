@@ -8,6 +8,7 @@ written to stdout.
 rayweave export --format zemax < system.yaml > out.zmx
 rayweave export --format codev < system.yaml > out.seq
 rayweave export --format oslo  < system.yaml > out.len
+rayweave export --format optiland < system.yaml > out.json
 ```
 
 Foreign-format output is exempt from the CLI/YAML precedence rules (like
@@ -18,9 +19,9 @@ the text output.
 
 | Flag | Description |
 |---|---|
-| `--format zemax\|codev\|oslo` | output format; required unless `-o` is given — then the format is inferred from the file extension (`.zmx` / `.seq` / `.len`) |
+| `--format zemax\|codev\|oslo\|optiland` | output format; required unless `-o` is given — then the format is inferred from the file extension (`.zmx` / `.seq` / `.len` / `.opt`). `.json` is deliberately not inferred (too generic), so `-o out.json` needs `--format optiland` |
 | `-o, --output FILE` | write the foreign format to FILE and pass the input YAML through to stdout unchanged (like `plot -o`); without it the foreign format goes to stdout |
-| `--config ID` | export a single config; otherwise ZEMAX/CODE V export every config, OSLO exports config 0 |
+| `--config ID` | export a single config; otherwise ZEMAX/CODE V export every config, OSLO and Optiland export config 0 |
 | `--nd-vd` | CODE V: write every glass as its inline `nd:vd` model form instead of the catalog name |
 | `--glass-dir dir` | load an AGF glass catalog from a directory (resolves glass names / OSLO model-glass indices) |
 | `--glass-file FILE` | load an extra AGF glass catalog file (repeatable) |
@@ -40,6 +41,7 @@ rayweave export -o out.seq < system.yaml | rayweave import --format codev
 | ZEMAX | every config as ZEMAX multi-config: base geometry (config 1) + `MNUM`/`CONFIG` + `THIC`/`SDIA` overrides | the selected config only |
 | CODE V | every config as zoom positions: `ZOOM n` header + `ZOO <code> S<n> <v1> ... <vn>` rows | the selected config only |
 | OSLO | config 0 | the selected config only |
+| Optiland | config 0, with a warning | the selected config only |
 
 The base (first) config always maps to ZEMAX config 1 / CODE V zoom position 1.
 Per-config curvature/conic/asphere differences cannot be expressed in ZEMAX
@@ -108,6 +110,34 @@ zoom writes `ZOO VUY F<n> <v1> <v2> ...` per field across the positions. The
 vignetting rotation term (`tangent`) is not representable in CODE V and is
 warned.
 
+## Optiland native JSON
+
+Optiland's native format is a single JSON document written by
+`save_optiland_file` (`Optic.to_dict` / `Optic.from_dict`, schema
+`version: 1.0`). Export writes the selected config as one system: an
+`ObjectSurface` for RayWeaver's implicit surface 0, then one `Surface` per
+RayWeaver surface (the last is the image plane), an explicit `aperture`
+(`EPD` / `imageFNO` / `objectNA`), fields with their `field_definition`,
+wavelengths in µm with the primary flag, pickups/solves empty, and `stop`
+marking plus `RadialAperture` clear semi-diameters on the surfaces.
+
+- Sphere/conic → `StandardGeometry`; plane → `Plane`; `asphere_polynomial` →
+  `EvenAsphere` (`coefficients` gets a leading zero for the `r²` term).
+- Catalog glass keys → `Material` (name + catalog manufacturer reference when
+  known); inline model glass (`nd`/`vd`) → `AbbeMaterial`; a model glass with
+  no Abbe number and constant-index catalog entries (the importer's
+  `OPTILAND_IDEAL_*`) → `IdealMaterial`.
+- Object-height fields write the object surface `z` from `object_z`; fields
+  of other types leave the object plane at `-Infinity`. Infinite radii and
+  object planes are written as bare `Infinity` / `-Infinity` tokens following
+  Optiland's Python JSON convention (standard JSON parsers, including Go's
+  `encoding/json`, reject them).
+- Vignetting maps to `vx = compression_x`, `vy = compression_y`; a
+  decenter/tangent component is warned and dropped.
+- A file saved as `.json` is valid Optiland input; the extension alone only
+  matters for `export -o` inference, where `.opt` selects Optiland and
+  `.json` does not.
+
 ## Limitations (reported on stderr)
 
 - Folded mirrors (`reflect: true`) are exported as transmit surfaces — the fold
@@ -115,8 +145,15 @@ warned.
 - Zernike aspheres (`asphere_zernike`) export as sphere + conic.
 - OSLO cannot represent conics, aspheres or decenters (exported as spheres) and
   carries a single config.
-- Object-height (finite-conjugate) fields export only to ZEMAX (`FTYP 1`); CODE V
-  and OSLO skip them with a warning.
+- Object-height (finite-conjugate) fields export to ZEMAX (`FTYP 1`) and
+  Optiland (`ObjectHeightField`); CODE V and OSLO skip them with a warning.
+- Optiland JSON holds one system: extra configs are not represented (the
+  export warns and writes the selected config). Optiland export also drops
+  per-surface decenters and coatings, writes folded mirrors as transmit
+  surfaces and Zernike/phase surfaces as sphere + conic, writes a model glass
+  with no Abbe number (and the constant-index `OPTILAND_IDEAL_*` catalog
+  entries) as `IdealMaterial`, and leaves the object plane at infinity with a
+  warning when object-height fields carry no finite `object_z`.
 - Multiple decenter steps on one surface collapse to the first (CODE V `DAR`
   carries one block per surface; consecutive ZEMAX `COORDBRK` surfaces would
   otherwise be dropped on re-import).
@@ -133,6 +170,8 @@ rayweave export --format zemax < system.yaml > out.zmx
 rayweave export --format codev < system.yaml > out.seq
 rayweave export -o out.zmx < system.yaml | rayweave plot -o lens.svg
 rayweave export --format oslo --config config1 < system.yaml > out.len
+rayweave export --format optiland < system.yaml > out.json
+rayweave export -o out.opt < system.yaml | rayweave plot -o lens.svg
 ```
 
 Round-trip: `rayweave export --format codev < system.yaml | rayweave import --format codev`
