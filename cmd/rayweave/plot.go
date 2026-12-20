@@ -259,7 +259,7 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 		}
 		for _, s := range surfaces {
 			surfaceIDs[s.ID] = true
-			if s.Type == types.AspherePolynomial || s.Type == types.AsphereZernike {
+			if s.Type == types.AspherePolynomial || s.Type == types.RadialPolynomial || s.Type == types.AsphereZernike {
 				asphereIDs[s.ID] = true
 			}
 		}

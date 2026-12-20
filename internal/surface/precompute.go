@@ -107,6 +107,20 @@ func precomputeRadius(s *types.Surface) {
 		} else {
 			s.ParaxialRadius = 0
 		}
+	case types.RadialPolynomial:
+		sagFunc := func(h float64) float64 {
+			return raymath.RadialPolynomialSag(h, s.Radius(), s.Conic, s.Coefficients)
+		}
+		curvature := raymath.ComputeParaxialCurvature(sagFunc)
+		if curvature != 0 {
+			s.ParaxialRadius = 1.0 / curvature
+		} else {
+			s.ParaxialRadius = 0
+		}
+	case types.ThinLens:
+		// A thin lens has no curvature; its power is applied directly by the
+		// paraxial and real ray traces.
+		s.ParaxialRadius = 0
 	case types.AsphereZernike:
 		sagFunc := func(h float64) float64 {
 			return raymath.ZernikeAsphereSag(h, s.Radius(), s.Conic, s.Coefficients, s.NormRadius)

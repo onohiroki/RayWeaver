@@ -31,20 +31,40 @@ sphere's far side, 2|R| in front of the vertex, where there is no glass. A ray
 already on the surface at its vertex is accepted (t ≈ 0), so a zero-thickness
 surface does not immediately "miss".
 
-**Asphere** (`type: asphere_polynomial`, `asphere_zernike`): the sag is
-`z = sag(h)`, and the intersection is solved with Newton iteration
-(`IntersectAsphere`, max 50 iterations, tolerance 1e-12). The sag functions are
+**Asphere** (`type: asphere_polynomial`, `radial_polynomial`,
+`asphere_zernike`): the sag is `z = sag(h)`, and the intersection is solved
+with Newton iteration (`IntersectAsphere`, max 50 iterations, tolerance 1e-12).
+The sag functions are
 
 ```
 sag(h) = c h² / (1 + √(1 − (1+κ) c² h²)) + Σ aᵢ h^(2i+4)      (polynomial)
+
+sag(h) = c h² / (1 + √(1 − (1+κ) c² h²)) + Σ aᵢ h^(i+1)       (radial_polynomial)
 
 sag(h) = base + c₁ + c₂ ρ² + c₃ (2ρ⁴ − ρ²),  ρ = h / r_norm      (zernike)
 ```
 
 where `c` is curvature, `κ` the conic constant, `h² = x² + y²`, `aᵢ` the even
-polynomial coefficients, and `r_norm` the normalization radius. If the
-intersection point exceeds the surface `diameter`, the ray is rejected with
-`aperture_stop` (unless aperture checks are skipped).
+polynomial coefficients (or the odd/even radial polynomial coefficients), and
+`r_norm` the normalization radius. If the intersection point exceeds the
+surface `diameter`, the ray is rejected with `aperture_stop` (unless aperture
+checks are skipped).
+
+**Thin lens** (`type: thin_lens`): an ideal RayOptics `ThinLens` phase
+element on a plane. Its `focal_length` (mm) and `design_wavelength` (mm) give
+the angular deflection at the hit height; the construction wavelength makes the
+power scale with `wavelength / design_wavelength`. The plane has no Snell
+bend and no Fresnel loss (the following gap's material is still used by later
+surfaces). A backward trace uses the same phase relation with the reversed
+direction, so the lens is reciprocal.
+
+## 2a. Paraxial thin lens
+
+The paraxial trace applies an ideal `thin_lens` surface as `φ = 1/focal_length`
+(power in mm⁻¹) with no curvature: `u' = (n u − y φ) / n` in air, and the
+reverse trace solves the forward relation for the incident slope (flipping the
+sign of the power term). All other first-order quantities (EFL, BFL, cardinal
+points, pupils, magnification) follow from the same paraxial trace.
 
 ## 3. Normal
 

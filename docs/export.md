@@ -184,8 +184,12 @@ multi-configuration sequential document; only the selected config is written
   semi-diameter (`ReportDiameter()/2`).
 - Surface profiles: `sphere` + zero conic → `Spherical`; conic → `Conic`;
   `asphere_polynomial` → `EvenPolynomial` with a leading zero `coefs[0]` for
-  the `r²` term. `asphere_zernike` and `phase_fresnel` are warned and written
-  as sphere + conic.
+  the `r²` term; `radial_polynomial` → `RadialPolynomial` with conic `ec =
+  conic + 1` and the odd/even `coefficients` in `coefs`; `thin_lens` →
+  RayOptics `ThinLens` with `_power = 1/focal_length`, `phase_element.ref_wl`
+  in nm from `design_wavelength`, default `ref_index` and maximum aperture.
+  `asphere_zernike` and `phase_fresnel` are warned and written as sphere +
+  conic.
 - Every surface's absolute physical pose is resolved with the same fold and
   decenter walk RayWeaver traces (`surface.Precompute`), undoing the folded
   beam-frame rotation/sag sign on odd reflection parity. It is written as a
@@ -201,9 +205,13 @@ multi-configuration sequential document; only the selected config is written
   catalog `sellmeier_1` → `SchottGlass` (coefs reordered from paired
   `[B1,C1,B2,C2,B3,C3]` to `[B1,B2,B3,C1,C2,C3]`); `schott`/`laurent` →
   `HoyaGlass` (the same Schott polynomial); `extended_3` → `HikariGlass`.
-  Other catalog dispersion formulas fall back to `ModelGlass` built from the
-  catalog's nd/vd with a warning; an unknown glass key is warned and exported
-  as air.
+  Other catalog dispersion formulas (for example `extended_2`, `cauchy`,
+  `hartmann`, or Sellmeier/Schott polynomials with an incompatible coefficient
+  count) cannot use a matching RayOptics vendor class: they are evaluated on a
+  241-point wavelength grid (the glass's declared `wavelength_range_min`/`max`
+  when present, else 200–2000 nm) and written as `InterpolatedMedium` with a
+  warning; if sampling fails, `ModelGlass` nd/vd is the fallback. An unknown
+  glass key is warned and exported as air.
 - Fields use one `FieldSpec` type: dominant class chooses object `angle`,
   object `height`, image `height` (paraxial) or `real height` (a real-height
   majority); mixed field classes/kinds are warned. Angle fields write
@@ -238,12 +246,14 @@ multi-configuration sequential document; only the selected config is written
   infinity with a warning when object-height fields carry no finite
   `object_z`, and writes MultiConfiguration `links: []`.
 - RayOptics `.roa` export is single-config only, warns and exports Zernike /
-  phase surfaces as sphere + conic, approximates unsupported catalog
-  dispersion formulas as `ModelGlass` nd/vd, drops vignetting tangent and
-  trailing image-surface thickness, and warns/uses air for unknown glass keys.
-  Decenters are re-expressed as equivalent physical `decenter` poses rather
-  than preserving the source `DecenterData` dtype (`bend`/reverse/dec-and-return)
-  or step grouping.
+  phase surfaces as sphere + conic, samples unsupported catalog dispersion
+  formulas as `InterpolatedMedium` tables (falling back to `ModelGlass` nd/vd
+  if sampling fails), drops vignetting tangent and trailing image-surface
+  thickness, and warns/uses air for unknown glass keys. Decenters are
+  re-expressed as equivalent physical `decenter` poses rather than preserving
+  the source `DecenterData` dtype (`bend`/reverse/dec-and-return) or step
+  grouping. Other exporters cannot represent `thin_lens` or
+  `radial_polynomial`: they warn and export a plane or sphere + conic.
 - Multiple decenter steps on one surface collapse to the first (CODE V `DAR`
   carries one block per surface; consecutive ZEMAX `COORDBRK` surfaces would
   otherwise be dropped on re-import).

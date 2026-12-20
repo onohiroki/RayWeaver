@@ -147,6 +147,7 @@ type surfaceYAML struct {
 	Diameter         float64        `yaml:"diameter,omitempty"`
 	Coefficients     []float64      `yaml:"coefficients,omitempty"`
 	NormRadius       float64        `yaml:"norm_radius,omitempty"`
+	FocalLength      float64        `yaml:"focal_length,omitempty"`
 	Decenter         []DecenterStep `yaml:"decenter,omitempty"`
 	Coating          string         `yaml:"coating,omitempty"`
 	Role             string         `yaml:"role,omitempty"`
@@ -183,6 +184,7 @@ func (s *Surface) UnmarshalYAML(node *yaml.Node) error {
 	s.Diameter = raw.Diameter
 	s.Coefficients = raw.Coefficients
 	s.NormRadius = raw.NormRadius
+	s.FocalLength = raw.FocalLength
 	s.Decenter = raw.Decenter
 	s.Coating = raw.Coating
 	s.Role = raw.Role
@@ -219,6 +221,7 @@ func (s Surface) MarshalYAML() (interface{}, error) {
 		Diameter:         s.Diameter,
 		Coefficients:     s.Coefficients,
 		NormRadius:       s.NormRadius,
+		FocalLength:      s.FocalLength,
 		Decenter:         s.Decenter,
 		Coating:          s.Coating,
 		Role:             s.Role,

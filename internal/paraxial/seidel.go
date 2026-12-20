@@ -28,7 +28,9 @@ func traceChiefForward(surfaces []types.Surface, nIndex []float64, fieldSlope fl
 		nAfter := nIndex[i]
 
 		R := surfaces[i].ParaxialRadius
-		if R != 0 {
+		if surfaces[i].Type == types.ThinLens {
+			u = paraxialThinLens(surfaces[i], nBefore, nAfter, y, u, false)
+		} else if R != 0 {
 			phi := (nAfter - nBefore) / R
 			u = (nBefore*u - y*phi) / nAfter
 		}

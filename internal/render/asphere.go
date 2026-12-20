@@ -14,7 +14,7 @@ import (
 type vec2 struct{ X, Y float64 }
 
 func sagFuncForSurface(surf types.Surface) func(float64) float64 {
-	if surf.Type == types.AspherePolynomial || surf.Type == types.AsphereZernike {
+	if surf.Type == types.AspherePolynomial || surf.Type == types.RadialPolynomial || surf.Type == types.AsphereZernike {
 		return surface.SagFunc(surf)
 	}
 	if surf.Type == types.Sphere {

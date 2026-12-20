@@ -81,8 +81,11 @@ func writeOsloBlock(b *strings.Builder, s *types.Surface, isStop bool, gc *glass
 	if s.Reflect {
 		warnf(warn, "surface %d: folded mirror not unfolded; exported as a transmit surface", s.ID)
 	}
-	if s.Conic != 0 || s.Type == types.AspherePolynomial || s.Type == types.AsphereZernike {
+	if s.Conic != 0 || s.Type == types.AspherePolynomial || s.Type == types.RadialPolynomial || s.Type == types.AsphereZernike {
 		warnf(warn, "surface %d: conic/asphere not representable in OSLO LEN; exported as a sphere", s.ID)
+	}
+	if s.Type == types.ThinLens {
+		warnf(warn, "surface %d: thin lens not representable in OSLO LEN; exported as a plane", s.ID)
 	}
 	if len(s.Decenter) > 0 {
 		warnf(warn, "surface %d: decenter not representable in OSLO LEN; skipped", s.ID)

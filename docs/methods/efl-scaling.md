@@ -22,6 +22,10 @@ The quantities scaled are:
 - polynomial asphere **coefficients** `a₄, a₆, …` (which scale as
   `1/s^(2i+3)`, so that the physical sag `aᵢ h^(2i+4)` scales as `s`; for
   `a₄` this is `1/s³`, for `a₆` `1/s⁵`, …)
+- radial polynomial **coefficients** `a₁, a₂, …` (which scale as `1/s^i` for
+  `aᵢ h^(i+1)`)
+- ideal `thin_lens` **focal length** (`focal_length` scales as `s`; its
+  construction wavelength is a wavelength, not a length, and stays fixed)
 - asphere **normalization radii** (Zernike coefficients are dimensionless in
   `h/norm_radius` and therefore stay unchanged)
 - field **image heights**, finite-conjugate object distances and the virtual

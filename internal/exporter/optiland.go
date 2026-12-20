@@ -333,6 +333,12 @@ func buildOptilandOptic(input *types.Input, configIdx int, gc *glass.Catalog, wa
 		case types.PhaseFresnel:
 			warnf(warn, "surface %d: phase surface not representable in Optiland JSON; exported as sphere + conic", s.ID)
 			geom = optilandStandardGeometry(s, cs, warn)
+		case types.RadialPolynomial:
+			warnf(warn, "surface %d: radial polynomial asphere not representable in Optiland JSON; exported as sphere + conic", s.ID)
+			geom = optilandStandardGeometry(s, cs, warn)
+		case types.ThinLens:
+			warnf(warn, "surface %d: thin lens not representable in Optiland JSON; exported as a plane", s.ID)
+			geom = optilandStandardGeometry(s, cs, warn)
 		default:
 			geom = optilandStandardGeometry(s, cs, warn)
 		}

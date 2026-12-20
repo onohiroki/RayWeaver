@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
@@ -532,7 +533,6 @@ func TestParseRayOpticsUnsupportedWarnings(t *testing.T) {
 		"negative thickness -5 made positive",
 		"clear aperture (Rectangular) is not supported",
 		"edge apertures are not supported",
-		"profile \"RadialPolynomial\" is not supported",
 		"material type \"MysteryMedium\" is not supported",
 		"wide-angle field aiming is not represented",
 		"field type (image, angle) is not supported",
@@ -543,14 +543,18 @@ func TestParseRayOpticsUnsupportedWarnings(t *testing.T) {
 			t.Errorf("warnings = %v\nmissing %q", result.Warnings, w)
 		}
 	}
+	if len(result.Warnings) != len(want) {
+		t.Errorf("warnings = %v, want %d warnings", result.Warnings, len(want))
+	}
 	if len(result.Surfaces) != 3 {
 		t.Fatalf("surfaces = %d, want 3", len(result.Surfaces))
 	}
 	if s := result.Surfaces[0]; s.Thickness != 5 || s.Diameter != 8 {
 		t.Errorf("surface 1 = %+v, want thickness 5 diameter 8", s)
 	}
-	if s := result.Surfaces[1]; s.Curvature != 0.02 || s.Conic != -0.5 || s.Diameter != 6 {
-		t.Errorf("surface 2 = %+v, want cv .02 base conic -.5 diameter 6", s)
+	if s := result.Surfaces[1]; s.Type != types.RadialPolynomial || s.Curvature != 0.02 || s.Conic != -0.5 ||
+		s.Diameter != 6 || len(s.Coefficients) != 2 || s.Coefficients[1] != 0.001 {
+		t.Errorf("surface 2 = %+v, want radial_polynomial cv .02 conic -.5 coefs [0 .001] diameter 6", s)
 	}
 	if result.Fields[0].AngleDeg != 2 {
 		t.Errorf("fallback field angle = %g, want 2", result.Fields[0].AngleDeg)
@@ -789,6 +793,219 @@ func TestRayOpticsDecenterEulerAndReverse(t *testing.T) {
 	}
 	if math.Abs(afterRot[0][1]-d.rot[1][0]) > 1e-15 || math.Abs(afterRot[1][0]-d.rot[0][1]) > 1e-15 {
 		t.Errorf("reverse after rotation is not the transpose:\n%v", afterRot)
+	}
+}
+
+func TestParseRayOpticsLegacyVignettingAndThinLens(t *testing.T) {
+	profiles := map[string]any{
+		"p0": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p2": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+	}
+	thinLens := roaTyped("ThinLens", map[string]any{
+		"interact_mode": "transmit",
+		"max_aperture":  1.875,
+		"_power":        0.2,
+		"ref_index":     1.5,
+		"bending":       0.0,
+		"phase_element": roaTyped("HolographicElement", map[string]any{"ref_wl": 550.0}),
+	})
+	ifcs := []map[string]any{
+		roaSurface("p0", map[string]any{"interact_mode": "dummy"}),
+		thinLens,
+		roaSurface("p2", map[string]any{"interact_mode": "dummy"}),
+	}
+	gaps := []map[string]any{
+		roaGap(15.0, nil),
+		roaGap(7.5, nil),
+	}
+	// Fields carry only the legacy ZEMAX-style vignetting attributes.
+	ospec := map[string]any{
+		"pupil": roaTyped("PupilSpec", map[string]any{
+			"_key":  []string{"aperture", "object", "epd"},
+			"value": 3.75,
+		}),
+		"field_of_view": roaTyped("FieldSpec", map[string]any{
+			"_key":          []string{"field", "object", "angle"},
+			"_value":        10.0,
+			"is_relative":   false,
+			"is_wide_angle": false,
+			"fields": []any{
+				roaTyped("Field", map[string]any{"_x": 0.0, "_y": 0.0, "wt": 1.0}),
+				roaTyped("Field", map[string]any{
+					"_x": 0.0, "_y": 10.0, "wt": 1.0,
+					"vdx": 0.1, "vdy": -0.05, "vcx": 0.2, "vcy": 0.3, "van": 0.02,
+				}),
+			},
+		}),
+	}
+	result, err := ParseRayOptics(roaDoc(t, ifcs, gaps, ospec, profiles, "mm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	if len(result.Surfaces) != 2 {
+		t.Fatalf("surfaces = %d, want 2", len(result.Surfaces))
+	}
+	s := result.Surfaces[0]
+	if s.Type != types.ThinLens || s.FocalLength != 5 || math.Abs(s.DesignWavelength-0.00055) > 1e-15 ||
+		s.Thickness != 7.5 || s.Diameter != 3.75 {
+		t.Errorf("thin lens = %+v, want focal_length 5 design_wavelength .00055 thickness 7.5 diameter 3.75", s)
+	}
+	if v := result.Fields[1].Vignetting; v == nil ||
+		math.Abs(v.DecenterX-0.1) > 1e-12 || math.Abs(v.DecenterY-(-0.05)) > 1e-12 ||
+		math.Abs(v.CompressionX-0.2) > 1e-12 || math.Abs(v.CompressionY-0.3) > 1e-12 ||
+		math.Abs(v.Tangent-0.02) > 1e-12 {
+		t.Errorf("legacy vignetting = %+v, want dx .1 dy -.05 cx .2 cy .3 tangent .02", v)
+	}
+
+	// Reference intersections from RayOptics 0.9.12 tracing the same model at
+	// the d-line: an on-axis ray and an oblique ray through the ideal lens.
+	cases := []struct {
+		name string
+		in   types.RayState
+		want []types.Vec3
+	}{
+		{
+			name: "axis",
+			in:   types.RayState{Origin: types.Vec3{Y: 1, Z: -15}, Direction: types.Vec3{Z: 1}},
+			want: []types.Vec3{{Y: 1, Z: 0}, {Y: -0.60698752, Z: 7.5}},
+		},
+		{
+			name: "oblique",
+			in:   types.RayState{Origin: types.Vec3{Y: 1, Z: -15}, Direction: types.Vec3{Y: 0.02, Z: 1}},
+			want: []types.Vec3{{Y: 1.3, Z: 0}, {Y: -0.62677126, Z: 7.5}},
+		},
+	}
+	surface.Precompute(result.Surfaces)
+	for _, tc := range cases {
+		work := append([]types.Surface(nil), result.Surfaces...)
+		eng := ray.NewEngine(nil, nil)
+		r := types.Ray{ID: tc.name, Wavelength: 0.0005875618, Path: []int{1, 2}, Initial: tc.in}
+		res := eng.TraceRay(r, work, false)
+		if res.Error != "" {
+			t.Fatalf("%s: trace failed: %s", tc.name, res.Error)
+		}
+		for i := range tc.want {
+			assertTracePoint(t, res.Surfaces[i], tc.want[i], 2e-5)
+		}
+	}
+
+	// Paraxial thin-lens power and reverse trace (front cardinal point).
+	fo := paraxial.Compute(types.System{Surfaces: result.Surfaces}, types.DefaultWavelength, glass.NewCatalog(), 0, nil)
+	if math.Abs(fo.FocalLength-5) > 1e-12 || math.Abs(fo.SecondPrincipalFocus-5) > 1e-12 ||
+		math.Abs(fo.FirstPrincipalFocus-(-5)) > 1e-12 {
+		t.Errorf("first order = EFL %g BFD %g front focus %g, want EFL 5 BFD 5 front focus -5",
+			fo.FocalLength, fo.SecondPrincipalFocus, fo.FirstPrincipalFocus)
+	}
+}
+
+func TestParseRayOpticsRadialPolynomialTrace(t *testing.T) {
+	profiles := map[string]any{
+		"p0": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p2": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p1": roaProfile("RadialPolynomial", map[string]any{
+			"cv": 0.02, "ec": 0.5,
+			"coefs": []float64{0, 0, -0.0008, 0.00002, -1e-7, 0, 0, 0, 0, 0},
+		}),
+	}
+	ifcs := []map[string]any{
+		roaSurface("p0", map[string]any{"interact_mode": "dummy"}),
+		roaSurface("p1", map[string]any{"max_aperture": 5.0}),
+		roaSurface("p2", map[string]any{"interact_mode": "dummy"}),
+	}
+	gaps := []map[string]any{
+		roaGap(50.0, nil),
+		roaGap(20.0, roaMedium("SchottGlass", map[string]any{
+			"gname": "N-BK7",
+			"coefs": []float64{1.03961212, 0.231792344, 1.01046945, 0.00600069867, 0.0200179144, 103.560653},
+		})),
+	}
+	result, err := ParseRayOptics(roaDoc(t, ifcs, gaps, nil, profiles, "mm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	if len(result.Surfaces) != 2 {
+		t.Fatalf("surfaces = %d, want 2", len(result.Surfaces))
+	}
+	s := result.Surfaces[0]
+	if s.Type != types.RadialPolynomial || s.Curvature != 0.02 || s.Conic != -0.5 ||
+		len(s.Coefficients) != 10 || s.Coefficients[2] != -0.0008 || s.Coefficients[4] != -1e-7 || s.Diameter != 10 {
+		t.Errorf("radial surface = %+v, want radial_polynomial cv .02 conic -.5 coefs[2] -.0008 coefs[4] -1e-7 dia 10", s)
+	}
+
+	// Reference intersections from RayOptics 0.9.12 tracing the same model at
+	// the d-line; the radial sag uses odd and even terms beyond the base conic.
+	cases := []struct {
+		name string
+		in   types.RayState
+		want []types.Vec3
+	}{
+		{
+			name: "axis",
+			in:   types.RayState{Origin: types.Vec3{Y: 1, Z: -50}, Direction: types.Vec3{Z: 1}},
+			want: []types.Vec3{{Y: 1, Z: 0.00922040}, {Y: 0.87957191, Z: 20}},
+		},
+		{
+			name: "oblique",
+			in:   types.RayState{Origin: types.Vec3{Y: 1, Z: -50}, Direction: types.Vec3{Y: 0.02, Z: 1}},
+			want: []types.Vec3{{Y: 2.00067892, Z: 0.03394588}, {Y: 2.05254700, Z: 20}},
+		},
+		{
+			name: "negative",
+			in:   types.RayState{Origin: types.Vec3{Y: 0.5, Z: -50}, Direction: types.Vec3{Y: -0.03, Z: 1}},
+			want: []types.Vec3{{Y: -1.00027676, Z: 0.00922529}, {Y: -1.27497919, Z: 20}},
+		},
+	}
+	surface.Precompute(result.Surfaces)
+	for _, tc := range cases {
+		work := append([]types.Surface(nil), result.Surfaces...)
+		eng := ray.NewEngine(glass.NewCatalog(), nil)
+		for _, g := range result.GlassEntries {
+			eng.Glass.Add(g)
+		}
+		r := types.Ray{ID: tc.name, Wavelength: 0.0005875618, Path: []int{1, 2}, Initial: tc.in}
+		res := eng.TraceRay(r, work, false)
+		if res.Error != "" {
+			t.Fatalf("%s: trace failed: %s", tc.name, res.Error)
+		}
+		for i := range tc.want {
+			assertTracePoint(t, res.Surfaces[i], tc.want[i], 2e-5)
+		}
+	}
+}
+
+func TestParseRayOpticsLegacyRadialPolynomialCoefs(t *testing.T) {
+	profiles := map[string]any{
+		"p0": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p1": roaProfile("RadialPolynomial", map[string]any{
+			"cv": 0.02, "ec": 0.5, "coefs": []float64{},
+			"coef1": 0.0, "coef2": 0.0, "coef3": -0.0008, "coef4": 0.00002,
+			"coef5": 0.0, "coef6": 0.0, "coef7": 0.0, "coef8": 0.0, "coef9": 0.0, "coef10": 0.0,
+		}),
+		"p2": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+	}
+	ifcs := []map[string]any{
+		roaSurface("p0", map[string]any{"interact_mode": "dummy"}),
+		roaSurface("p1", nil),
+		roaSurface("p2", map[string]any{"interact_mode": "dummy"}),
+	}
+	gaps := []map[string]any{roaGap(1e10, nil), roaGap(1.0, nil)}
+	result, err := ParseRayOptics(roaDoc(t, ifcs, gaps, nil, profiles, "mm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	s := result.Surfaces[0]
+	if s.Type != types.RadialPolynomial || len(s.Coefficients) != 10 ||
+		s.Coefficients[2] != -0.0008 || s.Coefficients[3] != 0.00002 {
+		t.Errorf("legacy radial coefficients = %v, want coef3/4 mapped to indices 2/3", s.Coefficients)
 	}
 }
 

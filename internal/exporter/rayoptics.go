@@ -262,37 +262,53 @@ func WriteRayOptics(input *types.Input, configIdx int, gc *glass.Catalog, warn W
 			}
 		}
 
+		isThinLens := s.Type == types.ThinLens
 		var profileID string
-		switch s.Type {
-		case types.AspherePolynomial:
-			allCoefs := make([]float64, 0, len(coeffs)+1)
-			// RayOptics EvenPolynomial coefficients start at r^2.
-			allCoefs = append(allCoefs, 0.0)
-			allCoefs = append(allCoefs, coeffs...)
-			maxNonzero := 0
-			for k, c := range allCoefs {
-				if c != 0 {
-					maxNonzero = k + 1
+		if !isThinLens {
+			switch s.Type {
+			case types.AspherePolynomial:
+				allCoefs := make([]float64, 0, len(coeffs)+1)
+				// RayOptics EvenPolynomial coefficients start at r^2.
+				allCoefs = append(allCoefs, 0.0)
+				allCoefs = append(allCoefs, coeffs...)
+				maxNonzero := 0
+				for k, c := range allCoefs {
+					if c != 0 {
+						maxNonzero = k + 1
+					}
 				}
-			}
-			profileID = addProfile("EvenPolynomial", map[string]any{
-				"cv":               cv,
-				"cc":               conic,
-				"coefs":            allCoefs,
-				"max_nonzero_coef": maxNonzero,
-			})
-		case types.AsphereZernike, types.PhaseFresnel:
-			warnf(warn, "surface %d: %s is not representable in RayOptics; exported as sphere + conic", s.ID, s.Type)
-			if conic != 0 {
-				profileID = addProfile("Conic", map[string]any{"cv": cv, "cc": conic})
-			} else {
-				profileID = addProfile("Spherical", map[string]any{"cv": cv})
-			}
-		default:
-			if conic != 0 {
-				profileID = addProfile("Conic", map[string]any{"cv": cv, "cc": conic})
-			} else {
-				profileID = addProfile("Spherical", map[string]any{"cv": cv})
+				profileID = addProfile("EvenPolynomial", map[string]any{
+					"cv":               cv,
+					"cc":               conic,
+					"coefs":            allCoefs,
+					"max_nonzero_coef": maxNonzero,
+				})
+			case types.RadialPolynomial:
+				maxNonzero := 0
+				for k, c := range coeffs {
+					if c != 0 {
+						maxNonzero = k + 1
+					}
+				}
+				profileID = addProfile("RadialPolynomial", map[string]any{
+					"cv":               cv,
+					"ec":               conic + 1.0,
+					"coefs":            coeffs,
+					"max_nonzero_coef": maxNonzero,
+				})
+			case types.AsphereZernike, types.PhaseFresnel:
+				warnf(warn, "surface %d: %s is not representable in RayOptics; exported as sphere + conic", s.ID, s.Type)
+				if conic != 0 {
+					profileID = addProfile("Conic", map[string]any{"cv": cv, "cc": conic})
+				} else {
+					profileID = addProfile("Spherical", map[string]any{"cv": cv})
+				}
+			default:
+				if conic != 0 {
+					profileID = addProfile("Conic", map[string]any{"cv": cv, "cc": conic})
+				} else {
+					profileID = addProfile("Spherical", map[string]any{"cv": cv})
+				}
 			}
 		}
 
@@ -323,6 +339,44 @@ func WriteRayOptics(input *types.Input, configIdx int, gc *glass.Catalog, warn W
 				thi = -thi
 			}
 			dec = raDecenter(rel, thi)
+		}
+
+		if isThinLens {
+			power := 0.0
+			if s.FocalLength != 0 {
+				power = 1 / s.FocalLength
+			}
+			refWl := 550.0
+			if s.DesignWavelength > 0 {
+				refWl = s.DesignWavelength * 1e6
+			}
+			objZ, objVirtual := 1e10, false
+			if power != 0 {
+				objZ = 1 / power
+				objVirtual = power > 0
+			}
+			attrs := map[string]any{
+				"interact_mode": mode,
+				"delta_n":       0.0,
+				"decenter":      dec,
+				"label":         "",
+				"phase_element": raObject("rayoptics.oprops.doe", "HolographicElement", map[string]any{
+					"label":       "",
+					"ref_pt":      raArray([]float64{0, 0, -1e10}),
+					"ref_virtual": false,
+					"obj_pt":      raArray([]float64{0, 0, objZ}),
+					"obj_virtual": objVirtual,
+					"ref_wl":      refWl,
+				}),
+				"_power":    power,
+				"ref_index": 1.5,
+				"bending":   0.0,
+			}
+			if d := s.ReportDiameter(); d > 0 {
+				attrs["max_aperture"] = d / 2
+			}
+			ifcs = append(ifcs, raObject("rayoptics.oprops.thinlens", "ThinLens", attrs))
+			continue
 		}
 
 		attrs := map[string]any{
@@ -657,9 +711,50 @@ func rayOpticsMediumOut(m types.Material, gc *glass.Catalog, warn Warn, id int) 
 		}
 	}
 	if nd, vd, ok := glass.NDVD(g); ok && nd > 0 && vd > 0 {
-		warnf(warn, "surface %d: glass %q dispersion formula %q is not representable exactly in RayOptics; exported as ModelGlass (nd/vd approximation)", id, m.Key, g.DispersionFormula)
+		if medium, ok := rayOpticsSampledMediumOut(m.Key, g); ok {
+			warnf(warn, "surface %d: glass %q dispersion formula %q is not representable exactly in RayOptics; sampled as InterpolatedMedium", id, m.Key, g.DispersionFormula)
+			return medium
+		}
+		warnf(warn, "surface %d: glass %q dispersion formula %q cannot be sampled; exported as ModelGlass (nd/vd approximation)", id, m.Key, g.DispersionFormula)
 		return rayOpticsModelGlassOut(m.Key, nd, vd)
+	}
+	if medium, ok := rayOpticsSampledMediumOut(m.Key, g); ok {
+		warnf(warn, "surface %d: glass %q dispersion formula %q is not representable exactly in RayOptics; sampled as InterpolatedMedium", id, m.Key, g.DispersionFormula)
+		return medium
 	}
 	warnf(warn, "surface %d: glass %q has no usable dispersion data; exported as air", id, m.Key)
 	return rayOpticsAirOut()
+}
+
+// rayOpticsSampledMediumOut evaluates RayWeaver's dispersion model on a dense
+// wavelength grid and returns it as a RayOptics InterpolatedMedium. It lets
+// formulas RayOptics has no vendor class for (Extended2, Cauchy, Hartmann,
+// Laurent/Schott with unusual coefficients) keep their full dispersion instead
+// of collapsing to an nd/vd ModelGlass. The grid covers the glass's declared
+// wavelength range, or 200–2000 nm when none is stated.
+func rayOpticsSampledMediumOut(key string, g *types.Glass) (raOutObject, bool) {
+	lo, hi := 0.0002, 0.002
+	if g.WavelengthMin > 0 && g.WavelengthMax > g.WavelengthMin {
+		lo, hi = g.WavelengthMin, g.WavelengthMax
+	}
+	const samples = 241
+	wvls := make([]float64, 0, samples)
+	rndx := make([]float64, 0, samples)
+	for i := 0; i < samples; i++ {
+		w := lo + (hi-lo)*float64(i)/float64(samples-1)
+		v, err := glass.CalcRefractiveIndex(g, w)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+			return raOutObject{}, false
+		}
+		wvls = append(wvls, w*1e6) // mm -> nm
+		rndx = append(rndx, v)
+	}
+	return raObject("opticalglass.opticalmedium", "InterpolatedMedium", map[string]any{
+		"label":      key,
+		"_catalog":   "",
+		"wvls":       wvls,
+		"rndx":       rndx,
+		"kvals_wvls": nil,
+		"kvals":      nil,
+	}), true
 }

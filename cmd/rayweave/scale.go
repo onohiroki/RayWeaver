@@ -127,8 +127,16 @@ func scaleSurface(sf types.Surface, s float64) types.Surface {
 			power := 2*i + 4
 			sf.Coefficients[i] = c / math.Pow(s, float64(power-1))
 		}
+	case types.RadialPolynomial:
+		// coefficients[i] multiplies h^(i+1): a_i -> a_i / s^i.
+		for i, c := range sf.Coefficients {
+			sf.Coefficients[i] = c / math.Pow(s, float64(i))
+		}
 	case types.AsphereZernike:
 		// coefficients untouched; NormRadius was scaled above
+	case types.ThinLens:
+		// A thin lens's focal length is a length (power scales as 1/s).
+		sf.FocalLength *= s
 	}
 	return sf
 }

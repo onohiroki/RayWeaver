@@ -1042,11 +1042,12 @@ Supported surface types:
             MultiConfiguration zoom positions. Unsupported features are
             reported on stderr. .json (like .opt) is read only with
             --format optiland; the format is never inferred.
-  RAYOPTICS: .roa json_tricks JSON Spherical/Conic/EvenPolynomial profiles,
+  RAYOPTICS: .roa json_tricks JSON Spherical/Conic/EvenPolynomial and
+            RadialPolynomial profiles, ThinLens interfaces,
             catalog/model/constant/interpolated media, fields, wavelengths,
-            aperture, vignetting, mirror fold/decenter/bend/reverse poses and
-            non-core profile warnings; .roa is read only with
-            --format rayoptics.
+            aperture, legacy/canonical vignetting, mirror fold/decenter/bend/
+            reverse poses and non-core profile warnings; .roa is read only
+            with --format rayoptics.
 
 Examples:
   rayweave import --format zemax < lens.zmx > system.yaml
@@ -1094,8 +1095,9 @@ Config / format mapping:
   RAYOPTICS single config only (json_tricks .roa OpticalModel)
 
 Surface features:
-  sphere / conic / even polynomial asphere, catalog + model glasses, fields,
-  wavelengths, aperture stop, diameters, per-surface decenters
+  sphere / conic / even or radial polynomial asphere / thin lens (RayOptics),
+  catalog + model glasses, fields, wavelengths, aperture stop, diameters,
+  per-surface decenters
   (ZEMAX COORDBRK, CODE V DAR, RayOptics DecenterData), ZEMAX/CODE V
   vignetting and RayOptics fold mirrors.
 
@@ -1106,13 +1108,15 @@ CODE V glass names follow the NAME_MANUFACTURER convention (uppercase, no
 
 Limitations (reported on stderr):
   ZEMAX/CODE V/OSLO export folded mirrors as transmit surfaces (no unfolding)
-  Zernike aspheres export as sphere + conic
+  Zernike/radial-polynomial aspheres export as sphere + conic; thin lenses as
+    a plane (ZEMAX/CODE V/Optiland) or sphere (OSLO)
   OSLO cannot represent conics/aspheres/decenters (exported as spheres)
   Optiland JSON writes decenters/mirrors into geometry.cs/is_reflective and
     DataMaterial/AbbeMaterial, drops coatings, and writes non-finite radii /
     object planes as Infinity tokens (Python json convention)
   RayOptics .roa is single-config; catalog glasses with dispersion formulas
-    without a matching RayOptics vendor class fall back to ModelGlass nd/vd
+    without a matching RayOptics vendor class are sampled as InterpolatedMedium
+    tables (warned)
   multi-config per-config curvature differences cannot be expressed in ZEMAX
     THIC/SDIA (warned)
 

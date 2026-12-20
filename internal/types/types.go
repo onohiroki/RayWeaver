@@ -13,8 +13,15 @@ type SurfaceType string
 const (
 	Sphere            SurfaceType = "sphere"
 	AspherePolynomial SurfaceType = "asphere_polynomial"
-	AsphereZernike    SurfaceType = "asphere_zernike"
-	PhaseFresnel      SurfaceType = "phase_fresnel"
+	// RadialPolynomial is a base conic plus a power series in r starting at
+	// r^1 (RayOptics RadialPolynomial): Coefficients[i] multiplies r^(i+1).
+	RadialPolynomial SurfaceType = "radial_polynomial"
+	AsphereZernike   SurfaceType = "asphere_zernike"
+	PhaseFresnel     SurfaceType = "phase_fresnel"
+	// ThinLens is an ideal thin lens (RayOptics ThinLens): a plane carrying
+	// focal length FocalLength (mm) and construction wavelength
+	// DesignWavelength (mm), with zero thickness/medium change.
+	ThinLens SurfaceType = "thin_lens"
 )
 
 type GridType string
@@ -162,12 +169,14 @@ type Surface struct {
 	// Diameter is the fixed clear diameter (mm). A surface with a fixed
 	// diameter clips every trace; a surface without one is fit-managed (the
 	// solver ignores its computed report but clips at MaxDiameter).
-	Diameter     float64        `yaml:"diameter,omitempty"`
-	Coefficients []float64      `yaml:"coefficients,omitempty"`
-	NormRadius   float64        `yaml:"norm_radius,omitempty"`
-	Decenter     []DecenterStep `yaml:"decenter,omitempty"`
-	Coating      string         `yaml:"coating,omitempty"`
-	Role         string         `yaml:"role,omitempty"`
+	Diameter     float64   `yaml:"diameter,omitempty"`
+	Coefficients []float64 `yaml:"coefficients,omitempty"`
+	NormRadius   float64   `yaml:"norm_radius,omitempty"`
+	// FocalLength is the focal length (mm) of an ideal thin_lens surface.
+	FocalLength float64        `yaml:"focal_length,omitempty"`
+	Decenter    []DecenterStep `yaml:"decenter,omitempty"`
+	Coating     string         `yaml:"coating,omitempty"`
+	Role        string         `yaml:"role,omitempty"`
 	// ComputedDiameter is the clear diameter a fit pass computed (mm). On a
 	// fixed surface it is a report and never exceeds Diameter; on a surface
 	// without a fixed diameter it is the realised aperture (capped by

@@ -142,6 +142,14 @@ type rayOpticsFieldAttrs struct {
 	Vuy     *optiFloat `json:"vuy"`
 	Vlx     *optiFloat `json:"vlx"`
 	Vly     *optiFloat `json:"vly"`
+	// Legacy ZEMAX-derived vignetting attributes carried by older RayOptics
+	// files (or alongside the canonical vux/vuy/vlx/vly factors): decenter
+	// x/y, compression x/y, and the tangent tilt factor.
+	Vdx *optiFloat `json:"vdx"`
+	Vdy *optiFloat `json:"vdy"`
+	Vcx *optiFloat `json:"vcx"`
+	Vcy *optiFloat `json:"vcy"`
+	Van *optiFloat `json:"van"`
 }
 
 type rayOpticsIfcAttrs struct {
@@ -152,6 +160,13 @@ type rayOpticsIfcAttrs struct {
 	ProfileID      roID            `json:"profile_id"`
 	ClearApertures []roTyped       `json:"clear_apertures"`
 	EdgeApertures  []roTyped       `json:"edge_apertures"`
+	PowerNew       *optiFloat      `json:"_power"`
+	PowerLegacy    *optiFloat      `json:"power"`
+	PhaseElement   *roTyped        `json:"phase_element"`
+}
+
+type rayOpticsPhaseElementAttrs struct {
+	RefWl *optiFloat `json:"ref_wl"`
 }
 
 type rayOpticsGapAttrs struct {
@@ -165,10 +180,15 @@ type rayOpticsProfileAttrs struct {
 	CC      *optiFloat `json:"cc"`
 	EC      *optiFloat `json:"ec"`
 	Coefs   roList     `json:"coefs"`
+	Coef1   *optiFloat `json:"coef1"`
 	Coef2   *optiFloat `json:"coef2"`
+	Coef3   *optiFloat `json:"coef3"`
 	Coef4   *optiFloat `json:"coef4"`
+	Coef5   *optiFloat `json:"coef5"`
 	Coef6   *optiFloat `json:"coef6"`
+	Coef7   *optiFloat `json:"coef7"`
 	Coef8   *optiFloat `json:"coef8"`
+	Coef9   *optiFloat `json:"coef9"`
 	Coef10  *optiFloat `json:"coef10"`
 	Coef12  *optiFloat `json:"coef12"`
 	Coef14  *optiFloat `json:"coef14"`
@@ -195,15 +215,16 @@ type rayOpticsSystemSpecAttrs struct {
 // OpticalModel.save_model) into the shared ParseResult.
 //
 // The mapping covers the sequential prescription (ifcs/gaps) with Spherical,
-// Conic and EvenPolynomial profiles, clear circular apertures,
-// catalog/model/constant/interpolated media, wavelengths, fields (angle,
-// object height, paraxial/real image height, relative fields, vignetting), the
-// stop surface, the system aperture, mirror folds and DecenterData poses
-// (decenter, dec and return, bend, reverse). RayWeaver surface IDs are the ifc
-// indices (the object interface at index 0 is RayWeaver's implicit surface 0),
-// so the RayOptics stop_surface index maps directly to a RayWeaver surface ID.
+// Conic, EvenPolynomial and RadialPolynomial profiles, ThinLens interfaces,
+// clear circular apertures, catalog/model/constant/interpolated media,
+// wavelengths, fields (angle, object height, paraxial/real image height,
+// relative fields, canonical and legacy vignetting factors), the stop surface,
+// the system aperture, mirror folds and DecenterData poses (decenter, dec and
+// return, bend, reverse). RayWeaver surface IDs are the ifc indices (the object
+// interface at index 0 is RayWeaver's implicit surface 0), so the RayOptics
+// stop_surface index maps directly to a RayWeaver surface ID.
 //
-// Non-core profile types, ThinLens interfaces, wide-angle fields and
+// Non-core profile types, other interface types, wide-angle fields and
 // unsupported aperture/material/interaction modes are reported through
 // ParseResult.Warnings and fall back to their closest representable
 // approximation rather than being silently dropped.
@@ -394,7 +415,27 @@ func ParseRayOptics(input string) (*ParseResult, error) {
 				warn("surface %d: profile %q was not found in profile_dict; imported as a plane", i, string(ia.ProfileID))
 			}
 		case "ThinLens":
-			warn("surface %d: ThinLens is not supported; imported as a plane", i)
+			// ThinLens is an ideal lens interface: power is the inverse focal
+			// length in system units (convert to mm), and its phase_element
+			// carries the construction wavelength in nm.
+			s.Type = types.ThinLens
+			if power, ok := firstOptiFloat(ia.PowerNew, ia.PowerLegacy); ok && power != 0 {
+				if math.IsNaN(power) || math.IsInf(power, 0) {
+					warn("surface %d: non-finite thin-lens power ignored", i)
+					s.FocalLength = 0
+				} else {
+					s.FocalLength = scale / power
+				}
+			}
+			s.DesignWavelength = 0.00055
+			if ia.PhaseElement != nil {
+				var pe rayOpticsPhaseElementAttrs
+				if err := json.Unmarshal(ia.PhaseElement.Attributes, &pe); err == nil {
+					if wl := optiFloatValue(pe.RefWl); wl > 0 && !math.IsNaN(wl) && !math.IsInf(wl, 0) {
+						s.DesignWavelength = wl * 1e-6
+					}
+				}
+			}
 		default:
 			warn("surface %d: interface type %q is not supported; imported as a plane", i, ifc.Class())
 		}
@@ -518,23 +559,53 @@ func firstOptiFloat(a, b *optiFloat) (float64, bool) {
 // back to the pre-0.9.5 named attributes (coef2..coef20) when coefs is
 // all-zero and those legacy keys are present.
 func rayOpticsProfileCoefs(p *rayOpticsProfileAttrs) []float64 {
-	coefs := make([]float64, len(p.Coefs))
-	anyNonZero := false
-	for i, c := range p.Coefs {
-		coefs[i] = float64(c)
-		if c != 0 {
-			anyNonZero = true
-		}
-	}
-	if !anyNonZero && p.Coef2 != nil {
+	coefs := rayOpticsRawCoefs(p.Coefs)
+	if !rayOpticsCoefsHaveValue(coefs) && p.Coef2 != nil {
 		legacy := []*optiFloat{
 			p.Coef2, p.Coef4, p.Coef6, p.Coef8, p.Coef10,
 			p.Coef12, p.Coef14, p.Coef16, p.Coef18, p.Coef20,
 		}
-		coefs = make([]float64, len(legacy))
-		for i, c := range legacy {
-			coefs[i] = optiFloatValue(c)
+		coefs = rayOpticsLegacyCoefs(legacy)
+	}
+	return coefs
+}
+
+// rayOpticsRadialProfileCoefs is the pre-0.9.5 RadialPolynomial fallback:
+// RayOptics decoded coef1..coef10 into the coefficient list when coefs was
+// all-zero and coef2 was present.
+func rayOpticsRadialProfileCoefs(p *rayOpticsProfileAttrs) []float64 {
+	coefs := rayOpticsRawCoefs(p.Coefs)
+	if !rayOpticsCoefsHaveValue(coefs) && (p.Coef1 != nil || p.Coef2 != nil) {
+		legacy := []*optiFloat{
+			p.Coef1, p.Coef2, p.Coef3, p.Coef4, p.Coef5,
+			p.Coef6, p.Coef7, p.Coef8, p.Coef9, p.Coef10,
 		}
+		coefs = rayOpticsLegacyCoefs(legacy)
+	}
+	return coefs
+}
+
+func rayOpticsRawCoefs(list roList) []float64 {
+	coefs := make([]float64, len(list))
+	for i, c := range list {
+		coefs[i] = float64(c)
+	}
+	return coefs
+}
+
+func rayOpticsCoefsHaveValue(coefs []float64) bool {
+	for _, c := range coefs {
+		if c != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func rayOpticsLegacyCoefs(fields []*optiFloat) []float64 {
+	coefs := make([]float64, len(fields))
+	for i, c := range fields {
+		coefs[i] = optiFloatValue(c)
 	}
 	return coefs
 }
@@ -587,17 +658,27 @@ func applyRayOpticsProfile(s *types.Surface, class string, p *rayOpticsProfileAt
 			s.Coefficients = out
 		}
 	case "RadialPolynomial":
-		// RadialPolynomial's base conic uses ec = cc + 1; the polynomial
-		// terms mix odd and even radial powers RayWeaver's even-polynomial
-		// asphere cannot express, so keep the base conic and warn.
+		// RadialPolynomial uses ec = cc + 1 and coefficients starting at the
+		// r^1 term (coefficients[i] * r^(i+1)).
 		baseCC := cc
 		if p.EC != nil {
 			baseCC = float64(*p.EC) - 1
 		}
-		warn("surface %d: profile %q is not supported; imported as its base conic without polynomial terms", id, class)
-		s.Type = types.Sphere
+		s.Type = types.RadialPolynomial
 		s.Curvature = cv / scale
 		s.Conic = baseCC
+		coefs := rayOpticsRadialProfileCoefs(p)
+		out := make([]float64, 0, len(coefs))
+		for i, c := range coefs {
+			if math.IsNaN(c) || math.IsInf(c, 0) {
+				warn("surface %d: non-finite radial coefficient treated as 0", id)
+				c = 0
+			}
+			// System-unit to mm: a_i' = a_i * scale^(-i).
+			c *= math.Pow(scale, -float64(i))
+			out = append(out, c)
+		}
+		s.Coefficients = out
 	default:
 		name := class
 		if name == "" {
@@ -786,17 +867,31 @@ func parseRayOpticsFields(result *ParseResult, fov *roTyped, scale, objectDistan
 		}
 		vux, vuy := optiFloatValue(fld.Vux), optiFloatValue(fld.Vuy)
 		vlx, vly := optiFloatValue(fld.Vlx), optiFloatValue(fld.Vly)
+		vdx, vdy := optiFloatValue(fld.Vdx), optiFloatValue(fld.Vdy)
+		vcx, vcy := optiFloatValue(fld.Vcx), optiFloatValue(fld.Vcy)
+		van := optiFloatValue(fld.Van)
 		var vig *types.VignettingDef
 		if vux != 0 || vuy != 0 || vlx != 0 || vly != 0 {
-			v := types.VignettingDef{
+			vig = &types.VignettingDef{
 				DecenterX:    (vlx - vux) / 2,
 				CompressionX: (vux + vlx) / 2,
 				DecenterY:    (vly - vuy) / 2,
 				CompressionY: (vuy + vly) / 2,
+				Tangent:      van,
 			}
-			if !v.IsZero() {
-				vig = &v
+		} else if vdx != 0 || vdy != 0 || vcx != 0 || vcy != 0 || van != 0 {
+			// Old RayOptics field records store ZEMAX's decenter/compression
+			// factors directly; vux/vlx are derived from vcx±vdx.
+			vig = &types.VignettingDef{
+				DecenterX:    vdx,
+				CompressionX: vcx,
+				DecenterY:    vdy,
+				CompressionY: vcy,
+				Tangent:      van,
 			}
+		}
+		if vig != nil && vig.IsZero() {
+			vig = nil
 		}
 		item := types.FieldItem{
 			ID:         len(result.Fields),

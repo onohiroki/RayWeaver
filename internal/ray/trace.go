@@ -438,10 +438,11 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		n1 := e.indexOf(ray, n1mat)
 		n2 := e.indexOf(ray, n2mat)
 
+		thinLens := currentSurf.Type == types.ThinLens && interaction == types.Transmit
 		tir := false
 		var tirMargin float64
 		hasTIRMargin := false
-		if interaction == types.Transmit && n1 > n2 && n2 > 0 {
+		if interaction == types.Transmit && !thinLens && n1 > n2 && n2 > 0 {
 			// TIR is possible only from a denser to a rarer medium; the signed
 			// angular clearance is critical − incidence (rad).
 			crit := math.Asin(n2 / n1)
@@ -449,7 +450,9 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			tirMargin = crit - math.Acos(cosI)
 			hasTIRMargin = true
 		}
-		if interaction == types.Reflect {
+		if thinLens {
+			state.Direction = raymath.ThinLensDeflect(localDir, hitPoint, currentSurf.FocalLength, currentSurf.DesignWavelength, ray.Wavelength)
+		} else if interaction == types.Reflect {
 			state.Direction = raymath.Reflect(localDir, normal)
 		} else {
 			newDir, ok := raymath.Refract(localDir, normal, n1, n2)
@@ -509,7 +512,14 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		coatingApplied := false
 		var rs, rp, ts, tp, coatingRs, coatingRp, coatingTs, coatingTp float64
 
-		if tir {
+		if thinLens {
+			// Ideal thin lens: no Fresnel loss and no medium change.
+			intensityS = 1.0
+			intensityP = 1.0
+			cosTheta2 = cosTheta1
+			ts, tp = 1, 1
+			ampS, ampP = 1, 1
+		} else if tir {
 			// TIR in Lenient mode: 100 % reflection.
 			intensityS = 1.0
 			intensityP = 1.0

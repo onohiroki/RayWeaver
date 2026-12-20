@@ -23,6 +23,15 @@ func rayOpticsTestCatalog(entries []types.Glass) *glass.Catalog {
 	return gc
 }
 
+func rayOpticsGlassEntry(entries []types.Glass, label string) *types.Glass {
+	for i := range entries {
+		if strings.EqualFold(entries[i].Label, label) {
+			return &entries[i]
+		}
+	}
+	return nil
+}
+
 func inputFromParseResult(pr *importer.ParseResult) *types.Input {
 	fields := make([]types.FieldItem, 0, len(pr.Fields))
 	for _, f := range pr.Fields {
@@ -306,7 +315,7 @@ func TestWriteRayOpticsMaterialsAndWarnings(t *testing.T) {
 			t.Errorf("warnings missing %q: %v", want, warns)
 		}
 	}
-	for _, want := range []string{`"ConstantIndex"`, `"InterpolatedMedium"`, `"SchottGlass"`, `"HoyaGlass"`, `"HikariGlass"`, `"ModelGlass"`, `"Air"`} {
+	for _, want := range []string{`"ConstantIndex"`, `"InterpolatedMedium"`, `"SchottGlass"`, `"HoyaGlass"`, `"HikariGlass"`, `"Air"`} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("output missing %s", want)
 		}
@@ -324,8 +333,8 @@ func TestWriteRayOpticsMaterialsAndWarnings(t *testing.T) {
 	if got := pr.Surfaces[2].Material.Key; got != "SELL" {
 		t.Errorf("surface 3 material = %q, want SELL", got)
 	}
-	if !pr.Surfaces[5].Material.HasModel() {
-		t.Errorf("surface 6 material = %+v, want inline ModelGlass fallback", pr.Surfaces[5].Material)
+	if got := pr.Surfaces[5].Material.Key; got != "CAUCHY" {
+		t.Errorf("surface 6 material = %q, want sampled CAUCHY table", got)
 	}
 	if !pr.Surfaces[6].Material.IsAir() {
 		t.Errorf("surface 7 material = %+v, want air for missing catalog key", pr.Surfaces[6].Material)
@@ -340,7 +349,7 @@ func TestWriteRayOpticsMaterialsAndWarnings(t *testing.T) {
 		}
 		return nil
 	}
-	for _, label := range []string{"CONST", "TAB", "SELL", "SCHOTT", "EXT3"} {
+	for _, label := range []string{"CONST", "TAB", "SELL", "SCHOTT", "EXT3", "CAUCHY"} {
 		if find(label) == nil {
 			t.Errorf("re-imported glass catalog missing %q", label)
 		}
@@ -351,6 +360,143 @@ func TestWriteRayOpticsMaterialsAndWarnings(t *testing.T) {
 	if tb := find("TAB"); tb != nil && (tb.Type != types.GlassTypeTabulated || len(tb.RefractiveIndices) != 2) {
 		t.Errorf("TAB entry = %+v", tb)
 	}
+	if cau := find("CAUCHY"); cau != nil {
+		if cau.Type != types.GlassTypeTabulated || len(cau.RefractiveIndices) != 241 {
+			t.Errorf("CAUCHY entry = %+v, want 241-point tabulated glass", cau)
+		}
+		if n, err := glass.CalcRefractiveIndex(cau, 0.00055); err != nil || math.Abs(n-(1.5+0.01/(0.55*0.55))) > 1e-8 {
+			t.Errorf("CAUCHY n(550nm) = %g (err %v), want %g", n, err, 1.5+0.01/(0.55*0.55))
+		}
+	}
+}
+
+func TestWriteRayOpticsSampledDispersionFormulas(t *testing.T) {
+	entries := []types.Glass{
+		{Type: types.GlassTypeCatalog, Label: "EXT2", Name: "EXT2", DispersionFormula: types.Extended2,
+			Coefficients: []float64{1.0, 0.01, 0, 0, 0, 0, 0, 0, 0, 0}},
+		{Type: types.GlassTypeCatalog, Label: "CAUCHY", Name: "CAUCHY", DispersionFormula: types.Cauchy,
+			Coefficients: []float64{1.5, 0.01, 0.0001}},
+		{Type: types.GlassTypeCatalog, Label: "HARTMANN", Name: "HARTMANN", DispersionFormula: types.Hartmann,
+			Coefficients: []float64{1.5, 0.02, 0.1}},
+	}
+	lookup := rayOpticsTestCatalog(entries)
+	cfg := types.Config{
+		ID: "config1",
+		Surfaces: []types.Surface{
+			{ID: 1, Type: types.Sphere, Thickness: 1, Material: types.Material{Key: "EXT2"}},
+			{ID: 2, Type: types.Sphere, Thickness: 1, Material: types.Material{Key: "CAUCHY"}},
+			{ID: 3, Type: types.Sphere, Thickness: 1, Material: types.Material{Key: "HARTMANN"}},
+			{ID: 4, Type: types.Sphere},
+		},
+		Fields:      []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}},
+		Wavelengths: []types.WavelengthItem{{ID: 0, Value: 0.00058756, Weight: 1}},
+		Aperture:    &types.ApertureConfig{EntrancePupilDiameter: 10},
+	}
+	in := &types.Input{Configs: []types.Config{cfg}, Chief: &types.ChiefInput{ReferenceWavelength: 0.00058756}}
+	var warns []string
+	out, err := WriteRayOptics(in, 0, lookup, func(f string, a ...any) {
+		warns = append(warns, fmt.Sprintf(f, a...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(out), `"InterpolatedMedium"`); n != 3 {
+		t.Errorf("output has %d InterpolatedMedium objects, want 3", n)
+	}
+	if len(warns) != 3 {
+		t.Errorf("warnings = %v, want one per sampled glass", warns)
+	}
+	for _, w := range warns {
+		if !strings.Contains(w, "sampled as InterpolatedMedium") {
+			t.Errorf("warning %q missing sampled notice", w)
+		}
+	}
+	pr, err := importer.ParseRayOptics(string(out))
+	if err != nil {
+		t.Fatalf("re-import failed: %v\n%s", err, out)
+	}
+	if len(pr.Warnings) != 0 {
+		t.Errorf("re-import warnings = %v", pr.Warnings)
+	}
+	want := map[string]types.Glass{
+		"EXT2":     entries[0],
+		"CAUCHY":   entries[1],
+		"HARTMANN": entries[2],
+	}
+	for label, g := range want {
+		tab := rayOpticsGlassEntry(pr.GlassEntries, label)
+		if tab == nil || tab.Type != types.GlassTypeTabulated || len(tab.RefractiveIndices) != 241 {
+			t.Fatalf("re-imported %s entry = %+v, want 241-point tabulated glass", label, tab)
+		}
+		for _, w := range []float64{0.000486133, 0.000587562, 0.000656273} {
+			wantN, err1 := glass.CalcRefractiveIndex(&g, w)
+			gotN, err2 := glass.CalcRefractiveIndex(tab, w)
+			if err1 != nil || err2 != nil || math.Abs(gotN-wantN) > 1e-8 {
+				t.Errorf("%s n(%gnm) = %g (err %v), want %g (err %v)", label, w*1e6, gotN, err2, wantN, err1)
+			}
+		}
+	}
+}
+
+func TestWriteRayOpticsThinLensAndRadialPolynomialRoundTrip(t *testing.T) {
+	cfg := types.Config{
+		ID: "config1",
+		Surfaces: []types.Surface{
+			{
+				ID: 1, Type: types.ThinLens, FocalLength: 5, DesignWavelength: 0.00055,
+				Thickness: 7.5, Diameter: 3.75,
+			},
+			{
+				ID: 2, Type: types.RadialPolynomial, Curvature: 0.02, Conic: -0.5,
+				Coefficients: []float64{0, 0, -0.0008, 0.00002, -1e-7, 0, 0},
+				Thickness:    20, Diameter: 10,
+			},
+			{ID: 3, Type: types.Sphere},
+		},
+		Fields:      []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}},
+		Wavelengths: []types.WavelengthItem{{ID: 0, Value: 0.00058756, Weight: 1}},
+		Aperture:    &types.ApertureConfig{EntrancePupilDiameter: 4},
+	}
+	in := &types.Input{Configs: []types.Config{cfg}, Chief: &types.ChiefInput{ReferenceWavelength: 0.00058756}}
+	var warns []string
+	out, err := WriteRayOptics(in, 0, nil, func(f string, a ...any) {
+		warns = append(warns, fmt.Sprintf(f, a...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warns) != 0 {
+		t.Errorf("export warnings = %v, want none", warns)
+	}
+	for _, want := range []string{`"ThinLens"`, `"RadialPolynomial"`, `"_power"`, `"ec"`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("output missing %s", want)
+		}
+	}
+	pr, err := importer.ParseRayOptics(string(out))
+	if err != nil {
+		t.Fatalf("re-import failed: %v\n%s", err, out)
+	}
+	if len(pr.Warnings) != 0 {
+		t.Errorf("re-import warnings = %v", pr.Warnings)
+	}
+	if len(pr.Surfaces) != 3 {
+		t.Fatalf("surfaces = %d, want 3", len(pr.Surfaces))
+	}
+	if s := pr.Surfaces[0]; s.Type != types.ThinLens || s.FocalLength != 5 || math.Abs(s.DesignWavelength-0.00055) > 1e-15 ||
+		s.Thickness != 7.5 || s.Diameter != 3.75 {
+		t.Errorf("thin lens round trip = %+v", s)
+	}
+	if s := pr.Surfaces[1]; s.Type != types.RadialPolynomial || s.Curvature != 0.02 || s.Conic != -0.5 ||
+		len(s.Coefficients) != 7 || s.Coefficients[2] != -0.0008 || s.Coefficients[4] != -1e-7 ||
+		s.Thickness != 20 || s.Diameter != 10 {
+		t.Errorf("radial polynomial round trip = %+v", s)
+	}
+	path := []int{1, 2, 3}
+	origin := types.Vec3{X: 0.2, Y: 1, Z: -15}
+	srcTrace := traceForTest(t, in.Configs[0].Surfaces, nil, path, origin, 0.0005875618)
+	rtTrace := traceForTest(t, pr.Surfaces, pr.GlassEntries, path, origin, 0.0005875618)
+	assertSameTrace(t, "thinlens+radial", srcTrace, rtTrace)
 }
 
 func TestRayOpticsEulerDecomposition(t *testing.T) {

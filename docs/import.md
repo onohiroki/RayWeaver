@@ -32,7 +32,7 @@ rayweave import --format rayoptics < lens.roa > system.yaml
 | OSLO | `SRF` (`RD`/`TH`/`GL`/`AP`/`CV`), `NXT` | `sphere` |
 | CODE V | `RDY`/`THI`/`GLA`/`K`/`CIR`/`STO`; `ASP`/`A..J` | `sphere`, `asphere_polynomial` |
 | Optiland | JSON `StandardGeometry`/`Plane`, `EvenAsphere`, `Material`/`IdealMaterial`/`AbbeMaterial`/`DataMaterial`, `RadialAperture`, single Optic or MultiConfiguration | `sphere`, `asphere_polynomial`, multiple configs |
-| RayOptics | `.roa` json_tricks JSON: `Spherical`/`Conic`/`EvenPolynomial` profiles, catalog/model/constant/interpolated media | `sphere`, `asphere_polynomial` |
+| RayOptics | `.roa` json_tricks JSON: `Spherical`/`Conic`/`EvenPolynomial`/`RadialPolynomial` profiles, `ThinLens` interfaces, catalog/model/constant/interpolated media | `sphere`, `asphere_polynomial`, `radial_polynomial`, `thin_lens` |
 
 Conic constants (`K`, `CON`, `CONI`) map to the `conic` field. Even asphere
 polynomial coefficients (`A`/`B`/`C`/`D`/`E`/`F`/`G`/`H`/`J`, `A4`/`A6`/
@@ -122,7 +122,9 @@ are warned and read as mm.
 |---|---|
 | profile `Spherical` (`cv`), `Conic` (`cv`, `cc`) | `sphere` (`curvature`, `conic`) |
 | profile `EvenPolynomial` (`cv`, `cc`, `coefs`) | `asphere_polynomial` (RayOptics `coefs[0]` is the `r²` term, dropped with a warning when nonzero; the rest map to `r⁴...` `coefficients`) |
-| other profiles (`RadialPolynomial`, toroids, Zernike, ...) | warned; `RadialPolynomial` keeps its base conic (`ec - 1`), other profiles fall back to a sphere using `cv`/`cc` |
+| profile `RadialPolynomial` (`cv`, `ec`, `coefs` or legacy `coef1..coef10`) | `radial_polynomial` with conic `ec - 1` and `coefs[i]` multiplying `r^(i+1)` (odd and even terms preserved; unit-scaled) |
+| other profiles (toroids, Zernike, ...) | warned and fall back to a sphere using `cv`/`cc` |
+| `ThinLens` interface (`_power`, `phase_element.ref_wl`) | `thin_lens` with `focal_length = scale / power` (mm) and `design_wavelength` from `ref_wl` nm (550 nm default); traced as RayOptics' ideal thin-lens phase element, including its chromatic scaling and backward trace |
 | `interact_mode` `transmit`; `dummy` / `phantom` | transmissive surface / plane best-effort (phantom warned) |
 | `interact_mode` `reflect` | `reflect: true` plus the canonical fold step (`decenter: [{tilt: [0, 180, 0], scope: both}]`), positive unfolded thickness and the folded-beam-frame profile: the curvature and even-asphere coefficients flip sign on odd reflection parity. The physical mirror pose is placed before the fold step and following surfaces are re-expressed in the folded frame, so tilted/folded mirrors trace the same physical layout |
 | `decenter` (`DecenterData`: dtype `decenter`, `dec and return`, `bend` or `reverse`, `dec`, `euler`, `rot_mat`) | RayWeaver `decenter` steps reproducing the surface's physical pose; `rot_mat` is used when present, otherwise the euler angles give `Rx(-α)·Ry(-β)·Rz(γ)` (degrees). Translations are converted to mm, multi-axis poses become ordered steps, and the `decenter` / `dec and return` / `bend` / `reverse` before/after transform semantics match RayOptics. A decenter on the object interface is warned and ignored |
@@ -143,12 +145,15 @@ are warned and read as mm.
 | `field_of_view`: `key` object angle, object height, image `height` (paraxial), image `real height` | `angle_deg`, `height` + `object_z`, `image_height` with `image_height_kind` `paraxial` / `real` |
 | field `_x`/`_y` (legacy `x`/`y`), `wt`, `is_relative` (`value` scales the fields) | field value, weight, `direction` (when off-axis or negative Y) and relative fields scaled to absolute values |
 | field `vux`/`vuy`/`vlx`/`vly` | `fields[].vignetting` with the same conversion as CODE V (`decenter = (lower − upper)/2`, `compression = (upper + lower)/2`) |
+| field legacy `vdx`/`vdy`/`vcx`/`vcy`/`van` | used when the canonical `vux`/`vuy`/`vlx`/`vly` factors are absent or all zero: `decenter = vdx/vdy`, `compression = vcx/vcy`; `van` maps to the vignetting `tangent` in both forms |
 | `is_wide_angle: true` | warned; fields are imported in the paraxial convention |
 
-`ThinLens` interfaces are not supported yet and are warned and imported as
-planes. Non-core profiles and interaction modes are warned as described above;
-mirror surfaces are imported as ideal fold mirrors (a non-air mirror medium is
-warned and dropped).
+Non-core profiles and interface types, and unsupported interaction modes, are
+warned as described above; mirror surfaces are imported as ideal fold mirrors
+(a non-air mirror medium is warned and dropped). `ThinLens` extra metadata
+(`ref_index`, `bending`, `label`, and non-default `phase_element` point
+positions) is not stored; the optical power and construction wavelength are
+preserved.
 
 ## ZEMAX fields and vignetting
 

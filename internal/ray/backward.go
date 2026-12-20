@@ -96,6 +96,8 @@ func (e *Engine) TraceBackward(surfaces []types.Surface, seq []int, startPos, st
 
 		if s.Reflects() {
 			dir = raymath.Reflect(localDir, normal)
+		} else if s.Type == types.ThinLens {
+			dir = raymath.ThinLensDeflect(localDir, hit, s.FocalLength, s.DesignWavelength, wavelength)
 		} else {
 			newDir, ok := raymath.Refract(localDir, normal, n1, n2)
 			if !ok {

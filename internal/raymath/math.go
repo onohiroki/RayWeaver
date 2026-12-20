@@ -453,6 +453,76 @@ func ZernikeAsphereSag(h, radius, conic float64, coefficients []float64, normRad
 	return sag2nd + sagZernike
 }
 
+// RadialPolynomialSag evaluates the RayOptics RadialPolynomial profile: a
+// conic base plus coefficients multiplying consecutive radial powers starting
+// at r^1 (coefficients[i] * h^(i+1)).
+func RadialPolynomialSag(h, radius, conic float64, coefficients []float64) float64 {
+	sag := PolynomialAsphereSag(h, radius, conic, nil)
+	power := h
+	for _, c := range coefficients {
+		sag += c * power
+		power *= h
+	}
+	return sag
+}
+
+// ThinLensDeflect returns the outgoing direction of a ray after an ideal
+// RayOptics ThinLens interface. The lens is a two-point holographic phase
+// element (HolographicElement) whose object point sits at focalLength along
+// the local axis and whose reference wave is a plane wave from -Z. Applying
+// the same formula with the incoming ray reversed reproduces the reverse
+// diffraction, so backward tracing deflects with the same rule.
+func ThinLensDeflect(inDir, hit types.Vec3, focalLength, designWavelength, wavelength float64) types.Vec3 {
+	inDir = inDir.Normalize()
+	if focalLength == 0 || math.IsNaN(focalLength) || math.IsInf(focalLength, 0) {
+		return inDir
+	}
+
+	// RayOptics ThinLens sets the hologram's reference point far behind the lens
+	// (a plane reference wave) and its object point at 1/power, virtual for a
+	// converging lens.
+	power := 1.0 / focalLength
+	refPt := types.Vec3{Z: -1e10}
+	objPt := types.Vec3{Z: 1.0 / power}
+	objVirtual := power > 0
+
+	refDir := hit.Subtract(refPt).Normalize()
+	objDir := hit.Subtract(objPt).Normalize()
+	if objVirtual {
+		objDir = objDir.Negate()
+	}
+	if math.IsNaN(refDir.Length()) || refDir.Length() == 0 || math.IsNaN(objDir.Length()) || objDir.Length() == 0 {
+		return inDir
+	}
+
+	normal := types.Vec3{Z: 1}
+	inCosI := inDir.Dot(normal)
+	mu := 1.0
+	if designWavelength > 0 && wavelength > 0 {
+		mu = wavelength / designWavelength
+	}
+	b := inCosI + mu*(objDir.Dot(normal)-refDir.Dot(normal))
+	c := mu * (mu*(1-refDir.Dot(objDir)) + (objDir.Dot(inDir) - refDir.Dot(inDir)))
+	disc := b*b - 2*c
+	if disc < 0 {
+		return inDir
+	}
+	zDir := 1.0
+	if inDir.Z < 0 {
+		zDir = -1.0
+	}
+	q := -b + zDir*math.Sqrt(disc)
+	out := types.Vec3{
+		X: inDir.X + mu*(objDir.X-refDir.X),
+		Y: inDir.Y + mu*(objDir.Y-refDir.Y),
+		Z: inDir.Z + mu*(objDir.Z-refDir.Z) + q,
+	}
+	if n := out.Length(); n > 0 {
+		return out.Scale(1 / n)
+	}
+	return inDir
+}
+
 // IntersectAsphere finds the ray parameter t at which the ray hits the surface
 // whose sag is given by sagFunc. Newton is seeded from the analytic base-sphere
 // intersection (radius), so an off-axis ray whose root lies far along the ray

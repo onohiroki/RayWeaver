@@ -95,6 +95,60 @@ configs:
 	}
 }
 
+// TestScaleRadialPolynomialAndThinLens checks the radial polynomial coefficient
+// law a_i -> a_i / s^i (for h^(i+1)) and thin-lens focal length scaling.
+func TestScaleRadialPolynomialAndThinLens(t *testing.T) {
+	yamlData := `glass_catalog:
+  entries:
+    - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}
+configs:
+  - id: cfg1
+    active: true
+    surfaces:
+      - {id: 1, type: radial_polynomial, radius: 60.0, conic: -0.5, thickness: 6.0, material: N-BK7, diameter: 30.0, coefficients: [0.0, 0.0, -0.0008, 0.00002, -1.0e-7]}
+      - {id: 2, type: thin_lens, focal_length: 20.0, thickness: 10.0, material: AIR, diameter: 30.0, design_wavelength: 0.00055}
+      - {id: 3, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 30.0}
+`
+	out := runScaleWithArgs(t, []string{"--efl", "40"}, []byte(yamlData))
+
+	var doc struct {
+		Configs []types.Config `yaml:"configs"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("yaml.Unmarshal scaled: %v", err)
+	}
+	radial := doc.Configs[0].Surfaces[0]
+	thin := doc.Configs[0].Surfaces[1]
+	s := radial.Thickness / 6.0
+	want := []float64{0, 0, -0.0008 / math.Pow(s, 2), 0.00002 / math.Pow(s, 3), -1.0e-7 / math.Pow(s, 4)}
+	for i := range want {
+		if math.Abs(radial.Coefficients[i]-want[i]) > 1e-14*math.Max(1, math.Abs(want[i])) {
+			t.Errorf("radial coefficient[%d] = %g, want %g", i, radial.Coefficients[i], want[i])
+		}
+	}
+	if math.Abs(thin.FocalLength-20.0*s) > 1e-12 {
+		t.Errorf("thin lens focal_length = %g, want %g", thin.FocalLength, 20.0*s)
+	}
+	if math.Abs(thin.DesignWavelength-0.00055) > 1e-15 {
+		t.Errorf("thin lens design_wavelength = %g, want 0.00055", thin.DesignWavelength)
+	}
+
+	// Physical sag must scale with s.
+	var orig struct {
+		Configs []types.Config `yaml:"configs"`
+	}
+	if err := yaml.Unmarshal([]byte(yamlData), &orig); err != nil {
+		t.Fatalf("yaml.Unmarshal original: %v", err)
+	}
+	origSag := surface.SagFunc(orig.Configs[0].Surfaces[0])
+	newSag := surface.SagFunc(radial)
+	for _, h := range []float64{1, 5, 10} {
+		if w, have := s*origSag(h), newSag(s*h); math.Abs(w-have) > 1e-9*math.Max(1, math.Abs(w)) {
+			t.Errorf("radial sag at h=%g: scaled %g, want %g", h, have, w)
+		}
+	}
+}
+
 // TestScaleFieldLengths checks that image-height field definitions, object
 // distances and a virtual pupil are scaled with the system.
 func TestScaleFieldLengths(t *testing.T) {
