@@ -262,9 +262,9 @@ func (s *server) addClean() {
 // ---- import / export ------------------------------------------------------
 
 type importIn struct {
-	Content    string `json:"content,omitempty" jsonschema:"foreign lens file contents (ZEMAX .zmx, OSLO .len, CODE V .seq)"`
+	Content    string `json:"content,omitempty" jsonschema:"foreign lens file contents (ZEMAX .zmx, OSLO .len, CODE V .seq, Optiland JSON, RayOptics .roa)"`
 	Path       string `json:"path,omitempty" jsonschema:"workspace-relative path of the foreign lens file (alternative to content)"`
-	Format     string `json:"format" jsonschema:"input format: zemax, oslo or codev"`
+	Format     string `json:"format" jsonschema:"input format: zemax, oslo, codev, optiland or rayoptics"`
 	ConfigID   string `json:"config_id,omitempty" jsonschema:"config id to create (default config1)"`
 	ConfigName string `json:"config_name,omitempty" jsonschema:"config display name"`
 	NoChief    bool   `json:"no_chief,omitempty" jsonschema:"skip the automatic chief-ray computation"`
@@ -275,7 +275,7 @@ func (s *server) addImport() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "import",
 		Title:       "Import a foreign lens file",
-		Description: "Convert a ZEMAX (.zmx), OSLO (.len) or CODE V (.seq) lens file into a RayWeaver document. Chief and marginal rays are computed automatically, so the result can go straight into trace or plot.",
+		Description: "Convert a ZEMAX (.zmx), OSLO (.len), CODE V (.seq), Optiland JSON or RayOptics (.roa) lens file into a RayWeaver document. Chief and marginal rays are computed automatically, so the result can go straight into trace or plot.",
 		Annotations: toolAnnotations(false),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in importIn) (*mcp.CallToolResult, ResultOut, error) {
 		data := []byte(in.Content)
@@ -294,7 +294,7 @@ func (s *server) addImport() {
 			return nil, ResultOut{}, fmt.Errorf("give the lens file as content or path")
 		}
 		if in.Format == "" {
-			return nil, ResultOut{}, fmt.Errorf("format is required (zemax, oslo, codev or optiland)")
+			return nil, ResultOut{}, fmt.Errorf("format is required (zemax, oslo, codev, optiland or rayoptics)")
 		}
 		args := append(s.commonArgs(), "--format", in.Format)
 		args = append(args, clispec.Args(clispec.Import, in, nil)...)

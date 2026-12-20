@@ -34,6 +34,7 @@ The walk classifies files by extension:
 | `.len` | OSLO |
 | `.seq` | CODE V |
 | `.opt` | Optiland native JSON (`.json` is not inferred: too generic) |
+| `.roa` | RayOptics json_tricks JSON |
 | `.zda`, `.zar` | binary ZEMAX archives — reported as skipped, never parsed |
 
 Everything else (including the CSVs the tool writes) is ignored. Files are

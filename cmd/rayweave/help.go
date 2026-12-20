@@ -1026,7 +1026,7 @@ are automatically computed so the output can be piped directly into
 "rayweave trace" and "rayweave plot".
 
 Options:
-  --format FMT       input format (required: zemax | oslo | codev | optiland)
+  --format FMT       input format (required: zemax | oslo | codev | optiland | rayoptics)
   --config-id name   config id (default: "config1")
   --config-name name config display name (default: "Config1")
   --no-chief         skip automatic chief ray computation
@@ -1042,12 +1042,18 @@ Supported surface types:
             MultiConfiguration zoom positions. Unsupported features are
             reported on stderr. .json (like .opt) is read only with
             --format optiland; the format is never inferred.
+  RAYOPTICS: .roa json_tricks JSON Spherical/Conic/EvenPolynomial profiles,
+            catalog/model/constant/interpolated media, fields, wavelengths,
+            aperture, vignetting, mirror fold/decenter/bend/reverse poses and
+            non-core profile warnings; .roa is read only with
+            --format rayoptics.
 
 Examples:
   rayweave import --format zemax < lens.zmx > system.yaml
   rayweave import --format oslo < lens.len | rayweave trace
   rayweave import --format zemax < lens.zmx | rayweave plot -o lens.svg
   rayweave import --format optiland < lens.opt > system.yaml
+  rayweave import --format rayoptics < lens.roa > system.yaml
 `)
 	case "export":
 		fmt.Print(`Usage: rayweave export --format zemax|codev|oslo|optiland [--config ID] < system.yaml > out.zmx|.seq|.len|.opt
@@ -2378,7 +2384,7 @@ Subcommands:
   psf        Point-spread function via direct vector Huygens integration
   focus      Image-plane comparison of MTF/PSF across focus conventions
   wavefront  Wavefront analysis (paraboloid, best-fit sphere, Fringe Zernike, best focus)
-  import     Import system from ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON
+  import     Import system from ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics ROA
   export     Export system to ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON
   query      YAML/JSONL selector with in-memory edits
   clean      Strip calculation results, keeping only configuration

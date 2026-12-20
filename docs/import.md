@@ -10,13 +10,14 @@ rayweave import --format zemax < lens.zmx > system.yaml
 rayweave import --format oslo  < lens.len > system.yaml
 rayweave import --format codev < lens.seq > system.yaml
 rayweave import --format optiland < lens.opt > system.yaml
+rayweave import --format rayoptics < lens.roa > system.yaml
 ```
 
 ## Options
 
 | Flag | Description |
 |---|---|
-| `--format zemax\|oslo\|codev\|optiland` | input format (required; the format is never inferred from the content or a file name) |
+| `--format zemax\|oslo\|codev\|optiland\|rayoptics` | input format (required; the format is never inferred from the content or a file name) |
 | `--config-id name` | config id in the output YAML (default `config1`) |
 | `--config-name name` | config display name (default `Config1`) |
 | `--no-chief` | skip automatic chief ray computation |
@@ -31,6 +32,7 @@ rayweave import --format optiland < lens.opt > system.yaml
 | OSLO | `SRF` (`RD`/`TH`/`GL`/`AP`/`CV`), `NXT` | `sphere` |
 | CODE V | `RDY`/`THI`/`GLA`/`K`/`CIR`/`STO`; `ASP`/`A..J` | `sphere`, `asphere_polynomial` |
 | Optiland | JSON `StandardGeometry`/`Plane`, `EvenAsphere`, `Material`/`IdealMaterial`/`AbbeMaterial`/`DataMaterial`, `RadialAperture`, single Optic or MultiConfiguration | `sphere`, `asphere_polynomial`, multiple configs |
+| RayOptics | `.roa` json_tricks JSON: `Spherical`/`Conic`/`EvenPolynomial` profiles, catalog/model/constant/interpolated media | `sphere`, `asphere_polynomial` |
 
 Conic constants (`K`, `CON`, `CONI`) map to the `conic` field. Even asphere
 polynomial coefficients (`A`/`B`/`C`/`D`/`E`/`F`/`G`/`H`/`J`, `A4`/`A6`/
@@ -91,6 +93,62 @@ telecentricity, polarization and extra sequences are not imported (resolved
 surface values are kept); a multi-configuration `links` list (cross-config
 pickups) is not imported; and a document with a `version` other than the
 supported `1.0` (or MultiConfiguration `1`) is read best-effort with a warning.
+
+## RayOptics `.roa`
+
+RayOptics native files are `json_tricks` JSON written by
+`OpticalModel.save_model`: objects use
+`{"__instance_type__": ["module", "Class"], "attributes": {...}}`, numpy
+arrays can carry an `__ndarray__` wrapper, and Python's `allow_nan` tokens
+(`Infinity` / `NaN`, for example in the derived `specsheet`) are accepted.
+Only `optical_model.attributes` prescription fields are read:
+`seq_model.ifcs` / `gaps`, `optical_spec`, `system_spec` and `profile_dict`;
+derived sections (`parax_model`, `ele_model`, `part_tree`, `specsheet`, ...)
+are ignored.
+
+The `ifcs[0]` object interface is RayWeaver's implicit surface 0, so each
+remaining interface `ifcs[i]` becomes RayWeaver surface ID `i`; the last one
+is the image plane. Consequently `seq_model.stop_surface` maps directly to
+`chief.pupil.stop_surface`. Gap `gaps[i].thi` is the signed thickness after
+surface `i` (RayOptics stores odd-reflection gaps negative; the importer
+converts them to positive unfolded thicknesses in the fold model) and
+`gaps[0].thi` is the object distance (negative `object_z` for finite-conjugate
+object-height fields). `system_spec._dimensions` is converted
+to mm from `m`, `cm`, `in` or `ft` when stated (lengths, curvatures,
+diameters, field heights and asphere coefficients); unsupported unit names
+are warned and read as mm.
+
+| RayOptics `.roa` | RayWeaver |
+|---|---|
+| profile `Spherical` (`cv`), `Conic` (`cv`, `cc`) | `sphere` (`curvature`, `conic`) |
+| profile `EvenPolynomial` (`cv`, `cc`, `coefs`) | `asphere_polynomial` (RayOptics `coefs[0]` is the `r²` term, dropped with a warning when nonzero; the rest map to `r⁴...` `coefficients`) |
+| other profiles (`RadialPolynomial`, toroids, Zernike, ...) | warned; `RadialPolynomial` keeps its base conic (`ec - 1`), other profiles fall back to a sphere using `cv`/`cc` |
+| `interact_mode` `transmit`; `dummy` / `phantom` | transmissive surface / plane best-effort (phantom warned) |
+| `interact_mode` `reflect` | `reflect: true` plus the canonical fold step (`decenter: [{tilt: [0, 180, 0], scope: both}]`), positive unfolded thickness and the folded-beam-frame profile: the curvature and even-asphere coefficients flip sign on odd reflection parity. The physical mirror pose is placed before the fold step and following surfaces are re-expressed in the folded frame, so tilted/folded mirrors trace the same physical layout |
+| `decenter` (`DecenterData`: dtype `decenter`, `dec and return`, `bend` or `reverse`, `dec`, `euler`, `rot_mat`) | RayWeaver `decenter` steps reproducing the surface's physical pose; `rot_mat` is used when present, otherwise the euler angles give `Rx(-α)·Ry(-β)·Rz(γ)` (degrees). Translations are converted to mm, multi-axis poses become ordered steps, and the `decenter` / `dec and return` / `bend` / `reverse` before/after transform semantics match RayOptics. A decenter on the object interface is warned and ignored |
+| `max_aperture` (semi-diameter) | clear `diameter = 2·max_aperture` (converted to mm) |
+| `clear_apertures`: one centered `Circular` | clear `diameter = 2·radius` |
+| other `clear_apertures` (non-circular, offset, obscured, multiple) and `edge_apertures` | warned; fall back to `max_aperture` |
+| gap medium `Air` | air |
+| gap medium `ModelGlass` (`n`, `v`) | inline model glass `nd`/`vd` (missing V-number becomes a constant-index glass with a warning) |
+| gap medium `ConstantIndex` (`n`, `label`) | catalog glass with the constant dispersion formula (`label`, or `RAYOPTICS_CONSTANT_<n>` when unnamed) |
+| gap medium `InterpolatedMedium` (`wvls` nm, `rndx`, `label`) | tabulated glass with wavelengths converted to mm; absorption `kvals` is warned and dropped |
+| gap medium `SchottGlass`/`OharaGlass` (Sellmeier coefficients stored as `B1,B2,B3,C1,C2,C3`) | catalog `sellmeier_1` glass, coefficients paired `B1,C1,B2,C2,B3,C3` |
+| gap medium `HoyaGlass`/`SumitaGlass` | catalog `schott` glass (`A0 + A1λ² + A2λ⁻² + ... + A5λ⁻⁸`) |
+| gap medium `HikariGlass` | catalog `extended_3` glass |
+| gap medium `CDGMGlass` (`interp_formula` `sellmeier` or Schott) | catalog `sellmeier_1` (paired `K1,L1,...`) or `schott` glass |
+| unknown medium type | warned and treated as air |
+| `spectral_region` `wavelengths` (nm), `spectral_wts`, `reference_wvl` (0-based) | wavelengths in mm, weights, `chief.reference_wavelength` |
+| `pupil` `_key` `["aperture","object","epd"]` / `["aperture","image","f/#"]` / `["aperture","object","NA"]` | `chief.aperture` entrance-pupil diameter / f-number / numerical aperture; other combinations are warned and ignored |
+| `field_of_view`: `key` object angle, object height, image `height` (paraxial), image `real height` | `angle_deg`, `height` + `object_z`, `image_height` with `image_height_kind` `paraxial` / `real` |
+| field `_x`/`_y` (legacy `x`/`y`), `wt`, `is_relative` (`value` scales the fields) | field value, weight, `direction` (when off-axis or negative Y) and relative fields scaled to absolute values |
+| field `vux`/`vuy`/`vlx`/`vly` | `fields[].vignetting` with the same conversion as CODE V (`decenter = (lower − upper)/2`, `compression = (upper + lower)/2`) |
+| `is_wide_angle: true` | warned; fields are imported in the paraxial convention |
+
+`ThinLens` interfaces are not supported yet and are warned and imported as
+planes. Non-core profiles and interaction modes are warned as described above;
+mirror surfaces are imported as ideal fold mirrors (a non-air mirror medium is
+warned and dropped).
 
 ## ZEMAX fields and vignetting
 
@@ -166,6 +224,7 @@ rayweave import --format zemax < lens.zmx > system.yaml
 rayweave import --format oslo  < lens.len | rayweave trace
 rayweave import --format zemax < lens.zmx | rayweave plot -o lens.svg
 rayweave import --format optiland < lens.json > system.yaml
+rayweave import --format rayoptics < lens.roa > system.yaml
 ```
 
 See `samples/` for imported designs and the `import` demo flows.

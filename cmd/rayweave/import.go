@@ -27,7 +27,7 @@ func runImport(data []byte) {
 	format := opts.String("format")
 
 	if format == "" {
-		errExitf("Error: --format is required (zemax|oslo|codev|optiland)")
+		errExitf("Error: --format is required (zemax|oslo|codev|optiland|rayoptics)")
 	}
 
 	var result *importer.ParseResult
@@ -41,6 +41,8 @@ func runImport(data []byte) {
 		result, err = importer.ParseCodeV(string(data))
 	case "optiland":
 		result, err = importer.ParseOptiland(string(data))
+	case "rayoptics":
+		result, err = importer.ParseRayOptics(string(data))
 	default:
 		errExitf("Error: unknown format %q", format)
 	}

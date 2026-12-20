@@ -74,7 +74,7 @@ Subcommands are grouped by their role in the data flow
 
 | Category | Subcommand | Role | Input → Output |
 |---|---|---|---|
-| Data | `import` | Convert an external lens file into the internal YAML format. | ZMX / SEQ / LEN → YAML system |
+| Data | `import` | Convert an external lens file into the internal YAML format. | ZMX / SEQ / LEN / Optiland JSON / RayOptics `.roa` → YAML system |
 | Data | `export` | Write the internal YAML format back out as a native lens file. `--format zemax\|codev\|oslo\|optiland`; every config by default (ZEMAX multi-config / CODE V zoom positions) or `--config` for one. | YAML system → ZMX / SEQ / LEN / Optiland JSON |
 | Data | `list` | Read-only listing of system definition data: surfaces, asphere coefficients, thickness differences, the glass catalog/candidates/results, plus paraxial properties and ray trace results. Flags: `--format table\|yaml\|json\|csv`, `--config`, `--glass-dir`, `--curvature`, `--all-glasses`, `--roles`, `--summary`. See `docs/list.md`. | YAML system → formatted table / yaml / json / csv |
 | Propagation | `trace` | Trace individual rays and report per-surface intersection data (low-level). `trace single` traces one ray from CLI flags (`--origin`, `--direction`, `--aim`, `--angle-yz`, `--pass-through`, `--path`, `--details`, `--verbose`), needs no `rays` section, and pipes into `plot`/`list rays`. | rays → per-surface results |
@@ -103,7 +103,7 @@ Per-subcommand usage manuals live in [`docs/`](docs/):
 
 | Document | Covers |
 |---|---|
-| [docs/import.md](docs/import.md) | ZEMAX / OSLO / CODE V import |
+| [docs/import.md](docs/import.md) | ZEMAX / OSLO / CODE V / Optiland JSON / RayOptics `.roa` import |
 | [docs/export.md](docs/export.md) | ZEMAX ZMX / CODE V SEQ / OSLO LEN export |
 | [docs/list.md](docs/list.md) | surfaces, glass catalog/candidates/results, asphere coefficients, thickness differences, paraxial properties, ray trace results |
 | [docs/glass.md](docs/glass.md) | real-glass replacement: rank, sweep, select, assign, merge, EFL repair, fixed fields and GPU parity |
@@ -340,8 +340,8 @@ All units are millimetres (wavelengths, thicknesses, radii, coordinates). Coatin
 
 ## Credits
 
-The CODE V / ZEMAX importers draw on [ray-optics](https://github.com/rayoptics/rayoptics)
-for command semantics (e.g. TLA dispatch, decenter/return transforms). Thanks to
+The CODE V / ZEMAX importers and the RayOptics `.roa` mapping draw on [ray-optics](https://github.com/rayoptics/rayoptics)
+for command semantics and model transforms (e.g. TLA dispatch, decenter/return transforms). Thanks to
 the ray-optics authors for open-sourcing it.
 
 ## License

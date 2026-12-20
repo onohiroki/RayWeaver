@@ -73,7 +73,7 @@ func TestRecordRowMatchesHeader(t *testing.T) {
 // files (including the CSVs the sweep itself writes) are ignored.
 func TestCollectFiles(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"a.zmx", "b.len", "c.seq", "f.opt", "g.json", "d.zda", "notes.txt", "sweep_results.csv"} {
+	for _, name := range []string{"a.zmx", "b.len", "c.seq", "f.opt", "h.roa", "g.json", "d.zda", "notes.txt", "sweep_results.csv"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -86,10 +86,11 @@ func TestCollectFiles(t *testing.T) {
 	}
 
 	files, skipped := collectFiles(dir)
-	if len(files) != 5 {
-		t.Fatalf("collected %d files, want 5: %+v", len(files), files)
+	if len(files) != 6 {
+		t.Fatalf("collected %d files, want 6: %+v", len(files), files)
 	}
 	foundOptiland := false
+	foundRayOptics := false
 	for _, f := range files {
 		if filepath.Ext(f.abs) == ".opt" {
 			if f.format != "optiland" {
@@ -97,12 +98,21 @@ func TestCollectFiles(t *testing.T) {
 			}
 			foundOptiland = true
 		}
+		if filepath.Ext(f.abs) == ".roa" {
+			if f.format != "rayoptics" {
+				t.Errorf(".roa format = %q, want rayoptics", f.format)
+			}
+			foundRayOptics = true
+		}
 		if filepath.Ext(f.abs) == ".json" {
 			t.Errorf(".json must not be inferred as a lens format: %+v", f)
 		}
 	}
 	if !foundOptiland {
 		t.Error("collected files missing the .opt entry")
+	}
+	if !foundRayOptics {
+		t.Error("collected files missing the .roa entry")
 	}
 	for i := 1; i < len(files); i++ {
 		if files[i-1].abs > files[i].abs {

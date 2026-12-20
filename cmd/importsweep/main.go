@@ -217,6 +217,8 @@ func collectFiles(root string) (files []fileEntry, skipped []string) {
 			format = "codev"
 		case ".opt":
 			format = "optiland"
+		case ".roa":
+			format = "rayoptics"
 		case ".zda", ".zar":
 			skipped = append(skipped, path)
 			return nil
@@ -257,6 +259,8 @@ func processFile(abs, format string, agfGlasses []types.Glass) record {
 		result, err = importer.ParseOslo(string(data))
 	case "optiland":
 		result, err = importer.ParseOptiland(string(data))
+	case "rayoptics":
+		result, err = importer.ParseRayOptics(string(data))
 	default:
 		result, err = importer.ParseZemax(string(data))
 	}

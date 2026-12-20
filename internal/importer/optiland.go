@@ -622,7 +622,7 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 			// local = physical * fold, so physical = local * fold (fold is
 			// its own inverse).
 			phys := local.Multiply(fold)
-			s.Decenter = append(optilandDecenterStepsFromMat(phys), types.DecenterStep{
+			s.Decenter = append(decenterStepsFromMat(phys), types.DecenterStep{
 				Tilt:  types.Vec3{Y: 180},
 				Scope: types.ScopeBoth,
 			})
@@ -631,7 +631,7 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 			frameRot = frameRot.Multiply(fold)
 			currentZ = s.Thickness
 		} else {
-			s.Decenter = optilandDecenterStepsFromMat(local)
+			s.Decenter = decenterStepsFromMat(local)
 			currentZ += s.Thickness
 		}
 
@@ -774,19 +774,19 @@ func optilandCSMatrix(cs *optilandCS) types.Mat4 {
 	return local
 }
 
-// optilandDecenterStepsFromMat decodes a rigid local transform into RayWeaver
-// decenter steps (translation + rotations in degrees) using the Optiland Euler
-// convention R = Rz*Ry*Rx.
-func optilandDecenterStepsFromMat(m types.Mat4) []types.DecenterStep {
+// decenterStepsFromMat decodes a rigid local transform into RayWeaver
+// decenter steps (translation + rotations in degrees) using the ZYX Euler
+// convention R = Rz*Ry*Rx (shared by Optiland poses and RayOptics DecenterData).
+func decenterStepsFromMat(m types.Mat4) []types.DecenterStep {
 	rx, ry, rz := raymath.EulerFromMatrix(m)
-	return optilandDecenterSteps(m[0][3], m[1][3], m[2][3], rx, ry, rz)
+	return decenterStepsFromParts(m[0][3], m[1][3], m[2][3], rx, ry, rz)
 }
 
-// optilandDecenterSteps turns a pose relative to the nominal frame into
+// decenterStepsFromParts turns a pose relative to the nominal frame into
 // RayWeaver decenter steps. A single rotation axis collapses to one step (the
-// common decenter/tilt case). Multiple axes need ordered steps because
-// Optiland composes Rz*Ry*Rx while one RayWeaver step composes Rx*Ry*Rz.
-func optilandDecenterSteps(dx, dy, dz, rx, ry, rz float64) []types.DecenterStep {
+// common decenter/tilt case). Multiple axes need ordered steps because one
+// RayWeaver step composes Rx*Ry*Rz while pose matrices use Rz*Ry*Rx.
+func decenterStepsFromParts(dx, dy, dz, rx, ry, rz float64) []types.DecenterStep {
 	const eps = 1e-12
 	clean := func(v float64) float64 {
 		if math.Abs(v) < eps {
