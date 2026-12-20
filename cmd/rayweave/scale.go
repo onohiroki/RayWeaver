@@ -112,8 +112,22 @@ func scaleSurface(sf types.Surface, s float64) types.Surface {
 	if sf.MaxDiameter > 0 {
 		sf.MaxDiameter *= s
 	}
+	// A phase profile normalized by NormRadius or by its clear diameter keeps
+	// its dimensionless coefficients; an unnormalised profile (unit radius)
+	// has length^-power coefficients that scale with the coordinates.
+	if sf.Type == types.PhaseFresnel && sf.NormRadius <= 0 && sf.ReportDiameter() <= 0 {
+		for i := range sf.PhaseCoefficients {
+			sf.PhaseCoefficients[i] /= math.Pow(s, float64(2*i+2))
+		}
+	}
 	if sf.NormRadius > 0 {
 		sf.NormRadius *= s
+	}
+	if sf.Holographic != nil {
+		h := *sf.Holographic
+		h.RefPt = h.RefPt.Scale(s)
+		h.ObjPt = h.ObjPt.Scale(s)
+		sf.Holographic = &h
 	}
 	// Conic constant is dimensionless and unchanged.
 	//
@@ -127,8 +141,22 @@ func scaleSurface(sf types.Surface, s float64) types.Surface {
 			power := 2*i + 4
 			sf.Coefficients[i] = c / math.Pow(s, float64(power-1))
 		}
+	case types.RadialPolynomial:
+		// coefficients[i] multiplies h^(i+1): a_i -> a_i / s^i.
+		for i, c := range sf.Coefficients {
+			sf.Coefficients[i] = c / math.Pow(s, float64(i))
+		}
+	case types.PhaseFresnel:
+		// The optional even-polynomial base sag scales like an asphere.
+		for i, c := range sf.Coefficients {
+			power := 2*i + 4
+			sf.Coefficients[i] = c / math.Pow(s, float64(power-1))
+		}
 	case types.AsphereZernike:
 		// coefficients untouched; NormRadius was scaled above
+	case types.ThinLens:
+		// A thin lens's focal length is a length (power scales as 1/s).
+		sf.FocalLength *= s
 	}
 	return sf
 }

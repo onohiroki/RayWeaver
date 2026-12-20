@@ -4,7 +4,7 @@ package clispec
 // output path itself, so `output` and the format it derives are MCPSkip.
 var Export = Spec{Command: "export", Flags: []Flag{
 	{Name: "format", Kind: String, Role: RoleSetting, MCPSkip: true,
-		Help: "output format: zemax | codev | oslo (defaults to the -o file extension)"},
+		Help: "output format: zemax | codev | oslo | optiland | rayoptics (defaults to the -o file extension; .opt selects optiland, .roa selects rayoptics)"},
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "select config by id (single-config export)"},
 	{Name: "nd-vd", Kind: Bool, Role: RoleSetting,

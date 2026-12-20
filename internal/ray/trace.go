@@ -438,10 +438,14 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		n1 := e.indexOf(ray, n1mat)
 		n2 := e.indexOf(ray, n2mat)
 
+		holographic := currentSurf.Holographic != nil && interaction == types.Transmit
+		thinLens := currentSurf.Type == types.ThinLens && interaction == types.Transmit && !holographic
+		optilandThinLens := thinLens && currentSurf.ThinLensKind == types.ThinLensKindOptiland
+		idealElement := holographic || thinLens
 		tir := false
 		var tirMargin float64
 		hasTIRMargin := false
-		if interaction == types.Transmit && n1 > n2 && n2 > 0 {
+		if interaction == types.Transmit && !idealElement && n1 > n2 && n2 > 0 {
 			// TIR is possible only from a denser to a rarer medium; the signed
 			// angular clearance is critical − incidence (rad).
 			crit := math.Asin(n2 / n1)
@@ -449,7 +453,16 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			tirMargin = crit - math.Acos(cosI)
 			hasTIRMargin = true
 		}
-		if interaction == types.Reflect {
+		if holographic {
+			phaseNormal := surface.Normal(*currentSurf, hitPoint)
+			h := currentSurf.Holographic
+			state.Direction = raymath.HolographicPhaseDeflect(localDir, hitPoint, phaseNormal,
+				h.RefPt, h.ObjPt, h.RefVirtual, h.ObjVirtual, currentSurf.DesignWavelength, ray.Wavelength)
+		} else if optilandThinLens {
+			state.Direction = raymath.OptilandThinLensDeflect(localDir, hitPoint, currentSurf.FocalLength, n1, n2)
+		} else if thinLens {
+			state.Direction = raymath.ThinLensDeflect(localDir, hitPoint, currentSurf.FocalLength, currentSurf.DesignWavelength, ray.Wavelength)
+		} else if interaction == types.Reflect {
 			state.Direction = raymath.Reflect(localDir, normal)
 		} else {
 			newDir, ok := raymath.Refract(localDir, normal, n1, n2)
@@ -471,16 +484,8 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 
 		// --- Phase Fresnel diffraction (applied to transmitted rays) ---
 		if currentSurf.Type == types.PhaseFresnel && interaction == types.Transmit {
-			rLocal := math.Sqrt(hitPoint.X*hitPoint.X + hitPoint.Y*hitPoint.Y)
-			normR := currentSurf.NormRadius
-			if normR <= 0 {
-				if d := currentSurf.ReportDiameter(); d > 0 {
-					normR = d / 2
-				}
-			}
-			if normR <= 0 {
-				normR = 1
-			}
+			rLocal := math.Hypot(hitPoint.X, hitPoint.Y)
+			normR := surface.EffectivePhaseNormRadius(*currentSurf)
 			dPhiDr := surface.RadialPhaseGradient(rLocal, currentSurf.PhaseCoefficients, normR)
 			lambda0 := currentSurf.DesignWavelength
 			if lambda0 <= 0 {
@@ -492,7 +497,8 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			}
 			thetaInc := math.Acos(math.Abs(cosTheta1))
 			efficiency := surface.DiffractionEfficiency(ray.Wavelength, lambda0, thetaInc, dPhiDr, order)
-			state.Direction = surface.PhaseDeflection(state.Direction, rLocal, dPhiDr, ray.Wavelength, order)
+			phaseNormal := surface.Normal(*currentSurf, hitPoint)
+			state.Direction = surface.PhaseDeflectionAtNormal(state.Direction, hitPoint, phaseNormal, dPhiDr, ray.Wavelength, order)
 			phaseOPL = surface.PhaseOPL(rLocal, currentSurf.PhaseCoefficients, normR, order)
 			phaseEfficiency = efficiency
 		}
@@ -509,7 +515,14 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		coatingApplied := false
 		var rs, rp, ts, tp, coatingRs, coatingRp, coatingTs, coatingTp float64
 
-		if tir {
+		if idealElement {
+			// Ideal phase element (thin lens / hologram): no Fresnel loss.
+			intensityS = 1.0
+			intensityP = 1.0
+			cosTheta2 = cosTheta1
+			ts, tp = 1, 1
+			ampS, ampP = 1, 1
+		} else if tir {
 			// TIR in Lenient mode: 100 % reflection.
 			intensityS = 1.0
 			intensityP = 1.0

@@ -42,7 +42,7 @@ const (
 // surface (per-surface-ID override first, then the all-aspheres fallback) or
 // "" when the surface is not an asphere or no colour applies.
 func (c Config) resolveAsphereStroke(s types.Surface) string {
-	if s.Type != types.AspherePolynomial && s.Type != types.AsphereZernike {
+	if s.Type != types.AspherePolynomial && s.Type != types.RadialPolynomial && s.Type != types.AsphereZernike {
 		return ""
 	}
 	if col, ok := c.AsphereColors[s.ID]; ok {

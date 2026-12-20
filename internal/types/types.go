@@ -13,9 +13,36 @@ type SurfaceType string
 const (
 	Sphere            SurfaceType = "sphere"
 	AspherePolynomial SurfaceType = "asphere_polynomial"
-	AsphereZernike    SurfaceType = "asphere_zernike"
-	PhaseFresnel      SurfaceType = "phase_fresnel"
+	// RadialPolynomial is a base conic plus a power series in r starting at
+	// r^1 (RayOptics RadialPolynomial): Coefficients[i] multiplies r^(i+1).
+	RadialPolynomial SurfaceType = "radial_polynomial"
+	AsphereZernike   SurfaceType = "asphere_zernike"
+	PhaseFresnel     SurfaceType = "phase_fresnel"
+	// ThinLens is an ideal thin lens: a plane carrying focal length FocalLength
+	// (mm) and construction wavelength DesignWavelength (mm), with zero
+	// thickness/medium change.
+	ThinLens SurfaceType = "thin_lens"
 )
+
+// ThinLensKind selects the ideal thin-lens real-ray formula. RayOptics models
+// a ThinLens as a two-point holographic phase element; Optiland's
+// ThinLensInteractionModel uses a focal-length direction cosine formula that
+// differs slightly off axis. The empty value is the RayOptics formula.
+const (
+	ThinLensKindRayOptics = "rayoptics"
+	ThinLensKindOptiland  = "optiland"
+)
+
+// HolographicElement is a two-point hologram phase element attached to a
+// surface: reference and object wave source points in the surface's local
+// frame (mm), their virtual flags, with DesignWavelength as the construction
+// wavelength (mm).
+type HolographicElement struct {
+	RefPt      Vec3 `yaml:"ref_pt"`
+	RefVirtual bool `yaml:"ref_virtual,omitempty"`
+	ObjPt      Vec3 `yaml:"obj_pt"`
+	ObjVirtual bool `yaml:"obj_virtual,omitempty"`
+}
 
 type GridType string
 
@@ -162,12 +189,19 @@ type Surface struct {
 	// Diameter is the fixed clear diameter (mm). A surface with a fixed
 	// diameter clips every trace; a surface without one is fit-managed (the
 	// solver ignores its computed report but clips at MaxDiameter).
-	Diameter     float64        `yaml:"diameter,omitempty"`
-	Coefficients []float64      `yaml:"coefficients,omitempty"`
-	NormRadius   float64        `yaml:"norm_radius,omitempty"`
-	Decenter     []DecenterStep `yaml:"decenter,omitempty"`
-	Coating      string         `yaml:"coating,omitempty"`
-	Role         string         `yaml:"role,omitempty"`
+	Diameter     float64   `yaml:"diameter,omitempty"`
+	Coefficients []float64 `yaml:"coefficients,omitempty"`
+	NormRadius   float64   `yaml:"norm_radius,omitempty"`
+	// FocalLength is the focal length (mm) of an ideal thin_lens surface.
+	FocalLength float64 `yaml:"focal_length,omitempty"`
+	// ThinLensKind selects the thin-lens real-ray model (empty = RayOptics).
+	ThinLensKind string `yaml:"thin_lens_kind,omitempty"`
+	// Holographic is an optional two-point hologram phase element attached to
+	// this surface's profile (HolographicElement).
+	Holographic *HolographicElement `yaml:"holographic,omitempty"`
+	Decenter    []DecenterStep      `yaml:"decenter,omitempty"`
+	Coating     string              `yaml:"coating,omitempty"`
+	Role        string              `yaml:"role,omitempty"`
 	// ComputedDiameter is the clear diameter a fit pass computed (mm). On a
 	// fixed surface it is a report and never exceeds Diameter; on a surface
 	// without a fixed diameter it is the realised aperture (capped by
@@ -581,13 +615,17 @@ type RayTraceConfig struct {
 }
 
 type FieldItem struct {
-	ID          int       `yaml:"id"`
-	AngleDeg    float64   `yaml:"angle_deg"`
-	ImageHeight float64   `yaml:"image_height,omitempty"`
-	Height      float64   `yaml:"height,omitempty"`
-	ObjectZ     float64   `yaml:"object_z,omitempty"`
-	Direction   []float64 `yaml:"direction,omitempty"`
-	Weight      float64   `yaml:"weight"`
+	ID          int     `yaml:"id"`
+	AngleDeg    float64 `yaml:"angle_deg"`
+	ImageHeight float64 `yaml:"image_height,omitempty"`
+	// ImageHeightKind preserves the external tool's image-height definition:
+	// "paraxial" or "real". Empty means the tool-neutral default (paraxial
+	// when exporting to Optiland).
+	ImageHeightKind string    `yaml:"image_height_kind,omitempty"`
+	Height          float64   `yaml:"height,omitempty"`
+	ObjectZ         float64   `yaml:"object_z,omitempty"`
+	Direction       []float64 `yaml:"direction,omitempty"`
+	Weight          float64   `yaml:"weight"`
 	// PupilFraction scales the fan's marginal-ray radius (1 = the full
 	// prescribed pupil). `seed --rays fan` reads it per field; the grid modes
 	// ignore it.
