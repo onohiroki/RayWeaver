@@ -1056,7 +1056,7 @@ Examples:
   rayweave import --format rayoptics < lens.roa > system.yaml
 `)
 	case "export":
-		fmt.Print(`Usage: rayweave export --format zemax|codev|oslo|optiland [--config ID] < system.yaml > out.zmx|.seq|.len|.opt
+		fmt.Print(`Usage: rayweave export --format zemax|codev|oslo|optiland|rayoptics [--config ID] < system.yaml > out.zmx|.seq|.len|.opt|.roa
 
 Exports a RayWeaver system back out as a native lens file for another optical
 design tool. This is the inverse of "rayweave import". The output is plain
@@ -1065,19 +1065,19 @@ format is written to FILE instead and the input YAML passes through to stdout,
 so the pipeline keeps flowing (like "rayweave plot -o").
 
 Options:
-  --format zemax|codev|oslo|optiland
+  --format zemax|codev|oslo|optiland|rayoptics
                         output format; when -o/--output is given and --format
                         is omitted, the format is inferred from the file
-                        extension (.zmx / .seq / .len / .opt; .json is NOT
-                        inferred, so Optiland JSON needs --format optiland)
+                        extension (.zmx / .seq / .len / .opt / .roa; .json is
+                        NOT inferred, so Optiland JSON needs --format optiland)
   -o, --output FILE   write the foreign format to FILE and pass the input YAML
                         through to stdout; without it the foreign format goes
                         to stdout
   --config ID         export a single config; otherwise ZEMAX, CODE V and
                         Optiland export every config (as ZEMAX multi-config
                         MNUM/CONFIG/THIC/SDIA, CODE V zoom positions ZOOM n +
-                        ZOO rows, Optiland MultiConfiguration), OSLO exports
-                        config 0
+                        ZOO rows, Optiland MultiConfiguration), OSLO and
+                        RayOptics export config 0
   --nd-vd             CODE V: write every glass as its inline nd:vd model form
                         instead of the NAME_MANUFACTURER catalog name
   --glass-dir DIR     AGF glass catalog directory (for resolving glass
@@ -1091,11 +1091,13 @@ Config / format mapping:
          per-config vignetting as ZOO VUY/VLY/VUX/VLX F<n> rows)
   OSLO   single config only (NXT format)
   OPTILAND all configs -> MultiConfiguration JSON (or one selected Optic)
+  RAYOPTICS single config only (json_tricks .roa OpticalModel)
 
 Surface features:
   sphere / conic / even polynomial asphere, catalog + model glasses, fields,
   wavelengths, aperture stop, diameters, per-surface decenters
-  (ZEMAX COORDBRK, CODE V DAR), ZEMAX/CODE V vignetting.
+  (ZEMAX COORDBRK, CODE V DAR, RayOptics DecenterData), ZEMAX/CODE V
+  vignetting and RayOptics fold mirrors.
 
 CODE V glass names follow the NAME_MANUFACTURER convention (uppercase, no
   hyphens/underscores in the glass name; the manufacturer comes from the glass
@@ -1109,6 +1111,8 @@ Limitations (reported on stderr):
   Optiland JSON writes decenters/mirrors into geometry.cs/is_reflective and
     DataMaterial/AbbeMaterial, drops coatings, and writes non-finite radii /
     object planes as Infinity tokens (Python json convention)
+  RayOptics .roa is single-config; catalog glasses with dispersion formulas
+    without a matching RayOptics vendor class fall back to ModelGlass nd/vd
   multi-config per-config curvature differences cannot be expressed in ZEMAX
     THIC/SDIA (warned)
 
@@ -1117,6 +1121,7 @@ Examples:
   rayweave export -o out.zmx < system.yaml | rayweave plot -o lens.svg
   rayweave export --format codev < system.yaml | rayweave import --format codev
   rayweave export --format oslo --config config1 < system.yaml > out.len
+  rayweave export --format rayoptics < system.yaml > out.roa
   rayweave export -o out.opt < system.yaml > /dev/null
 `)
 	case "scale":
@@ -2385,7 +2390,7 @@ Subcommands:
   focus      Image-plane comparison of MTF/PSF across focus conventions
   wavefront  Wavefront analysis (paraboloid, best-fit sphere, Fringe Zernike, best focus)
   import     Import system from ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics ROA
-  export     Export system to ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON
+  export     Export system to ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics ROA
   query      YAML/JSONL selector with in-memory edits
   clean      Strip calculation results, keeping only configuration
   list       Read-only listing of system data (surfaces, glass, rays)

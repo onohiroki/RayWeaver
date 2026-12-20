@@ -9,6 +9,7 @@ rayweave export --format zemax < system.yaml > out.zmx
 rayweave export --format codev < system.yaml > out.seq
 rayweave export --format oslo  < system.yaml > out.len
 rayweave export --format optiland < system.yaml > out.json
+rayweave export --format rayoptics < system.yaml > out.roa
 ```
 
 Foreign-format output is exempt from the CLI/YAML precedence rules (like
@@ -19,9 +20,9 @@ the text output.
 
 | Flag | Description |
 |---|---|
-| `--format zemax\|codev\|oslo\|optiland` | output format; required unless `-o` is given — then the format is inferred from the file extension (`.zmx` / `.seq` / `.len` / `.opt`). `.json` is deliberately not inferred (too generic), so `-o out.json` needs `--format optiland` |
+| `--format zemax\|codev\|oslo\|optiland\|rayoptics` | output format; required unless `-o` is given — then the format is inferred from the file extension (`.zmx` / `.seq` / `.len` / `.opt` / `.roa`). `.json` is deliberately not inferred (too generic), so `-o out.json` needs `--format optiland` |
 | `-o, --output FILE` | write the foreign format to FILE and pass the input YAML through to stdout unchanged (like `plot -o`); without it the foreign format goes to stdout |
-| `--config ID` | export a single config; otherwise ZEMAX, CODE V and Optiland export every config, OSLO exports config 0 |
+| `--config ID` | export a single config; otherwise ZEMAX, CODE V and Optiland export every config, OSLO and RayOptics export config 0 |
 | `--nd-vd` | CODE V: write every glass as its inline `nd:vd` model form instead of the catalog name |
 | `--glass-dir dir` | load an AGF glass catalog from a directory (resolves glass names / OSLO model-glass indices) |
 | `--glass-file FILE` | load an extra AGF glass catalog file (repeatable) |
@@ -42,6 +43,7 @@ rayweave export -o out.seq < system.yaml | rayweave import --format codev
 | CODE V | every config as zoom positions: `ZOOM n` header + `ZOO <code> S<n> <v1> ... <vn>` rows | the selected config only |
 | OSLO | config 0 | the selected config only |
 | Optiland | every config as MultiConfiguration | the selected config as a single Optic |
+| RayOptics | config 0 | the selected config only |
 
 The base (first) config always maps to ZEMAX config 1 / CODE V zoom position 1.
 Per-config curvature/conic/asphere differences cannot be expressed in ZEMAX
@@ -163,6 +165,61 @@ wavelengths, apertures and stops.
 - MultiConfiguration output has an empty `links` list (RayWeaver pickups are
   not exported as cross-configuration pickups).
 
+## RayOptics `.roa`
+
+RayOptics export writes one `OpticalModel` as a json_tricks document
+(`optical_model` with `__instance_type__`/`attributes` wrappers and
+`__ndarray__` numpy arrays) that RayOptics 0.9.12 `open_roa` loads, rebuilds
+its derived specsheet/paraxial/element models, and traces. RayOptics has no
+multi-configuration sequential document; only the selected config is written
+(config 0 unless `--config` selects another).
+
+- `seq_model.ifcs` has RayWeaver's implicit object interface at index 0, then
+  one `Surface` per RayWeaver surface (the last image surface is a `dummy`
+  interface). `gaps[0].thi` is the object distance (`1e10` for infinite
+  conjugates; `-object_z` for object-height fields). Gap `j` carries the
+  signed unfolded thickness and adjacent medium after surface `j-1`;
+  reflection parity changes the gap sign exactly as RayOptics stores it
+  (`thi = (-1)^parity · thickness`). RayOptics `max_aperture` records the
+  semi-diameter (`ReportDiameter()/2`).
+- Surface profiles: `sphere` + zero conic → `Spherical`; conic → `Conic`;
+  `asphere_polynomial` → `EvenPolynomial` with a leading zero `coefs[0]` for
+  the `r²` term. `asphere_zernike` and `phase_fresnel` are warned and written
+  as sphere + conic.
+- Every surface's absolute physical pose is resolved with the same fold and
+  decenter walk RayWeaver traces (`surface.Precompute`), undoing the folded
+  beam-frame rotation/sag sign on odd reflection parity. It is written as a
+  `DecenterData` with `_dtype: "decenter"`, `dec` (translation separated from
+  the gap thickness), `euler` in degrees using
+  `R = Rx(-α)·Ry(-β)·Rz(γ)`, `rot_pt`, and `rot_mat`; the previous gap `thi`
+  is the inter-surface axial term. Fold mirrors become `interact_mode:
+  "reflect"` with the same physical pose, so folded and decentered systems
+  open and trace at the original physical layout in RayOptics.
+- Materials: air → `Air`; inline model glass → `ModelGlass` (`n`/`v`);
+  constant-index catalog / model entries → `ConstantIndex`; tabulated catalog
+  glass → `InterpolatedMedium` (`wvls` nm, `rndx`, absorption not written);
+  catalog `sellmeier_1` → `SchottGlass` (coefs reordered from paired
+  `[B1,C1,B2,C2,B3,C3]` to `[B1,B2,B3,C1,C2,C3]`); `schott`/`laurent` →
+  `HoyaGlass` (the same Schott polynomial); `extended_3` → `HikariGlass`.
+  Other catalog dispersion formulas fall back to `ModelGlass` built from the
+  catalog's nd/vd with a warning; an unknown glass key is warned and exported
+  as air.
+- Fields use one `FieldSpec` type: dominant class chooses object `angle`,
+  object `height`, image `height` (paraxial) or `real height` (a real-height
+  majority); mixed field classes/kinds are warned. Angle fields write
+  `(x, y) = normalized direction · angle`; height fields write the height in
+  Y. Vignetting writes `vux/vuy/vlx/vly` from the CODE V-compatible factors
+  (`vux = compression_x − decenter_x`, etc.); a `tangent` component is warned
+  and dropped. Field weights are preserved and `_value` is the maximum field
+  magnitude. `is_wide_angle` is false.
+- `spectral_region` writes wavelengths in nm, weights, the 0-based
+  `reference_wvl` and `coating_wvl`; `pupil` maps the effective aperture to
+  `object epd`, `image f/#` or `object NA`. With no aperture stated, the
+  stop's clear diameter is exported as the entrance-pupil diameter (or 1 mm
+  with a warning when no stop diameter exists). `defocus` is zero.
+- `ro_version` is `0.9.12`, `system_spec._dimensions` is `mm`, and the title
+  is the config name.
+
 ## Limitations (reported on stderr)
 
 - ZEMAX, CODE V and OSLO export folded mirrors (`reflect: true`) as transmit
@@ -172,7 +229,7 @@ wavelengths, apertures and stops.
   carries a single config.
 - Object-height (finite-conjugate) fields export to ZEMAX (`FTYP 1`) and
   Optiland (`ObjectHeightField`); CODE V and OSLO skip them with a warning.
-- Optiland export writes per-surface decenters/tilts and fold mirrors at
+- Optiland export writes per-surface decenters and fold mirrors at
   their absolute poses into `geometry.cs`/`is_reflective`, drops coatings and
   absorption, writes Zernike/phase surfaces as sphere + conic, writes a model
   glass with no Abbe number (and the constant-index `OPTILAND_IDEAL_*` catalog
@@ -180,6 +237,13 @@ wavelengths, apertures and stops.
   as a sampled DataMaterial table (warned), leaves the object plane at
   infinity with a warning when object-height fields carry no finite
   `object_z`, and writes MultiConfiguration `links: []`.
+- RayOptics `.roa` export is single-config only, warns and exports Zernike /
+  phase surfaces as sphere + conic, approximates unsupported catalog
+  dispersion formulas as `ModelGlass` nd/vd, drops vignetting tangent and
+  trailing image-surface thickness, and warns/uses air for unknown glass keys.
+  Decenters are re-expressed as equivalent physical `decenter` poses rather
+  than preserving the source `DecenterData` dtype (`bend`/reverse/dec-and-return)
+  or step grouping.
 - Multiple decenter steps on one surface collapse to the first (CODE V `DAR`
   carries one block per surface; consecutive ZEMAX `COORDBRK` surfaces would
   otherwise be dropped on re-import).
@@ -197,7 +261,8 @@ rayweave export --format codev < system.yaml > out.seq
 rayweave export -o out.zmx < system.yaml | rayweave plot -o lens.svg
 rayweave export --format oslo --config config1 < system.yaml > out.len
 rayweave export --format optiland < system.yaml > out.json
-rayweave export -o out.opt < system.yaml | rayweave plot -o lens.svg
+rayweave export --format rayoptics < system.yaml > out.roa
+rayweave export -o out.roa < system.yaml | rayweave plot -o lens.svg
 ```
 
 Round-trip: `rayweave export --format codev < system.yaml | rayweave import --format codev`

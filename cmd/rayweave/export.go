@@ -10,15 +10,16 @@ import (
 )
 
 // runExport renders a pipeline YAML document back out as a native lens file
-// for another optical design tool: ZEMAX ZMX, CODE V SEQ or OSLO LEN.
+// for another optical design tool: ZEMAX ZMX, CODE V SEQ, OSLO LEN,
+// Optiland JSON or RayOptics ROA.
 //
 // Foreign-format output is exempt from the CLI/YAML precedence rules (like
 // `import`): every flag is a pure output setting and nothing is written back
 // into the (text) output.
 //
 // Config selection: ZEMAX and CODE V export every config by default (as ZEMAX
-// multi-config / CODE V zoom positions); OSLO exports config 0, Optiland
-// writes every config as MultiConfiguration. --config
+// multi-config / CODE V zoom positions); OSLO and RayOptics export config 0,
+// Optiland writes every config as MultiConfiguration. --config
 // forces a single config in every case.
 //
 // Output: with -o/--output FILE the foreign format is written to FILE and the
@@ -38,7 +39,7 @@ func runExport(data []byte) {
 	// (.zmx / .seq / .len), like plot inferring SVG/PNG from the extension.
 	formatName := resolveExportFormat(opts.String("format"), outPath)
 	if formatName == "" {
-		errExitf("Error: --format is required (zemax|codev|oslo|optiland), or give -o FILE with a .zmx/.seq/.len/.opt extension")
+		errExitf("Error: --format is required (zemax|codev|oslo|optiland|rayoptics), or give -o FILE with a .zmx/.seq/.len/.opt/.roa extension")
 	}
 
 	input := parseYAML[types.Input](data)
@@ -64,6 +65,12 @@ func runExport(data []byte) {
 		out, err = exporter.WriteOslo(&input, idx, gc, warn)
 	case "optiland":
 		out, err = exporter.WriteOptiland(&input, configs, gc, warn)
+	case "rayoptics":
+		idx := 0
+		if len(configs) > 0 {
+			idx = configs[0]
+		}
+		out, err = exporter.WriteRayOptics(&input, idx, gc, warn)
 	default:
 		errExitf("Error: unknown format %q", formatName)
 	}
@@ -75,7 +82,7 @@ func runExport(data []byte) {
 
 // resolveExportFormat returns the effective export format: the explicit
 // --format flag, else the format inferred from the -o output file extension
-// (.zmx/.seq/.len/.opt). It returns "" when neither determines one.
+// (.zmx/.seq/.len/.opt/.roa). It returns "" when neither determines one.
 func resolveExportFormat(format, outPath string) string {
 	if format != "" {
 		return format
@@ -99,7 +106,8 @@ func exportOutput(outPath string, foreign, data []byte) {
 }
 
 // configIndicesForExport resolves the configs to write: with --config a single
-// config; otherwise ZEMAX/CODE V take every config, OSLO/Optiland the first.
+// config; otherwise ZEMAX/CODE V/Optiland take every config, OSLO/RayOptics
+// the first.
 func configIndicesForExport(input *types.Input, format string, configFlag *string) []int {
 	if configFlag != nil && *configFlag != "" {
 		idx, msg := resolveConfig(input.Configs, *configFlag)
@@ -108,7 +116,7 @@ func configIndicesForExport(input *types.Input, format string, configFlag *strin
 		}
 		return []int{idx}
 	}
-	if format == "oslo" {
+	if format == "oslo" || format == "rayoptics" {
 		if len(input.Configs) == 0 {
 			errExitf("Error: no configs to export")
 		}
