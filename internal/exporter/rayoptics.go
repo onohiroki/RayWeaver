@@ -263,26 +263,41 @@ func WriteRayOptics(input *types.Input, configIdx int, gc *glass.Catalog, warn W
 		}
 
 		isThinLens := s.Type == types.ThinLens
+		evenProfile := func() string {
+			allCoefs := make([]float64, 0, len(coeffs)+1)
+			// RayOptics EvenPolynomial coefficients start at r^2.
+			allCoefs = append(allCoefs, 0.0)
+			allCoefs = append(allCoefs, coeffs...)
+			maxNonzero := 0
+			for k, c := range allCoefs {
+				if c != 0 {
+					maxNonzero = k + 1
+				}
+			}
+			return addProfile("EvenPolynomial", map[string]any{
+				"cv":               cv,
+				"cc":               conic,
+				"coefs":            allCoefs,
+				"max_nonzero_coef": maxNonzero,
+			})
+		}
+		conicProfile := func() string {
+			if conic != 0 {
+				return addProfile("Conic", map[string]any{"cv": cv, "cc": conic})
+			}
+			return addProfile("Spherical", map[string]any{"cv": cv})
+		}
 		var profileID string
 		if !isThinLens {
 			switch s.Type {
 			case types.AspherePolynomial:
-				allCoefs := make([]float64, 0, len(coeffs)+1)
-				// RayOptics EvenPolynomial coefficients start at r^2.
-				allCoefs = append(allCoefs, 0.0)
-				allCoefs = append(allCoefs, coeffs...)
-				maxNonzero := 0
-				for k, c := range allCoefs {
-					if c != 0 {
-						maxNonzero = k + 1
-					}
+				profileID = evenProfile()
+			case types.PhaseFresnel:
+				if len(coeffs) > 0 {
+					profileID = evenProfile()
+				} else {
+					profileID = conicProfile()
 				}
-				profileID = addProfile("EvenPolynomial", map[string]any{
-					"cv":               cv,
-					"cc":               conic,
-					"coefs":            allCoefs,
-					"max_nonzero_coef": maxNonzero,
-				})
 			case types.RadialPolynomial:
 				maxNonzero := 0
 				for k, c := range coeffs {
@@ -296,19 +311,11 @@ func WriteRayOptics(input *types.Input, configIdx int, gc *glass.Catalog, warn W
 					"coefs":            coeffs,
 					"max_nonzero_coef": maxNonzero,
 				})
-			case types.AsphereZernike, types.PhaseFresnel:
+			case types.AsphereZernike:
 				warnf(warn, "surface %d: %s is not representable in RayOptics; exported as sphere + conic", s.ID, s.Type)
-				if conic != 0 {
-					profileID = addProfile("Conic", map[string]any{"cv": cv, "cc": conic})
-				} else {
-					profileID = addProfile("Spherical", map[string]any{"cv": cv})
-				}
+				profileID = conicProfile()
 			default:
-				if conic != 0 {
-					profileID = addProfile("Conic", map[string]any{"cv": cv, "cc": conic})
-				} else {
-					profileID = addProfile("Spherical", map[string]any{"cv": cv})
-				}
+				profileID = conicProfile()
 			}
 		}
 
@@ -350,27 +357,41 @@ func WriteRayOptics(input *types.Input, configIdx int, gc *glass.Catalog, warn W
 			if s.DesignWavelength > 0 {
 				refWl = s.DesignWavelength * 1e6
 			}
-			objZ, objVirtual := 1e10, false
-			if power != 0 {
-				objZ = 1 / power
-				objVirtual = power > 0
+			var phaseElement any
+			if s.Holographic != nil {
+				phaseElement = rayOpticsHolographicOut(s.Holographic, s.DesignWavelength, parities[i])
+			} else {
+				objZ, objVirtual := 1e10, false
+				if power != 0 {
+					objZ = 1 / power
+					objVirtual = power > 0
+				}
+				refZ := -1e10
+				if parities[i] == 1 {
+					refZ = -refZ
+					objZ = -objZ
+				}
+				phaseElement = raObject("rayoptics.oprops.doe", "HolographicElement", map[string]any{
+					"label":       "",
+					"ref_pt":      raArray([]float64{0, 0, refZ}),
+					"ref_virtual": false,
+					"obj_pt":      raArray([]float64{0, 0, objZ}),
+					"obj_virtual": objVirtual,
+					"ref_wl":      refWl,
+				})
+			}
+			if s.ThinLensKind == types.ThinLensKindOptiland {
+				warnf(warn, "surface %d: Optiland thin lens exported as RayOptics ThinLens (off-axis formula differs slightly)", s.ID)
 			}
 			attrs := map[string]any{
 				"interact_mode": mode,
 				"delta_n":       0.0,
 				"decenter":      dec,
 				"label":         "",
-				"phase_element": raObject("rayoptics.oprops.doe", "HolographicElement", map[string]any{
-					"label":       "",
-					"ref_pt":      raArray([]float64{0, 0, -1e10}),
-					"ref_virtual": false,
-					"obj_pt":      raArray([]float64{0, 0, objZ}),
-					"obj_virtual": objVirtual,
-					"ref_wl":      refWl,
-				}),
-				"_power":    power,
-				"ref_index": 1.5,
-				"bending":   0.0,
+				"phase_element": phaseElement,
+				"_power":        power,
+				"ref_index":     1.5,
+				"bending":       0.0,
 			}
 			if d := s.ReportDiameter(); d > 0 {
 				attrs["max_aperture"] = d / 2
@@ -379,6 +400,22 @@ func WriteRayOptics(input *types.Input, configIdx int, gc *glass.Catalog, warn W
 			continue
 		}
 
+		var phaseElement any
+		if s.Type == types.PhaseFresnel {
+			if s.Holographic != nil {
+				warnf(warn, "surface %d: both phase_fresnel and holographic are set; only phase_fresnel is exported", s.ID)
+			}
+			// RayOptics' phase element replaces the interface refraction.
+			// On a curved or immersed surface that differs from RayWeaver's
+			// refraction-plus-phase trace, so report it.
+			prevAir := i == 0 || cfg.Surfaces[i-1].Material.IsAir()
+			if (!prevAir || !s.Material.IsAir()) && len(s.PhaseCoefficients) > 0 {
+				warnf(warn, "surface %d: RayOptics phase elements bypass interface refraction; exported phase element may trace differently from RayWeaver's refractive phase surface", s.ID)
+			}
+			phaseElement = rayOpticsDiffractiveOut(s)
+		} else if s.Holographic != nil {
+			phaseElement = rayOpticsHolographicOut(s.Holographic, s.DesignWavelength, parities[i])
+		}
 		attrs := map[string]any{
 			"interact_mode":   mode,
 			"delta_n":         0.0,
@@ -387,6 +424,9 @@ func WriteRayOptics(input *types.Input, configIdx int, gc *glass.Catalog, warn W
 			"clear_apertures": []any{},
 			"edge_apertures":  []any{},
 			"profile_id":      profileID,
+		}
+		if phaseElement != nil {
+			attrs["phase_element"] = phaseElement
 		}
 		if d := s.ReportDiameter(); d > 0 {
 			attrs["max_aperture"] = d / 2
@@ -578,6 +618,58 @@ func WriteRayOptics(input *types.Input, configIdx int, gc *glass.Catalog, warn W
 		return nil, err
 	}
 	return append(out, '\n'), nil
+}
+
+// rayOpticsHolographicOut renders a HolographicElement phase element. On odd
+// reflection parity the folded beam-frame source points are rotated 180
+// degrees about Y back into RayOptics' physical interface frame.
+func rayOpticsHolographicOut(h *types.HolographicElement, designWavelength float64, parity int) raOutObject {
+	refWl := 550.0
+	if designWavelength > 0 {
+		refWl = designWavelength * 1e6
+	}
+	ref, obj := h.RefPt, h.ObjPt
+	if parity == 1 {
+		ref.X, ref.Z = -ref.X, -ref.Z
+		obj.X, obj.Z = -obj.X, -obj.Z
+	}
+	return raObject("rayoptics.oprops.doe", "HolographicElement", map[string]any{
+		"label":       "",
+		"ref_pt":      raArray([]float64{ref.X, ref.Y, ref.Z}),
+		"ref_virtual": h.RefVirtual,
+		"obj_pt":      raArray([]float64{obj.X, obj.Y, obj.Z}),
+		"obj_virtual": h.ObjVirtual,
+		"ref_wl":      refWl,
+	})
+}
+
+// rayOpticsDiffractiveOut renders a radial phase_fresnel surface as a
+// RayOptics DiffractiveElement. RayOptics evaluates the phase at ref_wl and
+// scales the deflection by wavelength/ref_wl; RayWeaver's phase coefficient
+// is in radians over the effective normalised radius, so the conversion
+// divides by that radius power and negates to match the grating sign.
+func rayOpticsDiffractiveOut(s *types.Surface) raOutObject {
+	refWlMM := s.DesignWavelength
+	if refWlMM <= 0 {
+		refWlMM = 0.00055
+	}
+	order := s.DiffractionOrder
+	if order == 0 {
+		order = 1
+	}
+	normR := surface.EffectivePhaseNormRadius(*s)
+	coeffs := make([]float64, len(s.PhaseCoefficients))
+	for i, phi := range s.PhaseCoefficients {
+		coeffs[i] = -phi * refWlMM / (2 * math.Pi * math.Pow(normR, float64(2*i+2)))
+	}
+	return raObject("rayoptics.oprops.doe", "DiffractiveElement", map[string]any{
+		"label":            "",
+		"coefficients":     coeffs,
+		"ref_wl":           refWlMM * 1e6,
+		"order":            order,
+		"phase_fct_module": "rayoptics.oprops.doe",
+		"phase_fct_name":   "radial_phase_fct",
+	})
 }
 
 func rayOpticsFieldXY(f *types.FieldItem, ftyp fieldClass) (x, y float64) {

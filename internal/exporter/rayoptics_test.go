@@ -522,7 +522,7 @@ func TestRayOpticsEulerDecomposition(t *testing.T) {
 	}
 }
 
-func TestWriteRayOpticsZernikeAndPhaseWarnings(t *testing.T) {
+func TestWriteRayOpticsZernikeWarnings(t *testing.T) {
 	cfg := types.Config{
 		ID: "config1",
 		Surfaces: []types.Surface{
@@ -543,10 +543,11 @@ func TestWriteRayOpticsZernikeAndPhaseWarnings(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(warns, "\n")
-	for _, want := range []string{"asphere_zernike is not representable", "phase_fresnel is not representable"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("warnings missing %q: %v", want, warns)
-		}
+	if !strings.Contains(joined, "asphere_zernike is not representable") {
+		t.Errorf("warnings missing Zernike fallback: %v", warns)
+	}
+	if strings.Contains(joined, "phase_fresnel is not representable") {
+		t.Errorf("phase_fresnel must be exported as a DiffractiveElement, warnings = %v", warns)
 	}
 	pr, err := importer.ParseRayOptics(string(out))
 	if err != nil {
@@ -555,9 +556,77 @@ func TestWriteRayOpticsZernikeAndPhaseWarnings(t *testing.T) {
 	if pr.Surfaces[0].Type != types.Sphere || pr.Surfaces[0].Curvature != 0.01 || pr.Surfaces[0].Conic != 0.5 {
 		t.Errorf("Zernike fallback surface = %+v, want sphere + conic", pr.Surfaces[0])
 	}
-	if pr.Surfaces[1].Type != types.Sphere {
-		t.Errorf("phase fallback surface = %+v, want sphere", pr.Surfaces[1])
+	if pr.Surfaces[1].Type != types.PhaseFresnel || len(pr.Surfaces[1].PhaseCoefficients) != 1 ||
+		math.Abs(pr.Surfaces[1].PhaseCoefficients[0]-1) > 1e-12 {
+		t.Errorf("phase surface = %+v, want phase_fresnel with coefficient 1", pr.Surfaces[1])
 	}
+}
+
+func TestWriteRayOpticsPhaseAndHolographicRoundTrip(t *testing.T) {
+	cfg := types.Config{
+		ID: "config1",
+		Surfaces: []types.Surface{
+			{
+				ID: 1, Type: types.PhaseFresnel, Thickness: 10, Diameter: 10,
+				PhaseCoefficients: []float64{0.02, -0.001}, NormRadius: 2,
+				DesignWavelength: 0.00055, DiffractionOrder: 1,
+			},
+			{
+				ID: 2, Type: types.Sphere, Thickness: 10, Diameter: 10,
+				DesignWavelength: 0.00055,
+				Holographic: &types.HolographicElement{
+					RefPt: types.Vec3{Z: -1e10}, ObjPt: types.Vec3{Z: 5}, ObjVirtual: true,
+				},
+			},
+			{ID: 3, Type: types.Sphere},
+		},
+		Fields:      []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}},
+		Wavelengths: []types.WavelengthItem{{ID: 0, Value: 0.00058756, Weight: 1}},
+		Aperture:    &types.ApertureConfig{EntrancePupilDiameter: 8},
+	}
+	in := &types.Input{Configs: []types.Config{cfg}, Chief: &types.ChiefInput{ReferenceWavelength: 0.00058756}}
+	var warns []string
+	out, err := WriteRayOptics(in, 0, nil, func(f string, a ...any) {
+		warns = append(warns, fmt.Sprintf(f, a...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warns) != 0 {
+		t.Errorf("export warnings = %v, want none", warns)
+	}
+	for _, want := range []string{`"DiffractiveElement"`, `"HolographicElement"`, `"radial_phase_fct"`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("output missing %s", want)
+		}
+	}
+	pr, err := importer.ParseRayOptics(string(out))
+	if err != nil {
+		t.Fatalf("re-import failed: %v\n%s", err, out)
+	}
+	if len(pr.Warnings) != 0 {
+		t.Errorf("re-import warnings = %v", pr.Warnings)
+	}
+	if len(pr.Surfaces) != 3 {
+		t.Fatalf("surfaces = %d, want 3", len(pr.Surfaces))
+	}
+	if s := pr.Surfaces[0]; s.Type != types.PhaseFresnel || s.NormRadius != 1 ||
+		len(s.PhaseCoefficients) != 2 || math.Abs(s.PhaseCoefficients[0]-0.02/4) > 1e-12 ||
+		math.Abs(s.PhaseCoefficients[1]-(-0.001/16)) > 1e-12 || s.DiffractionOrder != 1 ||
+		math.Abs(s.DesignWavelength-0.00055) > 1e-15 {
+		t.Errorf("phase round trip = %+v", s)
+	}
+	if s := pr.Surfaces[1]; s.Type != types.Sphere || s.Holographic == nil ||
+		math.Abs(s.Holographic.RefPt.Z-(-1e10)) > 1 || s.Holographic.RefVirtual ||
+		math.Abs(s.Holographic.ObjPt.Z-5) > 1e-12 || !s.Holographic.ObjVirtual ||
+		math.Abs(s.DesignWavelength-0.00055) > 1e-15 {
+		t.Errorf("holographic round trip = %+v", s)
+	}
+	path := []int{1, 2, 3}
+	origin := types.Vec3{Y: 1, Z: -10}
+	srcTrace := traceForTest(t, in.Configs[0].Surfaces, nil, path, origin, 0.0005875618)
+	rtTrace := traceForTest(t, pr.Surfaces, pr.GlassEntries, path, origin, 0.0005875618)
+	assertSameTrace(t, "phase+holographic", srcTrace, rtTrace)
 }
 
 func TestWriteRayOpticsFieldsApertureAndWarnings(t *testing.T) {

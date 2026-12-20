@@ -166,7 +166,16 @@ type rayOpticsIfcAttrs struct {
 }
 
 type rayOpticsPhaseElementAttrs struct {
-	RefWl *optiFloat `json:"ref_wl"`
+	Label          string     `json:"label"`
+	RefWl          *optiFloat `json:"ref_wl"`
+	Coefficients   roList     `json:"coefficients"`
+	Order          *optiFloat `json:"order"`
+	PhaseFctModule string     `json:"phase_fct_module"`
+	PhaseFctName   string     `json:"phase_fct_name"`
+	RefPt          roList     `json:"ref_pt"`
+	RefVirtual     bool       `json:"ref_virtual"`
+	ObjPt          roList     `json:"obj_pt"`
+	ObjVirtual     bool       `json:"obj_virtual"`
 }
 
 type rayOpticsGapAttrs struct {
@@ -414,25 +423,63 @@ func ParseRayOptics(input string) (*ParseResult, error) {
 			} else {
 				warn("surface %d: profile %q was not found in profile_dict; imported as a plane", i, string(ia.ProfileID))
 			}
+			if ia.PhaseElement != nil {
+				applyRayOpticsSurfacePhaseElement(&s, ia.PhaseElement, scale, i, isMirror, warn)
+			}
 		case "ThinLens":
 			// ThinLens is an ideal lens interface: power is the inverse focal
 			// length in system units (convert to mm), and its phase_element
-			// carries the construction wavelength in nm.
+			// carries the construction wavelength in nm and the hologram
+			// source points.
 			s.Type = types.ThinLens
-			if power, ok := firstOptiFloat(ia.PowerNew, ia.PowerLegacy); ok && power != 0 {
+			power := 0.0
+			powerOK := false
+			if p, ok := firstOptiFloat(ia.PowerNew, ia.PowerLegacy); ok {
+				power = p
+				powerOK = true
 				if math.IsNaN(power) || math.IsInf(power, 0) {
 					warn("surface %d: non-finite thin-lens power ignored", i)
-					s.FocalLength = 0
+					power = 0
+					powerOK = false
 				} else {
 					s.FocalLength = scale / power
 				}
 			}
 			s.DesignWavelength = 0.00055
 			if ia.PhaseElement != nil {
-				var pe rayOpticsPhaseElementAttrs
-				if err := json.Unmarshal(ia.PhaseElement.Attributes, &pe); err == nil {
+				if pe, peOK := parseRayOpticsPhaseElement(ia.PhaseElement, i, warn); peOK {
 					if wl := optiFloatValue(pe.RefWl); wl > 0 && !math.IsNaN(wl) && !math.IsInf(wl, 0) {
 						s.DesignWavelength = wl * 1e-6
+					}
+					if ia.PhaseElement.Class() == "HolographicElement" &&
+						(len(pe.RefPt) > 0 || len(pe.ObjPt) > 0) {
+						canonObjZ := 1e10
+						if powerOK && power != 0 {
+							canonObjZ = 1.0 / power
+						}
+						canonObjVirtual := powerOK && power > 0
+						refPt := types.Vec3{Z: -1e10}
+						if len(pe.RefPt) > 0 {
+							refPt = roVec3(pe.RefPt)
+						}
+						objPt := types.Vec3{Z: canonObjZ}
+						if len(pe.ObjPt) > 0 {
+							objPt = roVec3(pe.ObjPt)
+						}
+						refVirtual, objVirtual := pe.RefVirtual, pe.ObjVirtual
+						canonical := math.Abs(refPt.X) < 1e-12 && math.Abs(refPt.Y) < 1e-12 &&
+							math.Abs(refPt.Z-(-1e10)) <= 1e-3 && !refVirtual &&
+							math.Abs(objPt.X) < 1e-12 && math.Abs(objPt.Y) < 1e-12 &&
+							math.Abs(objPt.Z-canonObjZ) <= 1e-6*math.Max(1, math.Abs(canonObjZ)) &&
+							objVirtual == canonObjVirtual
+						if !canonical {
+							s.Holographic = &types.HolographicElement{
+								RefPt:      scaleVec3(refPt, scale),
+								RefVirtual: refVirtual,
+								ObjPt:      scaleVec3(objPt, scale),
+								ObjVirtual: objVirtual,
+							}
+						}
 					}
 				}
 			}
@@ -441,6 +488,9 @@ func ParseRayOptics(input string) (*ParseResult, error) {
 		}
 		if afterParity == 1 {
 			rayOpticsProfileFlip(&s)
+			if s.Holographic != nil {
+				s.Holographic = rayOpticsFoldHolographic(s.Holographic)
+			}
 		}
 
 		// Clear aperture: a single centered circular aperture maps directly;
@@ -519,6 +569,135 @@ func ParseRayOptics(input string) (*ParseResult, error) {
 	}
 	fillDefaults(result)
 	return result, nil
+}
+
+// rayOpticsFoldHolographic converts a HolographicElement's source points from
+// the physical interface frame to RayWeaver's folded beam frame (or back):
+// an odd reflection parity rotates local points 180 degrees about Y.
+func rayOpticsFoldHolographic(h *types.HolographicElement) *types.HolographicElement {
+	cp := *h
+	cp.RefPt.X, cp.RefPt.Z = -cp.RefPt.X, -cp.RefPt.Z
+	cp.ObjPt.X, cp.ObjPt.Z = -cp.ObjPt.X, -cp.ObjPt.Z
+	return &cp
+}
+
+// parseRayOpticsPhaseElement decodes a RayOptics phase_element wrapper.
+func parseRayOpticsPhaseElement(pe *roTyped, id int, warn func(string, ...any)) (*rayOpticsPhaseElementAttrs, bool) {
+	var attrs rayOpticsPhaseElementAttrs
+	if err := json.Unmarshal(pe.Attributes, &attrs); err != nil {
+		warn("surface %d: invalid phase element %q: %v; ignored", id, pe.Class(), err)
+		return nil, false
+	}
+	return &attrs, true
+}
+
+// rayOpticsHologramPoints returns the source points and virtual flags of a
+// HolographicElement in the file's system units.
+func rayOpticsHologramPoints(pe *rayOpticsPhaseElementAttrs) (refPt, objPt types.Vec3, refVirtual, objVirtual bool) {
+	refPt = types.Vec3{Z: -1e10}
+	objPt = types.Vec3{Z: -1e10}
+	if len(pe.RefPt) > 0 {
+		refPt = roVec3(pe.RefPt)
+	}
+	if len(pe.ObjPt) > 0 {
+		objPt = roVec3(pe.ObjPt)
+	}
+	return refPt, objPt, pe.RefVirtual, pe.ObjVirtual
+}
+
+func scaleVec3(v types.Vec3, scale float64) types.Vec3 {
+	return types.Vec3{X: v.X * scale, Y: v.Y * scale, Z: v.Z * scale}
+}
+
+func finiteOrZero(v float64, id int, what string, warn func(string, ...any)) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		warn("surface %d: non-finite %s treated as 0", id, what)
+		return 0
+	}
+	return v
+}
+
+// applyRayOpticsSurfacePhaseElement maps a phase_element attached to a
+// regular Surface: DiffractiveElement (radial phase function) to phase_fresnel
+// and HolographicElement to the surface's Holographic phase element.
+func applyRayOpticsSurfacePhaseElement(s *types.Surface, pe *roTyped, scale float64, id int, isMirror bool, warn func(string, ...any)) {
+	attrs, ok := parseRayOpticsPhaseElement(pe, id, warn)
+	if !ok {
+		return
+	}
+	switch pe.Class() {
+	case "HolographicElement":
+		if isMirror {
+			warn("surface %d: HolographicElement on a mirror is not supported; mirror phase ignored", id)
+			return
+		}
+		refPt, objPt, refVirt, objVirt := rayOpticsHologramPoints(attrs)
+		refPt = scaleVec3(refPt, scale)
+		objPt = scaleVec3(objPt, scale)
+		if math.IsNaN(refPt.Length()) || math.IsNaN(objPt.Length()) {
+			warn("surface %d: HolographicElement has non-finite source points; ignored", id)
+			return
+		}
+		s.Holographic = &types.HolographicElement{
+			RefPt:      refPt,
+			RefVirtual: refVirt,
+			ObjPt:      objPt,
+			ObjVirtual: objVirt,
+		}
+		if wl := optiFloatValue(attrs.RefWl); wl > 0 && !math.IsNaN(wl) && !math.IsInf(wl, 0) {
+			s.DesignWavelength = wl * 1e-6
+		} else if s.DesignWavelength <= 0 {
+			s.DesignWavelength = 0.00055
+		}
+	case "DiffractiveElement":
+		if isMirror {
+			warn("surface %d: DiffractiveElement on a mirror is not supported; mirror phase ignored", id)
+			return
+		}
+		if attrs.PhaseFctName != "" && attrs.PhaseFctName != "radial_phase_fct" {
+			warn("surface %d: DiffractiveElement phase function %q is not supported; phase ignored", id, attrs.PhaseFctName)
+			return
+		}
+		refWlMM := 0.00055
+		if wl := optiFloatValue(attrs.RefWl); wl > 0 && !math.IsNaN(wl) && !math.IsInf(wl, 0) {
+			refWlMM = wl * 1e-6
+		}
+		order := 1
+		if attrs.Order != nil {
+			if v := float64(*attrs.Order); !math.IsNaN(v) && !math.IsInf(v, 0) && int(v) != 0 {
+				order = int(v)
+			}
+		}
+		// A DiffractiveElement's radial phase function evaluates in lengths of
+		// the file's current unit system; scale coefficients to mm coordinates.
+		coefs := rayOpticsRawCoefs(attrs.Coefficients)
+		phase := make([]float64, len(coefs))
+		factor := -2 * math.Pi / refWlMM
+		for k, c := range coefs {
+			c = finiteOrZero(c, id, "diffractive coefficient", warn)
+			// The phase polynomial c_k r^(2k+2) is an OPD in system units;
+			// converting a length to mm multiplies the coefficient by
+			// scale^(1-(2k+2)) = scale^(-(2k+1)).
+			phase[k] = c * math.Pow(scale, -float64(2*k+1)) * factor
+		}
+		switch s.Type {
+		case types.Sphere, types.AspherePolynomial:
+			// Plane/Sphere/Conic/EvenPolynomial base geometry is preserved.
+		case types.RadialPolynomial:
+			warn("surface %d: DiffractiveElement on a RadialPolynomial base drops the radial polynomial terms", id)
+			s.Coefficients = nil
+		case types.AsphereZernike:
+			warn("surface %d: DiffractiveElement on a Zernike base drops the Zernike terms", id)
+			s.Coefficients = nil
+		}
+		s.Type = types.PhaseFresnel
+		s.PhaseCoefficients = phase
+		s.DesignWavelength = refWlMM
+		s.DiffractionOrder = order
+		s.NormRadius = 1
+	default:
+		warn("surface %d: phase element type %q is not supported; ignored", id, pe.Class())
+	}
 }
 
 func rayOpticsUnitScale(dim string) (float64, bool) {

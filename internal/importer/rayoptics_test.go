@@ -1009,6 +1009,158 @@ func TestParseRayOpticsLegacyRadialPolynomialCoefs(t *testing.T) {
 	}
 }
 
+func TestParseRayOpticsDiffractiveElement(t *testing.T) {
+	profiles := map[string]any{
+		"p0": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p1": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p2": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+	}
+	diff := roaTyped("Surface", map[string]any{
+		"interact_mode": "transmit",
+		"max_aperture":  5.0,
+		"profile_id":    "p1",
+		"phase_element": roaTyped("DiffractiveElement", map[string]any{
+			"label":            "",
+			"coefficients":     []float64{0.01, 0.0},
+			"ref_wl":           550.0,
+			"order":            1,
+			"phase_fct_module": "rayoptics.oprops.doe",
+			"phase_fct_name":   "radial_phase_fct",
+		}),
+	})
+	ifcs := []map[string]any{
+		roaSurface("p0", map[string]any{"interact_mode": "dummy"}),
+		diff,
+		roaSurface("p2", map[string]any{"interact_mode": "dummy"}),
+	}
+	gaps := []map[string]any{roaGap(10.0, nil), roaGap(10.0, nil)}
+	result, err := ParseRayOptics(roaDoc(t, ifcs, gaps, nil, profiles, "mm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	s := result.Surfaces[0]
+	if s.Type != types.PhaseFresnel || math.Abs(s.DesignWavelength-0.00055) > 1e-15 ||
+		s.DiffractionOrder != 1 || s.NormRadius != 1 || len(s.PhaseCoefficients) != 2 {
+		t.Errorf("diffractive surface = %+v, want phase_fresnel design .00055 order 1 normR 1 two coefficients", s)
+	}
+	if want := -2 * math.Pi * 0.01 / 0.00055; math.Abs(s.PhaseCoefficients[0]-want) > 1e-12 {
+		t.Errorf("diffractive phase coefficient = %g, want %g", s.PhaseCoefficients[0], want)
+	}
+	// Reference intersections from RayOptics 0.9.12 tracing the same model at
+	// the d-line (the refraction profile is a plane).
+	got := traceRayOpticsFixture(t, result, []int{1, 2}, types.Vec3{Y: 1, Z: -10})
+	want := []types.Vec3{{Y: 1, Z: 0}, {Y: 1.21370762, Z: 10}}
+	for i := range want {
+		assertTracePoint(t, got[i], want[i], 2e-5)
+	}
+	if math.Abs(got[0].Direction.Y-0.0213658836) > 2e-5 || math.Abs(got[0].Direction.Z-0.9997717235) > 2e-5 {
+		t.Errorf("diffractive output direction = %+v, want (0, .0213658836, .9997717235)", got[0].Direction)
+	}
+}
+
+func TestParseRayOpticsDiffractiveElementUnitScale(t *testing.T) {
+	profiles := map[string]any{
+		"p0": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p1": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p2": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+	}
+	diff := roaTyped("Surface", map[string]any{
+		"interact_mode": "transmit",
+		"max_aperture":  5.0 / 25.4,
+		"profile_id":    "p1",
+		"phase_element": roaTyped("DiffractiveElement", map[string]any{
+			"label":            "",
+			"coefficients":     []float64{0.01 * 25.4},
+			"ref_wl":           550.0,
+			"order":            1,
+			"phase_fct_module": "rayoptics.oprops.doe",
+			"phase_fct_name":   "radial_phase_fct",
+		}),
+	})
+	ifcs := []map[string]any{
+		roaSurface("p0", map[string]any{"interact_mode": "dummy"}),
+		diff,
+		roaSurface("p2", map[string]any{"interact_mode": "dummy"}),
+	}
+	gaps := []map[string]any{roaGap(10.0/25.4, nil), roaGap(10.0/25.4, nil)}
+	result, err := ParseRayOptics(roaDoc(t, ifcs, gaps, nil, profiles, "in"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	s := result.Surfaces[0]
+	if s.Type != types.PhaseFresnel || s.NormRadius != 1 ||
+		math.Abs(s.Thickness-10) > 1e-12 {
+		t.Fatalf("diffractive surface = %+v", s)
+	}
+	if want := -2 * math.Pi * 0.01 / 0.00055; math.Abs(s.PhaseCoefficients[0]-want) > 1e-12 {
+		t.Errorf("unit-scaled phase coefficient = %g, want %g", s.PhaseCoefficients[0], want)
+	}
+	got := traceRayOpticsFixture(t, result, []int{1, 2}, types.Vec3{Y: 1, Z: -10})
+	want := []types.Vec3{{Y: 1, Z: 0}, {Y: 1.21370762, Z: 10}}
+	for i := range want {
+		assertTracePoint(t, got[i], want[i], 2e-5)
+	}
+}
+
+func TestParseRayOpticsHolographicElement(t *testing.T) {
+	profiles := map[string]any{
+		"p0": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p1": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+		"p2": roaProfile("Spherical", map[string]any{"cv": 0.0}),
+	}
+	hoe := roaTyped("Surface", map[string]any{
+		"interact_mode": "transmit",
+		"max_aperture":  5.0,
+		"profile_id":    "p1",
+		"phase_element": roaTyped("HolographicElement", map[string]any{
+			"label":       "",
+			"ref_pt":      map[string]any{"__ndarray__": []float64{0, 0, -1e10}, "shape": []int{3}},
+			"ref_virtual": false,
+			"obj_pt":      map[string]any{"__ndarray__": []float64{0, 0, 5}, "shape": []int{3}},
+			"obj_virtual": true,
+			"ref_wl":      550.0,
+		}),
+	})
+	ifcs := []map[string]any{
+		roaSurface("p0", map[string]any{"interact_mode": "dummy"}),
+		hoe,
+		roaSurface("p2", map[string]any{"interact_mode": "dummy"}),
+	}
+	gaps := []map[string]any{roaGap(10.0, nil), roaGap(10.0, nil)}
+	result, err := ParseRayOptics(roaDoc(t, ifcs, gaps, nil, profiles, "mm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	s := result.Surfaces[0]
+	if s.Type != types.Sphere || s.Holographic == nil {
+		t.Fatalf("holographic surface = %+v, want sphere + HolographicElement", s)
+	}
+	h := s.Holographic
+	if math.Abs(h.RefPt.Z-(-1e10)) > 1 || h.RefVirtual || math.Abs(h.ObjPt.Z-5) > 1e-12 || !h.ObjVirtual ||
+		math.Abs(s.DesignWavelength-0.00055) > 1e-15 {
+		t.Errorf("holographic element = %+v design %g, want ref -1e10 obj 5 virtual true ref_wl 550nm", h, s.DesignWavelength)
+	}
+	// Reference intersections from RayOptics 0.9.12 tracing the same model at
+	// the d-line.
+	got := traceRayOpticsFixture(t, result, []int{1, 2}, types.Vec3{Y: 1, Z: -10})
+	want := []types.Vec3{{Y: 1, Z: 0}, {Y: -1.14265003, Z: 10}}
+	for i := range want {
+		assertTracePoint(t, got[i], want[i], 2e-5)
+	}
+	if math.Abs(got[0].Direction.Y-(-0.2095097262)) > 2e-5 || math.Abs(got[0].Direction.Z-0.9778065630) > 2e-5 {
+		t.Errorf("holographic output direction = %+v, want (0, -.2095097262, .9778065630)", got[0].Direction)
+	}
+}
+
 func TestParseRayOpticsInvalidDocuments(t *testing.T) {
 	cases := []struct {
 		name  string
