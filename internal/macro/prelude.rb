@@ -26,6 +26,9 @@ module Rayweave
   class GateError < StandardError
   end
 
+  class PlotError < StandardError
+  end
+
   class Result
     attr_reader :stdout, :stderr, :status, :signal, :argv
     def initialize(stdout, stderr, status, signal, argv)
@@ -219,6 +222,347 @@ module Rayweave
     )
   end
 
+  def self.plot_plain(v)
+    case v
+    when Symbol
+      v.to_s
+    when Hash
+      out = {}
+      v.each { |k, val| out[k.to_s] = plot_plain(val) }
+      out
+    when Array
+      v.map { |x| plot_plain(x) }
+    else
+      v
+    end
+  end
+
+  def self.plot_number(v, context)
+    case v
+    when Integer
+      v.to_f
+    when Float
+      if v.nan? || v == 1.0 / 0.0 || v == -1.0 / 0.0
+        raise ArgumentError.new("#{context}: non-finite number")
+      end
+      v
+    when String
+      s = v.strip
+      unless s =~ /\A[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?\z/
+        raise ArgumentError.new("#{context}: invalid number #{v.inspect}")
+      end
+      s.to_f
+    else
+      raise ArgumentError.new("#{context}: expected a number (got #{v.class})")
+    end
+  end
+
+  def self.plot_selector(v, context)
+    case v
+    when Integer
+      v
+    when String, Symbol
+      v.to_s
+    else
+      raise ArgumentError.new("#{context}: selector must be an integer, String or Symbol")
+    end
+  end
+
+  def self.plot_row_get(row, selector, index, context)
+    if row.is_a?(Hash)
+      key = selector.to_s
+      unless row.key?(key)
+        raise ArgumentError.new("#{context}: row #{index} is missing key #{key.inspect}")
+      end
+      row[key]
+    elsif row.is_a?(Array)
+      idx = selector.is_a?(Integer) ? selector : (selector.to_s =~ /\A\d+\z/ ? selector.to_i : nil)
+      if idx.nil? || idx < 0 || idx >= row.length
+        raise ArgumentError.new("#{context}: row #{index} has no column #{selector.inspect}")
+      end
+      row[idx]
+    else
+      raise ArgumentError.new("#{context}: row #{index} must be an Array or Hash")
+    end
+  end
+
+  def self.plot_extract_points(item, context)
+    if item.key?("points")
+      pts = item["points"]
+      unless pts.is_a?(Array)
+        raise ArgumentError.new("#{context}: points must be an Array")
+      end
+      out = []
+      pts.each_with_index do |pt, i|
+        unless pt.is_a?(Array) && pt.length >= 2
+          raise ArgumentError.new("#{context}: point #{i} must be [x, y]")
+        end
+        out << [
+          plot_number(pt[0], "#{context} point #{i} x"),
+          plot_number(pt[1], "#{context} point #{i} y"),
+        ]
+      end
+      item["points"] = out
+      item.delete("data")
+      item.delete("x")
+      item.delete("y")
+      return item
+    end
+    unless item.key?("data")
+      raise ArgumentError.new("#{context}: requires points: or data:")
+    end
+    rows = item["data"]
+    unless rows.is_a?(Array)
+      raise ArgumentError.new("#{context}: data must be an Array")
+    end
+    xsel = item["x"]
+    ysel = item["y"]
+    if xsel.nil? || ysel.nil?
+      raise ArgumentError.new("#{context}: data requires x: and y: selectors")
+    end
+    xsel = plot_selector(xsel, "#{context} x")
+    ysel = plot_selector(ysel, "#{context} y")
+    out = []
+    rows.each_with_index do |row, i|
+      r = plot_plain(row)
+      xv = plot_row_get(r, xsel, i, context)
+      yv = plot_row_get(r, ysel, i, context)
+      out << [
+        plot_number(xv, "#{context} row #{i} x"),
+        plot_number(yv, "#{context} row #{i} y"),
+      ]
+    end
+    item["points"] = out
+    item.delete("data")
+    item.delete("x")
+    item.delete("y")
+    item
+  end
+
+  def self.plot_normalize_series(item, context)
+    unless item.is_a?(Hash)
+      raise ArgumentError.new("#{context}: must be a Hash")
+    end
+    plot_extract_points(plot_plain(item), context)
+  end
+
+  def self.plot_uniform_step(vals, context)
+    return 1.0 if vals.length <= 1
+    step = vals[1] - vals[0]
+    if step <= 0
+      raise ArgumentError.new("#{context}: coordinates must increase")
+    end
+    tol = step.abs * 1e-6
+    tol = 1e-9 if tol < 1e-9
+    i = 2
+    while i < vals.length
+      d = vals[i] - vals[i - 1]
+      if (d - step).abs > tol
+        raise ArgumentError.new("#{context}: grid spacing is not uniform")
+      end
+      i += 1
+    end
+    step
+  end
+
+  def self.plot_normalize_heatmap(item, context)
+    unless item.is_a?(Hash)
+      raise ArgumentError.new("#{context}: must be a Hash")
+    end
+    h = plot_plain(item)
+    if h.key?("values")
+      rows = h["values"]
+      unless rows.is_a?(Array) && !rows.empty?
+        raise ArgumentError.new("#{context}: values must be a non-empty 2D Array")
+      end
+      width = nil
+      matrix = []
+      rows.each_with_index do |row, ri|
+        unless row.is_a?(Array)
+          raise ArgumentError.new("#{context}: values row #{ri} must be an Array")
+        end
+        width = row.length if width.nil?
+        if width == 0 || row.length != width
+          raise ArgumentError.new("#{context}: values rows must all have the same non-zero length")
+        end
+        out_row = []
+        row.each_with_index do |v, ci|
+          if v.nil?
+            out_row << nil
+          else
+            out_row << plot_number(v, "#{context} value [#{ri},#{ci}]")
+          end
+        end
+        matrix << out_row
+      end
+      h["values"] = matrix
+      h.delete("data")
+      h.delete("x")
+      h.delete("y")
+      h.delete("value")
+    elsif h.key?("data")
+      rows = h["data"]
+      unless rows.is_a?(Array) && !rows.empty?
+        raise ArgumentError.new("#{context}: data must be a non-empty Array")
+      end
+      xsel = h["x"]
+      ysel = h["y"]
+      vsel = h["value"]
+      if xsel.nil? || ysel.nil? || vsel.nil?
+        raise ArgumentError.new("#{context}: data requires x:, y: and value: selectors")
+      end
+      xsel = plot_selector(xsel, "#{context} x")
+      ysel = plot_selector(ysel, "#{context} y")
+      vsel = plot_selector(vsel, "#{context} value")
+      xs = []
+      ys = []
+      seen_x = {}
+      seen_y = {}
+      values = {}
+      rows.each_with_index do |row, i|
+        r = plot_plain(row)
+        xv = plot_number(plot_row_get(r, xsel, i, context), "#{context} row #{i} x")
+        yv = plot_number(plot_row_get(r, ysel, i, context), "#{context} row #{i} y")
+        vv = plot_number(plot_row_get(r, vsel, i, context), "#{context} row #{i} value")
+        key = "#{xv}|#{yv}"
+        if values.key?(key)
+          raise ArgumentError.new("#{context}: duplicate grid point at x=#{xv}, y=#{yv}")
+        end
+        values[key] = vv
+        unless seen_x[xv]
+          seen_x[xv] = true
+          xs << xv
+        end
+        unless seen_y[yv]
+          seen_y[yv] = true
+          ys << yv
+        end
+      end
+      xs.sort!
+      ys.sort!
+      dx = plot_uniform_step(xs, "#{context} x")
+      dy = plot_uniform_step(ys, "#{context} y")
+      matrix = []
+      ys.each do |yv|
+        row = []
+        xs.each { |xv| row << values["#{xv}|#{yv}"] }
+        matrix << row
+      end
+      h["values"] = matrix
+      h["x0"] = xs[0]
+      h["y0"] = ys[0]
+      h["dx"] = dx
+      h["dy"] = dy
+      h.delete("data")
+      h.delete("x")
+      h.delete("y")
+      h.delete("value")
+    else
+      raise ArgumentError.new("#{context}: heatmap requires values: or data:")
+    end
+    h["x0"] = 0.0 unless h.key?("x0") && !h["x0"].nil?
+    h["y0"] = 0.0 unless h.key?("y0") && !h["y0"].nil?
+    h["dx"] = 1.0 unless h.key?("dx") && !h["dx"].nil?
+    h["dy"] = 1.0 unless h.key?("dy") && !h["dy"].nil?
+    h["x0"] = plot_number(h["x0"], "#{context} x0")
+    h["y0"] = plot_number(h["y0"], "#{context} y0")
+    h["dx"] = plot_number(h["dx"], "#{context} dx")
+    h["dy"] = plot_number(h["dy"], "#{context} dy")
+    if h["dx"] <= 0 || h["dy"] <= 0
+      raise ArgumentError.new("#{context}: dx and dy must be positive")
+    end
+    if h.key?("min") && !h["min"].nil?
+      h["min"] = plot_number(h["min"], "#{context} min")
+    end
+    if h.key?("max") && !h["max"].nil?
+      h["max"] = plot_number(h["max"], "#{context} max")
+    end
+    h
+  end
+
+  def self.plot_normalize_panel(panel, index)
+    unless panel.is_a?(Hash)
+      raise ArgumentError.new("panel #{index}: must be a Hash")
+    end
+    h = plot_plain(panel)
+    if h.key?("series")
+      unless h["series"].is_a?(Array)
+        raise ArgumentError.new("panel #{index}: series must be an Array")
+      end
+      h["series"] = h["series"].each_with_index.map do |item, i|
+        plot_normalize_series(item, "panel #{index} series #{i + 1}")
+      end
+    end
+    if h.key?("scatter")
+      unless h["scatter"].is_a?(Array)
+        raise ArgumentError.new("panel #{index}: scatter must be an Array")
+      end
+      h["scatter"] = h["scatter"].each_with_index.map do |item, i|
+        plot_normalize_series(item, "panel #{index} scatter #{i + 1}")
+      end
+    end
+    if h.key?("heatmap") && !h["heatmap"].nil?
+      h["heatmap"] = plot_normalize_heatmap(h["heatmap"], "panel #{index} heatmap")
+    end
+    ["x_range", "y_range"].each do |key|
+      if h.key?(key) && !h[key].nil?
+        unless h[key].is_a?(Array)
+          raise ArgumentError.new("panel #{index}: #{key} must be [min, max]")
+        end
+        h[key] = h[key].each_with_index.map do |v, i|
+          plot_number(v, "panel #{index} #{key}[#{i}]")
+        end
+      end
+    end
+    h
+  end
+
+  def self.plot_normalize_spec(spec)
+    unless spec.is_a?(Hash)
+      raise ArgumentError.new("Rayweave.plot expects a Hash spec")
+    end
+    h = plot_plain(spec)
+    panels = h["panels"]
+    unless panels.is_a?(Array) && !panels.empty?
+      raise ArgumentError.new("Rayweave.plot requires a non-empty panels: Array")
+    end
+    h["panels"] = panels.each_with_index.map do |panel, i|
+      plot_normalize_panel(panel, i + 1)
+    end
+    h
+  end
+
+  # Render a generic 2D plot through the Go graph/gg renderer.
+  # With output: nil the SVG string is returned; with output ending in .svg or
+  # .png the file is written atomically and true is returned.
+  def self.plot(spec, output: nil, embed_document: false, document: nil, scale: 1.0)
+    norm = plot_normalize_spec(spec)
+    source = ""
+    if !document.nil?
+      unless document.respond_to?(:to_yaml)
+        raise ArgumentError.new("document must respond to to_yaml")
+      end
+      source = document.to_yaml
+    elsif embed_document == true
+      source = Rayweave.document.to_yaml
+    elsif embed_document && embed_document != false
+      unless embed_document.respond_to?(:to_yaml)
+        raise ArgumentError.new("embed_document must be true, false or a Document")
+      end
+      source = embed_document.to_yaml
+    end
+    out = output.nil? ? "" : output.to_s
+    scale_v = plot_number(scale, "scale")
+    if scale_v <= 0
+      raise ArgumentError.new("scale must be positive")
+    end
+    res = RayweaveNative._plot(JSON.generate(norm), source, out, scale_v)
+    unless res[0] == true
+      raise PlotError.new(res[1].to_s)
+    end
+    res[1]
+  end
+
   def self.encode_yaml_value(v)
     case v
     when nil
@@ -262,7 +606,17 @@ module Rayweave
     when "int"
       v[1].to_i
     when "float"
-      v[1].to_f
+      s = v[1].to_s
+      case s
+      when "Infinity", "+Infinity", "inf", ".inf"
+        1.0 / 0.0
+      when "-Infinity", "-inf", "-.inf"
+        -1.0 / 0.0
+      when "NaN", "nan", ".nan"
+        0.0 / 0.0
+      else
+        s.to_f
+      end
     when "seq"
       v[1].map { |x| decode_yaml_value(x) }
     when "map"

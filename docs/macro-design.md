@@ -208,6 +208,8 @@ Ruby source (script.rb)        RITE bytecode (script.mrb)
   - parse/serialize YAML documents and install the default `YAML` module;
   - Go `encoding/csv` parse/generate primitives for the default `CSV` module;
   - filesystem helpers the VM lacks (for example glob/mkdir/rename);
+  - generic 2D plot building/rendering for `Rayweave.plot` (via
+    `internal/graph/plot` and `internal/graph/ggrender`);
   - the `clispec` command/flag metadata used to validate keyword arguments;
   - explicit exit and runtime error reporting.
 - Capability policy: allow `IO`, `FileRead`, `FileWrite`, `Require`, and
