@@ -26,8 +26,8 @@ github.com/google/jsonschema-go v0.4.3 h1:/DBOLZTfDow7pe2GmaJNhltueGTtDKICi8V8p+
 github.com/google/jsonschema-go v0.4.3/go.mod h1:r5quNTdLOYEz95Ru18zA0ydNbBuYoo9tgaYcxEYhJVE=
 github.com/modelcontextprotocol/go-sdk v1.8.0 h1:KIvahhYqwtbeniWVPs3TcXEA7b8jEtwfBpOTAI+Urx4=
 github.com/modelcontextprotocol/go-sdk v1.8.0/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
-github.com/onohiroki/go-mrbc v0.3.0 h1:ylmw6tzL2lSlfS7d3JA2w0PQcFNdtvKtrYZp1daMT44=
-github.com/onohiroki/go-mrbc v0.3.0/go.mod h1:jHz+QIsu7byWf77avDuA9DbZvHsflRgRxlgM87SY7pA=
+github.com/onohiroki/go-mrbc v0.3.2 h1:Qr1kSXTL+HeSAfmDrPEfaAFBfY+YK/dJtQom6KaQENQ=
+github.com/onohiroki/go-mrbc v0.3.2/go.mod h1:jHz+QIsu7byWf77avDuA9DbZvHsflRgRxlgM87SY7pA=
 github.com/onohiroki/go-mrbvm v0.3.1 h1:RtFDP8zcUGCkItc8bW6+FeklzAqF/61XolsjPlBv7aw=
 github.com/onohiroki/go-mrbvm v0.3.1/go.mod h1:sDX9rLlicQw8q0RLztcOHkPJaWaEF6WGHazdqIVsTLg=
 github.com/segmentio/asm v1.1.3 h1:WM03sfUOENvvKexOLp+pCqgb/WDjsi7EK8gIsICtzhc=

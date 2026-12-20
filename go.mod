@@ -8,7 +8,7 @@ require (
 	github.com/gogpu/gputypes v0.9.2
 	github.com/gogpu/wgpu v0.35.6
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/onohiroki/go-mrbc v0.3.0
+	github.com/onohiroki/go-mrbc v0.3.2
 	github.com/onohiroki/go-mrbvm v0.3.1
 	golang.org/x/image v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
