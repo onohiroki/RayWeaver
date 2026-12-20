@@ -2,12 +2,14 @@ package exporter
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/importer"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -146,7 +148,6 @@ func TestWriteOptilandObjectHeightAndWarnings(t *testing.T) {
 		{ID: 0, AngleDeg: 0, Weight: 1},
 		{ID: 1, Height: 10, ObjectZ: -100, Weight: 1, Vignetting: &types.VignettingDef{CompressionX: 0.2, DecenterX: 0.1}},
 	}
-	in.Configs[0].Surfaces[0].Reflect = true
 	in.Configs[0].Surfaces[0].Decenter = []types.DecenterStep{{Tilt: types.Vec3{Y: 5}}}
 	in.Configs[0].Surfaces[1].Type = types.AsphereZernike
 
@@ -168,9 +169,77 @@ func TestWriteOptilandObjectHeightAndWarnings(t *testing.T) {
 		t.Errorf("unexpected r^2 warning: %v", pr.Warnings)
 	}
 	joined := strings.Join(warns, "\n")
-	for _, want := range []string{"single system", "folded mirror", "decenter", "vignetting decenter/tangent", "Zernike"} {
+	for _, want := range []string{"single system", "vignetting decenter/tangent", "Zernike"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "decenter is not exported") {
+		t.Errorf("decenter must now be exported, warnings = %v", warns)
+	}
+	// The surface0 decenter (tilt 5 deg about Y) must survive the round trip.
+	if len(pr.Surfaces[0].Decenter) != 1 || math.Abs(pr.Surfaces[0].Decenter[0].Tilt.Y-5) > 1e-9 {
+		t.Errorf("surface 1 decenter = %+v, want tilt.y=5 deg", pr.Surfaces[0].Decenter)
+	}
+}
+
+// TestWriteOptilandDecenterRoundTrip checks Optiland's absolute cs convention:
+// RayWeaver degree decenter/tilt values become radians in geometry.cs and
+// re-import as the same decenter steps. Multi-axis rotations must reproduce
+// the same absolute transform even though the Euler order differs.
+func TestWriteOptilandDecenterRoundTrip(t *testing.T) {
+	readCS := func(t *testing.T, out []byte, surface int) map[string]float64 {
+		t.Helper()
+		// Optiland writes non-finite radii as bare Infinity tokens; the poses
+		// read here are finite, so substitute 0 for the others before parsing.
+		clean := strings.ReplaceAll(string(out), "-Infinity", "0")
+		clean = strings.ReplaceAll(clean, "Infinity", "0")
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(clean), &doc); err != nil {
+			t.Fatal(err)
+		}
+		group := doc["surface_group"].(map[string]any)["surfaces"].([]any)
+		cs := group[surface].(map[string]any)["geometry"].(map[string]any)["cs"].(map[string]any)
+		got := map[string]float64{}
+		for _, k := range []string{"x", "y", "z", "rx", "ry", "rz"} {
+			got[k] = cs[k].(float64)
+		}
+		return got
+	}
+
+	in := testInput()
+	in.Configs[0].Surfaces[0].Decenter = []types.DecenterStep{{
+		Shift: types.Vec3{Y: 1.0},
+		Tilt:  types.Vec3{X: 5.0},
+	}}
+	pr, out := roundTripOptiland(t, in, 0, nil)
+	cs := readCS(t, out, 1)
+	if math.Abs(cs["y"]-1.0) > 1e-12 || math.Abs(cs["z"]) > 1e-12 {
+		t.Errorf("cs y/z = %g/%g, want 1/0", cs["y"], cs["z"])
+	}
+	if math.Abs(cs["rx"]-5*math.Pi/180) > 1e-12 || math.Abs(cs["ry"]) > 1e-12 || math.Abs(cs["rz"]) > 1e-12 {
+		t.Errorf("cs rx/ry/rz = %g/%g/%g, want 5deg/0/0 rad", cs["rx"], cs["ry"], cs["rz"])
+	}
+	steps := pr.Surfaces[0].Decenter
+	if len(steps) != 1 || steps[0].Shift.Y != 1 || math.Abs(steps[0].Tilt.X-5) > 1e-9 {
+		t.Errorf("round-trip decenter = %+v, want shift.y=1 tilt.x=5", steps)
+	}
+
+	// Multi-axis: compare the absolute transforms before and after.
+	in = testInput()
+	in.Configs[0].Surfaces[0].Decenter = []types.DecenterStep{{
+		Shift: types.Vec3{X: 0.5, Y: -1.5, Z: 2.0},
+		Tilt:  types.Vec3{X: 10, Y: -20, Z: 30},
+	}}
+	orig := append([]types.Surface(nil), in.Configs[0].Surfaces...)
+	surface.Precompute(orig)
+	pr, _ = roundTripOptiland(t, in, 0, nil)
+	surface.Precompute(pr.Surfaces)
+	for i := 0; i < 4; i++ {
+		for j := 0; j < 4; j++ {
+			if math.Abs(orig[0].LocalToGlobal[i][j]-pr.Surfaces[0].LocalToGlobal[i][j]) > 1e-9 {
+				t.Errorf("multi-axis transform [%d][%d] = %g, want %g", i, j, pr.Surfaces[0].LocalToGlobal[i][j], orig[0].LocalToGlobal[i][j])
+			}
 		}
 	}
 }
@@ -198,6 +267,40 @@ func TestWriteOptilandApertures(t *testing.T) {
 		}
 		if _, err := importer.ParseOptiland(string(out)); err != nil {
 			t.Errorf("aperture %+v re-import failed: %v", c.a, err)
+		}
+	}
+}
+
+// TestWriteOptilandFoldedMirror exports a RayWeaver fold mirror as an
+// Optiland is_reflective surface and checks that its absolute pose (with the
+// fold step in the local transform) is preserved on re-import.
+func TestWriteOptilandFoldedMirror(t *testing.T) {
+	in := testInput()
+	in.Configs[0].Surfaces[0].Reflect = true
+	in.Configs[0].Surfaces[0].Decenter = []types.DecenterStep{
+		{Tilt: types.Vec3{Y: 180}, Scope: types.ScopeBoth},
+	}
+	orig := append([]types.Surface(nil), in.Configs[0].Surfaces...)
+	surface.Precompute(orig)
+	pr, out := roundTripOptiland(t, in, 0, nil)
+	if !bytes.Contains(out, []byte(`"is_reflective": true`)) {
+		t.Errorf("output has no is_reflective mirror:\n%s", out)
+	}
+	if !pr.Surfaces[0].Reflect {
+		t.Fatal("re-imported first surface is not reflective")
+	}
+	steps := pr.Surfaces[0].Decenter
+	if len(steps) == 0 || steps[len(steps)-1] != (types.DecenterStep{Tilt: types.Vec3{Y: 180}, Scope: types.ScopeBoth}) {
+		t.Errorf("re-imported mirror decenter = %+v, want fold step", steps)
+	}
+	surface.Precompute(pr.Surfaces)
+	for i := range orig {
+		for r := 0; r < 4; r++ {
+			for c := 0; c < 4; c++ {
+				if math.Abs(orig[i].LocalToGlobal[r][c]-pr.Surfaces[i].LocalToGlobal[r][c]) > 1e-9 {
+					t.Errorf("surface %d pose[%d][%d] = %g, want %g", i+1, r, c, pr.Surfaces[i].LocalToGlobal[r][c], orig[i].LocalToGlobal[r][c])
+				}
+			}
 		}
 	}
 }

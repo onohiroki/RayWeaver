@@ -132,6 +132,16 @@ marking plus `RadialAperture` clear semi-diameters on the surfaces.
   object planes are written as bare `Infinity` / `-Infinity` tokens following
   Optiland's Python JSON convention (standard JSON parsers, including Go's
   `encoding/json`, reject them).
+- Per-surface `decenter` steps (shift/tilt, including multi-step and
+  frame-bending steps) are resolved with the same frame walk RayWeaver traces
+  into each surface's absolute global pose: translation `x`/`y`/`z` (mm) and
+  Euler angles `rx`/`ry`/`rz` in radians with `R = Rz·Ry·Rx`. Thicknesses stay
+  RayWeaver's; an absolute-coordinate Optiland file round-trips through
+  `shift.z` and the surface's absolute `cs`.
+- Fold mirrors (`reflect: true`, including the fold decenter step) are written
+  as `interaction_model.is_reflective: true` at the same absolute pose; on
+  re-import they return as `reflect: true` with the canonical fold step. The
+  mirrored pose is preserved, so folded systems round-trip.
 - Vignetting maps to `vx = compression_x`, `vy = compression_y`; a
   decenter/tangent component is warned and dropped.
 - A file saved as `.json` is valid Optiland input; the extension alone only
@@ -140,20 +150,21 @@ marking plus `RadialAperture` clear semi-diameters on the surfaces.
 
 ## Limitations (reported on stderr)
 
-- Folded mirrors (`reflect: true`) are exported as transmit surfaces — the fold
-  model is not unfolded back into negative spacings.
+- ZEMAX, CODE V and OSLO export folded mirrors (`reflect: true`) as transmit
+  surfaces — those formats do not get Optiland's `is_reflective` mapping.
 - Zernike aspheres (`asphere_zernike`) export as sphere + conic.
 - OSLO cannot represent conics, aspheres or decenters (exported as spheres) and
   carries a single config.
 - Object-height (finite-conjugate) fields export to ZEMAX (`FTYP 1`) and
   Optiland (`ObjectHeightField`); CODE V and OSLO skip them with a warning.
 - Optiland JSON holds one system: extra configs are not represented (the
-  export warns and writes the selected config). Optiland export also drops
-  per-surface decenters and coatings, writes folded mirrors as transmit
-  surfaces and Zernike/phase surfaces as sphere + conic, writes a model glass
-  with no Abbe number (and the constant-index `OPTILAND_IDEAL_*` catalog
-  entries) as `IdealMaterial`, and leaves the object plane at infinity with a
-  warning when object-height fields carry no finite `object_z`.
+  export warns and writes the selected config). Optiland export writes
+  per-surface decenters/tilts and fold mirrors at their absolute poses into
+  `geometry.cs`/`is_reflective`, drops coatings, writes Zernike/phase surfaces
+  as sphere + conic, writes a model glass with no Abbe number (and the
+  constant-index `OPTILAND_IDEAL_*` catalog entries) as `IdealMaterial`, and
+  leaves the object plane at infinity with a warning when object-height fields
+  carry no finite `object_z`.
 - Multiple decenter steps on one surface collapse to the first (CODE V `DAR`
   carries one block per surface; consecutive ZEMAX `COORDBRK` surfaces would
   otherwise be dropped on re-import).

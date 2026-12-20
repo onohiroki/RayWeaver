@@ -1037,9 +1037,10 @@ Supported surface types:
   ZEMAX: STANDARD → sphere, EVENASPH → asphere_polynomial
   OSLO:  SRF (RD/TH/GL/AP/CV) → sphere, NXT format
   CODE V: RDY/THI/GLA/K/CIR/STO → sphere, ASP/A..J → asphere_polynomial
-  OPTILAND: JSON (StandardGeometry/Plane/EvenAsphere), one config per file.
-            Unsupported features are reported on stderr. .json (like .opt)
-            is read only with --format optiland; the format is never inferred.
+  OPTILAND: JSON (StandardGeometry/Plane/EvenAsphere, decenters/tilts and
+            reflective fold mirrors), one config per file. Unsupported
+            features are reported on stderr. .json (like .opt) is read only
+            with --format optiland; the format is never inferred.
 
 Examples:
   rayweave import --format zemax < lens.zmx > system.yaml
@@ -1094,12 +1095,13 @@ CODE V glass names follow the NAME_MANUFACTURER convention (uppercase, no
   instead.
 
 Limitations (reported on stderr):
-  folded mirrors are exported as transmit surfaces (no unfolding)
+  ZEMAX/CODE V/OSLO export folded mirrors as transmit surfaces (no unfolding)
   Zernike aspheres export as sphere + conic
   OSLO cannot represent conics/aspheres/decenters (exported as spheres)
-  Optiland JSON exports one config, drops decenters/coatings, writes model
-    glasses as AbbeMaterial, and writes non-finite radii/object planes as
-    Infinity tokens (Python json convention)
+  Optiland JSON exports one config, writes decenters and mirrors into
+    geometry.cs/is_reflective, drops coatings, writes model glasses as
+    AbbeMaterial, and writes non-finite radii/object planes as Infinity tokens
+    (Python json convention)
   multi-config per-config curvature differences cannot be expressed in ZEMAX
     THIC/SDIA (warned)
 

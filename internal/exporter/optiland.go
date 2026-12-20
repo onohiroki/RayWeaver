@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/raymath"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -155,9 +157,11 @@ type optilandOutAperture struct {
 // (the inverse of ParseOptiland). Optiland's native format stores one Optic,
 // so configIdx selects the one system written; per-config differences beyond
 // that are not represented. Fields, wavelengths and the stop come from the
-// selected config. Unsupported RayWeaver features (folded mirrors, Zernike
-// aspheres, decenters, coatings, multi-config, dispersion of model glasses)
-// are reported through warn and exported best-effort.
+// selected config. Unsupported RayWeaver features (Zernike aspheres,
+// coatings, multi-config, dispersion of model glasses) are reported through
+// warn and exported best-effort; decenters/tilts are written into each
+// surface's geometry.cs as Optiland absolute coordinate systems and fold
+// mirrors become is_reflective surfaces at their folded absolute pose.
 func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Warn) ([]byte, error) {
 	if configIdx < 0 || configIdx >= len(input.Configs) {
 		return nil, fmt.Errorf("config index %d out of range", configIdx)
@@ -250,15 +254,14 @@ func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Wa
 		Comment:      "",
 	})
 
-	z := 0.0
+	// Resolve every surface's absolute global pose (translation plus rotation)
+	// with the same fold/decenter walk RayWeaver traces; Optiland stores that
+	// pose directly as geometry.cs.
+	posed := append([]types.Surface(nil), cfg.Surfaces...)
+	surface.Precompute(posed)
 	for i := range cfg.Surfaces {
 		s := &cfg.Surfaces[i]
-		if s.Reflect {
-			warnf(warn, "surface %d: folded mirror not unfolded; exported as a transmit surface", s.ID)
-		}
-		if len(s.Decenter) > 0 {
-			warnf(warn, "surface %d: decenter is not exported to Optiland JSON; surface exported on axis", s.ID)
-		}
+		cs := optilandCSFromMat(posed[i].LocalToGlobal)
 		var geom optilandOutGeometry
 		switch s.Type {
 		case types.AspherePolynomial:
@@ -274,7 +277,7 @@ func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Wa
 			}
 			geom = optilandOutGeometry{
 				Type:         "EvenAsphere",
-				CS:           optilandOutCS{Z: optilandNumber(z)},
+				CS:           cs,
 				Radius:       optilandNumber(radius),
 				Conic:        &conic,
 				Tol:          &tol,
@@ -283,12 +286,12 @@ func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Wa
 			}
 		case types.AsphereZernike:
 			warnf(warn, "surface %d: Zernike asphere not representable in Optiland JSON; exported as sphere + conic", s.ID)
-			geom = optilandStandardGeometry(s, z, warn)
+			geom = optilandStandardGeometry(s, cs, warn)
 		case types.PhaseFresnel:
 			warnf(warn, "surface %d: phase surface not representable in Optiland JSON; exported as sphere + conic", s.ID)
-			geom = optilandStandardGeometry(s, z, warn)
+			geom = optilandStandardGeometry(s, cs, warn)
 		default:
-			geom = optilandStandardGeometry(s, z, warn)
+			geom = optilandStandardGeometry(s, cs, warn)
 		}
 
 		matPost := optilandMaterialFor(s.Material, gc, warn, s.ID)
@@ -310,12 +313,11 @@ func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Wa
 			Comment:      "",
 			InteractionModel: optilandOutInteraction{
 				Type:         "RefractiveReflectiveModel",
-				IsReflective: false,
+				IsReflective: s.Reflect,
 				Coating:      nil,
 				BSDF:         nil,
 			},
 		})
-		z += s.Thickness
 	}
 
 	doc := optilandOutDoc{
@@ -353,6 +355,27 @@ func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Wa
 	return out, nil
 }
 
+// optilandCSFromMat converts an absolute RayWeaver pose (LocalToGlobal) to an
+// Optiland coordinate system: translation x/y/z and Euler angles in radians
+// with R = Rz*Ry*Rx (Optiland's rotation_matrix convention).
+func optilandCSFromMat(m types.Mat4) optilandOutCS {
+	rx, ry, rz := raymath.EulerFromMatrix(m)
+	clean := func(v float64) optilandNumber {
+		if math.Abs(v) < 1e-12 {
+			return 0
+		}
+		return optilandNumber(v)
+	}
+	return optilandOutCS{
+		X:  clean(m[0][3]),
+		Y:  clean(m[1][3]),
+		Z:  clean(m[2][3]),
+		RX: clean(rx),
+		RY: clean(ry),
+		RZ: clean(rz),
+	}
+}
+
 func optilandNonFiniteTokens(in []byte) []byte {
 	in = bytes.ReplaceAll(in, []byte(`"`+optilandInfSentinel+`"`), []byte("Infinity"))
 	in = bytes.ReplaceAll(in, []byte(`"`+optilandNegInfSentinel+`"`), []byte("-Infinity"))
@@ -376,8 +399,7 @@ func radiusOrInf(s *types.Surface) float64 {
 	return 1 / s.Curvature
 }
 
-func optilandStandardGeometry(s *types.Surface, z float64, warn Warn) optilandOutGeometry {
-	cs := optilandOutCS{Z: optilandNumber(z)}
+func optilandStandardGeometry(s *types.Surface, cs optilandOutCS, warn Warn) optilandOutGeometry {
 	if s.Curvature == 0 {
 		if s.Conic != 0 {
 			warnf(warn, "surface %d: conic on a plane surface is not representable; conic dropped", s.ID)

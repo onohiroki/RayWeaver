@@ -643,3 +643,30 @@ func TestPupilGridHexCentred(t *testing.T) {
 		}
 	}
 }
+
+func TestEulerFromMatrixRoundTrip(t *testing.T) {
+	cases := [][3]float64{
+		{0, 0, 0},
+		{0.1, 0, 0},
+		{0, -0.2, 0},
+		{0, 0, 0.3},
+		{-0.4, 0.5, -0.6},
+	}
+	for _, c := range cases {
+		m := types.NewRotationZ(c[2]).Multiply(types.NewRotationY(c[1])).Multiply(types.NewRotationX(c[0]))
+		rx, ry, rz := EulerFromMatrix(m)
+		got := types.NewRotationZ(rz).Multiply(types.NewRotationY(ry)).Multiply(types.NewRotationX(rx))
+		for i := 0; i < 4; i++ {
+			for j := 0; j < 4; j++ {
+				if math.Abs(got[i][j]-m[i][j]) > 1e-9 {
+					t.Errorf("angles %v: matrix [%d][%d] = %g, want %g", c, i, j, got[i][j], m[i][j])
+				}
+			}
+		}
+	}
+	// Tilted 5 degrees about X must read back exactly as +5 deg.
+	m := types.NewRotationX(5 * math.Pi / 180)
+	if rx, ry, rz := EulerFromMatrix(m); math.Abs(rx-5*math.Pi/180) > 1e-12 || ry != 0 || rz != 0 {
+		t.Errorf("single-axis tilt = %g/%g/%g, want 5deg/0/0", rx, ry, rz)
+	}
+}

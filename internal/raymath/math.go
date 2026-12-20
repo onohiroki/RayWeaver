@@ -606,3 +606,35 @@ func SphereParaxialRadius(radius float64, coefficients []float64) float64 {
 	}
 	return radius
 }
+
+// EulerFromMatrix returns the X/Y/Z rotation angles (radians) whose
+// Rz*Ry*Rx equals the rotation part of m. That is Optiland's coordinate-system
+// convention (and scipy's intrinsic "xyz" Euler angles); RayWeaver's
+// DecenterStep applies Rx*Ry*Rz per step, so the two must not be conflated.
+func EulerFromMatrix(m types.Mat4) (rx, ry, rz float64) {
+	// m = Rz(rz) * Ry(ry) * Rx(rx):
+	//   row2 = [-sin(ry), cos(ry)*sin(rx), cos(ry)*cos(rx)]
+	//   row0 = [cos(rz)*cos(ry), ...]
+	//   row1 = [sin(rz)*cos(ry), ...]
+	sy := -m[2][0]
+	if sy > 1 {
+		sy = 1
+	} else if sy < -1 {
+		sy = -1
+	}
+	ry = math.Asin(sy)
+	cy := math.Cos(ry)
+	if math.Abs(cy) > 1e-9 {
+		rx = math.Atan2(m[2][1], m[2][2])
+		rz = math.Atan2(m[1][0], m[0][0])
+		return rx, ry, rz
+	}
+	// Gimbal lock: ry = +-pi/2 and only rx-rz (or rx+rz) is determined.
+	// Choose rz = 0 and read rx from the remaining row.
+	if sy > 0 {
+		rx = math.Atan2(m[0][1], m[0][2])
+	} else {
+		rx = math.Atan2(-m[1][2], m[1][1])
+	}
+	return rx, ry, 0
+}

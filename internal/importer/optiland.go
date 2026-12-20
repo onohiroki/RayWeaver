@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hiroki/rayweaver/internal/raymath"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -194,13 +195,13 @@ type optilandGeometry struct {
 }
 
 type optilandCS struct {
-	X           optiFloat       `json:"x"`
-	Y           optiFloat       `json:"y"`
-	Z           optiFloat       `json:"z"`
-	RX          optiFloat       `json:"rx"`
-	RY          optiFloat       `json:"ry"`
-	RZ          optiFloat       `json:"rz"`
-	ReferenceCS json.RawMessage `json:"reference_cs"`
+	X           optiFloat   `json:"x"`
+	Y           optiFloat   `json:"y"`
+	Z           optiFloat   `json:"z"`
+	RX          optiFloat   `json:"rx"`
+	RY          optiFloat   `json:"ry"`
+	RZ          optiFloat   `json:"rz"`
+	ReferenceCS *optilandCS `json:"reference_cs"`
 }
 
 type optilandMaterial struct {
@@ -362,6 +363,15 @@ func ParseOptiland(input string) (*ParseResult, error) {
 	// other Optiland surface (including the image plane) gets a RayWeaver ID
 	// starting at 1.
 	stopID := 0
+	// Maintain the same beam frame RayWeaver's Precompute walks: frameOrigin /
+	// frameRot change only at a fold mirror (scope: both), currentZ advances
+	// by each surface's thickness. Optiland stores every surface pose as an
+	// absolute coordinate system, so each surface's decenter is the pose
+	// relative to this nominal frame. That also handles absolute-coordinate
+	// files (zero thicknesses, positions in cs.z) and folded systems.
+	frameOrigin := 0.0
+	frameRot := types.NewIdentity()
+	currentZ := 0.0
 	for i := range doc.SurfaceGroup.Surfaces {
 		src := &doc.SurfaceGroup.Surfaces[i]
 		if strings.EqualFold(src.Type, "ObjectSurface") {
@@ -423,9 +433,47 @@ func ParseOptiland(input string) (*ParseResult, error) {
 			s.Conic = conic
 		}
 
-		cs := &geom.CS
-		if cs.X != 0 || cs.Y != 0 || cs.RX != 0 || cs.RY != 0 || cs.RZ != 0 || hasJSONValue(cs.ReferenceCS) {
-			warn("surface %d: coordinate-system decenter/tilt is not imported", id)
+		reflective := src.IsReflective
+		if src.InteractionModel != nil {
+			reflective = src.InteractionModel.IsReflective
+			if hasJSONValue(src.InteractionModel.Coating) {
+				warn("surface %d: coating is not imported", id)
+			}
+			if hasJSONValue(src.InteractionModel.BSDF) {
+				warn("surface %d: BSDF scattering is not imported", id)
+			}
+		} else if hasJSONValue(src.Coating) || hasJSONValue(src.BSDF) {
+			warn("surface %d: coating/BSDF is not imported", id)
+		}
+
+		// Optiland's coordinate system is an absolute global pose with Euler
+		// convention R = Rz*Ry*Rx (angles in radians); reference_cs composes
+		// through the chain. Convert the pose relative to the current RayWeaver
+		// nominal frame into decenter steps (degrees). A mirror becomes a
+		// RayWeaver fold: its physical orientation is encoded first, then the
+		// canonical tilt-Y-180 scope-both fold step, and the frame for the
+		// following surfaces flips as Precompute's fold walk does.
+		desired := optilandCSMatrix(&geom.CS)
+		nominal := types.NewTranslation(types.Vec3{Z: frameOrigin}).
+			Multiply(frameRot).
+			Multiply(types.NewTranslation(types.Vec3{Z: currentZ}))
+		local := nominal.Inverse().Multiply(desired)
+		if reflective {
+			fold := types.NewRotationY(math.Pi)
+			// local = physical * fold, so physical = local * fold (fold is
+			// its own inverse).
+			phys := local.Multiply(fold)
+			s.Decenter = append(optilandDecenterStepsFromMat(phys), types.DecenterStep{
+				Tilt:  types.Vec3{Y: 180},
+				Scope: types.ScopeBoth,
+			})
+			s.Reflect = true
+			frameOrigin = desired[2][3] // PhysicalZ = pose translation Z
+			frameRot = frameRot.Multiply(fold)
+			currentZ = s.Thickness
+		} else {
+			s.Decenter = optilandDecenterStepsFromMat(local)
+			currentZ += s.Thickness
 		}
 
 		if src.IsStop {
@@ -504,22 +552,6 @@ func ParseOptiland(input string) (*ParseResult, error) {
 			}
 		}
 
-		reflective := src.IsReflective
-		if src.InteractionModel != nil {
-			reflective = src.InteractionModel.IsReflective
-			if hasJSONValue(src.InteractionModel.Coating) {
-				warn("surface %d: coating is not imported", id)
-			}
-			if hasJSONValue(src.InteractionModel.BSDF) {
-				warn("surface %d: BSDF scattering is not imported", id)
-			}
-		} else if hasJSONValue(src.Coating) || hasJSONValue(src.BSDF) {
-			warn("surface %d: coating/BSDF is not imported", id)
-		}
-		if reflective {
-			warn("surface %d: reflective surface is not supported in this import; treated as refractive", id)
-		}
-
 		result.Surfaces = append(result.Surfaces, s)
 	}
 
@@ -545,6 +577,77 @@ func ParseOptiland(input string) (*ParseResult, error) {
 	}
 	fillDefaults(result)
 	return result, nil
+}
+
+// optilandCSMatrix builds the homogeneous pose T(x,y,z)*Rz(rx?)*Ry*Rx of an
+// Optiland coordinate system, composing reference_cs when present (Optiland
+// globalizes into the reference system, so the reference matrix premultiplies).
+func optilandCSMatrix(cs *optilandCS) types.Mat4 {
+	if cs == nil {
+		return types.NewIdentity()
+	}
+	local := types.NewTranslation(types.Vec3{
+		X: float64(cs.X), Y: float64(cs.Y), Z: float64(cs.Z),
+	}).Multiply(types.NewRotationZ(float64(cs.RZ))).
+		Multiply(types.NewRotationY(float64(cs.RY))).
+		Multiply(types.NewRotationX(float64(cs.RX)))
+	if cs.ReferenceCS != nil {
+		return optilandCSMatrix(cs.ReferenceCS).Multiply(local)
+	}
+	return local
+}
+
+// optilandDecenterStepsFromMat decodes a rigid local transform into RayWeaver
+// decenter steps (translation + rotations in degrees) using the Optiland Euler
+// convention R = Rz*Ry*Rx.
+func optilandDecenterStepsFromMat(m types.Mat4) []types.DecenterStep {
+	rx, ry, rz := raymath.EulerFromMatrix(m)
+	return optilandDecenterSteps(m[0][3], m[1][3], m[2][3], rx, ry, rz)
+}
+
+// optilandDecenterSteps turns a pose relative to the nominal frame into
+// RayWeaver decenter steps. A single rotation axis collapses to one step (the
+// common decenter/tilt case). Multiple axes need ordered steps because
+// Optiland composes Rz*Ry*Rx while one RayWeaver step composes Rx*Ry*Rz.
+func optilandDecenterSteps(dx, dy, dz, rx, ry, rz float64) []types.DecenterStep {
+	const eps = 1e-12
+	clean := func(v float64) float64 {
+		if math.Abs(v) < eps {
+			return 0
+		}
+		return v
+	}
+	dx, dy, dz = clean(dx), clean(dy), clean(dz)
+	rxD, ryD, rzD := clean(rx*180/math.Pi), clean(ry*180/math.Pi), clean(rz*180/math.Pi)
+	if dx == 0 && dy == 0 && dz == 0 && rxD == 0 && ryD == 0 && rzD == 0 {
+		return nil
+	}
+	axes := 0
+	for _, a := range []float64{rxD, ryD, rzD} {
+		if a != 0 {
+			axes++
+		}
+	}
+	if axes <= 1 {
+		return []types.DecenterStep{{
+			Shift: types.Vec3{X: dx, Y: dy, Z: dz},
+			Tilt:  types.Vec3{X: rxD, Y: ryD, Z: rzD},
+		}}
+	}
+	var steps []types.DecenterStep
+	if dx != 0 || dy != 0 || dz != 0 {
+		steps = append(steps, types.DecenterStep{Shift: types.Vec3{X: dx, Y: dy, Z: dz}})
+	}
+	if rzD != 0 {
+		steps = append(steps, types.DecenterStep{Tilt: types.Vec3{Z: rzD}})
+	}
+	if ryD != 0 {
+		steps = append(steps, types.DecenterStep{Tilt: types.Vec3{Y: ryD}})
+	}
+	if rxD != 0 {
+		steps = append(steps, types.DecenterStep{Tilt: types.Vec3{X: rxD}})
+	}
+	return steps
 }
 
 // addOptilandIdealGlass registers a constant-index material for an Optiland

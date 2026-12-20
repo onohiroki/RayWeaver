@@ -60,6 +60,8 @@ writes those for ordinary systems.
 | `fields.field_definition.field_type`: `AngleField`, `ObjectHeightField`, `ParaxialImageHeightField`, `RealImageHeightField` | field type angle, object height (with `object_z` from the ObjectSurface `z`), image height (paraxial and real collapse to `image_height`) |
 | field `x`/`y`/`weight`; `vx`/`vy` | field angle or height / weight; `vignetting` compression factors `compression_x = vx`, `compression_y = vy` |
 | `wavelengths[]` `value`/`unit` (`nm`, `um`, `mm`)/`weight`, `is_primary` | `value` in mm and `weight`; primary ↔ `chief.reference_wavelength` |
+| `geometry.cs` `x`/`y`/`z`, `rx`/`ry`/`rz` (radians, `R = Rz·Ry·Rx`; `reference_cs` composed) | `decenter` steps relative to the nominal surface frame (tilt in degrees). Multi-axis poses use ordered steps because one RayWeaver step composes `Rx·Ry·Rz`; a single-axis decenter/tilt collapses to one step. Surfaces after a decentered one keep their own axis, matching Optiland's absolute per-surface coordinate systems, including absolute-coordinate files (zero thickness → `shift.z`) |
+| `interaction_model.is_reflective: true` | `reflect: true` plus the canonical fold step (`decenter: [{tilt: [0, 180, 0], scope: both}]`). The surface's physical pose is placed first and the fold step is appended last; following surfaces are re-expressed in the folded beam frame. The mirror's curvature stays in Optiland's local frame, so its absolute pose (and reflected rays) match the source |
 | `material_post.type` `Material` (name) | catalog glass key (resolved by the AGF catalog or built-in fallback) |
 | `material_post.type` `AbbeMaterial` (`index`/`abbe`) | inline model glass (`nd`/`vd`). `AbbeMaterialE` is approximated as d-line with a warning |
 | `material_post.type` `IdealMaterial` (`index`, `absorp`) | constant-index catalog glass `OPTILAND_IDEAL_<n>`; nonzero absorption is dropped with a warning |
@@ -67,14 +69,21 @@ writes those for ordinary systems.
 | surface `is_stop` | stop surface (`chief.pupil.stop_surface`) |
 | `StandardGeometry` `radius`/`conic`, `Plane`, `EvenAsphere` `coefficients` | sphere + conic, plane, `asphere_polynomial` (Optiland's list starts at `r²`; that leading term is dropped with a warning when nonzero and the rest maps to RayWeaver's `r⁴...` coefficients) |
 
-Unsupported features are reported on stderr and imported best-effort rather
-than silently approximated: other geometry types (freeform, toroidal, NURBS,
-Zernike, gratings, …) are imported as a sphere when a radius/conic exists;
-coordinate-system translations/tilts (decenters) are ignored; reflective
-interaction models are treated as refractive; coatings, BSDFs, pickups,
-solves, apodization, object-space telecentricity, polarization and extra
-sequences are not imported (resolved surface values are kept); and a document
-with a `version` other than `1.0` is read best-effort with a warning.
+Decenter/tilt coordinates are imported for every surface in the surface group.
+A tilted or shifted non-mirror surface does not bend the coordinate frame of
+the following surfaces (each surface carries its own absolute `cs`), which
+matches RayWeaver's surface-scope `decenter` steps. Reflective surfaces become
+RayWeaver fold mirrors: the fold step flips the beam frame for the following
+surfaces, while the absolute pose of every surface (including absolute-
+coordinate folded layouts with zero thicknesses) is still reproduced.
+
+Other unsupported features are reported on stderr and imported best-effort
+rather than silently approximated: other geometry types (freeform, toroidal,
+NURBS, Zernike, gratings, …) are imported as a sphere when a radius/conic
+exists; coatings, BSDFs, pickups, solves, apodization, object-space
+telecentricity, polarization and extra sequences are not imported (resolved
+surface values are kept); and a document with a `version` other than `1.0` is
+read best-effort with a warning.
 
 ## ZEMAX fields and vignetting
 

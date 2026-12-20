@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hiroki/rayweaver/internal/raymath"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -161,6 +163,212 @@ func TestParseOptilandNonFiniteJSON(t *testing.T) {
 	}
 }
 
+// TestParseOptilandDecenterFixtures reads the Tutorial 4a decenter (dy=1 mm)
+// and tilt (rx=5 deg) singles as saved by Optiland 0.6.3. Each affects only
+// its own surface; the following surfaces stay on the global axis.
+func TestParseOptilandDecenterFixtures(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		file  string
+		check func(t *testing.T, d types.DecenterStep)
+	}{
+		{"decenter_y", "testdata/optiland-decenter-dy.json", func(t *testing.T, d types.DecenterStep) {
+			if d.Shift.Y != 1 || d.Shift.X != 0 || d.Shift.Z != 0 || d.Tilt != (types.Vec3{}) {
+				t.Errorf("decenter = %+v, want shift.y=1 only", d)
+			}
+		}},
+		{"tilt_x", "testdata/optiland-tilt-rx.json", func(t *testing.T, d types.DecenterStep) {
+			if math.Abs(d.Tilt.X-5) > 1e-9 || d.Shift != (types.Vec3{}) || d.Tilt.Y != 0 || d.Tilt.Z != 0 {
+				t.Errorf("decenter = %+v, want tilt.x=5 deg only", d)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := os.ReadFile(tc.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := ParseOptiland(string(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Surfaces) != 3 {
+				t.Fatalf("surfaces = %d, want 3", len(result.Surfaces))
+			}
+			if len(result.Warnings) != 0 {
+				t.Errorf("warnings = %v, want none", result.Warnings)
+			}
+			first := result.Surfaces[0]
+			if len(first.Decenter) != 1 {
+				t.Fatalf("surface 1 decenter = %+v, want one step", first.Decenter)
+			}
+			tc.check(t, first.Decenter[0])
+			if math.Abs(first.Curvature-1/19.93) > 1e-12 || first.Thickness != 7 || first.Material.Key != "N-SF11" {
+				t.Errorf("surface 1 = curvature %g thickness %g material %q", first.Curvature, first.Thickness, first.Material.Key)
+			}
+			if result.StopSurface != 1 || result.EntrancePupilDiameter != 25.4 {
+				t.Errorf("stop/EPD = %d/%g, want 1/25.4", result.StopSurface, result.EntrancePupilDiameter)
+			}
+			for i := 1; i < len(result.Surfaces); i++ {
+				if len(result.Surfaces[i].Decenter) != 0 {
+					t.Errorf("surface %d should have no decenter, got %+v", i+1, result.Surfaces[i].Decenter)
+				}
+			}
+		})
+	}
+}
+
+// TestParseOptilandMultiAxisDecenter checks the rotation-order decomposition:
+// Optiland composes R = Rz*Ry*Rx while one RayWeaver DecenterStep composes
+// Rx*Ry*Rz, so a multi-axis pose must become ordered steps whose transform
+// equals the Optiland pose, translation included.
+func TestParseOptilandMultiAxisDecenter(t *testing.T) {
+	input := `{
+  "version": 1.0,
+  "fields": {"fields": [{"x": 0, "y": 0, "vx": 0, "vy": 0, "weight": 1}], "field_definition": {"field_type": "AngleField"}},
+  "wavelengths": {"wavelengths": [{"value": 0.587, "is_primary": true, "unit": "um", "weight": 1}]},
+  "surface_group": {"surfaces": [
+    {"type": "ObjectSurface", "geometry": {"type": "Plane", "cs": {"z": -Infinity}, "radius": Infinity}, "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0}},
+    {"type": "Surface", "thickness": 5.0,
+     "geometry": {"type": "Plane", "cs": {"x": 1.0, "y": 2.0, "z": 3.0, "rx": 0.1, "ry": 0.2, "rz": 0.3}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0}},
+    {"type": "Surface", "thickness": 0.0,
+     "geometry": {"type": "Plane", "cs": {"x": 0.0, "y": 0.0, "z": 8.0}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0}}
+  ]}
+}`
+	result, err := ParseOptiland(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := result.Surfaces[0].Decenter
+	if len(steps) != 4 {
+		t.Fatalf("surface 1 decenter = %+v, want shift + Rz + Ry + Rx steps", steps)
+	}
+	got := raymath.ComputeDecenterTransform(steps)
+	want := types.NewTranslation(types.Vec3{X: 1, Y: 2, Z: 3}).
+		Multiply(types.NewRotationZ(0.3)).
+		Multiply(types.NewRotationY(0.2)).
+		Multiply(types.NewRotationX(0.1))
+	assertMatClose(t, got, want, 1e-12)
+	// Surface 2 is at z=8 with nominal z=5: a pure z shift of 3.
+	steps2 := result.Surfaces[1].Decenter
+	if len(steps2) != 1 || steps2[0].Shift.Z != 3 || steps2[0].Tilt != (types.Vec3{}) {
+		t.Errorf("surface 2 decenter = %+v, want shift.z=3", steps2)
+	}
+}
+
+// TestParseOptilandReferenceCS checks the nested coordinate-system chain:
+// Optiland globalizes a surface cs through its reference_cs, so the local
+// translation is premultiplied by the reference pose.
+func TestParseOptilandReferenceCS(t *testing.T) {
+	input := `{
+  "version": 1.0,
+  "fields": {"fields": [{"x": 0, "y": 0, "vx": 0, "vy": 0, "weight": 1}], "field_definition": {"field_type": "AngleField"}},
+  "wavelengths": {"wavelengths": [{"value": 0.587, "is_primary": true, "unit": "um", "weight": 1}]},
+  "surface_group": {"surfaces": [
+    {"type": "ObjectSurface", "geometry": {"type": "Plane", "cs": {"z": -Infinity}, "radius": Infinity}, "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0}},
+    {"type": "Surface", "thickness": 5.0,
+     "geometry": {"type": "Plane", "cs": {"x": 2.0, "y": 0, "z": 0, "reference_cs": {"x": 10.0, "y": 0, "z": 0, "rx": 0, "ry": 0, "rz": 0, "reference_cs": null}}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0}},
+    {"type": "Surface", "thickness": 0.0,
+     "geometry": {"type": "Plane", "cs": {"x": 0, "y": 0, "z": 5.0}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0}}
+  ]}
+}`
+	result, err := ParseOptiland(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := result.Surfaces[0].Decenter
+	if len(steps) != 1 || steps[0].Shift.X != 12 || steps[0].Tilt != (types.Vec3{}) {
+		t.Errorf("decenter = %+v, want shift.x=12 (reference x=10 + local x=2)", steps)
+	}
+}
+
+func assertMatClose(t *testing.T, got, want types.Mat4, tol float64) {
+	t.Helper()
+	for i := 0; i < 4; i++ {
+		for j := 0; j < 4; j++ {
+			if math.Abs(got[i][j]-want[i][j]) > tol {
+				t.Errorf("matrix[%d][%d] = %g, want %g", i, j, got[i][j], want[i][j])
+			}
+		}
+	}
+}
+
+// TestParseOptilandFoldedMirrors reads the Tutorial 4a absolute-coordinate
+// four-mirror folded system (zero thicknesses, positions/orientations in cs)
+// and checks that mirrors become RayWeaver fold surfaces and that every
+// surface's absolute pose after Precompute matches Optiland's coordinate
+// system.
+func TestParseOptilandFoldedMirrors(t *testing.T) {
+	data, err := os.ReadFile("testdata/optiland-folded-mirrors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ParseOptiland(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	if len(result.Surfaces) != 10 {
+		t.Fatalf("surfaces = %d, want 10", len(result.Surfaces))
+	}
+	if result.StopSurface != 4 || result.EntrancePupilDiameter != 5 {
+		t.Errorf("stop/EPD = %d/%g, want 4/5", result.StopSurface, result.EntrancePupilDiameter)
+	}
+	for _, id := range []int{4, 5, 6, 9} {
+		s := result.Surfaces[id-1]
+		if !s.Reflect {
+			t.Errorf("surface %d should be reflect: true", id)
+		}
+		if len(s.Decenter) == 0 {
+			t.Fatalf("surface %d has no decenter/fold steps", id)
+		}
+		last := s.Decenter[len(s.Decenter)-1]
+		if last != (types.DecenterStep{Tilt: types.Vec3{Y: 180}, Scope: types.ScopeBoth}) {
+			t.Errorf("surface %d last decenter step = %+v, want the fold step", id, last)
+		}
+	}
+	for _, id := range []int{1, 2, 3, 7, 8, 10} {
+		if result.Surfaces[id-1].Reflect {
+			t.Errorf("surface %d should not be reflective", id)
+		}
+	}
+	// Absolute poses from Optiland's JSON (rx only; degrees -> radians).
+	poses := []struct {
+		x, y, z float64
+		rx      float64
+	}{
+		{0, 0, 0, 0},
+		{0, 0, 10, 0},
+		{0, 0, 15, 0},
+		{0, 0, 25, -math.Pi / 4},
+		{0, -15, 25, -math.Pi / 4},
+		{0, -15, 45, math.Pi / 4},
+		{0, -10, 45, math.Pi / 2},
+		{0, -5, 45, math.Pi / 2},
+		{0, 10, 45, math.Pi / 4},
+		{0, 10, 55, 0},
+	}
+	surface.Precompute(result.Surfaces)
+	for i, p := range poses {
+		want := types.NewTranslation(types.Vec3{X: p.x, Y: p.y, Z: p.z}).
+			Multiply(types.NewRotationX(p.rx))
+		got := result.Surfaces[i].LocalToGlobal
+		for r := 0; r < 4; r++ {
+			for c := 0; c < 4; c++ {
+				if math.Abs(got[r][c]-want[r][c]) > 1e-9 {
+					t.Errorf("surface %d pose[%d][%d] = %g, want %g", i+1, r, c, got[r][c], want[r][c])
+				}
+			}
+		}
+	}
+}
+
 // TestParseOptilandUnsupported warnings: unsupported geometry, decenter,
 // reflection, coating, pickups/solves and AbbeMaterial mapping.
 func TestParseOptilandUnsupportedAndApertures(t *testing.T) {
@@ -204,8 +412,21 @@ func TestParseOptilandUnsupportedAndApertures(t *testing.T) {
 		t.Errorf("on-axis image height = %g, want 0", result.Fields[0].ImageHeight)
 	}
 	s := result.Surfaces[0]
-	if s.Curvature != 1.0/40.0 || s.Material.ND != 1.7 || s.Material.VD != 30.0 {
+	if math.Abs(s.Curvature-1.0/40.0) > 1e-12 || s.Material.ND != 1.7 || s.Material.VD != 30.0 {
 		t.Errorf("surface 1 = curvature %g material %+v, want 0.025 and 1.7/30", s.Curvature, s.Material)
+	}
+	// cs x=1, rx=2 rad on a reflective first surface: the physical pose is
+	// T(1,0,0)*Rx(2 rad) and the fold step (scope: both) is appended last.
+	if !s.Reflect {
+		t.Error("surface 1 should be a fold mirror")
+	}
+	if len(s.Decenter) < 2 || s.Decenter[len(s.Decenter)-1] != (types.DecenterStep{Tilt: types.Vec3{Y: 180}, Scope: types.ScopeBoth}) {
+		t.Fatalf("surface 1 decenter = %+v, want physical steps then the fold step", s.Decenter)
+	}
+	gotPose := raymath.ComputeDecenterTransform(s.Decenter)
+	wantPose := types.NewTranslation(types.Vec3{X: 1}).Multiply(types.NewRotationX(2))
+	if math.Abs(gotPose[0][3]-wantPose[0][3]) > 1e-9 {
+		t.Errorf("surface 1 pose x = %g, want 1", gotPose[0][3])
 	}
 	// EvenAsphere coefficients[0] is r^2 and was dropped; the rest become
 	// RayWeaver's r^4.. list (index 0 and 2 survive).
@@ -217,8 +438,8 @@ func TestParseOptilandUnsupportedAndApertures(t *testing.T) {
 	}
 	joined := strings.Join(result.Warnings, "\n")
 	for _, want := range []string{
-		"0.01", "not supported; imported as a sphere", "coordinate-system",
-		"aperture type", "AbbeMaterialE", "reflective", "coating", "apodization",
+		"0.01", "not supported; imported as a sphere",
+		"aperture type", "AbbeMaterialE", "coating", "apodization",
 		"pickups", "solves", "multi-sequence", "telecentric", "version 2",
 	} {
 		if !strings.Contains(joined, want) {
