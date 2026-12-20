@@ -1,7 +1,8 @@
-# Ruby macro version of asphere-demo.bash (equivalent core workflow).
+# Asphere demo: add one asphere to an optimised all-spherical double-Gauss.
 # Rank -> validate -> apply -> spot comparison -> diagrams -> gate.
-# --epd/--fno variants edit the surface-7 diameter via Document instead of yq.
-# The gnuplot-based --chart diagnostics live only in asphere-demo.bash.
+# --epd/--fno variants edit the surface-7 diameter via Document.
+# --chart adds the OPD-overlap, focus-footprint and field-defocus diagnostics
+# through the generic Go-backed Rayweave.plot renderer.
 
 Rayweave.suppress_document_output!
 
@@ -14,6 +15,7 @@ num_rays = 128
 sens_samples = 6
 
 clean = false
+chart = false
 stop_mode = nil
 stop_value = nil
 stop_tag = ""
@@ -22,6 +24,7 @@ stop_label = ""
 while (arg = ARGV.shift)
   case arg
   when "--clean" then clean = true
+  when "--chart" then chart = true
   when "--epd"
     stop_value = ARGV.shift
     unless stop_value && stop_value =~ /\A[0-9]+(\.[0-9]+)?\z/
@@ -71,7 +74,7 @@ if clean
   puts "=== Cleaning up generated files ==="
   Rayweave.glob("#{outdir}/asphere-demo-*").each do |path|
     next if path == base_init_path
-    next if path.end_with?(".bash") || path.end_with?(".rb")
+    next if path.end_with?(".rb")
     File.delete(path) if File.exist?(path)
   end
   puts "  Removed all generated asphere-demo artifacts"
@@ -88,6 +91,14 @@ NOTES = [
   "- A '✓' means the added asphere did not regress the spot for that field",
   "  beyond 1%; '✗' marks a regression. The demo applies the top-ranked",
   "  (highest-scoring) surface.",
+  "- The OPD chart is the same data BEFORE vs right AFTER the initial asphere",
+  "  (the calibrated initial coefficients, no DLS yet): each field is plotted",
+  "  versus surface radius; each column has its own y-range and zero reference.",
+  "- The focus footprint chart plots each candidate surface's traced fan rays:",
+  "  x = surface-local hit radius, y = focus shift relative to the centre-field",
+  "  best focus; colour identifies the field and marker shape distinguishes T/S.",
+  "- The field defocus chart compares per-field best-focus Z relative to field 0",
+  "  for the all-spherical and initial-asphere systems.",
 ].join("\n") + "\n"
 
 def fit(value)
@@ -103,8 +114,271 @@ def rms_from(chief, fi)
   stats ? stats["rms_r"] : -1
 end
 
-def run_case(from, tag, label, outdir, top_k, dls_iter, num_rays, sens_samples)
+
+CHART_COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f"].freeze
+
+def build_applied_initial(rank, from)
+  rankings = rank.dig("asphere_candidate_result", "rankings") || []
+  chosen = nil
+  src = nil
+  rankings.each do |entry|
+    sid = entry["surface_id"]
+    next if sid.nil? || sid == -1 || sid == "-1"
+    cal = entry["calibrated_coefficients"]
+    sc = entry["scaled_coefficients"]
+    candidate_src = nil
+    if cal.is_a?(Hash) && cal.key?("A4")
+      a4 = cal["A4"]
+      candidate_src = cal unless a4.nil? || a4 == -1 || a4 == "-1"
+    end
+    if candidate_src.nil? && sc.is_a?(Hash) && sc.key?("A4")
+      a4 = sc["A4"]
+      candidate_src = sc unless a4.nil? || a4 == -1 || a4 == "-1"
+    end
+    next if candidate_src.nil?
+    chosen = entry
+    src = candidate_src
+    break
+  end
+  return nil if chosen.nil? || src.nil?
+  sid = chosen["surface_id"]
+  coeffs = ["A4", "A6", "A8", "A10", "A12"].map do |k|
+    v = src[k]
+    (v.nil? || v == -1 || v == "-1") ? 0 : v
+  end
+  doc = from.clone
+  configs = doc["configs"] || []
+  return nil if configs.empty? || !configs[0].is_a?(Hash)
+  surfaces = configs[0]["surfaces"] || []
+  target = surfaces.find { |s| s["id"].to_s == sid.to_s }
+  return nil if target.nil?
+  target["type"] = "asphere_polynomial"
+  target["conic"] = 0
+  target["coefficients"] = coeffs
+  doc
+end
+
+def opd_panels_for(rank, label, dual)
+  profiles = rank.dig("asphere_candidate_result", "opd_profiles") || []
+  return nil if profiles.empty?
+  panels = []
+  profiles.each do |profile|
+    sid = profile["surface_id"]
+    fields = profile["fields"] || []
+    series = []
+    fields.each_with_index do |field, fi|
+      radii = field["ring_radius"] || []
+      opds = field["opd"] || []
+      pts = []
+      radii.each_with_index do |r, j|
+        next if opds[j].nil?
+        pts << [r.to_f, opds[j].to_f]
+      end
+      next if pts.empty?
+      fid = field["field_id"].nil? ? fi : field["field_id"]
+      color = CHART_COLORS[fid.to_i % CHART_COLORS.length]
+      series << {
+        label: "field #{fid}", points: pts, color: color,
+        width: 1.5, marker: "circle", marker_size: 2.2
+      }
+    end
+    next if series.empty?
+    panels << {
+      title: "surface #{sid} — #{label}",
+      x_label: "surface radius (mm)", y_label: "OPD (mm)",
+      series: series
+    }
+  end
+  panels.empty? ? nil : panels
+end
+
+def opd_yrange(panels)
+  lo = nil
+  hi = nil
+  panels.each do |panel|
+    (panel[:series] || []).each do |series|
+      (series[:points] || []).each do |pt|
+        v = pt[1]
+        lo = v if lo.nil? || v < lo
+        hi = v if hi.nil? || v > hi
+      end
+    end
+  end
+  return nil if lo.nil? || hi.nil?
+  pad = (hi - lo) * 0.05
+  pad = 0.05 if pad == 0
+  [lo - pad, hi + pad]
+end
+
+def plot_opd_overlap(out, rank_left, label_left, rank_right, label_right)
+  dual = !rank_right.nil?
+  left_panels = opd_panels_for(rank_left, label_left, dual)
+  if left_panels.nil?
+    puts "  (OPD-overlap chart skipped: no opd_profiles in ranking)"
+    return
+  end
+  right_panels = dual ? opd_panels_for(rank_right, label_right, true) : nil
+  yl = opd_yrange(left_panels)
+  yr = dual && right_panels ? opd_yrange(right_panels) : nil
+  left_panels.each { |p| p[:y_range] = yl if yl }
+  if right_panels
+    right_panels.each { |p| p[:y_range] = yr if yr }
+  end
+  panels = []
+  if dual && right_panels && right_panels.length == left_panels.length
+    left_panels.each_with_index do |lp, i|
+      panels << lp
+      panels << right_panels[i]
+    end
+  else
+    panels = left_panels
+    dual = false
+  end
+  title = "Per-field OPD per candidate surface — #{label_left}"
+  if dual
+    title = "Per-field OPD per candidate surface — left: #{label_left}, right: #{label_right} (per-case y-ranges, overlap = common OPD)"
+  end
+  Rayweave.plot({
+    title: title,
+    width: dual ? 2400 : 1200,
+    columns: dual ? 2 : 1,
+    legend: true,
+    panels: panels
+  }, output: out)
+  puts "Written: #{out}"
+end
+
+def plot_focus_footprint(out, rank, label)
+  surfaces = rank.dig("asphere_candidate_result", "surfaces") || []
+  if surfaces.empty?
+    puts "  (focus footprint chart skipped: no focus data)"
+    return
+  end
+  has_samples = surfaces.any? { |s| (s["samples"] || []).length > 0 }
+  unless has_samples
+    puts "  (focus footprint chart skipped: no samples data)"
+    return
+  end
+  sorted = surfaces.sort_by { |s| s["surface_id"].to_i }
+  panels = []
+  sorted.each do |surface|
+    samples = surface["samples"] || []
+    next if samples.empty?
+    groups = {}
+    samples.each do |sample|
+      hx = sample["hit_x_mm"]
+      next if hx.nil? || hx == "null"
+      hy = sample["hit_y_mm"]
+      dz = sample["delta_z_mm"]
+      fid = sample["field_id"]
+      fk = sample["fan_kind"]
+      trial = sample["trial"] == true
+      r = Math.sqrt(hx.to_f * hx.to_f + hy.to_f * hy.to_f)
+      key = "#{fid}|#{fk}|#{trial}"
+      unless groups.key?(key)
+        groups[key] = { fid: fid, fan: fk, trial: trial, points: [] }
+      end
+      groups[key][:points] << [r, dz.nil? ? 0.0 : dz.to_f]
+    end
+    next if groups.empty?
+    series = []
+    groups.keys.sort.each do |key|
+      g = groups[key]
+      fid = g[:fid]
+      fan = g[:fan]
+      color = CHART_COLORS[fid.to_i % CHART_COLORS.length]
+      marker = fan == "tangential" ? "square" : "circle"
+      short_fan = fan == "tangential" ? "T" : "S"
+      series << {
+        label: "field #{fid} #{short_fan}", points: g[:points],
+        color: color, width: 1.0, marker: marker, marker_size: 2.4
+      }
+    end
+    panels << {
+      title: "surface #{surface["surface_id"]}",
+      x_label: "surface radius (mm)", y_label: "ST focus shift (mm)",
+      series: series
+    }
+  end
+  if panels.empty?
+    puts "  (focus footprint chart skipped: no valid samples)"
+    return
+  end
+  Rayweave.plot({
+    title: "Focus footprint — field-coloured common-reference Δz — #{label}",
+    width: 700,
+    columns: 1,
+    legend: true,
+    panels: panels
+  }, output: out)
+  puts "Written: #{out}"
+end
+
+def wavefront_center_z(field)
+  sphere = field["best_fit_sphere"]
+  return nil unless sphere.is_a?(Hash)
+  center = sphere["center"]
+  return nil unless center.is_a?(Array) && center.length >= 3
+  center[2]
+end
+
+def plot_field_defocus(out, wf_before, label_before, wf_after, label_after)
+  fields_before = wf_before.dig("wavefront_result", "fields") || []
+  fields_after = wf_after.dig("wavefront_result", "fields") || []
+  if fields_before.empty? || fields_after.empty?
+    puts "  (defocus chart skipped: no fields)"
+    return
+  end
+  cz0_before = wavefront_center_z(fields_before[0] || {})
+  cz0_after = wavefront_center_z(fields_after[0] || {})
+  if cz0_before.nil? || cz0_after.nil?
+    puts "  (defocus chart skipped: missing center[2])"
+    return
+  end
+  before_pts = []
+  after_pts = []
+  n = fields_before.length < fields_after.length ? fields_before.length : fields_after.length
+  n.times do |i|
+    fb = fields_before[i] || {}
+    fa = fields_after[i] || {}
+    ang_b = fb["field_angle"]
+    ang_a = fa["field_angle"]
+    cz_b = wavefront_center_z(fb)
+    cz_a = wavefront_center_z(fa)
+    next if ang_b.nil? || ang_a.nil? || cz_b.nil? || cz_a.nil?
+    before_pts << [ang_b.to_f, cz_b.to_f - cz0_before.to_f]
+    after_pts << [ang_a.to_f, cz_a.to_f - cz0_after.to_f]
+  end
+  if before_pts.empty?
+    puts "  (defocus chart: no valid data points)"
+    return
+  end
+  xmax = 0.0
+  before_pts.each { |pt| xmax = pt[0] if pt[0] > xmax }
+  after_pts.each { |pt| xmax = pt[0] if pt[0] > xmax }
+  xrange = xmax > 0 ? [0.0, xmax * 1.08] : [0.0, 1.0]
+  Rayweave.plot({
+    title: "Field defocus",
+    width: 800,
+    columns: 1,
+    legend: true,
+    panels: [{
+      title: "focus shift relative to field 0",
+      x_label: "field angle (deg)", y_label: "focus shift relative to field 0 (mm)",
+      x_range: xrange,
+      series: [
+        { label: label_before, points: before_pts, color: "#1f77b4", width: 1.8, marker: "circle", marker_size: 3 },
+        { label: label_after, points: after_pts, color: "#d62728", width: 1.8, marker: "circle", marker_size: 3 },
+      ]
+    }]
+  }, output: out)
+  puts "Written: #{out}"
+end
+
+def run_case(from, tag, label, outdir, top_k, dls_iter, num_rays, sens_samples, chart)
   applied_path = "#{outdir}/asphere-demo#{tag}-applied.yaml"
+  applied_init_path = "#{outdir}/asphere-demo#{tag}-applied-initial.yaml"
+  rank_after_path = "#{outdir}/asphere-demo#{tag}-rank-after-initial.yaml"
   rank_path = "#{outdir}/asphere-demo#{tag}-rank.yaml"
   validated_path = "#{outdir}/asphere-demo#{tag}-validated.yaml"
   result_path = "#{outdir}/asphere-demo#{tag}-result.txt"
@@ -118,7 +392,9 @@ def run_case(from, tag, label, outdir, top_k, dls_iter, num_rays, sens_samples)
 
   puts "--- Step 1: candidate ranking (top #{top_k}) ---"
   puts "  [progress] tracing pupil grids and ranking candidate surfaces..."
-  rank = from.asphere(top_k: top_k, sensitivity_samples: sens_samples)
+  asphere_args = { top_k: top_k, sensitivity_samples: sens_samples }
+  asphere_args[:diagnostics] = "opd,focus" if chart
+  rank = from.asphere(**asphere_args)
   rank.save(rank_path)
   puts "  [progress] candidate ranking complete"
   rank_rows = []
@@ -138,6 +414,53 @@ def run_case(from, tag, label, outdir, top_k, dls_iter, num_rays, sens_samples)
   end
   result_lines.concat(rank_rows)
   rank_rows.each { |l| puts l }
+  puts
+
+  if chart
+    applied_init = build_applied_initial(rank, from)
+    if applied_init.nil?
+      puts "  (before/after OPD chart skipped: top candidate has no initial coefficients)"
+    else
+      applied_init.save(applied_init_path)
+      puts "Written: #{applied_init_path}"
+      puts "  [progress] re-running analysis for the initial-asphere OPD comparison..."
+      rank_after = applied_init.asphere(top_k: top_k, sensitivity_samples: sens_samples,
+                                        diagnostics: "opd,focus")
+      rank_after.save(rank_after_path)
+      puts "  [progress] initial-asphere analysis complete"
+      plot_opd_overlap("#{outdir}/asphere-demo#{tag}-opd-overlap.png",
+                       rank, "all-spherical (before)",
+                       rank_after, "initial asphere (after)")
+    end
+  end
+  puts
+
+  if chart
+    puts "--- Step 1b: Focus Channel footprint chart ---"
+    puts "  [progress] preparing focus-footprint data..."
+    plot_focus_footprint("#{outdir}/asphere-demo#{tag}-focus-footprint.png", rank, label)
+    puts "  [progress] focus-footprint chart complete"
+    puts
+  end
+
+  if chart
+    applied_init = build_applied_initial(rank, from)
+    if applied_init.nil?
+      puts "  (defocus chart skipped: wf generation failed)"
+    else
+      applied_init.save(applied_init_path)
+      puts "Written: #{applied_init_path}"
+      puts "  [progress] tracing wavefront data for the defocus comparison..."
+      wf_after = applied_init.chief.wavefront(wavelengths: [0.00058756], num_rays: num_rays)
+      wf_before = from.chief.wavefront(wavelengths: [0.00058756], num_rays: num_rays)
+      wf_before.save("#{outdir}/asphere-demo#{tag}-wf-before.yaml")
+      wf_after.save("#{outdir}/asphere-demo#{tag}-wf-after.yaml")
+      puts "  [progress] defocus wavefront analysis complete"
+      plot_field_defocus("#{outdir}/asphere-demo#{tag}-defocus.png",
+                         wf_before, "all-spherical (before)",
+                         wf_after, "initial asphere (after)")
+    end
+  end
   puts
 
   puts "--- Step 2: short-DLS validation (spot-RMS merit, #{dls_iter} it + #{num_rays} rays) ---"
@@ -243,7 +566,7 @@ base_doc = Document.load_file(base_init_path)
 gate_ok = true
 
 ok, full_spot = run_case(base_doc, "", "full aperture", outdir,
-                         top_k, dls_iter, num_rays, sens_samples)
+                         top_k, dls_iter, num_rays, sens_samples, chart)
 gate_ok = false unless ok
 
 if stop_mode
@@ -265,7 +588,7 @@ if stop_mode
   variant_doc.save(variant_path)
   puts "=== Stopped-down case (input: #{variant_path}, #{stop_label}) ==="
   ok2, stop_spot = run_case(variant_doc, stop_tag, stop_label, outdir,
-                            top_k, dls_iter, num_rays, sens_samples)
+                            top_k, dls_iter, num_rays, sens_samples, chart)
   gate_ok = false unless ok2
 
   puts "--- Step 7: full-aperture vs #{stop_label} spot-RMS comparison ---"

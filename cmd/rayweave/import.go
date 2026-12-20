@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 
@@ -26,7 +27,7 @@ func runImport(data []byte) {
 	format := opts.String("format")
 
 	if format == "" {
-		errExitf("Error: --format is required (zemax|oslo|codev)")
+		errExitf("Error: --format is required (zemax|oslo|codev|optiland|rayoptics)")
 	}
 
 	var result *importer.ParseResult
@@ -38,6 +39,10 @@ func runImport(data []byte) {
 		result, err = importer.ParseOslo(string(data))
 	case "codev":
 		result, err = importer.ParseCodeV(string(data))
+	case "optiland":
+		result, err = importer.ParseOptiland(string(data))
+	case "rayoptics":
+		result, err = importer.ParseRayOptics(string(data))
 	default:
 		errExitf("Error: unknown format %q", format)
 	}
@@ -46,6 +51,9 @@ func runImport(data []byte) {
 	}
 	if len(result.Surfaces) == 0 {
 		errExitf("Error: no surfaces found in input")
+	}
+	for _, w := range result.Warnings {
+		errOut("Warning: %s", w)
 	}
 
 	var mfrOrder []string
@@ -137,6 +145,19 @@ func runImport(data []byte) {
 				}
 			}
 			importedAperture = &types.ApertureConfig{EntrancePupilDiameter: result.EntrancePupilDiameter}
+		case result.NumericalAperture > 0:
+			wl := importedReferenceWavelength(result)
+			pr := paraxial.Compute(types.System{Surfaces: surfaces}, wl, gc, 0, nil)
+			if efl := math.Abs(pr.FocalLength); efl > 0 {
+				epDiam := 2 * efl * result.NumericalAperture
+				for i := range surfaces {
+					if surfaces[i].ID == stopSurface {
+						surfaces[i].Diameter = epDiam
+						break
+					}
+				}
+				importedAperture = &types.ApertureConfig{NumericalAperture: result.NumericalAperture}
+			}
 		}
 	}
 
@@ -167,7 +188,31 @@ func runImport(data []byte) {
 		if c == 0 {
 			cfgSurfaces = surfaces
 		} else {
-			cfgSurfaces = importer.ConfigSurfaceSet(result, c)
+			cfgSurfaces = append([]types.Surface(nil), importer.ConfigSurfaceSet(result, c)...)
+		}
+		cfgStop := stopSurface
+		if c != 0 {
+			if id := importer.StopSurfaceFor(result, c); id > 0 {
+				cfgStop = id
+			}
+		}
+		cfgAperture := importedAperture
+		var cfgApertureOverride *types.ApertureConfig
+		if c != 0 {
+			if a := importer.ApertureFor(result, c); a != nil {
+				cfgAperture = a
+			}
+			if cfgAperture != nil && !hasSurfaceDiameter(cfgSurfaces) {
+				applyImportedApertureDiameter(cfgSurfaces, cfgStop, cfgAperture,
+					referenceWavelengthFor(result, c), gc)
+			}
+			if !sameAperture(cfgAperture, importedAperture) {
+				cfgApertureOverride = cfgAperture
+			}
+		}
+		cfgLast := lastID
+		if len(cfgSurfaces) > 0 {
+			cfgLast = cfgSurfaces[len(cfgSurfaces)-1].ID
 		}
 		cfgID := opts.String("config-id")
 		cfgName := opts.String("config-name")
@@ -181,19 +226,20 @@ func runImport(data []byte) {
 			Weight:      1.0,
 			Active:      true,
 			Fields:      importer.ConfigFields(result, c),
-			Wavelengths: result.Wavelengths,
+			Wavelengths: importer.ConfigWavelengths(result, c),
 			RayPaths: []types.RayPath{{
 				ObjectSurface: 0,
-				ImageSurface:  lastID,
-				StopSurface:   stopSurface,
+				ImageSurface:  cfgLast,
+				StopSurface:   cfgStop,
 			}},
 			Surfaces: cfgSurfaces,
+			Aperture: cfgApertureOverride,
 			Merit: &types.MeritFunction{
 				Type: "spot_rms",
 				Terms: []types.MeritTerm{{
 					Kind:       "spot_rms",
 					Field:      0,
-					Wavelength: importedReferenceWavelength(result),
+					Wavelength: referenceWavelengthFor(result, c),
 					Weight:     1.0,
 				}},
 			},
@@ -331,6 +377,69 @@ func runImport(data []byte) {
 	}
 
 	writeYAML(&outputOut)
+}
+
+func hasSurfaceDiameter(surfaces []types.Surface) bool {
+	for i := range surfaces {
+		if surfaces[i].Diameter > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// applyImportedApertureDiameter sizes a config's stop diameter from its
+// aperture specification when that config brings no per-surface diameters.
+func applyImportedApertureDiameter(surfaces []types.Surface, stopID int, a *types.ApertureConfig, wl float64, gc *glass.Catalog) {
+	if a == nil || stopID <= 0 {
+		return
+	}
+	ep := 0.0
+	switch {
+	case a.EntrancePupilDiameter > 0:
+		ep = a.EntrancePupilDiameter
+	case a.FNumber > 0:
+		pr := paraxial.Compute(types.System{Surfaces: surfaces}, wl, gc, 0, nil)
+		if pr.FocalLength > 0 {
+			ep = pr.FocalLength / a.FNumber
+		}
+	case a.NumericalAperture > 0:
+		pr := paraxial.Compute(types.System{Surfaces: surfaces}, wl, gc, 0, nil)
+		if efl := math.Abs(pr.FocalLength); efl > 0 {
+			ep = 2 * efl * a.NumericalAperture
+		}
+	}
+	if ep <= 0 {
+		return
+	}
+	for i := range surfaces {
+		if surfaces[i].ID == stopID {
+			surfaces[i].Diameter = ep
+			return
+		}
+	}
+}
+
+func sameAperture(a, b *types.ApertureConfig) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.EntrancePupilDiameter == b.EntrancePupilDiameter &&
+		a.FNumber == b.FNumber && a.NumericalAperture == b.NumericalAperture
+}
+
+// referenceWavelengthFor resolves the primary wavelength of a config,
+// preferring its own primary entry when the format stores per-config tables.
+func referenceWavelengthFor(result *importer.ParseResult, config int) float64 {
+	idx := result.ReferenceWavelengthIdx
+	if i, ok := result.ConfigReferenceWavelengthIdx[config]; ok {
+		idx = i
+	}
+	waves := importer.ConfigWavelengths(result, config)
+	if idx >= 0 && idx < len(waves) && waves[idx].Value > 0 {
+		return waves[idx].Value
+	}
+	return importedReferenceWavelength(result)
 }
 
 func importedReferenceWavelength(result *importer.ParseResult) float64 {

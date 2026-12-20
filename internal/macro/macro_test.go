@@ -139,6 +139,28 @@ func TestDefaultDocumentOutputRouting(t *testing.T) {
 		t.Errorf("suppressed stderr = %q", stderr)
 	}
 
+	// STDOUT/$stdout follow the same routing as Kernel#puts.
+	script = writeRaw("streams.rb", "doc = document\nSTDOUT.puts \"const-out\"\n$stdout.puts \"global-out\"\ndoc[\"custom\"] = 1\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("streams run: %v stderr=%s", err, stderr)
+	}
+	if !strings.Contains(out, "custom: 1") || strings.Contains(out, "const-out") || strings.Contains(out, "global-out") {
+		t.Errorf("streams stdout must contain only the document:\n%s", out)
+	}
+	if !strings.Contains(stderr, "const-out\n") || !strings.Contains(stderr, "global-out\n") {
+		t.Errorf("STDOUT/$stdout did not go to stderr: %q", stderr)
+	}
+
+	script = writeRaw("streams-suppressed.rb", "Rayweave.suppress_document_output!\nSTDOUT.puts \"const-out\"\n$stdout.puts \"global-out\"\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("streams suppressed run: %v stderr=%s", err, stderr)
+	}
+	if out != "const-out\nglobal-out\n" || stderr != "" {
+		t.Errorf("streams suppressed stdout=%q stderr=%q", out, stderr)
+	}
+
 	// Preload suppression also switches main-script output to stdout.
 	pre := writeRaw("pre_suppress.rb", "Rayweave.suppress_document_output!\n")
 	main := writeRaw("after_preload.rb", "puts \"from main\"\n")
@@ -159,6 +181,16 @@ func TestDefaultDocumentOutputRouting(t *testing.T) {
 	}
 	if out != "" {
 		t.Errorf("exit-doc stdout = %q, want empty", out)
+	}
+
+	script = writeRaw("exit-zero-doc.rb", "doc = document\nRayweave.exit(0)\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	ee, ok = err.(*ExitError)
+	if !ok || ee.Code != 0 {
+		t.Fatalf("exit-zero doc error = %T %v, want ExitError{0}; stderr=%s", err, err, stderr)
+	}
+	if out != "" {
+		t.Errorf("exit-zero stdout = %q, want empty", out)
 	}
 }
 
@@ -590,7 +622,7 @@ puts "builtin2=" + require("csv").to_s
 puts "csv=" + CSV.respond_to?(:parse).to_s
 begin
   load "lib/b.rb"
-  puts "load=none"
+  puts "load=ok"
 rescue LoadError => e
   puts "load=LoadError"
 rescue => e
@@ -614,7 +646,7 @@ end
 	if err != nil {
 		t.Fatalf("require run: %v\nstderr=%s\nout=%s", err, stderr, out)
 	}
-	for _, want := range []string{"aval=3", "again=false", "builtin=true", "builtin2=false", "csv=true", "load=LoadError"} {
+	for _, want := range []string{"aval=3", "again=false", "builtin=true", "builtin2=false", "csv=true", "load=ok"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("require output missing %q:\n%s", want, out)
 		}
@@ -731,6 +763,212 @@ puts "dat=" + [File.exist?("x1.dat"), File.exist?("x2.dat")].join(",")
 	}
 	if !strings.Contains(preOut.String(), `pre=1:["a", "--flag"]:["a", "--flag"]`) {
 		t.Errorf("preload dedupe/ARGV mismatch: %q", preOut.String())
+	}
+}
+
+func TestYAMLNonFiniteFloats(t *testing.T) {
+	dir := t.TempDir()
+	script := writeScript(t, dir, "nonfinite.rb", `
+doc = Document.parse("a: .inf\nb: -.inf\nc: .nan\nd: 1.5\n")
+puts "parsed=" + [doc["a"].to_s, doc["b"].to_s, doc["c"].to_s, doc["d"].to_s].join("|")
+yaml = doc.to_yaml
+puts "yaml=" + [yaml.include?("a: .inf"), yaml.include?("b: -.inf"), yaml.include?("c: .nan")].join("|")
+puts "load=" + [YAML.load("x: .inf")["x"].to_s, YAML.load("x: .nan")["x"].nan?.to_s].join("|")
+dump = YAML.dump({"p" => 1.0 / 0.0, "m" => -1.0 / 0.0, "n" => 0.0 / 0.0})
+puts "dump=" + [dump.include?("p: .inf"), dump.include?("m: -.inf"), dump.include?("n: .nan")].join("|")
+`)
+	out, stderr, err := runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("nonfinite run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	for _, want := range []string{
+		"parsed=Infinity|-Infinity|NaN|1.5",
+		"yaml=true|true|true",
+		"load=Infinity|true",
+		"dump=true|true|true",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("nonfinite output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestPlotMacroAPI(t *testing.T) {
+	dir := t.TempDir()
+	oldCwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(oldCwd)
+	script := writeScript(t, dir, "plot.rb", `
+File.write("data.csv", "x,y\n0,0\n1,2\n2,1\n")
+table = CSV.read("data.csv", headers: true)
+rows = table.rows.map { |r| r.to_h }
+svg = Rayweave.plot({
+  title: "CSV plot",
+  panels: [{
+    title: "panel",
+    x_label: "x", y_label: "y",
+    series: [{ data: rows, x: "x", y: "y", label: "csv" }],
+    scatter: [{ data: [[0, 0], [1, 2]], x: 0, y: 1, label: "arr", marker: :triangle }]
+  }]
+})
+puts "svg=" + svg.include?("<svg").to_s + ":" + svg.include?("CSV plot").to_s + ":" + svg.include?("<metadata").to_s
+Rayweave.plot({
+  title: "Embedded",
+  panels: [{ series: [{ points: [[0, 0], [1, 1]], label: "line" }] }]
+}, output: "out.svg", embed_document: true)
+puts "out=" + File.exist?("out.svg").to_s + ":" + File.read("out.svg").include?("<metadata").to_s
+doc = Document.parse("metadata: {tool: {name: DocName}}\nconfigs: []\n")
+Rayweave.plot({
+  panels: [{ series: [{ points: [[0, 0], [1, 1]], label: "line" }] }]
+}, output: "doc.svg", embed_document: doc)
+puts "doc=" + File.read("doc.svg").include?("DocName").to_s
+rows2 = [
+  { x: 0, y: 0, v: 1.0 },
+  { x: 1, y: 0, v: 2.0 },
+  { x: 0, y: 1, v: 3.0 },
+]
+Rayweave.plot({
+  panels: [{
+    title: "map",
+    heatmap: { data: rows2, x: :x, y: :y, value: :v, palette: :diverging, colorbar: true }
+  }]
+}, output: "map.png", scale: 1.5)
+puts "png=" + File.exist?("map.png").to_s + ":" + (File.size("map.png") > 100).to_s
+begin
+  Rayweave.plot({ panels: [{ series: [{ data: [[0, 1]], x: 0 }] }] })
+rescue ArgumentError
+  puts "argerr"
+end
+begin
+  Rayweave.plot({ panels: [{ series: [{ points: [[0, "x"]] }] }] })
+rescue ArgumentError
+  puts "badnum"
+end
+begin
+  Rayweave.plot({ panels: [{ series: [{ points: [[0, 1]] }] }] }, output: "x.txt")
+rescue Rayweave::PlotError
+  puts "ploterr"
+end
+`)
+	out, stderr, err := runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("plot macro run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	for _, want := range []string{
+		"svg=true:true:false",
+		"out=true:true",
+		"doc=true",
+		"png=true:true",
+		"argerr",
+		"badnum",
+		"ploterr",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("plot output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestLoadSemantics(t *testing.T) {
+	dir := t.TempDir()
+	writeRaw := func(name, source string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	writeRaw("load_helper.rb", "$load_count = ($load_count || 0) + 1\nLOAD_CONST = \"loaded\"\ndef loaded_value; \"v\" + $load_count.to_s; end\nputs \"helper-run-#{$load_count}\"\n")
+	script := writeScript(t, dir, "load_main.rb", `
+load "load_helper.rb"
+first = [$load_count, loaded_value]
+load "load_helper.rb"
+second = [$load_count, loaded_value]
+puts "counts=" + first[0].to_s + "," + second[0].to_s
+puts "values=" + first[1] + "," + second[1]
+begin
+  load "load_helper"
+rescue LoadError
+  puts "noext=LoadError"
+end
+begin
+  load "/etc/passwd"
+rescue LoadError
+  puts "abs=LoadError"
+end
+begin
+  load "../outside.rb"
+rescue LoadError
+  puts "escape=LoadError"
+end
+puts "yaml=" + YAML.load("a: 1")["a"].to_s
+`)
+	out, stderr, err := runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("load run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	for _, want := range []string{
+		"helper-run-1", "helper-run-2",
+		"counts=1,2", "values=v1,v2",
+		"noext=LoadError", "abs=LoadError", "escape=LoadError", "yaml=1",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("load output missing %q:\n%s", want, out)
+		}
+	}
+
+	// load accepts .mrb bytecode.
+	irep, err := mrbc.Compile(context.Background(), []byte("def byte_loaded; \"byte\"; end\n"), mrbc.Options{FilePath: "load_byte.rb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bytecode, err := mrbc.Dump(irep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw("load_byte.mrb", string(bytecode))
+	script = writeScript(t, dir, "load_mrb.rb", "load \"load_byte.mrb\"\nputs \"byte=\" + byte_loaded.to_s\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("load mrb run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	if !strings.Contains(out, "byte=byte") {
+		t.Errorf("load mrb output missing byte=byte:\n%s", out)
+	}
+
+	// wrap=true keeps the loaded constants isolated from the main scope.
+	writeRaw("wrap_helper.rb", "WRAP_CONST = \"inside\"\n")
+	script = writeScript(t, dir, "load_wrap.rb", `
+load "wrap_helper.rb", true
+begin
+  puts "wrap_const=" + WRAP_CONST
+rescue NameError
+  puts "wrap_const=isolated"
+end
+`)
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("load wrap run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	if !strings.Contains(out, "wrap_const=isolated") {
+		t.Errorf("load wrap did not isolate constant:\n%s", out)
+	}
+
+	// Loaded files follow the active stdout routing.
+	writeRaw("loaded_puts.rb", "puts \"from-loaded\"\n")
+	rawMain := writeRaw("loaded_routing.rb", "doc = document\nload \"loaded_puts.rb\"\ndoc[\"custom\"] = 1\n")
+	out, stderr, err = runScript(t, rawMain, nil, nil, "")
+	if err != nil {
+		t.Fatalf("loaded routing run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	if !strings.Contains(out, "custom: 1") || strings.Contains(out, "from-loaded") || !strings.Contains(stderr, "from-loaded\n") {
+		t.Errorf("loaded puts routing: stdout=%q stderr=%q", out, stderr)
 	}
 }
 

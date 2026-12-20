@@ -21,6 +21,16 @@ type ParseResult struct {
 	// per-surface diameters.
 	EntrancePupilDiameter float64
 
+	// NumericalAperture is the object-space numerical aperture stated by the
+	// file (Optiland aperture type objectNA), applied to the stop surface when
+	// the file carries no per-surface diameters.
+	NumericalAperture float64
+
+	// Warnings carries non-fatal import notes (unsupported features that were
+	// approximated or dropped). Callers print them on stderr; other importers
+	// leave it empty.
+	Warnings []string
+
 	// ReferenceWavelengthIdx is the 0-based index of the reference wavelength
 	// selected by the source format, or -1 when absent.
 	ReferenceWavelengthIdx int
@@ -53,6 +63,16 @@ type ParseResult struct {
 	// zoom vignetting rows (ZOO VUY/VLY/VUX/VLX F<n> ...), keyed [config][field
 	// index], where config index c = zoom position c.
 	ConfigFieldVignetting map[int]map[int]types.VignettingDef
+
+	// Per-config overrides for importers whose native format stores complete
+	// independent configurations (Optiland MultiConfiguration). Keys use the
+	// same external config numbering as ConfigSurfaces: 2..N address the extra
+	// configs; config 0 keeps the base Fields/Wavelengths/StopSurface.
+	ConfigFieldsMap              map[int][]types.FieldItem
+	ConfigWavelengthsMap         map[int][]types.WavelengthItem
+	ConfigStopSurface            map[int]int
+	ConfigAperture               map[int]*types.ApertureConfig
+	ConfigReferenceWavelengthIdx map[int]int
 
 	// NeedsImageDistance is set by the OSLO parser when the image surface
 	// carries WRSP Inf, an auto-image-distance solve. The caller applies

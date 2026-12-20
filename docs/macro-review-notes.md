@@ -213,6 +213,7 @@ follow these rules and the normative text in [`macro.md`](macro.md).
 | `Document#save` | Writes original bytes if unedited, otherwise `to_yaml`; atomically replaces the file via same-directory temp file; relative path against caller cwd; returns `self`. Read/write/parse failures raise `Rayweave::DocumentError` (`path` / `line` / `column` / `reason`). | Decided |
 | `Document#to_yaml` formatting | Preserves tree insertion order, normalizes formatting, drops comments, and stringifies Symbol keys/values. | Decided |
 | Default document stdout and suppression | Normal mode routes Ruby `puts`/`print`/`p`/`$stdout` to stderr and prints the used default Document to stdout on normal exit; `Rayweave.suppress_document_output!` disables auto output and routes Ruby stdout to stdout. `warn` stays on stderr; explicit exit/errors skip auto output. | Decided |
+| Generic plots | `Rayweave.plot(spec, output:, embed_document:, document:, scale:)` accepts line/scatter/heatmap specs with data as points or `data:` plus `x`/`y` (and `value`) selectors over Arrays of Arrays or Hashes. Go `internal/graph/plot` builds `graph.Graph`; gg/gg-svg renders SVG/PNG; SVG optionally embeds a Document via `svgmeta`. Invalid data raises `ArgumentError`, render/IO failures `PlotError`. | Decided |
 | `list` / `query` return type | Always return `Result`; use `.stdout`, `.to_s` (stdout), and `.document` (YAML parse, raising `DocumentError` with argv when not YAML). | Decided |
 | `Result#document` failure | Raises `Rayweave::DocumentError`, including command argv where possible. | Decided |
 | `check:` scope | Terminal methods and `run`/`cli` accept `check: false` returning a failed `Result`; pipeline methods always raise on non-zero exit because they must return a Document. | Decided |
@@ -224,7 +225,7 @@ follow these rules and the normative text in [`macro.md`](macro.md).
 | `YAML` | Only `YAML.load(string)`, `safe_load(string)`, `dump(object)`, `load_file(path)`. Single document, safe data types only, anchors resolved, arbitrary tags rejected, no dump formatting options; errors reuse `Rayweave::DocumentError`. | Decided |
 | `CSV` | Common CRuby subset: `parse`/`parse_line`/`read`/`foreach`/`open`/`generate`/`generate_line`, headers/`Table`/`Row`, basic options and converters; unsupported options raise `ArgumentError`, malformed input raises `CSV::MalformedCSVError`. | Decided |
 | `require` shims and scope | Embedded `json`/`yaml`/`csv` shims take precedence over host files and cannot be shadowed; `require` returns true first time/false on repeat. Other `require`/`require_relative` loads are restricted to the main script directory (cwd for stdin); `$LOAD_PATH` cannot escape it and out-of-root requests raise `LoadError`. | Decided |
-| `load` | Not supported in v1. | Decided |
+| `load` | Supported under SourceFS; exact path (no extension search), executes every call and returns `true`, accepts `.mrb`/RITE, `wrap=true` isolates constants, and relative paths resolve against the SourceFS root (main script dir, or cwd for stdin). `Load` capability is permitted; `YAML.load` / `Rayweave.load` are unaffected. | Decided |
 | Preload `-r/--require` | Explicit paths relative to caller cwd; duplicate resolved real paths execute only once; each preload runs at top level in the same VM, sharing constants/globals/default Document/`ARGV` but not locals; `$0` remains main script; failure reports preload path and aborts startup. | Decided |
 | `ENV` | Read-only view of inherited environment via `ENV["NAME"]`; assignment/deletion raises `RuntimeError`. | Decided |
 | VM execution limits | Unlimited by default: no instruction, wall-time, memory, or output-byte caps; only the capability sandbox applies. SIGINT/SIGTERM terminate a runaway macro. | Decided |
@@ -241,4 +242,3 @@ follow these rules and the normative text in [`macro.md`](macro.md).
   findings, including the 18 demo macros and their resolved follow-ups
 - `samples/*-input.yaml` / `samples/*-input.rb` — the 24 sample lens inputs in
   YAML and concise Ruby DSL form; `samples/*-demo.rb` are the 18 demo macros
-  (the legacy `samples/asphere-demo.bash` remains for gnuplot charts)

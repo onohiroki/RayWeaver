@@ -1028,7 +1028,7 @@ are automatically computed so the output can be piped directly into
 "rayweave trace" and "rayweave plot".
 
 Options:
-  --format zemax     input format (required: zemax | oslo | codev)
+  --format FMT       input format (required: zemax | oslo | codev | optiland | rayoptics)
   --config-id name   config id (default: "config1")
   --config-name name config display name (default: "Config1")
   --no-chief         skip automatic chief ray computation
@@ -1039,14 +1039,31 @@ Supported surface types:
   ZEMAX: STANDARD → sphere, EVENASPH → asphere_polynomial
   OSLO:  SRF (RD/TH/GL/AP/CV) → sphere, NXT format
   CODE V: RDY/THI/GLA/K/CIR/STO → sphere, ASP/A..J → asphere_polynomial
+  OPTILAND: JSON StandardGeometry/Plane/EvenAsphere/OddAsphere,
+            ThinLensInteractionModel (thin_lens_kind: optiland) and
+            PhaseInteractionModel/RadialPhaseProfile (phase_fresnel),
+            decenters/tilts, reflective fold mirrors, inline DataMaterial
+            dispersion and MultiConfiguration zoom positions. Unsupported
+            features are reported on stderr. .json (like .opt) is read only
+            with --format optiland; the format is never inferred.
+  RAYOPTICS: .roa json_tricks JSON Spherical/Conic/EvenPolynomial and
+            RadialPolynomial profiles, ThinLens interfaces, DiffractiveElement
+            (radial_phase_fct -> phase_fresnel) and HolographicElement
+            (surface holographic phase) phase elements, catalog/model/
+            constant/interpolated media, fields, wavelengths, aperture,
+            legacy/canonical vignetting, mirror fold/decenter/bend/reverse
+            poses and non-core profile warnings; .roa is read only with
+            --format rayoptics.
 
 Examples:
   rayweave import --format zemax < lens.zmx > system.yaml
   rayweave import --format oslo < lens.len | rayweave trace
   rayweave import --format zemax < lens.zmx | rayweave plot -o lens.svg
+  rayweave import --format optiland < lens.opt > system.yaml
+  rayweave import --format rayoptics < lens.roa > system.yaml
 `)
 	case "export":
-		fmt.Print(`Usage: rayweave export --format zemax|codev|oslo [--config ID] < system.yaml > out.zmx|.seq|.len
+		fmt.Print(`Usage: rayweave export --format zemax|codev|oslo|optiland|rayoptics [--config ID] < system.yaml > out.zmx|.seq|.len|.opt|.roa
 
 Exports a RayWeaver system back out as a native lens file for another optical
 design tool. This is the inverse of "rayweave import". The output is plain
@@ -1055,16 +1072,20 @@ format is written to FILE instead and the input YAML passes through to stdout,
 so the pipeline keeps flowing (like "rayweave plot -o").
 
 Options:
-  --format zemax|codev|oslo   output format; when -o/--output is given and
-                        --format is omitted, the format is inferred from the
-                        file extension (.zmx / .seq / .len)
+  --format zemax|codev|oslo|optiland|rayoptics
+                        output format; when -o/--output is given and --format
+                        is omitted, the format is inferred from the file
+                        extension (.zmx / .seq / .len / .opt / .roa; .json is
+                        NOT inferred, so Optiland JSON needs --format optiland)
   -o, --output FILE   write the foreign format to FILE and pass the input YAML
                         through to stdout; without it the foreign format goes
                         to stdout
-  --config ID         export a single config; otherwise ZEMAX and CODE V
-                        export every config (as ZEMAX multi-config MNUM/CONFIG/
-                        THIC/SDIA, CODE V zoom positions ZOOM n + ZOO rows) and
-                        OSLO exports config 0
+  --config ID         export a single config; otherwise ZEMAX, CODE V and
+                        Optiland export every config (as ZEMAX multi-config
+                        MNUM/CONFIG/THIC/SDIA, CODE V zoom positions ZOOM n +
+                        ZOO rows, Optiland MultiConfiguration), while OSLO
+                        and RayOptics are single-model formats and export
+                        config 0 (warned when other configs are dropped)
   --nd-vd             CODE V: write every glass as its inline nd:vd model form
                         instead of the NAME_MANUFACTURER catalog name
   --glass-dir DIR     AGF glass catalog directory (for resolving glass
@@ -1077,11 +1098,16 @@ Config / format mapping:
   CODE V all configs -> zoom positions (ZOOM n + ZOO RDY/THI/K/CIR/A..J rows;
          per-config vignetting as ZOO VUY/VLY/VUX/VLX F<n> rows)
   OSLO   single config only (NXT format)
+  OPTILAND all configs -> MultiConfiguration JSON (or one selected Optic)
+  RAYOPTICS single config only (json_tricks .roa OpticalModel)
 
 Surface features:
-  sphere / conic / even polynomial asphere, catalog + model glasses, fields,
-  wavelengths, aperture stop, diameters, per-surface decenters
-  (ZEMAX COORDBRK, CODE V DAR), ZEMAX/CODE V vignetting.
+  sphere / conic / even or radial polynomial asphere / thin lens /
+  phase_fresnel (radial diffractive phase; ZEMAX/CODE V/Optiland/RayOptics) /
+  holographic two-point phase element (RayOptics), catalog + model glasses,
+  fields, wavelengths, aperture stop, diameters, per-surface decenters
+  (ZEMAX COORDBRK, CODE V DAR, RayOptics DecenterData), ZEMAX/CODE V
+  vignetting and RayOptics fold mirrors.
 
 CODE V glass names follow the NAME_MANUFACTURER convention (uppercase, no
   hyphens/underscores in the glass name; the manufacturer comes from the glass
@@ -1089,9 +1115,20 @@ CODE V glass names follow the NAME_MANUFACTURER convention (uppercase, no
   instead.
 
 Limitations (reported on stderr):
-  folded mirrors are exported as transmit surfaces (no unfolding)
-  Zernike aspheres export as sphere + conic
+  ZEMAX/CODE V/OSLO export folded mirrors as transmit surfaces (no unfolding)
+  Zernike aspheres export as sphere + conic; ZEMAX/CODE V/OSLO write thin
+    lenses and radial/phase surfaces as plane/sphere or omit their phase
   OSLO cannot represent conics/aspheres/decenters (exported as spheres)
+  Optiland JSON writes decenters/mirrors into geometry.cs/is_reflective and
+    DataMaterial/AbbeMaterial, drops coatings, writes non-finite radii /
+    object planes as Infinity tokens (Python json convention), drops a phase
+    surface's even-asphere base and design wavelength/efficiency, and omits
+    holographic elements (all warned)
+  RayOptics .roa is single-config (other configs are dropped with a warning);
+    a phase element replaces interface refraction in RayOptics, so non-air
+    immersed phase surfaces are warned; catalog glasses with dispersion
+    formulas without a matching RayOptics vendor class are sampled as
+    InterpolatedMedium tables (warned)
   multi-config per-config curvature differences cannot be expressed in ZEMAX
     THIC/SDIA (warned)
 
@@ -1100,6 +1137,8 @@ Examples:
   rayweave export -o out.zmx < system.yaml | rayweave plot -o lens.svg
   rayweave export --format codev < system.yaml | rayweave import --format codev
   rayweave export --format oslo --config config1 < system.yaml > out.len
+  rayweave export --format rayoptics < system.yaml > out.roa
+  rayweave export -o out.opt < system.yaml > /dev/null
 `)
 	case "scale":
 		fmt.Print(`Usage: rayweave scale --efl TARGET [--config ID] < system.yaml > scaled.yaml
@@ -2366,8 +2405,8 @@ Subcommands:
   psf        Point-spread function via direct vector Huygens integration
   focus      Image-plane comparison of MTF/PSF across focus conventions
   wavefront  Wavefront analysis (paraboloid, best-fit sphere, Fringe Zernike, best focus)
-  import     Import system from ZEMAX ZMX / CODE V SEQ / OSLO LEN
-  export     Export system to ZEMAX ZMX / CODE V SEQ / OSLO LEN
+  import     Import system from ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics ROA
+  export     Export system to ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics ROA
   query      YAML/JSONL selector with in-memory edits
   clean      Strip calculation results, keeping only configuration
   list       Read-only listing of system data (surfaces, glass, rays)

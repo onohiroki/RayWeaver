@@ -29,6 +29,20 @@ func surfacePower(s types.Surface, nBefore, nAfter, R float64) float64 {
 	return (nAfter - nBefore) / R
 }
 
+// paraxialThinLens applies an ideal thin lens's power (1/focal_length) to the
+// paraxial slope. A backward trace solves the forward relation for the slope
+// before the surface, which reverses the sign of the power term.
+func paraxialThinLens(s types.Surface, nBefore, nAfter, y, u float64, reverse bool) float64 {
+	if s.FocalLength == 0 {
+		return nBefore * u / nAfter
+	}
+	power := 1.0 / s.FocalLength
+	if reverse {
+		power = -power
+	}
+	return (nBefore*u - y*power) / nAfter
+}
+
 // traceForward walks the paraxial marginal ray in the unfolded local frame.
 // Surfaces are separated by their local path length (thickness), which is
 // positive in the fold model; reflections flip the index sign and the power
@@ -66,7 +80,9 @@ func traceForwardInto(surfaces []types.Surface, nIndex, physZ []float64, dst []r
 		}
 		R := surfaces[i].ParaxialRadius
 
-		if R != 0 {
+		if surfaces[i].Type == types.ThinLens {
+			u = paraxialThinLens(surfaces[i], nBefore, nAfter, y, u, false)
+		} else if R != 0 {
 			phi := surfacePower(surfaces[i], nBefore, nAfter, R)
 			u = (nBefore*u - y*phi) / nAfter
 		} else if !surfaces[i].Reflects() {
@@ -104,7 +120,9 @@ func traceReversed(surfaces []types.Surface, nIndex []float64, y0, u0 float64) (
 		}
 
 		R := surfaces[i].ParaxialRadius
-		if R != 0 {
+		if surfaces[i].Type == types.ThinLens {
+			u = paraxialThinLens(surfaces[i], nBefore, nAfter, y, u, true)
+		} else if R != 0 {
 			phi := surfacePower(surfaces[i], nBefore, nAfter, R)
 			u = (nBefore*u - y*phi) / nAfter
 		} else if !surfaces[i].Reflects() {
@@ -130,7 +148,9 @@ func tracePupilForward(surfaces []types.Surface, nIndex []float64, startIdx int,
 		}
 		R := surfaces[i].ParaxialRadius
 
-		if R != 0 {
+		if surfaces[i].Type == types.ThinLens {
+			u = paraxialThinLens(surfaces[i], nBefore, nAfter, y, u, false)
+		} else if R != 0 {
 			phi := surfacePower(surfaces[i], nBefore, nAfter, R)
 			u = (nBefore*u - y*phi) / nAfter
 		} else if !surfaces[i].Reflects() {
@@ -163,7 +183,9 @@ func tracePupilBackward(surfaces []types.Surface, nIndex []float64, startIdx int
 		}
 
 		R := surfaces[i].ParaxialRadius
-		if R != 0 {
+		if surfaces[i].Type == types.ThinLens {
+			u = paraxialThinLens(surfaces[i], nBefore, nAfter, y, u, true)
+		} else if R != 0 {
 			phi := surfacePower(surfaces[i], nBefore, nAfter, R)
 			u = (nBefore*u - y*phi) / nAfter
 		} else if !surfaces[i].Reflects() {

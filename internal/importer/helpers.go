@@ -378,26 +378,59 @@ func ConfigSurfaceSet(result *ParseResult, config int) []types.Surface {
 	return out
 }
 
-// ConfigFields returns the fields for a given config index: the shared base
-// fields with that config's per-field vignetting overrides applied (CODE V
-// zoom vignetting). Config 0 (and configs without overrides) return the base
-// fields unchanged.
+// ConfigFields returns the fields for a given config index: a per-config
+// full field list when the format stores independent configurations
+// (Optiland MultiConfiguration), else the shared base fields with that
+// config's per-field vignetting overrides applied (CODE V zoom vignetting).
+// Config 0 (and configs without overrides) return the base fields unchanged.
 func ConfigFields(result *ParseResult, config int) []types.FieldItem {
+	base := result.Fields
+	if fs, ok := result.ConfigFieldsMap[config]; ok {
+		base = fs
+	}
 	if len(result.ConfigFieldVignetting) == 0 {
-		return result.Fields
+		return base
 	}
 	over, ok := result.ConfigFieldVignetting[config]
 	if !ok {
-		return result.Fields
+		return base
 	}
-	out := make([]types.FieldItem, len(result.Fields))
-	copy(out, result.Fields)
+	out := make([]types.FieldItem, len(base))
+	copy(out, base)
 	for i := range out {
 		if v, ok := over[i]; ok && !v.IsZero() {
 			out[i].Vignetting = &v
 		}
 	}
 	return out
+}
+
+// ConfigWavelengths returns a config's wavelength table: the per-config list
+// when present (Optiland MultiConfiguration), else the shared base table.
+func ConfigWavelengths(result *ParseResult, config int) []types.WavelengthItem {
+	if w, ok := result.ConfigWavelengthsMap[config]; ok {
+		return w
+	}
+	return result.Wavelengths
+}
+
+// StopSurfaceFor returns a config's stop surface ID, falling back to the base
+// stop when the format has no per-config stop.
+func StopSurfaceFor(result *ParseResult, config int) int {
+	if id, ok := result.ConfigStopSurface[config]; ok && id > 0 {
+		return id
+	}
+	return result.StopSurface
+}
+
+// ApertureFor returns a config's brightness specification when the format
+// stores independent configurations, or nil when the config shares the base
+// aperture.
+func ApertureFor(result *ParseResult, config int) *types.ApertureConfig {
+	if a, ok := result.ConfigAperture[config]; ok {
+		return a
+	}
+	return nil
 }
 
 // ConfigIndexes returns the distinct config indices declared by the file

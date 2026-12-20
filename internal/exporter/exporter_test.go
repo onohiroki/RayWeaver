@@ -698,6 +698,11 @@ func TestFormatFromExt(t *testing.T) {
 		{"lens.ZMX", "zemax"},
 		{"out.seq", "codev"},
 		{"out.len", "oslo"},
+		{"out.opt", "optiland"},
+		{"out.OPT", "optiland"},
+		{"out.roa", "rayoptics"},
+		{"out.ROA", "rayoptics"},
+		{"out.json", ""}, // .json is not inferred (too generic); use --format optiland
 		{"out.txt", ""},
 		{"noext", ""},
 	}

@@ -31,20 +31,72 @@ sphere's far side, 2|R| in front of the vertex, where there is no glass. A ray
 already on the surface at its vertex is accepted (t ≈ 0), so a zero-thickness
 surface does not immediately "miss".
 
-**Asphere** (`type: asphere_polynomial`, `asphere_zernike`): the sag is
-`z = sag(h)`, and the intersection is solved with Newton iteration
-(`IntersectAsphere`, max 50 iterations, tolerance 1e-12). The sag functions are
+**Asphere** (`type: asphere_polynomial`, `radial_polynomial`,
+`asphere_zernike`): the sag is `z = sag(h)`, and the intersection is solved
+with Newton iteration (`IntersectAsphere`, max 50 iterations, tolerance 1e-12).
+The sag functions are
 
 ```
 sag(h) = c h² / (1 + √(1 − (1+κ) c² h²)) + Σ aᵢ h^(2i+4)      (polynomial)
+
+sag(h) = c h² / (1 + √(1 − (1+κ) c² h²)) + Σ aᵢ h^(i+1)       (radial_polynomial)
 
 sag(h) = base + c₁ + c₂ ρ² + c₃ (2ρ⁴ − ρ²),  ρ = h / r_norm      (zernike)
 ```
 
 where `c` is curvature, `κ` the conic constant, `h² = x² + y²`, `aᵢ` the even
-polynomial coefficients, and `r_norm` the normalization radius. If the
-intersection point exceeds the surface `diameter`, the ray is rejected with
-`aperture_stop` (unless aperture checks are skipped).
+polynomial coefficients (or the odd/even radial polynomial coefficients), and
+`r_norm` the normalization radius. If the intersection point exceeds the
+surface `diameter`, the ray is rejected with `aperture_stop` (unless aperture
+checks are skipped).
+
+**Thin lens** (`type: thin_lens`): an ideal phase element on a plane. Its
+`focal_length` (mm) and `design_wavelength` (mm) give the angular deflection
+at the hit height; the construction wavelength makes the power scale with
+`wavelength / design_wavelength`. The default (`thin_lens_kind` empty or
+`rayoptics`) uses RayOptics' two-point hologram relation; `thin_lens_kind:
+optiland` uses Optiland's `ThinLensInteractionModel` direction-cosine formula
+(which differs slightly off axis), so an imported Optiland thin lens traces
+like Optiland. The plane has no Snell bend and no Fresnel loss (the following
+gap's material is still used by later surfaces). A backward trace uses the
+same relation with the reversed direction, so the lens is reciprocal.
+
+**Holographic element** (`holographic` on any surface): an optional two-point
+hologram phase element attached to the surface profile. `ref_pt` and `obj_pt`
+are the reference and object wave source points in the surface's local frame
+(mm), `ref_virtual` / `obj_virtual` select diverging or converging waves, and
+`design_wavelength` (mm) is the construction wavelength. The outgoing
+direction is computed from the two wavefronts and the local surface normal,
+scaled by `wavelength / design_wavelength`; it is an ideal phase element with
+no Fresnel loss and is reciprocal under backward tracing.
+
+**Phase Fresnel** (`type: phase_fresnel`): a diffractive surface whose geometry
+is the conic base plus the optional even polynomial `coefficients`
+(`aᵢ h^(2i+4)`, same as `asphere_polynomial`), with a rotationally symmetric
+radial phase profile
+
+```
+φ(r) = Σ phase_coefficients[i] · (r / norm_radius)^(2i+2)     [rad]
+```
+
+where `norm_radius` is `norm_radius` when positive, else the surface's
+semi-diameter (`diameter/2` or reported diameter/2), else 1. The incoming ray
+is refracted by the surface profile first; the phase then deflects it with the
+generalized grating equation along the local radial direction at the hit point
+(`-λ·order·dφ/dr / 2π` plus the normal-component correction that keeps the
+direction normalized; a zero gradient at the vertex leaves the ray unchanged).
+`diffraction_order` defaults to 1 and `design_wavelength` feeds the scalar
+efficiency `sinc²(order·(1 − λ₀/λ))` (1 when no design wavelength is set).
+
+## 2a. Paraxial thin lens
+
+The paraxial trace applies an ideal `thin_lens` surface as `φ = 1/focal_length`
+(power in mm⁻¹) with no curvature: `u' = (n u − y φ) / n` in air, and the
+reverse trace solves the forward relation for the incident slope (flipping the
+sign of the power term). All other first-order quantities (EFL, BFL, cardinal
+points, pupils, magnification) follow from the same paraxial trace. A
+`phase_fresnel` surface's paraxial power comes from its base curvature/conic
+and even-polynomial sag; the phase profile itself is a ray-level deflection.
 
 ## 3. Normal
 

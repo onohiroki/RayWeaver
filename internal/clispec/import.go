@@ -4,7 +4,7 @@ package clispec
 // explicitly by the MCP tool (it validates it), so it is MCPSkip there.
 var Import = Spec{Command: "import", Flags: []Flag{
 	{Name: "format", Kind: String, Role: RoleSetting, MCPSkip: true,
-		Help: "input format: zemax | oslo | codev"},
+		Help: "input format: zemax | oslo | codev | optiland | rayoptics"},
 	{Name: "config-id", Kind: String, Default: "config1", Role: RoleSetting,
 		Help: "id of the created config (default config1)"},
 	{Name: "config-name", Kind: String, Default: "Config1", Role: RoleSetting,

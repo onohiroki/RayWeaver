@@ -6,6 +6,19 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
+// EffectivePhaseNormRadius returns the normalisation radius the trace uses for
+// a phase_fresnel surface: NormRadius when positive, else half the reported
+// clear diameter when present, else 1 (unnormalised).
+func EffectivePhaseNormRadius(s types.Surface) float64 {
+	if s.NormRadius > 0 {
+		return s.NormRadius
+	}
+	if d := s.ReportDiameter(); d > 0 {
+		return d / 2
+	}
+	return 1
+}
+
 // RadialPhase evaluates the rotationally symmetric phase function:
 //
 //	φ(r) = Σ coeffs[i] * (r / normR)^(2i+2)   [rad]
@@ -90,6 +103,70 @@ func PhaseDeflection(dIn types.Vec3, r, dPhiDr, lambda float64, order int) types
 		Y: dIn.Y + factor*dIn.Y/r,
 		Z: dIn.Z,
 	}
+}
+
+// PhaseDeflectionAt applies the grating equation to compute the outgoing ray
+// direction after diffraction at a kinoform surface located at local (x, y).
+// The phase gradient is radial, so the deflection is along the transverse
+// radial unit vector at the hit point:
+//
+//	d_out = d_in − (λ / 2π) · order · (dφ/dr) · r̂
+//
+// The returned direction is not normalised; the trace normalises it.
+func PhaseDeflectionAt(dIn types.Vec3, x, y, dPhiDr, lambda float64, order int) types.Vec3 {
+	r := math.Hypot(x, y)
+	if r == 0 || dPhiDr == 0 || lambda == 0 {
+		return dIn
+	}
+	factor := -lambda * float64(order) * dPhiDr / (2 * math.Pi)
+	return types.Vec3{
+		X: dIn.X + factor*x/r,
+		Y: dIn.Y + factor*y/r,
+		Z: dIn.Z,
+	}
+}
+
+// PhaseDeflectionAtNormal applies the exact grating phase relation at a hit
+// point on a surface whose local normal is normal. Phase profile terms are in
+// radians, dPhiDr is the radial phase derivative dφ/dr, lambda is the ray
+// wavelength and order the diffraction order. The returned direction is
+// normalised. For a plane normal this matches RayOptics' DiffractiveElement
+// radial_phase_fct trace (including its quadratic normal component).
+func PhaseDeflectionAtNormal(dIn, hit, normal types.Vec3, dPhiDr, lambda float64, order int) types.Vec3 {
+	r := math.Hypot(hit.X, hit.Y)
+	if r == 0 || dPhiDr == 0 || lambda == 0 || order == 0 {
+		return dIn
+	}
+	if n := normal.Length(); n > 0 {
+		normal = normal.Scale(1 / n)
+	} else {
+		normal = types.Vec3{Z: 1}
+	}
+	// T is the tangential wavevector kick order·μ·∇dW, expressed using the
+	// RayWeaver phase gradient (φ = -(2π/ref_wl)·dW).
+	kick := -lambda * float64(order) * dPhiDr / (2 * math.Pi)
+	t := types.Vec3{X: kick * hit.X / r, Y: kick * hit.Y / r}
+	dIn = dIn.Normalize()
+	b := dIn.Dot(normal) + t.Dot(normal)
+	c := dIn.Dot(t) + t.Dot(t)/(2*float64(order*order))
+	disc := b*b - 2*c
+	if disc < 0 || math.IsNaN(disc) {
+		return dIn
+	}
+	zDir := 1.0
+	if dIn.Z < 0 {
+		zDir = -1.0
+	}
+	q := -b + zDir*math.Sqrt(disc)
+	out := types.Vec3{
+		X: dIn.X + t.X + q*normal.X,
+		Y: dIn.Y + t.Y + q*normal.Y,
+		Z: dIn.Z + t.Z + q*normal.Z,
+	}
+	if n := out.Length(); n > 0 && !math.IsNaN(n) {
+		return out.Scale(1 / n)
+	}
+	return dIn
 }
 
 // PhaseOPL returns the optical-path-length contribution of a diffractive

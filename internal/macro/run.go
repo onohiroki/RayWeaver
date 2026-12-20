@@ -135,7 +135,7 @@ func Run(ctx context.Context, opts Options) error {
 		preloads = append(preloads, preloadData{path: key, data: data})
 	}
 
-	policy := sandbox.New().Permit(sandbox.IO, sandbox.FileRead, sandbox.FileWrite, sandbox.Require)
+	policy := sandbox.New().Permit(sandbox.IO, sandbox.FileRead, sandbox.FileWrite, sandbox.Require, sandbox.Load)
 	rt := &Runtime{binary: opts.Binary, stdout: opts.Stdout, stderr: opts.Stderr}
 	state := mrbvm.New(mrbvm.Options{
 		Stdin:      vmStdin,

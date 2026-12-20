@@ -56,8 +56,8 @@ module cache: `gopkg.in/yaml.v3` (the YAML pipeline format),
 Windows usage is covered in [docs/windows.md](docs/windows.md): installing Go
 and PowerShell 7.2+ (the recommended shell), and the `rayweaver.exe` build.
 Linux and macOS need no special handling — the build, `docs/`, and Ruby macro
-demos (`rayweave macro samples/*-demo.rb`) all work as written; only the
-legacy `samples/asphere-demo.bash --chart` gnuplot demo needs a POSIX shell.
+demos (`rayweave macro samples/*-demo.rb`) all work as written, with no POSIX
+shell or external plotting tool required.
 
 ## Quick start
 
@@ -74,8 +74,8 @@ Subcommands are grouped by their role in the data flow
 
 | Category | Subcommand | Role | Input → Output |
 |---|---|---|---|
-| Data | `import` | Convert an external lens file into the internal YAML format. | ZMX / SEQ / LEN → YAML system |
-| Data | `export` | Write the internal YAML format back out as a native lens file. `--format zemax\|codev\|oslo`; every config by default (ZEMAX multi-config / CODE V zoom positions) or `--config` for one. | YAML system → ZMX / SEQ / LEN |
+| Data | `import` | Convert an external lens file into the internal YAML format. | ZMX / SEQ / LEN / Optiland JSON / RayOptics `.roa` → YAML system |
+| Data | `export` | Write the internal YAML format back out as a native lens file. `--format zemax\|codev\|oslo\|optiland\|rayoptics`; every config by default (ZEMAX multi-config / CODE V zoom positions) or `--config` for one. | YAML system → ZMX / SEQ / LEN / Optiland JSON / RayOptics `.roa` |
 | Data | `list` | Read-only listing of system definition data: surfaces, asphere coefficients, thickness differences, the glass catalog/candidates/results, plus paraxial properties and ray trace results. Flags: `--format table\|yaml\|json\|csv`, `--config`, `--glass-dir`, `--curvature`, `--all-glasses`, `--roles`, `--summary`. See `docs/list.md`. | YAML system → formatted table / yaml / json / csv |
 | Propagation | `trace` | Trace individual rays and report per-surface intersection data (low-level). `trace single` traces one ray from CLI flags (`--origin`, `--direction`, `--aim`, `--angle-yz`, `--pass-through`, `--path`, `--details`, `--verbose`), needs no `rays` section, and pipes into `plot`/`list rays`. | rays → per-surface results |
 | Propagation | `chief` | Sample the beam for each field: chief ray, the prepared entrance pupil (the stop's paraxial image, a declared plane, or the derived one), pupil grid, marginal rays, spot statistics and OPL. Flags: `--clear-aperture` (fit `computed_diameter` on surfaces without a fixed `diameter`, clearance `--clearance-mm`, `--freeze` to make the result hardware; `--clear-aperture-rays`), `--preserve-rays` (keep the existing rays section during aperture adjustment), `--marginal-rays`, `--pass-through N`, `--config ID`, `--wl`, `--ray-fan`/`--fan-plane`/`--fan-rotation`, entrance pupil (`--epz Z`, `--epd D`, `--fnum N`, or the YAML `chief.pupil` + `chief.aperture`). | system + fields → chief_rays / grid |
@@ -103,8 +103,8 @@ Per-subcommand usage manuals live in [`docs/`](docs/):
 
 | Document | Covers |
 |---|---|
-| [docs/import.md](docs/import.md) | ZEMAX / OSLO / CODE V import |
-| [docs/export.md](docs/export.md) | ZEMAX ZMX / CODE V SEQ / OSLO LEN export |
+| [docs/import.md](docs/import.md) | ZEMAX / OSLO / CODE V / Optiland JSON / RayOptics `.roa` import |
+| [docs/export.md](docs/export.md) | ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics `.roa` export |
 | [docs/list.md](docs/list.md) | surfaces, glass catalog/candidates/results, asphere coefficients, thickness differences, paraxial properties, ray trace results |
 | [docs/glass.md](docs/glass.md) | real-glass replacement: rank, sweep, select, assign, merge, EFL repair, fixed fields and GPU parity |
 | [docs/trace.md](docs/trace.md) | low-level ray tracing, `trace single` for a single ray from CLI flags |
@@ -340,8 +340,8 @@ All units are millimetres (wavelengths, thicknesses, radii, coordinates). Coatin
 
 ## Credits
 
-The CODE V / ZEMAX importers draw on [ray-optics](https://github.com/rayoptics/rayoptics)
-for command semantics (e.g. TLA dispatch, decenter/return transforms). Thanks to
+The CODE V / ZEMAX importers and the RayOptics `.roa` mapping draw on [ray-optics](https://github.com/rayoptics/rayoptics)
+for command semantics and model transforms (e.g. TLA dispatch, decenter/return transforms). Thanks to
 the ray-optics authors for open-sourcing it.
 
 ## License

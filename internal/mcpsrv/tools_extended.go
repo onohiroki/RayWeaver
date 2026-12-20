@@ -262,9 +262,9 @@ func (s *server) addClean() {
 // ---- import / export ------------------------------------------------------
 
 type importIn struct {
-	Content    string `json:"content,omitempty" jsonschema:"foreign lens file contents (ZEMAX .zmx, OSLO .len, CODE V .seq)"`
+	Content    string `json:"content,omitempty" jsonschema:"foreign lens file contents (ZEMAX .zmx, OSLO .len, CODE V .seq, Optiland JSON, RayOptics .roa)"`
 	Path       string `json:"path,omitempty" jsonschema:"workspace-relative path of the foreign lens file (alternative to content)"`
-	Format     string `json:"format" jsonschema:"input format: zemax, oslo or codev"`
+	Format     string `json:"format" jsonschema:"input format: zemax, oslo, codev, optiland or rayoptics"`
 	ConfigID   string `json:"config_id,omitempty" jsonschema:"config id to create (default config1)"`
 	ConfigName string `json:"config_name,omitempty" jsonschema:"config display name"`
 	NoChief    bool   `json:"no_chief,omitempty" jsonschema:"skip the automatic chief-ray computation"`
@@ -275,7 +275,7 @@ func (s *server) addImport() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "import",
 		Title:       "Import a foreign lens file",
-		Description: "Convert a ZEMAX (.zmx), OSLO (.len) or CODE V (.seq) lens file into a RayWeaver document. Chief and marginal rays are computed automatically, so the result can go straight into trace or plot.",
+		Description: "Convert a ZEMAX (.zmx), OSLO (.len), CODE V (.seq), Optiland JSON or RayOptics (.roa) lens file into a RayWeaver document. Chief and marginal rays are computed automatically, so the result can go straight into trace or plot.",
 		Annotations: toolAnnotations(false),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in importIn) (*mcp.CallToolResult, ResultOut, error) {
 		data := []byte(in.Content)
@@ -294,7 +294,7 @@ func (s *server) addImport() {
 			return nil, ResultOut{}, fmt.Errorf("give the lens file as content or path")
 		}
 		if in.Format == "" {
-			return nil, ResultOut{}, fmt.Errorf("format is required (zemax, oslo or codev)")
+			return nil, ResultOut{}, fmt.Errorf("format is required (zemax, oslo, codev, optiland or rayoptics)")
 		}
 		args := append(s.commonArgs(), "--format", in.Format)
 		args = append(args, clispec.Args(clispec.Import, in, nil)...)
@@ -325,7 +325,7 @@ func (s *server) addImport() {
 type exportIn struct {
 	DocInput
 	settings
-	Format string `json:"format,omitempty" jsonschema:"output format: zemax, codev or oslo (inferred from output when omitted)"`
+	Format string `json:"format,omitempty" jsonschema:"output format: zemax, codev, oslo, optiland or rayoptics (inferred from .zmx/.seq/.len/.opt/.roa output when omitted)"`
 	NDVD   bool   `json:"nd_vd,omitempty" jsonschema:"CODE V: write every glass as its inline nd:vd model form"`
 	Output string `json:"output,omitempty" jsonschema:"workspace-relative file to write (e.g. out.zmx); without it the text is returned inline"`
 }
@@ -334,7 +334,7 @@ func (s *server) addExport() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "export",
 		Title:       "Export to a foreign lens format",
-		Description: "Write the document out as ZEMAX, CODE V or OSLO text. Returns the text inline, or writes it to a workspace file and returns a resource link. See the export manual for the documented limitations.",
+		Description: "Write the document out as ZEMAX, CODE V, OSLO, Optiland JSON or RayOptics .roa. Returns the text inline, or writes it to a workspace file and returns a resource link. See the export manual for the documented limitations.",
 		Annotations: toolAnnotations(false),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in exportIn) (*mcp.CallToolResult, ViewOut, error) {
 		doc, _, err := s.store.Resolve(in.DocInput)
@@ -348,7 +348,7 @@ func (s *server) addExport() {
 			format = exportFormatName("", in.Output)
 		}
 		if format == "" {
-			return nil, ViewOut{}, fmt.Errorf("give format (zemax, codev, oslo) or an output path whose extension names the format")
+			return nil, ViewOut{}, fmt.Errorf("give format (zemax, codev, oslo, optiland, rayoptics) or an output path whose extension names the format")
 		}
 		args := append(s.commonArgs(), "--format", format)
 		args = append(args, clispec.Args(clispec.Export, in, nil)...)
@@ -411,6 +411,10 @@ func exportExt(format string) string {
 		return ".seq"
 	case "oslo":
 		return ".len"
+	case "optiland":
+		return ".opt"
+	case "rayoptics":
+		return ".roa"
 	}
 	return ".txt"
 }

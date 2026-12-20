@@ -835,7 +835,7 @@ func (p *painter) drawPanelData(panel graph.Panel, mapX, mapY func(float64) floa
 		for i, pt := range ps.Points {
 			pts[i] = graph.Point{X: mapX(pt.X), Y: mapY(pt.Y)}
 		}
-		p.dots(pts, ps.Radius, ps.Color)
+		p.markers(pts, ps.Radius, ps.Color, ps.Shape)
 	}
 	for _, s := range panel.Series {
 		pts := make([]graph.Point, len(s.Points))
@@ -843,26 +843,64 @@ func (p *painter) drawPanelData(panel graph.Panel, mapX, mapY func(float64) floa
 			pts[i] = graph.Point{X: mapX(pt.X), Y: mapY(pt.Y)}
 		}
 		p.polyline(pts, s.Color, s.Width, s.Dash)
+		if s.ShowPoints {
+			r := s.MarkerRadius
+			if r <= 0 {
+				r = 2.5
+			}
+			p.markers(pts, r, s.Color, s.Marker)
+		}
 	}
 }
 
-// dots batches all markers of one point series into a single path and one
-// fill. Spot markers are small squares rather than circles: a circle costs four
-// cubic segments in the SVG path, a square costs four points, and at three
-// pixels the difference is invisible.
-func (p *painter) dots(points []graph.Point, r float64, col color.NRGBA) {
+// markers draws one point series with the requested marker shape. Squares are
+// batched into one path and fill (the default, matching spot diagrams); other
+// shapes use the individual primitive calls.
+func (p *painter) markers(points []graph.Point, r float64, col color.NRGBA, shape graph.MarkerShape) {
 	if len(points) == 0 {
 		return
 	}
-	p.rec.SetFillRGBA(rgba(col))
-	for _, pt := range points {
-		p.rec.MoveTo(pt.X-r, pt.Y-r)
-		p.rec.LineTo(pt.X+r, pt.Y-r)
-		p.rec.LineTo(pt.X+r, pt.Y+r)
-		p.rec.LineTo(pt.X-r, pt.Y+r)
-		p.rec.ClosePath()
+	if r <= 0 {
+		r = 2
 	}
-	p.rec.Fill()
+	switch shape {
+	case graph.MarkerCircle:
+		p.rec.SetFillRGBA(rgba(col))
+		for _, pt := range points {
+			p.rec.DrawCircle(pt.X, pt.Y, r)
+			p.rec.Fill()
+		}
+	case graph.MarkerTriangle:
+		p.rec.SetFillRGBA(rgba(col))
+		for _, pt := range points {
+			p.rec.MoveTo(pt.X, pt.Y-r*1.15)
+			p.rec.LineTo(pt.X+r, pt.Y+r*0.85)
+			p.rec.LineTo(pt.X-r, pt.Y+r*0.85)
+			p.rec.ClosePath()
+			p.rec.Fill()
+		}
+	case graph.MarkerCross:
+		p.rec.SetStrokeRGBA(rgba(col))
+		p.rec.SetLineWidth(math.Max(1, r*0.55))
+		p.setDash(nil)
+		for _, pt := range points {
+			p.rec.MoveTo(pt.X-r, pt.Y-r)
+			p.rec.LineTo(pt.X+r, pt.Y+r)
+			p.rec.MoveTo(pt.X-r, pt.Y+r)
+			p.rec.LineTo(pt.X+r, pt.Y-r)
+		}
+		p.rec.Stroke()
+	default:
+		p.rec.SetFillRGBA(rgba(col))
+		for _, pt := range points {
+			p.rec.MoveTo(pt.X-r, pt.Y-r)
+			p.rec.LineTo(pt.X+r, pt.Y-r)
+			p.rec.LineTo(pt.X+r, pt.Y+r)
+			p.rec.LineTo(pt.X-r, pt.Y+r)
+			p.rec.ClosePath()
+		}
+		p.rec.Fill()
+	}
 }
 
 func saneAxes(ax, ay graph.Axis) (graph.Axis, graph.Axis) {

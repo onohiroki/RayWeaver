@@ -12,6 +12,8 @@ import (
 	"sync"
 
 	"github.com/onohiroki/go-mrbvm/mrbvm"
+
+	"github.com/hiroki/rayweaver/internal/graph/plot"
 )
 
 // Runtime holds host state shared by native functions during one macro run.
@@ -95,6 +97,12 @@ func (rt *Runtime) forwardSignal(sig os.Signal) bool {
 	}
 	_ = cmd.Process.Signal(sig)
 	return true
+}
+
+func plotError(err error) mrbvm.Value {
+	return mrbvm.ArrayValue([]mrbvm.Value{
+		mrbvm.BoolValue(false), mrbvm.StringValue(err.Error()),
+	})
 }
 
 func argString(s *mrbvm.State, args []mrbvm.Value, i int, what string) (string, error) {
@@ -242,6 +250,68 @@ func registerHost(state *mrbvm.State, rt *Runtime) {
 		}
 		rt.recordExit(int(status))
 		return mrbvm.Nil, nil
+	})
+
+	mod.DefineClassMethod("_plot", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		specJSON, err := argString(s, args, 0, "plot spec JSON")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		source, err := argString(s, args, 1, "embedded document YAML")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		outputPath, err := argString(s, args, 2, "output path")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		scale := 1.0
+		if len(args) > 3 && !args[3].IsNil() {
+			if f, ok := mrbvm.AsFloat(args[3]); ok {
+				scale = f
+			} else if n, ok := mrbvm.AsInt(args[3]); ok {
+				scale = float64(n)
+			} else {
+				return plotError(fmt.Errorf("plot scale must be numeric")), nil
+			}
+		}
+		spec, err := plot.Decode([]byte(specJSON))
+		if err != nil {
+			return plotError(err), nil
+		}
+		g, err := plot.Build(spec)
+		if err != nil {
+			return plotError(err), nil
+		}
+		if outputPath == "" {
+			svg, err := plot.RenderSVG(g, []byte(source), source != "")
+			if err != nil {
+				return plotError(err), nil
+			}
+			return mrbvm.ArrayValue([]mrbvm.Value{mrbvm.BoolValue(true), mrbvm.StringValue(svg)}), nil
+		}
+		lower := strings.ToLower(outputPath)
+		if strings.HasSuffix(lower, ".png") {
+			data, err := plot.RenderPNG(g, scale)
+			if err != nil {
+				return plotError(err), nil
+			}
+			if err := atomicWriteFile(outputPath, data); err != nil {
+				return plotError(err), nil
+			}
+			return mrbvm.ArrayValue([]mrbvm.Value{mrbvm.BoolValue(true), mrbvm.BoolValue(true)}), nil
+		}
+		if strings.HasSuffix(lower, ".svg") {
+			svg, err := plot.RenderSVG(g, []byte(source), source != "")
+			if err != nil {
+				return plotError(err), nil
+			}
+			if err := atomicWriteFile(outputPath, []byte(svg)); err != nil {
+				return plotError(err), nil
+			}
+			return mrbvm.ArrayValue([]mrbvm.Value{mrbvm.BoolValue(true), mrbvm.BoolValue(true)}), nil
+		}
+		return plotError(fmt.Errorf("output path must end with .svg or .png")), nil
 	})
 
 	mod.DefineClassMethod("_csv_parse", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {

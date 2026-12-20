@@ -299,3 +299,40 @@ func TestVignettingDefContains(t *testing.T) {
 		t.Error("point on rotated minor axis at radius 8 should be outside (semi-axis 2)")
 	}
 }
+
+func TestSurfaceNewFieldsYAMLRoundTrip(t *testing.T) {
+	data := []byte(`id: 2
+type: thin_lens
+thickness: 3
+material: AIR
+focal_length: 50
+thin_lens_kind: optiland
+holographic:
+  ref_pt: [0, 0, -100]
+  ref_virtual: false
+  obj_pt: [1, 2, 50]
+  obj_virtual: true
+design_wavelength: 0.00055
+`)
+	var s Surface
+	if err := yaml.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.ThinLensKind != ThinLensKindOptiland || s.Holographic == nil ||
+		s.Holographic.RefPt.Z != -100 || s.Holographic.ObjPt.X != 1 ||
+		!s.Holographic.ObjVirtual {
+		t.Fatalf("decoded thin lens/holographic = %+v / %+v", s, s.Holographic)
+	}
+	out, err := yaml.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Surface
+	if err := yaml.Unmarshal(out, &back); err != nil {
+		t.Fatalf("re-unmarshal: %v\n%s", err, out)
+	}
+	if back.ThinLensKind != s.ThinLensKind || back.Holographic == nil ||
+		back.Holographic != nil && (*back.Holographic != *s.Holographic) {
+		t.Errorf("round trip = %+v / %+v, want %+v / %+v", back, back.Holographic, s, s.Holographic)
+	}
+}

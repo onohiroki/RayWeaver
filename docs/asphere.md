@@ -246,10 +246,10 @@ rayweave asphere --validate --apply < lens.yaml \
 The `--apply` output replaces the chosen surface's `type` with
 `asphere_polynomial`, sets `conic: 0`, and fills `coefficients` with the
 DLS-solved values in every config, so the real spot before/after can be
-compared directly. See `samples/asphere-demo.rb` for an end-to-end Ruby macro demo that
-ranks, validates, applies and plots, using `samples/asphere-demo-input.yaml` as
-its starting system (the legacy `asphere-demo.bash` remains only for the gnuplot
-`--chart` diagnostics).
+compared directly. See `samples/asphere-demo.rb` for an end-to-end Ruby macro
+demo that ranks, validates, applies and plots (including the `--chart`
+OPD-overlap, focus-footprint and field-defocus charts through the built-in Go
+plot renderer), using `samples/asphere-demo-input.yaml` as its starting system.
 
 ## Notes
 

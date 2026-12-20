@@ -51,6 +51,7 @@ chief:
     - angle: 10.0              # field angle (degrees)
       direction: [0, 1]        # [dx, dy] field vector (default [0, 1])
     - image_height: 17.666     # or specify by image height (mm)
+      image_height_kind: real  # optional external-tool hint: paraxial | real
     - height: 10.0             # or object height (mm, finite conjugate)
       object_z: -500           #   object plane Z (default -1000)
   reference_surface: 8         # surface ID for centroid/image height
@@ -83,7 +84,10 @@ required when `pupil` is present, and exactly one unit may be set in
 
 `fields` may also be given as `field_angles: [0, 16, 24]`. Field direction is
 a unit vector in the pupil plane; the chief ray of each field lies in the plane
-spanned by the field vector and the optical axis.
+spanned by the field vector and the optical axis. `image_height_kind` is
+optional metadata preserved from an importing tool that distinguishes the two
+image-height definitions (Optiland); it does not change RayWeaver's resolution
+and exporters use it to restore the source field type (default paraxial).
 
 **Where the fields come from.** `--config ID` selects a config *and that
 config's fields* — a zoom position carries its own field angles, or the constant

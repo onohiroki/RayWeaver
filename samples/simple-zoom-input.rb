@@ -169,11 +169,11 @@ config id: "config0", name: "Config0", weight: 2.0, active: true do |cfg|
   field angle_deg: 4.58, weight: 1.0
   field angle_deg: 7.09, weight: 1.0
   wavelength id: 0, value: 0.00058756, weight: 1.0
-  surface curvature: 0.007692308, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.007692308, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 20.0, diameter: 40.0
-  surface curvature: -0.01, thickness: 10.0, material: { key: "F2" }, diameter: 40.0
+  surface curvature: -0.01, thickness: 10.0, material: :F2, diameter: 40.0
   surface curvature: 0.01, thickness: 80.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 40.0, diameter: 40.0
   surface curvature: 0.001, thickness: 0.0, diameter: 40.0
   cfg.ray_paths = [
@@ -209,11 +209,11 @@ config id: "config1", name: "Config1", weight: 2.0, active: true do |cfg|
   field angle_deg: 3.52, weight: 1.0
   field angle_deg: 5.3, weight: 1.0
   wavelength id: 0, value: 0.00058756, weight: 1.0
-  surface curvature: 0.007692308, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.007692308, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 50.0, diameter: 40.0
-  surface curvature: -0.01, thickness: 10.0, material: { key: "F2" }, diameter: 40.0
+  surface curvature: -0.01, thickness: 10.0, material: :F2, diameter: 40.0
   surface curvature: 0.01, thickness: 50.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 40.0, diameter: 40.0
   surface curvature: 0.001, thickness: 0.0, diameter: 40.0
   cfg.ray_paths = [
@@ -248,11 +248,11 @@ config id: "config2", name: "Config2", weight: 2.0, active: true do |cfg|
   field angle_deg: 3.19, weight: 1.0
   field angle_deg: 5.06, weight: 1.0
   wavelength id: 0, value: 0.00058756, weight: 1.0
-  surface curvature: 0.007692308, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.007692308, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 80.0, diameter: 40.0
-  surface curvature: -0.01, thickness: 10.0, material: { key: "F2" }, diameter: 40.0
+  surface curvature: -0.01, thickness: 10.0, material: :F2, diameter: 40.0
   surface curvature: 0.01, thickness: 20.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 40.0, diameter: 40.0
   surface curvature: 0.001, thickness: 0.0, diameter: 40.0
   cfg.ray_paths = [

@@ -1,7 +1,7 @@
 # Ruby DSL for samples/asphere-demo-input.yaml (surface/glass defaults omitted)
 doc = document
 
-doc.section(:metadata).notes = "Optimized 6-element double-Gauss (f/2.8 50 mm) whose curvatures carry NO\naspherical correction -- the all-spherical baseline for asphere-demo.rb (the legacy .bash chart demo also uses it).\nThe demo ranks candidate surfaces for asphere introduction, fits even-order\ncoefficients from the per-field OPD residuals, validates each top-K fit\nwith a short DLS, and (with --apply) inserts the top-ranked asphere.\n"
+doc.section(:metadata).notes = "Optimized 6-element double-Gauss (f/2.8 50 mm) whose curvatures carry NO\naspherical correction -- the all-spherical baseline for asphere-demo.rb.\nThe demo ranks candidate surfaces for asphere introduction, fits even-order\ncoefficients from the per-field OPD residuals, validates each top-K fit\nwith a short DLS, and (with --apply) inserts the top-ranked asphere.\n"
 
 glass key: "1.63854:55.42", nd: 1.63854, vd: 55.42
 glass key: "1.64831:33.84", nd: 1.64831, vd: 33.84

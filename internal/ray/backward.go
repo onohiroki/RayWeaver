@@ -94,8 +94,18 @@ func (e *Engine) TraceBackward(surfaces []types.Surface, seq []int, startPos, st
 		n1, _ := e.Glass.RefractiveIndex(n1mat, wavelength)
 		n2, _ := e.Glass.RefractiveIndex(n2mat, wavelength)
 
-		if s.Reflects() {
+		if s.Holographic != nil {
+			dir = raymath.HolographicPhaseDeflect(localDir, hit, surface.Normal(*s, hit),
+				s.Holographic.RefPt, s.Holographic.ObjPt, s.Holographic.RefVirtual, s.Holographic.ObjVirtual,
+				s.DesignWavelength, wavelength)
+		} else if s.Reflects() {
 			dir = raymath.Reflect(localDir, normal)
+		} else if s.Type == types.ThinLens {
+			if s.ThinLensKind == types.ThinLensKindOptiland {
+				dir = raymath.OptilandThinLensDeflect(localDir, hit, s.FocalLength, n1, n2)
+			} else {
+				dir = raymath.ThinLensDeflect(localDir, hit, s.FocalLength, s.DesignWavelength, wavelength)
+			}
 		} else {
 			newDir, ok := raymath.Refract(localDir, normal, n1, n2)
 			if !ok {

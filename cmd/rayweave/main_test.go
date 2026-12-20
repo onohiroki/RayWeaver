@@ -532,8 +532,12 @@ func TestConfigIndicesForExport(t *testing.T) {
 		{name: "zemax all", format: "zemax", n: 3, want: []int{0, 1, 2}},
 		{name: "codev all", format: "codev", n: 3, want: []int{0, 1, 2}},
 		{name: "oslo default", format: "oslo", n: 3, want: []int{0}},
+		{name: "rayoptics default", format: "rayoptics", n: 3, want: []int{0}},
+		{name: "optiland all", format: "optiland", n: 3, want: []int{0, 1, 2}},
 		{name: "zemax single", format: "zemax", flag: &cfg2, n: 3, want: []int{1}},
 		{name: "oslo single", format: "oslo", flag: &cfg1, n: 3, want: []int{0}},
+		{name: "rayoptics single", format: "rayoptics", flag: &cfg2, n: 3, want: []int{1}},
+		{name: "optiland single", format: "optiland", flag: &cfg2, n: 3, want: []int{1}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -582,6 +586,11 @@ func TestResolveExportFormat(t *testing.T) {
 		{"", "out.zmx", "zemax"},      // inferred from extension
 		{"", "out.seq", "codev"},
 		{"", "out.len", "oslo"},
+		{"", "out.opt", "optiland"},
+		{"", "out.roa", "rayoptics"},
+		{"", "out.json", ""}, // .json is not inferred; --format optiland is explicit
+		{"optiland", "out.json", "optiland"},
+		{"rayoptics", "out.json", "rayoptics"},
 		{"", "", ""},        // nothing to infer from
 		{"", "out.txt", ""}, // unrecognized extension
 	}

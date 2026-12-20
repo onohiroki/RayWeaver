@@ -13,8 +13,8 @@ system → ray bundle → quantities
 |---|---|---|
 | [format.md](format.md) | _document format_ | top-level `metadata` block and pipeline document shape |
 | [glass-catalog.md](glass-catalog.md) | _material reference_ | glass (material) forms on surfaces, AGF + inline catalogue loading, precedence, manufacturer priority |
-| [import.md](import.md) | `rayweave import` | convert ZEMAX / OSLO / CODE V files to RayWeaver YAML |
-| [export.md](export.md) | `rayweave export` | write RayWeaver YAML back out as ZEMAX / CODE V / OSLO files |
+| [import.md](import.md) | `rayweave import` | convert ZEMAX / OSLO / CODE V / Optiland JSON / RayOptics `.roa` files to RayWeaver YAML |
+| [export.md](export.md) | `rayweave export` | write RayWeaver YAML back out as ZEMAX / CODE V / OSLO / Optiland JSON / RayOptics `.roa` files |
 | [list.md](list.md) | `rayweave list` | read-only listing of system data (surfaces, glass catalog/candidates/results, asphere coefficients, thickness differences, paraxial properties, ray trace results) |
 | [trace.md](trace.md) | `rayweave trace` | trace individual rays and report per-surface data; `trace single` for a single ray from CLI flags |
 | [chief.md](chief.md) | `rayweave chief` | chief rays, pupil grids, spot statistics, ray fans, clear aperture |
@@ -113,7 +113,7 @@ win; they are history, not the behaviour reference.
 
 - [windows.md](windows.md) — building and running RayWeaver on Windows:
   installing Go and PowerShell 7.2+, differences from Windows PowerShell 5.1,
-  and how to run the Ruby macro demos (and the legacy bash gnuplot chart demo).
+  and how to run the Ruby macro demos.
 
 Linux and macOS need no special handling; the build and every documented
 pipeline work as written.

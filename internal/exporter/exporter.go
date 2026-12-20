@@ -1,15 +1,17 @@
 // Package exporter writes RayWeaver pipeline YAML back out as native lens
-// files for other optical design tools: ZEMAX ZMX text, CODE V SEQ and OSLO
-// LEN (NXT). It is the inverse of internal/importer.
+// files for other optical design tools: ZEMAX ZMX text, CODE V SEQ, OSLO
+// LEN (NXT), Optiland JSON and RayOptics .roa. It is the inverse of
+// internal/importer.
 //
 // Supported surface features: spheres, conics, even-order polynomial
 // aspheres, catalog/model glasses, fields, wavelengths, aperture stops,
-// surface diameters and per-surface decenters (ZEMAX COORDBRK / CODE V DAR).
-// Multi-config systems export as ZEMAX multi-config (MNUM/CONFIG + THIC/SDIA
-// overrides) and CODE V zoom positions (ZOOM n + ZOO rows); OSLO carries a
-// single config. Unrepresentable features (folded mirrors, Zernike aspheres,
-// OSLO conics, coating assignments) are reported through the warn callback
-// and exported best-effort.
+// surface diameters and per-surface decenters (ZEMAX COORDBRK / CODE V DAR /
+// RayOptics DecenterData) and folded mirrors. Multi-config systems export as
+// ZEMAX multi-config (MNUM/CONFIG + THIC/SDIA overrides) and CODE V zoom
+// positions (ZOOM n + ZOO rows), or Optiland MultiConfiguration; OSLO and
+// RayOptics carry a single config. Unrepresentable features (ZEMAX/CODE
+// V/OSLO folded mirrors, Zernike aspheres, OSLO conics, coating assignments)
+// are reported through the warn callback and exported best-effort.
 package exporter
 
 import (
@@ -241,9 +243,11 @@ func semiDiameter(d float64) float64 {
 }
 
 // FormatFromExt maps an output file extension to the export format it selects
-// (.zmx -> zemax, .seq -> codev, .len -> oslo), or "" when the extension names
-// no format. The CLI's -o inference and the MCP export tool share it, so the
-// mapping has one definition.
+// (.zmx -> zemax, .seq -> codev, .len -> oslo, .opt -> optiland, .roa ->
+// rayoptics), or "" when the extension names no format. The CLI's -o inference
+// and the MCP export tool share it, so the mapping has one definition.
+// Optiland's native file is plain JSON; .json is deliberately not inferred
+// because it is too generic, so a .json Optiland file needs --format optiland.
 func FormatFromExt(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".zmx":
@@ -252,6 +256,10 @@ func FormatFromExt(path string) string {
 		return "codev"
 	case ".len":
 		return "oslo"
+	case ".opt":
+		return "optiland"
+	case ".roa":
+		return "rayoptics"
 	}
 	return ""
 }

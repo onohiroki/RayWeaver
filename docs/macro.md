@@ -83,6 +83,8 @@ Go host (`internal/macro`) supplies only:
   return stdout, stderr, and status;
 - YAML parse/dump for `Document`, and the default `YAML` library;
 - Go `encoding/csv` primitives for the default `CSV` library;
+- generic 2D plot building/rendering for `Rayweave.plot` (`internal/graph/plot`
+  plus the existing gg/gg-svg renderer);
 - filesystem helpers (`glob`, `mkdir_p`, `clean`) and file reading where needed;
 - the `clispec` command/flag metadata;
 - exit/error plumbing.
@@ -118,16 +120,17 @@ Output discipline:
 - Command stdout is never forwarded raw; a pipeline command's stdout is parsed
   into a new `Document`, while terminal output is available in `Result#stdout`.
 
-Capabilities: `IO`, `FileRead`, `FileWrite`, and `Require` are permitted;
-`Network` and `Process` are denied. There is no `system`, backtick, `popen`, or
-process-spawn API. `Require` covers the embedded compatibility shims
-(`json`, `yaml`, `csv`) and script-local helper files; the SourceFS restricts
-host filesystem access to the main script directory (or cwd for stdin) and
-resolves built-ins first; `load` is not supported in v1. Execution limits are
-unlimited by default (no instruction, wall-time, memory, or output-byte cap),
-so long-running child commands and long local loops are not artificially
-terminated; the sandbox capability policy is the only resource restriction.
-Terminate a runaway macro with SIGINT/SIGTERM.
+Capabilities: `IO`, `FileRead`, `FileWrite`, `Require`, and `Load` are
+permitted; `Network` and `Process` are denied. There is no `system`, backtick,
+`popen`, or process-spawn API. `Require` covers the embedded compatibility
+shims (`json`, `yaml`, `csv`) and script-local helper files; `Load` permits
+explicit `load` calls under the same SourceFS root restriction. The SourceFS
+restricts host filesystem access to the main script directory (or cwd for
+stdin) and resolves built-ins first. Execution limits are unlimited by default
+(no instruction, wall-time, memory, or output-byte cap), so long-running child
+commands and long local loops are not artificially terminated; the sandbox
+capability policy is the only resource restriction. Terminate a runaway macro
+with SIGINT/SIGTERM.
 
 ### Source and bytecode scripts
 
@@ -261,17 +264,27 @@ returns `true` the first time, and returns `false` on a repeated require (the
 shim itself defines no replacement API). The composite SourceFS resolves these
 built-in names deterministically before host files, so a stray `csv.rb` in the
 working directory cannot shadow the built-in; script-local `require_relative`
-helpers remain limited to the script directory. `Require` is permitted in the
-sandbox for these shims and local helpers.
+helpers remain limited to the script directory. `Require` and `Load` are
+permitted in the sandbox for these shims and local helpers.
 
 - Built-in names (`json`, `yaml`, `csv`) always resolve to the embedded shims
   first and cannot be shadowed by host files.
-- Other `require` / `require_relative` loads are restricted to the main script
-  directory (or the caller's cwd when the program comes from stdin).
-  `$LOAD_PATH` entries cannot escape that root and out-of-root requests raise
-  `LoadError`; symlinks that resolve outside the root are rejected too.
+- Other `require` / `require_relative` / `load` loads are restricted to the
+  main script directory (or the caller's cwd when the program comes from
+  stdin). `$LOAD_PATH` entries cannot escape that root and out-of-root
+  requests raise `LoadError`; absolute paths and symlinks that resolve outside
+  the root are rejected too.
 - `require` returns `true` the first time a feature is loaded and `false` on a
-  repeated require. `load` is not supported in v1 and raises `LoadError`.
+  repeated require; it searches `$LOAD_PATH` and appends `.rb`/`.mrb` when no
+  extension is given. `require_relative` resolves relative to the requiring
+  file.
+- `load` follows Ruby's reload semantics: the path is exact (no automatic
+  `.rb`/`.mrb` extension search), it resolves relative to the SourceFS root
+  (the main script directory, or cwd for stdin), executes every call and
+  returns `true`, accepts source or RITE bytecode, and `load(path, true)` runs
+  the file in a fresh anonymous module so its constants do not leak into the
+  main scope. `load` does not affect `require`'s once-only cache. `YAML.load`
+  and `Rayweave.load` are separate APIs and are unaffected.
 - `ENV` is available read-only; assignment or deletion raises
   `RuntimeError`.
 
@@ -748,6 +761,9 @@ output mode. There is no separate report DSL.
 
 ### 5.4 Error classes
 
+- `Rayweave::PlotError < StandardError`: plotting/render/write failures from
+  `Rayweave.plot`; invalid plot specifications and data rows raise
+  `ArgumentError` before reaching the host.
 - `Rayweave::CommandError < StandardError`: `argv`, `status`, `signal`,
   `stdout`, `stderr`; raised by command methods and `check: true` runs on
   non-zero status. `status` is the normal exit code, or a negative signal
@@ -761,6 +777,71 @@ output mode. There is no separate report DSL.
 - Ruby `ArgumentError` for unknown keywords / unsupported CSV options;
   `LoadError` for out-of-root or unsupported `require`; `RuntimeError` for
   writing read-only `ENV`; other Ruby errors for script mistakes.
+
+### 5.5 Generic plots (`Rayweave.plot`)
+
+`Rayweave.plot(spec, output: nil, embed_document: false, document: nil, scale: 1.0)`
+draws a 2D graph with the Go `internal/graph/plot` builder and the existing
+gg/gg-svg renderer. It does not invoke an external plotting program and does not
+read CSV files itself: a macro reads CSV with the default `CSV` library (or
+builds arrays/hashes from any other source) and passes the resulting data.
+
+The plot spec is a Hash (String or Symbol keys):
+
+```ruby
+rows = CSV.read("data.csv", headers: true).rows.map { |r| r.to_h }
+
+Rayweave.plot(
+  {
+    title: "Line chart",
+    width: 1000,
+    columns: 1,
+    legend: true,
+    panels: [
+      {
+        title: "Field 0",
+        x_label: "r", x_unit: "mm",
+        y_label: "OPD", y_unit: "mm",
+        series: [
+          { data: rows, x: "r", y: "opd", label: "field 0", color: "#1f77b4" }
+        ]
+      }
+    ]
+  },
+  output: "chart.svg",
+  embed_document: true
+)
+```
+
+- **Series / scatter data** accepts `points: [[x, y], ...]` or `data:` plus
+  `x:` / `y:` selectors. `data` may be an Array of Arrays (selectors are
+  0-based Integer indices) or an Array of Hashes (selectors are String/Symbol
+  keys). Integer/Float and numeric Strings are accepted; invalid values, missing
+  keys/columns and non-finite numbers raise `ArgumentError` with the row context.
+- **Line series** support `label`, `color`, `width`, `dash`, and optional
+  `marker` (`square` / `circle` / `triangle` / `cross`) with `marker_size`.
+- **Scatter series** support `label`, `color`, `radius`, and `marker` (default
+  `circle`). Colors may be hex (`#rgb`, `#rrggbb`, `#rrggbbaa`) or basic names
+  (`red`, `blue`, `green`, `orange`, `purple`, `gray`, ...); omitted colors use
+  a built-in palette.
+- **Heatmap** accepts either `values: [[...], ...]` (row 0 is at `y0`, bottom;
+  `nil` cells are blank) with optional `x0`, `y0`, `dx`, `dy` (defaults
+  0/0/1/1), or `data:` rows with `x:`, `y:` and `value:` selectors on a regular
+  grid (non-uniform spacing or duplicate points raise `ArgumentError`).
+  `palette:` is `sequential`/`pseudo` (default) or `diverging`;
+  `colorbar: false` hides the scale; `min:`/`max:` override the automatic range
+  (both must be set).
+- **Axes** (`x_label`, `y_label`, `x_unit`, `y_unit`, `x_range`, `y_range`) use
+  automatic nice ranges/ticks from the data when ranges are omitted. Panels
+  share the graph legend; multiple panels use `columns:`.
+- **Output**: `output:` omitted returns the SVG String; `output: "file.svg"`
+  writes SVG atomically and returns `true`; `output: "file.png"` writes PNG
+  (`scale:` sets the raster scale) and returns `true`.
+- **Document embedding**: `embed_document: true` embeds the default Document;
+  `embed_document: doc` (or `document: doc`) embeds that Document in the SVG
+  `<metadata>` block (using the same `svgmeta` format as `plot`/`graph`).
+  PNG output ignores embedding. SVG returned without an embed option contains no
+  document metadata.
 
 ## 6. Examples
 
@@ -830,32 +911,36 @@ not add a shell executor. Consequences for the sample rewrite:
 - `awk`, `sed`, `grep`, `bc`, `cut`, `paste`, `tee`, `cat`, `printf`, and shell
   arithmetic are replaced by Ruby control flow, `String`/`Enumerable` methods,
   `format`, and `File.write`.
-- `gnuplot`-based diagnostic charts are omitted from the Ruby
-  `asphere-demo.rb`; the legacy `asphere-demo.bash` retains them behind
-  `--chart`.
+- `gnuplot` is not used by Ruby macros. `asphere-demo.rb --chart` draws its
+  OPD-overlap, focus-footprint and field-defocus diagnostics through the
+  built-in generic `Rayweave.plot` / Go graph renderer; no shell-based plotting
+  remains.
 - If a future sample needs an external tool that `go-mrbvm` cannot spawn, it
   stays deferred or requires a separate tooling decision; no hidden fallback
   shell execution is added here.
 
 ## 8. Compatibility and verification contract
 
-- Every `clispec` flag must be reachable through keyword conversion; a drift
-  test will compare the specs with the prelude. Raw `run`/`cli` covers CLI
-  forms not represented in clispec (for example arbitrary positional tokens or
-  future flags).
+- Every `clispec` flag is reachable through keyword conversion; the drift test
+  compares the specs with the prelude. Raw `run`/`cli` covers CLI forms not
+  represented in clispec (for example arbitrary positional tokens or future
+  flags).
 - CLI behavior must not change as part of adding macros: the child process is
   the existing binary, and no command semantics are duplicated in Ruby.
 - Sample macros are `samples/*-demo.rb` with `samples/*-input.yaml` /
-  `*-input.rb` data; the legacy gnuplot chart demo `samples/asphere-demo.bash`
-  is the only retained bash script. Parity checks compare Ruby outputs/options
-  with the original bash behaviour on generated files and stdout/stderr,
-  excluding timestamps, `metadata.tool` build and command provenance, and
-  absolute paths; `--clean` must remove exactly the generated files.
+  `*-input.rb` data; all sample demos are Ruby macros and no bash script
+  remains. Parity checks compare Ruby outputs/options with the original bash
+  behaviour on generated files and stdout/stderr, excluding timestamps,
+  `metadata.tool` build and command provenance, and absolute paths; `--clean`
+  must remove exactly the generated files.
 - Default `JSON`, `YAML`, and `CSV` are tested without `require` and with the
   compatibility shims, for both `.rb` and compiled `.mrb` scripts; CSV API,
   option validation, and supported limits are covered by tests.
 - `.rb` and `.mrb` execution share the same prelude, default libraries, `ARGV`,
   and host API; both paths are covered by parity tests.
+- `load` is covered by tests for repeated execution, exact-path extension
+  behavior, `.mrb` loading, `wrap=true` constant isolation, SourceFS escape
+  rejection, and stdout routing inside loaded files.
 - The implementation gates are `go test ./...`, `staticcheck ./...`,
   `GOOS=windows go build ./...`, `GOOS=windows go vet ./...`, plus the sample
   checks described in [`macro-coverage.md`](macro-coverage.md).

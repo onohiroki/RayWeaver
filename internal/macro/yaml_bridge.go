@@ -114,11 +114,12 @@ func writeScalarTaggedJSON(buf *bytes.Buffer, n *yaml.Node) error {
 		buf.Write(b)
 		buf.WriteByte(']')
 	case "!!float":
-		if _, err := strconv.ParseFloat(val, 64); err != nil {
+		norm, ok := normalizeYAMLFloat(val)
+		if !ok {
 			return fmt.Errorf("invalid YAML float %q", val)
 		}
 		buf.WriteString(`["float",`)
-		b, _ := json.Marshal(val)
+		b, _ := json.Marshal(norm)
 		buf.Write(b)
 		buf.WriteByte(']')
 	case "!!str":
@@ -135,6 +136,23 @@ func writeScalarTaggedJSON(buf *bytes.Buffer, n *yaml.Node) error {
 		buf.WriteByte(']')
 	}
 	return nil
+}
+
+// normalizeYAMLFloat converts YAML's non-finite float spellings to the Go /
+// Ruby JSON-friendly names accepted by strconv.ParseFloat and Float#to_s.
+func normalizeYAMLFloat(val string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(val)) {
+	case ".inf", "+.inf", "inf", "+inf", "infinity", "+infinity":
+		return "Infinity", true
+	case "-.inf", "-inf", "-infinity":
+		return "-Infinity", true
+	case ".nan", "nan":
+		return "NaN", true
+	}
+	if _, err := strconv.ParseFloat(val, 64); err != nil {
+		return "", false
+	}
+	return val, true
 }
 
 func yamlIntDecimal(val string) (string, error) {
@@ -213,14 +231,23 @@ func taggedValueToNode(v any) (*yaml.Node, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid tagged float value")
 		}
-		if _, err := strconv.ParseFloat(s, 64); err != nil {
+		norm, ok := normalizeYAMLFloat(s)
+		if !ok {
 			return nil, fmt.Errorf("invalid tagged float %q", s)
 		}
-		if !strings.ContainsAny(s, ".eE") {
-			// Keep integral floats visibly floating in YAML.
-			s += ".0"
+		switch norm {
+		case "Infinity":
+			return scalar("!!float", ".inf"), nil
+		case "-Infinity":
+			return scalar("!!float", "-.inf"), nil
+		case "NaN":
+			return scalar("!!float", ".nan"), nil
 		}
-		return scalar("!!float", s), nil
+		if !strings.ContainsAny(norm, ".eE") {
+			// Keep integral floats visibly floating in YAML.
+			norm += ".0"
+		}
+		return scalar("!!float", norm), nil
 	case "str":
 		if len(arr) != 2 {
 			return nil, fmt.Errorf("invalid tagged string")
