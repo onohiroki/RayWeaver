@@ -466,45 +466,52 @@ func RadialPolynomialSag(h, radius, conic float64, coefficients []float64) float
 	return sag
 }
 
-// ThinLensDeflect returns the outgoing direction of a ray after an ideal
-// RayOptics ThinLens interface. The lens is a two-point holographic phase
-// element (HolographicElement) whose object point sits at focalLength along
-// the local axis and whose reference wave is a plane wave from -Z. Applying
-// the same formula with the incoming ray reversed reproduces the reverse
-// diffraction, so backward tracing deflects with the same rule.
-func ThinLensDeflect(inDir, hit types.Vec3, focalLength, designWavelength, wavelength float64) types.Vec3 {
+// HolographicPhaseDeflect applies RayOptics' two-point HolographicElement
+// phase relation to an incoming local ray direction at a hit point on a
+// surface with the given local normal. refPt/objPt are the reference and
+// object wave source points in the same local frame, their virtual flags
+// select diverging or converging waves, and designWavelength/wavelength are in
+// the same length unit. The relation is reciprocal under ray reversal, so a
+// backward trace deflects with the same rule.
+func HolographicPhaseDeflect(inDir, hit, normal, refPt, objPt types.Vec3, refVirtual, objVirtual bool, designWavelength, wavelength float64) types.Vec3 {
 	inDir = inDir.Normalize()
-	if focalLength == 0 || math.IsNaN(focalLength) || math.IsInf(focalLength, 0) {
-		return inDir
+	if n := normal.Length(); n > 0 && !math.IsNaN(n) && !math.IsInf(n, 0) {
+		normal = normal.Scale(1 / n)
+	} else {
+		normal = types.Vec3{Z: 1}
 	}
 
-	// RayOptics ThinLens sets the hologram's reference point far behind the lens
-	// (a plane reference wave) and its object point at 1/power, virtual for a
-	// converging lens.
-	power := 1.0 / focalLength
-	refPt := types.Vec3{Z: -1e10}
-	objPt := types.Vec3{Z: 1.0 / power}
-	objVirtual := power > 0
-
-	refDir := hit.Subtract(refPt).Normalize()
-	objDir := hit.Subtract(objPt).Normalize()
+	refDir := hit.Subtract(refPt)
+	if rl := refDir.Length(); rl > 0 && !math.IsNaN(rl) && !math.IsInf(rl, 0) {
+		refDir = refDir.Scale(1 / rl)
+	} else {
+		return inDir
+	}
+	if refVirtual {
+		refDir = refDir.Negate()
+	}
+	objDir := hit.Subtract(objPt)
+	if ol := objDir.Length(); ol > 0 && !math.IsNaN(ol) && !math.IsInf(ol, 0) {
+		objDir = objDir.Scale(1 / ol)
+	} else {
+		return inDir
+	}
 	if objVirtual {
 		objDir = objDir.Negate()
 	}
-	if math.IsNaN(refDir.Length()) || refDir.Length() == 0 || math.IsNaN(objDir.Length()) || objDir.Length() == 0 {
-		return inDir
-	}
 
-	normal := types.Vec3{Z: 1}
 	inCosI := inDir.Dot(normal)
 	mu := 1.0
 	if designWavelength > 0 && wavelength > 0 {
 		mu = wavelength / designWavelength
 	}
 	b := inCosI + mu*(objDir.Dot(normal)-refDir.Dot(normal))
-	c := mu * (mu*(1-refDir.Dot(objDir)) + (objDir.Dot(inDir) - refDir.Dot(inDir)))
+	refpCosI := refDir.Dot(inDir)
+	objpCosI := objDir.Dot(inDir)
+	roCosI := refDir.Dot(objDir)
+	c := mu * (mu*(1-roCosI) + (objpCosI - refpCosI))
 	disc := b*b - 2*c
-	if disc < 0 {
+	if disc < 0 || math.IsNaN(disc) {
 		return inDir
 	}
 	zDir := 1.0
@@ -513,11 +520,60 @@ func ThinLensDeflect(inDir, hit types.Vec3, focalLength, designWavelength, wavel
 	}
 	q := -b + zDir*math.Sqrt(disc)
 	out := types.Vec3{
-		X: inDir.X + mu*(objDir.X-refDir.X),
-		Y: inDir.Y + mu*(objDir.Y-refDir.Y),
-		Z: inDir.Z + mu*(objDir.Z-refDir.Z) + q,
+		X: inDir.X + mu*(objDir.X-refDir.X) + q*normal.X,
+		Y: inDir.Y + mu*(objDir.Y-refDir.Y) + q*normal.Y,
+		Z: inDir.Z + mu*(objDir.Z-refDir.Z) + q*normal.Z,
 	}
-	if n := out.Length(); n > 0 {
+	if n := out.Length(); n > 0 && !math.IsNaN(n) {
+		return out.Scale(1 / n)
+	}
+	return inDir
+}
+
+// ThinLensDeflect returns the outgoing direction of a ray after an ideal
+// RayOptics ThinLens interface: a HolographicElement whose object point sits
+// at focalLength along the local axis and whose reference wave is a plane
+// wave from -Z.
+func ThinLensDeflect(inDir, hit types.Vec3, focalLength, designWavelength, wavelength float64) types.Vec3 {
+	if focalLength == 0 || math.IsNaN(focalLength) || math.IsInf(focalLength, 0) {
+		return inDir.Normalize()
+	}
+	power := 1.0 / focalLength
+	refPt := types.Vec3{Z: -1e10}
+	objPt := types.Vec3{Z: 1.0 / power}
+	return HolographicPhaseDeflect(inDir, hit, types.Vec3{Z: 1}, refPt, objPt, false, power > 0, designWavelength, wavelength)
+}
+
+// OptilandThinLensDeflect applies Optiland's ThinLensInteractionModel
+// direction formula. It differs slightly from the RayOptics holographic thin
+// lens away from the optical axis, so Optiland-imported thin lenses carry
+// ThinLensKind optiland.
+func OptilandThinLensDeflect(inDir, hit types.Vec3, focalLength, nBefore, nAfter float64) types.Vec3 {
+	inDir = inDir.Normalize()
+	if focalLength == 0 || math.IsNaN(focalLength) || math.IsInf(focalLength, 0) || inDir.Z == 0 {
+		return inDir
+	}
+	absN := math.Abs(inDir.Z)
+	l := inDir.X / absN
+	m := inDir.Y / absN
+
+	f := focalLength
+	if inDir.Z < 0 {
+		f = -f
+	}
+	f1 := f * nBefore
+	f2 := f * nAfter
+	lo := l*f1 - hit.X
+	mo := m*f1 - hit.Y
+	no := f2
+	if inDir.Z < 0 {
+		no = -f2
+	}
+	if focalLength < 0 {
+		lo, mo, no = -lo, -mo, -no
+	}
+	out := types.Vec3{X: lo, Y: mo, Z: no}
+	if n := out.Length(); n > 0 && !math.IsNaN(n) {
 		return out.Scale(1 / n)
 	}
 	return inDir

@@ -82,7 +82,23 @@ func SetCurvature(s *types.Surface, c float64) {
 	}
 	switch s.Type {
 	case types.PhaseFresnel:
-		s.ParaxialRadius = s.Radius()
+		if len(s.Coefficients) == 0 {
+			if c != 0 {
+				s.ParaxialRadius = s.Radius()
+			} else {
+				s.ParaxialRadius = 0
+			}
+		} else {
+			sagFunc := func(h float64) float64 {
+				return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, s.Coefficients)
+			}
+			curvature := raymath.ComputeParaxialCurvature(sagFunc)
+			if curvature != 0 {
+				s.ParaxialRadius = 1.0 / curvature
+			} else {
+				s.ParaxialRadius = 0
+			}
+		}
 	default:
 		s.ParaxialRadius = raymath.SphereParaxialRadius(s.Radius(), s.Coefficients)
 	}
@@ -132,10 +148,22 @@ func precomputeRadius(s *types.Surface) {
 			s.ParaxialRadius = 0
 		}
 	case types.PhaseFresnel:
-		if s.Curvature != 0 {
-			s.ParaxialRadius = s.Radius()
+		if len(s.Coefficients) == 0 {
+			if s.Curvature != 0 {
+				s.ParaxialRadius = s.Radius()
+			} else {
+				s.ParaxialRadius = 0
+			}
 		} else {
-			s.ParaxialRadius = 0
+			sagFunc := func(h float64) float64 {
+				return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, s.Coefficients)
+			}
+			curvature := raymath.ComputeParaxialCurvature(sagFunc)
+			if curvature != 0 {
+				s.ParaxialRadius = 1.0 / curvature
+			} else {
+				s.ParaxialRadius = 0
+			}
 		}
 	}
 }

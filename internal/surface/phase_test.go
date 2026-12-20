@@ -107,3 +107,36 @@ func TestOPDPhaseRoundtrip(t *testing.T) {
 		t.Errorf("OPD→phase→OPD roundtrip: %g → %g → %g", cOPD, rad, back)
 	}
 }
+
+func TestPhaseDeflectionAtNormalMatchesRayOpticsReference(t *testing.T) {
+	// RayOptics 0.9.12 DiffractiveElement coefficients [0.01] at ref_wl 550nm,
+	// traced at 587.5618nm: phase coefficient = -2pi*c/ref_wl.
+	phase := -2 * math.Pi * 0.01 / 0.00055
+	dPhiDr := RadialPhaseGradient(1, []float64{phase}, 1)
+	got := PhaseDeflectionAtNormal(types.Vec3{Z: 1}, types.Vec3{Y: 1}, types.Vec3{Z: 1},
+		dPhiDr, 0.0005875618, 1)
+	if math.Abs(got.Y-0.0213658836) > 1e-8 || math.Abs(got.Z-0.9997717235) > 1e-8 {
+		t.Errorf("phase deflection = %+v, want (0, .0213658836, .9997717235)", got)
+	}
+	// The deflection is radial about the hit point, not the incoming direction.
+	offAxisDir := types.Vec3{Y: 0.02, Z: 1}.Normalize()
+	got2 := PhaseDeflectionAtNormal(offAxisDir, types.Vec3{Y: 1}, types.Vec3{Z: 1},
+		dPhiDr, 0.0005875618, 1)
+	inSlope := 0.02 / math.Sqrt(1+0.02*0.02)
+	wantSlope := inSlope + 0.0213658836
+	if math.Abs(math.Hypot(got2.X, got2.Y)-wantSlope) > 2e-6 {
+		t.Errorf("oblique phase output slope = %g, want %g", math.Hypot(got2.X, got2.Y), wantSlope)
+	}
+}
+
+func TestEffectivePhaseNormRadius(t *testing.T) {
+	if got := EffectivePhaseNormRadius(types.Surface{NormRadius: 2, Diameter: 10}); got != 2 {
+		t.Errorf("norm radius = %g, want 2", got)
+	}
+	if got := EffectivePhaseNormRadius(types.Surface{Diameter: 10}); got != 5 {
+		t.Errorf("norm radius = %g, want 5 (diameter/2)", got)
+	}
+	if got := EffectivePhaseNormRadius(types.Surface{}); got != 1 {
+		t.Errorf("norm radius = %g, want 1", got)
+	}
+}

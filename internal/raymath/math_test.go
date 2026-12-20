@@ -670,3 +670,46 @@ func TestEulerFromMatrixRoundTrip(t *testing.T) {
 		t.Errorf("single-axis tilt = %g/%g/%g, want 5deg/0/0", rx, ry, rz)
 	}
 }
+
+func TestHolographicPhaseDeflectAndThinLens(t *testing.T) {
+	// A canonical ThinLens hologram (reference plane wave from -Z, virtual
+	// object point at f) must reproduce ThinLensDeflect at both a design and
+	// an off-design wavelength.
+	for _, wl := range []float64{0.00055, 0.0005875618} {
+		hit := types.Vec3{Y: 1}
+		dir := types.Vec3{Z: 1}
+		got := HolographicPhaseDeflect(dir, hit, types.Vec3{Z: 1},
+			types.Vec3{X: 0, Y: 0, Z: -1e10}, types.Vec3{X: 0, Y: 0, Z: 5},
+			false, true, 0.00055, wl)
+		want := ThinLensDeflect(dir, hit, 5, 0.00055, wl)
+		if math.Abs(got.Y-want.Y) > 1e-12 || math.Abs(got.Z-want.Z) > 1e-12 {
+			t.Errorf("wl %g: hologram %+v, thin lens %+v", wl, got, want)
+		}
+	}
+}
+
+func TestHolographicPhaseDeflectReference(t *testing.T) {
+	// Reference value from RayOptics 0.9.12 tracing a HolographicElement at
+	// 587.5618 nm with ref_pt [0,0,-1e10], obj_pt [0,0,5], obj_virtual True
+	// and ref_wl 550 nm.
+	got := HolographicPhaseDeflect(types.Vec3{Z: 1}, types.Vec3{Y: 1}, types.Vec3{Z: 1},
+		types.Vec3{Z: -1e10}, types.Vec3{Z: 5}, false, true, 0.00055, 0.0005875618)
+	if math.Abs(got.Y-(-0.2095097262)) > 2e-9 || math.Abs(got.Z-0.9778065630) > 2e-9 {
+		t.Errorf("hologram direction = %+v, want (0, -.2095097262, .9778065630)", got)
+	}
+}
+
+func TestOptilandThinLensDeflectReference(t *testing.T) {
+	// Reference values from Optiland ThinLensInteractionModel(f=5): axis ray
+	// and a ray with slope 0.02.
+	axis := OptilandThinLensDeflect(types.Vec3{Z: 1}, types.Vec3{Y: 1}, 5, 1, 1)
+	if math.Abs(axis.Y-(-0.19611613513818404)) > 1e-12 || math.Abs(axis.Z-0.9805806756909202) > 1e-12 {
+		t.Errorf("axis thin lens = %+v, want (0, -.1961161351, .9805806757)", axis)
+	}
+	dir := types.Vec3{Y: 0.02, Z: 1}.Normalize()
+	obliqueHit := types.Vec3{Y: 1.2}
+	oblique := OptilandThinLensDeflect(dir, obliqueHit, 5, 1, 1)
+	if math.Abs(oblique.Y-(-0.21486178)) > 1e-7 || math.Abs(oblique.Z-0.97664447) > 1e-7 {
+		t.Errorf("oblique thin lens = %+v, want (0, -.21486178, .97664447)", oblique)
+	}
+}

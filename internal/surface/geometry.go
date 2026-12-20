@@ -23,7 +23,7 @@ func SagFunc(s types.Surface) func(h float64) float64 {
 		}
 	case types.PhaseFresnel:
 		return func(h float64) float64 {
-			return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, nil)
+			return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, s.Coefficients)
 		}
 	default:
 		return func(h float64) float64 {

@@ -149,6 +149,75 @@ configs:
 	}
 }
 
+// TestScalePhaseFresnelAndHolographic checks phase-surface scaling: a phase
+// normalized by a radius keeps its dimensionless phase coefficients while the
+// radius scales, an unnormalised phase scales its coefficients, the optional
+// even-polynomial base sag scales like an asphere, and hologram source points
+// scale as lengths.
+func TestScalePhaseFresnelAndHolographic(t *testing.T) {
+	yamlData := `glass_catalog:
+  entries:
+    - {type: model, name: N-BK7, nd: 1.5168, vd: 64.17}
+configs:
+  - id: cfg1
+    active: true
+    surfaces:
+      - {id: 1, type: sphere, radius: 60.0, conic: 0, thickness: 6.0, material: N-BK7, diameter: 30.0}
+      - {id: 2, type: phase_fresnel, conic: 0, thickness: 4.0, material: AIR, diameter: 30.0, norm_radius: 15.0, coefficients: [1.0e-5], phase_coefficients: [100.0, -2.0], design_wavelength: 0.00055, diffraction_order: 1}
+      - {id: 3, type: phase_fresnel, conic: 0, thickness: 4.0, material: AIR, phase_coefficients: [100.0, -2.0], design_wavelength: 0.00055, diffraction_order: 1}
+      - {id: 4, type: sphere, radius: 0, conic: 0, thickness: 5.0, material: AIR, diameter: 30.0, holographic: {ref_pt: [0, 0, -100], ref_virtual: false, obj_pt: [1, 2, 50], obj_virtual: true}, design_wavelength: 0.00055}
+      - {id: 5, type: sphere, radius: -80.0, thickness: 90.0, material: AIR, diameter: 30.0}
+      - {id: 6, type: sphere, radius: 0, thickness: 0, material: AIR, diameter: 30.0}
+`
+	out := runScaleWithArgs(t, []string{"--efl", "40"}, []byte(yamlData))
+
+	var doc struct {
+		Configs []types.Config `yaml:"configs"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("yaml.Unmarshal scaled: %v", err)
+	}
+	s := doc.Configs[0].Surfaces[0].Thickness / 6.0
+	normed := doc.Configs[0].Surfaces[1]
+	if math.Abs(normed.NormRadius-15.0*s) > 1e-12 {
+		t.Errorf("norm_radius = %g, want %g", normed.NormRadius, 15.0*s)
+	}
+	if normed.PhaseCoefficients[0] != 100.0 || normed.PhaseCoefficients[1] != -2.0 {
+		t.Errorf("normalized phase coefficients = %v, want unchanged", normed.PhaseCoefficients)
+	}
+	if want := 1.0e-5 / math.Pow(s, 3); math.Abs(normed.Coefficients[0]-want) > 1e-18 {
+		t.Errorf("phase base coefficient = %g, want %g", normed.Coefficients[0], want)
+	}
+	unnormed := doc.Configs[0].Surfaces[2]
+	wantP0 := 100.0 / math.Pow(s, 2)
+	wantP1 := -2.0 / math.Pow(s, 4)
+	if math.Abs(unnormed.PhaseCoefficients[0]-wantP0) > 1e-9 || math.Abs(unnormed.PhaseCoefficients[1]-wantP1) > 1e-11 {
+		t.Errorf("unnormalized phase coefficients = %v, want [%g %g]", unnormed.PhaseCoefficients, wantP0, wantP1)
+	}
+	h := doc.Configs[0].Surfaces[3].Holographic
+	if h == nil {
+		t.Fatal("holographic surface lost its element")
+	}
+	if math.Abs(h.RefPt.Z-(-100*s)) > 1e-12 || math.Abs(h.ObjPt.X-1*s) > 1e-12 ||
+		math.Abs(h.ObjPt.Y-2*s) > 1e-12 || math.Abs(h.ObjPt.Z-50*s) > 1e-12 || !h.ObjVirtual {
+		t.Errorf("scaled holographic element = %+v, want points scaled by %g", h, s)
+	}
+	// The physical sag of the phase base scales with s.
+	var orig struct {
+		Configs []types.Config `yaml:"configs"`
+	}
+	if err := yaml.Unmarshal([]byte(yamlData), &orig); err != nil {
+		t.Fatalf("yaml.Unmarshal original: %v", err)
+	}
+	origSag := surface.SagFunc(orig.Configs[0].Surfaces[1])
+	newSag := surface.SagFunc(normed)
+	for _, r := range []float64{1, 5, 10} {
+		if want, have := s*origSag(r), newSag(s*r); math.Abs(want-have) > 1e-9*math.Max(1, math.Abs(want)) {
+			t.Errorf("phase sag at r=%g: scaled %g, want %g", r, have, want)
+		}
+	}
+}
+
 // TestScaleFieldLengths checks that image-height field definitions, object
 // distances and a virtual pupil are scaled with the system.
 func TestScaleFieldLengths(t *testing.T) {

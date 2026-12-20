@@ -137,26 +137,28 @@ func parseNDVDMaterial(s string) (nd, vd float64, ok bool) {
 }
 
 type surfaceYAML struct {
-	ID               int            `yaml:"id"`
-	Type             SurfaceType    `yaml:"type"`
-	Radius           float64        `yaml:"radius,omitempty"`
-	Curvature        float64        `yaml:"curvature,omitempty"`
-	Conic            float64        `yaml:"conic"`
-	Thickness        float64        `yaml:"thickness"`
-	Material         Material       `yaml:"material"`
-	Diameter         float64        `yaml:"diameter,omitempty"`
-	Coefficients     []float64      `yaml:"coefficients,omitempty"`
-	NormRadius       float64        `yaml:"norm_radius,omitempty"`
-	FocalLength      float64        `yaml:"focal_length,omitempty"`
-	Decenter         []DecenterStep `yaml:"decenter,omitempty"`
-	Coating          string         `yaml:"coating,omitempty"`
-	Role             string         `yaml:"role,omitempty"`
-	AutoAperture     *bool          `yaml:"auto_aperture,omitempty"`
-	ComputedDiameter float64        `yaml:"computed_diameter,omitempty"`
-	MaxDiameter      float64        `yaml:"max_diameter,omitempty"`
-	MinGlassPath     float64        `yaml:"min_glass_path,omitempty"`
-	MaxGlassPath     float64        `yaml:"max_glass_path,omitempty"`
-	Reflect          bool           `yaml:"reflect,omitempty"`
+	ID               int                 `yaml:"id"`
+	Type             SurfaceType         `yaml:"type"`
+	Radius           float64             `yaml:"radius,omitempty"`
+	Curvature        float64             `yaml:"curvature,omitempty"`
+	Conic            float64             `yaml:"conic"`
+	Thickness        float64             `yaml:"thickness"`
+	Material         Material            `yaml:"material"`
+	Diameter         float64             `yaml:"diameter,omitempty"`
+	Coefficients     []float64           `yaml:"coefficients,omitempty"`
+	NormRadius       float64             `yaml:"norm_radius,omitempty"`
+	FocalLength      float64             `yaml:"focal_length,omitempty"`
+	ThinLensKind     string              `yaml:"thin_lens_kind,omitempty"`
+	Holographic      *HolographicElement `yaml:"holographic,omitempty"`
+	Decenter         []DecenterStep      `yaml:"decenter,omitempty"`
+	Coating          string              `yaml:"coating,omitempty"`
+	Role             string              `yaml:"role,omitempty"`
+	AutoAperture     *bool               `yaml:"auto_aperture,omitempty"`
+	ComputedDiameter float64             `yaml:"computed_diameter,omitempty"`
+	MaxDiameter      float64             `yaml:"max_diameter,omitempty"`
+	MinGlassPath     float64             `yaml:"min_glass_path,omitempty"`
+	MaxGlassPath     float64             `yaml:"max_glass_path,omitempty"`
+	Reflect          bool                `yaml:"reflect,omitempty"`
 
 	PhaseCoefficients []float64 `yaml:"phase_coefficients,omitempty"`
 	DesignWavelength  float64   `yaml:"design_wavelength,omitempty"`
@@ -185,6 +187,8 @@ func (s *Surface) UnmarshalYAML(node *yaml.Node) error {
 	s.Coefficients = raw.Coefficients
 	s.NormRadius = raw.NormRadius
 	s.FocalLength = raw.FocalLength
+	s.ThinLensKind = raw.ThinLensKind
+	s.Holographic = raw.Holographic
 	s.Decenter = raw.Decenter
 	s.Coating = raw.Coating
 	s.Role = raw.Role
@@ -222,6 +226,8 @@ func (s Surface) MarshalYAML() (interface{}, error) {
 		Coefficients:     s.Coefficients,
 		NormRadius:       s.NormRadius,
 		FocalLength:      s.FocalLength,
+		ThinLensKind:     s.ThinLensKind,
+		Holographic:      s.Holographic,
 		Decenter:         s.Decenter,
 		Coating:          s.Coating,
 		Role:             s.Role,
