@@ -1,0 +1,145 @@
+# PSF / OTF / MTF demo input — US2645157 triplet refined with the 16° 
+# wavefront_astigmatism merit (see escape-demo-input.yaml; the DLS re-optimisation of
+# the escape best with the 16° astigmatism term at w16=14000 and the 24°
+# spot terms at w24=0.05 yields 0°/16°/24° Strehl ~0.99/~0.62/~0.59 — the 0°>
+# 16°>24° profile used by the demo table, meeting 0.9/0.6/0.5).
+# Cleaned copy: only the sections the `psf` subcommand consumes (glass_catalog,
+# configs, chief); the optimization/global_result history stays in the run
+# result document this file was cleaned from. Three fields (0/16/24 deg), reference
+# surface 8. MTF is reported up to psf.mtf_config.max_frequency (200 c/mm) —
+# the demo script's --max-freq CLI flag overrides this, so the cap stays
+# effective even when the run uses a different lens YAML.
+metadata:
+  tool:
+    name: RayWeaver
+    url: https://github.com/onohiroki/RayWeaver
+    schema_version: 1
+  notes: |
+    PSF/OTF/MTF demo input: the US2645157 triplet after the escape-function
+    global optimiser plus a DLS re-optimisation with the 16 deg
+    wavefront_astigmatism merit (w16=14000) and 24 deg spot terms (w24=0.05).
+    Cleaned copy carrying only the sections `rayweave psf` consumes
+    (glass_catalog / configs / chief); 3 fields (0/16/24 deg), reference
+    surface 8, best-focus default. Expected Strehl profile 0.99/0.62/0.59 with
+    MTF50 ~104/~70/~51 c/mm (0 deg > 16 deg > 24 deg). Input of
+    psf-mtf-demo.rb.
+glass_catalog:
+    entries:
+        - type: model
+          key: 1.63854:55.42
+          name: SK18
+          nd: 1.63854
+          vd: 55.42
+        - type: model
+          key: 1.64831:33.84
+          name: SF12
+          nd: 1.64831
+          vd: 33.84
+configs:
+    - id: config0
+      name: degraded_start
+      weight: 0
+      active: true
+      fields:
+        - id: 0
+          angle_deg: 0
+          weight: 1
+        - id: 1
+          angle_deg: 16
+          weight: 1
+        - id: 2
+          angle_deg: 24
+          weight: 0.5
+      wavelengths:
+        - id: 0
+          value: 0.0004861
+          weight: 1
+        - id: 1
+          value: 0.0005876
+          weight: 1
+        - id: 2
+          value: 0.0006563
+          weight: 1
+      ray_paths: []
+      surfaces:
+        - id: 1
+          type: sphere
+          curvature: 0.09341997031986016
+          conic: 0
+          thickness: 1.524
+          material:
+            key: SK18
+          computed_diameter: 9.743125216956289
+        - id: 2
+          type: sphere
+          radius: -239.39679547519998
+          conic: 0
+          thickness: 2.3368
+          material: AIR
+          computed_diameter: 9.480197075618014
+        - id: 3
+          type: sphere
+          curvature: -0.07749141534421253
+          conic: 0
+          thickness: 0.508
+          material:
+            key: SF12
+          computed_diameter: 5.199332339708295
+        - id: 4
+          type: sphere
+          radius: 10.5917184406
+          conic: 0
+          thickness: 1.4986
+          material: AIR
+          computed_diameter: 4.481962830742521
+        - id: 5
+          type: sphere
+          conic: 0
+          thickness: 1.016
+          material: AIR
+          diameter: 3.7825297358
+        - id: 6
+          type: sphere
+          curvature: 0.02300805346608626
+          conic: 0
+          thickness: 1.524
+          material:
+            key: SK18
+          computed_diameter: 3.3706523126634833
+        - id: 7
+          type: sphere
+          curvature: -0.09769148146620998
+          conic: 0
+          thickness: 21.36695183553
+          material: AIR
+          computed_diameter: 4.1831974215913545
+        - id: 8
+          type: sphere
+          conic: 0
+          thickness: 0
+          material: AIR
+chief:
+    pupil:
+      mode: aperture_stop
+      stop_surface: 5
+    fields:
+        - angle: 0
+          direction:
+            - 0
+            - 1
+        - angle: 16
+          direction:
+            - 0
+            - 1
+        - angle: 24
+          direction:
+            - 0
+            - 1
+    reference_surface: 8
+    reference_wavelength: 0.0005876
+    num_rays: 512
+    grid_type: hex
+    dump_map: true
+psf:
+    mtf_config:
+        max_frequency: 200

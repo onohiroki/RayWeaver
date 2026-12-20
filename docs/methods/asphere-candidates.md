@@ -296,7 +296,7 @@ it costs one extra merit trace per candidate:
    floored at 0 in the score as a backstop so an oversized probe can never feed
    a negative penalty into the ranking.
 
-Worked example (surface 8, `asphere-demo-init.yaml`, real measured data):
+Worked example (surface 8, `asphere-demo-input.yaml`, real measured data):
 
 | probe α | base | M(α) | D | β* (clamped) | verified M(β*) | result |
 |---|---|---|---|---|---|---|

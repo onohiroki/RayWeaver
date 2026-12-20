@@ -87,7 +87,7 @@ chief_rays:
 }
 
 func TestRunGraphAutoSpot(t *testing.T) {
-	data, err := os.ReadFile("../../samples/us2645157.yaml")
+	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestRunGraphAutoSpot(t *testing.T) {
 }
 
 func TestRunGraphAutoFan(t *testing.T) {
-	data, err := os.ReadFile("../../samples/us2645157.yaml")
+	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestRunGraphAutoFan(t *testing.T) {
 }
 
 func TestRunGraphAutoMTF(t *testing.T) {
-	data, err := os.ReadFile("../../samples/us2645157.yaml")
+	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestFieldSamplingPlan(t *testing.T) {
 }
 
 func TestLongitudinalSamplesFieldAngles(t *testing.T) {
-	data, err := os.ReadFile("../../samples/us2645157.yaml")
+	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 }
 
 func TestRunGraphSheet(t *testing.T) {
-	data, err := os.ReadFile("../../samples/us2645157.yaml")
+	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -66,7 +66,7 @@ func (s *server) registerResources() {
 		URITemplate: "rayweave://samples/{+path}",
 		Name:        "sample",
 		Title:       "A demo input",
-		Description: "A file under samples/, e.g. rayweave://samples/us2645157.yaml.",
+		Description: "A file under samples/, e.g. rayweave://samples/us2645157-input.yaml.",
 		MIMEType:    "application/yaml",
 	}, s.readSampleFile)
 

@@ -110,7 +110,7 @@ document schema and are ignored — see
 
 The output preserves the input and appends `asphere_candidate_result:`. The
 `rankings` array is sorted by descending score. The example below is the first
-entry for `samples/asphere-demo-init.yaml` run with `--validate`; long arrays
+entry for `samples/asphere-demo-input.yaml` run with `--validate`; long arrays
 are abridged with `# ...`:
 
 ```yaml
@@ -246,9 +246,10 @@ rayweave asphere --validate --apply < lens.yaml \
 The `--apply` output replaces the chosen surface's `type` with
 `asphere_polynomial`, sets `conic: 0`, and fills `coefficients` with the
 DLS-solved values in every config, so the real spot before/after can be
-compared directly. See `samples/asphere-demo.bash` for an end-to-end demo that
-ranks, validates, applies and plots, using `samples/asphere-demo-init.yaml` as
-its starting system.
+compared directly. See `samples/asphere-demo.rb` for an end-to-end Ruby macro demo that
+ranks, validates, applies and plots, using `samples/asphere-demo-input.yaml` as
+its starting system (the legacy `asphere-demo.bash` remains only for the gnuplot
+`--chart` diagnostics).
 
 ## Notes
 

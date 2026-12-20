@@ -111,7 +111,7 @@ document has them, else the top-level sections.
 
 ```sh
 # zoom positions, aligned and to scale, each with its own rays
-cat samples/simple-zoom.yaml \
+cat samples/simple-zoom-input.yaml \
   | rayweave chief --all-configs --marginal-rays \
   | rayweave trace \
   | rayweave plot --multi-config -o zoom.png
@@ -204,28 +204,28 @@ Notes:
 
 ```sh
 # SVG raytrace diagram (centroid-based chief rays)
-cat samples/us2645157.yaml \
+cat samples/us2645157-input.yaml \
   | rayweave chief --clear-aperture \
   | rayweave chief --marginal-rays \
   | rayweave trace \
   | rayweave plot -o diagram.svg
 
 # PNG version (same pipeline, just change the extension)
-cat samples/us2645157.yaml \
+cat samples/us2645157-input.yaml \
   | rayweave chief --clear-aperture \
   | rayweave chief --marginal-rays \
   | rayweave trace \
   | rayweave plot -o diagram.png
 
 # Custom element colors (element 1 = red, element 3 = blue)
-cat samples/us2645157.yaml \
+cat samples/us2645157-input.yaml \
   | rayweave chief --clear-aperture \
   | rayweave chief --marginal-rays \
   | rayweave trace \
   | rayweave plot --element-color "1=#ff0000,3=blue" -o colored.svg
 
 # Custom asphere edge color (all aspheric surfaces = green)
-cat samples/us2645157.yaml \
+cat samples/us2645157-input.yaml \
   | rayweave chief --clear-aperture \
   | rayweave chief --marginal-rays \
   | rayweave trace \

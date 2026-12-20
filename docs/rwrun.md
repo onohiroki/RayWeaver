@@ -9,7 +9,7 @@ the shell) is routinely killed long before it finishes.
 ```
 go run ./cmd/rwrun -n v42 -i v42-escape-input.yaml -o v42-result.yaml \
     -e v42-stderr.jsonl -- escape --verbose --keep-infeasible \
-    --log v42-progress.jsonl --save v42-min
+    --log v42-progress.jsonl --save v42-min.svg
 ```
 
 ## The problem it solves

@@ -362,16 +362,16 @@ rayweave query --gate "rms < 0.1" --set rms="chief_rays[0].spot_stats.rms_r" \
 
 | Demo script | query usage |
 |---|---|
-| `ghost-demo.bash` | `chief --preserve-rays`, `--each` surface table, `--product` Fresnel intensities |
-| `6elements-optimization-demo.bash` | scalar extraction, `--set`+expr distortion, `--jsonl` logs, `--gate` |
-| `escape-demo.bash` | `--each --printf` minima rows |
-| `simple-zoom-demo.bash` | filters `[field_angle=0]`, `[id=..]`, `--gate` |
-| `scale-demo.bash` | scalar extraction, `--gate abs(...)` |
-| `schmidt-demo.bash` | scalar extraction, `spot_stats.rms_r` |
-| `optimize-demo.bash` | scalar extraction, `--gate` |
-| `glass-optimize-demo.bash` | scalar extraction, `--set`+`--gate` comparisons, `--jsonl --where` logs |
-| `multi-config-zoom-demo.bash` | `--each`, `--count/--len`, `--gate` |
-| `run-demo.bash` | `--each --printf` trace tables, `--yaml` paraxial display, scalar TMM queries |
+| `ghost-demo.rb` | `chief --preserve-rays`, `--each` surface table, `--product` Fresnel intensities |
+| `6elements-optimization-demo.rb` | scalar extraction, `--set`+expr distortion, `--jsonl` logs, `--gate` |
+| `escape-demo.rb` | `--each --printf` minima rows |
+| `simple-zoom-demo.rb` | filters `[field_angle=0]`, `[id=..]`, `--gate` |
+| `scale-demo.rb` | scalar extraction, `--gate abs(...)` |
+| `schmidt-demo.rb` | scalar extraction, `spot_stats.rms_r` |
+| `optimize-demo.rb` | scalar extraction, `--gate` |
+| `glass-optimize-demo.rb` | scalar extraction, `--set`+`--gate` comparisons, `--jsonl --where` logs |
+| `multi-config-zoom-demo.rb` | `--each`, `--count/--len`, `--gate` |
+| `run-demo.rb` | `--each --printf` trace tables, `--yaml` paraxial display, scalar TMM queries |
 
 ## 10. Mutations: `--edit` (yq-style in-memory edits)
 

@@ -265,6 +265,8 @@ Examples:
 
 func printHelp(cmd string) {
 	switch cmd {
+	case "macro":
+		printHelpText(macroHelpText)
 	case "chief":
 		fmt.Print(`Usage: rayweave chief [--config ID] [--pass-through N] < system.yaml
 
@@ -374,7 +376,7 @@ With chief.pupil, the entrance pupil is resolved once: aperture_stop images
   aperture_stop re-solves the stop's clear diameter so the delivered EPD
   matches the stated F-number or diameter.
 
-See also: samples/us2645157.yaml
+See also: samples/us2645157-input.yaml
 `)
 	case "trace":
 		fmt.Print(`Usage: rayweave trace [FLAGS] < system.yaml
@@ -496,7 +498,7 @@ Output: augmented YAML with paraxial_result: section:
   second_principal_focus: ...  # BFL in mm from last surface
   second_principal_point: ...  # mm from last surface
 
-See: samples/us2645157.yaml (reference values)
+See: samples/us2645157-input.yaml (reference values)
 `)
 	case "plot":
 		fmt.Print(`Usage: rayweave plot [-o file.svg|.png] [flags] < input.yaml

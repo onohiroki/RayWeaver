@@ -270,7 +270,7 @@ wavefront degenerate penalty.
 **Weight design (escape-demo).** The term weight must be balanced against the
 measured residual, not the idealised value: with `wavefront_rms_residual` the
 contribution is `weight × value²`, so a weight chosen from an optimistic
-`value` can dominate the merit ~10× once the solver moves. In `escape-demo.yaml`
+`value` can dominate the merit ~10× once the solver moves. In `escape-demo-input.yaml`
 the 24° `wavefront_rms_residual` term at weight 8000 (designed for value 4.5e-5)
 measured 3.9e-4 against the spot terms' ~3.5e-5 and drove the solver to
 solutions with a **broken 24° pupil** (spot RMS ~1 mm); the same term at any

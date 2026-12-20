@@ -54,17 +54,17 @@ module cache: `gopkg.in/yaml.v3` (the YAML pipeline format),
 [Dependencies](#dependencies).
 
 Windows usage is covered in [docs/windows.md](docs/windows.md): installing Go
-and PowerShell 7.2+ (the recommended shell), the `rayweaver.exe` build, and
-running the bash demo scripts under Git Bash / MSYS2 / WSL. Linux and macOS
-need no special handling — the build, `docs/`, and `samples/*.bash` all work as
-written.
+and PowerShell 7.2+ (the recommended shell), and the `rayweaver.exe` build.
+Linux and macOS need no special handling — the build, `docs/`, and Ruby macro
+demos (`rayweave macro samples/*-demo.rb`) all work as written; only the
+legacy `samples/asphere-demo.bash --chart` gnuplot demo needs a POSIX shell.
 
 ## Quick start
 
 ```sh
-./rayweave trace < samples/us2645157.yaml
-bash samples/run-demo.bash
-bash samples/optimize-demo.bash
+./rayweave trace < samples/us2645157-input.yaml
+./rayweave macro samples/run-demo.rb
+./rayweave macro samples/optimize-demo.rb
 ```
 
 ## Subcommands
@@ -126,7 +126,7 @@ Per-subcommand usage manuals live in [`docs/`](docs/):
 | [docs/query.md](docs/query.md) | YAML/JSONL selector |
 | [docs/rwrun.md](docs/rwrun.md) | `rwrun` companion binary: start a long run detached so an AI agent's shell teardown cannot kill it |
 | [docs/mcp.md](docs/mcp.md) | `rayweave-mcp` companion binary: serve the subcommands to AI agents over the Model Context Protocol |
-| [docs/windows.md](docs/windows.md) | Windows usage: Go/PowerShell 7.2+ install, `rayweaver.exe` build, bash demos |
+| [docs/windows.md](docs/windows.md) | Windows usage: Go/PowerShell 7.2+ install, `rayweaver.exe` build, macro demos |
 
 The numerical methods behind the analyses and optimizations are described
 separately in [`docs/methods/`](docs/methods/README.md) (ray tracing, chief-ray
@@ -146,7 +146,7 @@ process survives, and returns immediately:
 ```sh
 go run ./cmd/rwrun -n v42 -i v42-escape-input.yaml -o v42-result.yaml \
     -e v42-stderr.jsonl -- escape --verbose --keep-infeasible \
-    --log v42-progress.jsonl --save v42-min
+    --log v42-progress.jsonl --save v42-min.svg
 go run ./cmd/rwrun -status -n v42     # pid, elapsed, artefact sizes
 go run ./cmd/rwrun -stop   -n v42     # two stages (SIGTERM twice; stop file on Windows)
 ```
@@ -188,45 +188,45 @@ a stop file instead of SIGTERM — see [docs/windows.md](docs/windows.md).
 
 ```sh
 # Ray-path trace
-./rayweave trace < samples/us2645157.yaml
+./rayweave trace < samples/us2645157-input.yaml
 
 # Chief ray with spot diagrams + paraxial analysis
-./rayweave chief < samples/us2645157.yaml | tee chief-result.yaml \
+./rayweave chief < samples/us2645157-input.yaml | tee chief-result.yaml \
   | ./rayweave paraxial
 
 # SVG raytrace diagram (centroid-based chief rays)
-cat samples/us2645157.yaml \
+cat samples/us2645157-input.yaml \
   | ./rayweave chief --clear-aperture \
   | ./rayweave chief --marginal-rays \
   | ./rayweave trace \
   | ./rayweave plot -o diagram.svg
 
 # PNG raytrace diagram (same pipeline, just change extension)
-cat samples/us2645157.yaml \
+cat samples/us2645157-input.yaml \
   | ./rayweave chief --clear-aperture \
   | ./rayweave chief --marginal-rays \
   | ./rayweave trace \
   | ./rayweave plot -o diagram.png
 
 # SVG raytrace diagram (stop-centre chief rays via --pass-through)
-cat samples/us2645157.yaml \
+cat samples/us2645157-input.yaml \
   | ./rayweave chief --pass-through 5 --clear-aperture \
   | ./rayweave chief --marginal-rays \
   | ./rayweave trace \
   | ./rayweave plot -o diagram-stop.svg
 
 # DLS optimization
-./rayweave optimize < samples/optimize-demo.yaml > optimized.yaml
+./rayweave optimize < samples/optimize-demo-input.yaml > optimized.yaml
 
 # DLS optimization with verbose progress (JSONL on stderr)
-./rayweave optimize --verbose < samples/optimize-demo.yaml > optimized.yaml
+./rayweave optimize --verbose < samples/optimize-demo-input.yaml > optimized.yaml
 
 # DLS optimization with progress logged to a file (JSONL)
-./rayweave optimize --log /tmp/opt-progress.jsonl < samples/optimize-demo.yaml > optimized.yaml
+./rayweave optimize --log /tmp/opt-progress.jsonl < samples/optimize-demo-input.yaml > optimized.yaml
 
 # Escape-function global optimization (finds multiple local minima)
-./rayweave escape < samples/escape-demo.yaml | tee escape-result.yaml
-# or on the 6-element lens (slow): bash samples/escape-demo.bash --lens 6elements
+./rayweave escape < samples/escape-demo-input.yaml | tee escape-result.yaml
+# or on the 6-element lens (slow): ./rayweave macro samples/escape-demo.rb --lens 6elements
 
 # Extract local minimum N as a clean lens YAML
 ./rayweave escape extract --index 1 < escape-result.yaml > min1.yaml
@@ -236,7 +236,7 @@ cat samples/us2645157.yaml \
 cat reference25mm.yaml | ./rayweave scale --efl 50 | ./rayweave optimize > optimized.yaml
 
 # TMM coating analysis
-./rayweave tmm < samples/ar-coating.yaml
+./rayweave tmm < samples/ar-coating-input.yaml
 ```
 
 ## Optimization variables
@@ -311,13 +311,13 @@ Notes:
 
 The [`samples/`](samples/) directory contains:
 
-- `us2645157.yaml` — triplet-derivative lens from US patent 2,645,157 (MIT license, ©2014 Daniel J. Reiley). Converted from a ZMX file obtained from [lens-designs.com](https://www.lens-designs.com/), validated against [LensForge](https://www.ripplon.com/LensForge/) trace output.
-- `us2645157-degraded.yaml` — same triplet with perturbed curvatures (pin-blur starting state) and `optimization` + `configs` sections for the `optimize` subcommand.
-- `optimize-demo.bash` — compares the old `spot_rms`-only merit with the off-axis spot merit kinds on the degraded US2645157 triplet: DLS logs, per-field RMS table and before/after PNG cross-sections.
-- `ar-coating.yaml` — single-layer MgF2 AR coating on N-SK16.
-- `dielectric-mirror.yaml` — 9-layer quarter-wave Bragg reflector (SiO2/TiO2).
-- `run-demo.bash` — end-to-end demo script producing spot diagrams, aberration graphs, an SVG/PNG raytrace diagram and TMM results.
-- `psf-mtf-demo.yaml` + `psf-mtf-demo.bash` — PSF/OTF/MTF demo on the escape-optimised US2645157 triplet: a single `rayweave psf` run (RCP+LCP) computes the PSF and FFT-derived OTF/MTF, then prints a Strehl/FWHM/EE50/Airy/MTF50-30-10 table (MTF reported up to 200 c/mm via `--max-freq`), draws vertically stacked pseudo-colour PSF maps (`graph psf`), the overlaid peak-row intensity profiles (`graph psf --psf-profile`) and per-field sagittal/tangential MTF curves (`graph mtf`). The 0/16/24° fields show a monotone 0° > 16° > 24° Strehl profile (~0.99/0.62/0.59); `--lens 6elements` (or any YAML path) switches to another lens with the MTF cap kept by the CLI flag.
+- `us2645157-input.yaml` — triplet-derivative lens from US patent 2,645,157 (MIT license, ©2014 Daniel J. Reiley). Converted from a ZMX file obtained from [lens-designs.com](https://www.lens-designs.com/), validated against [LensForge](https://www.ripplon.com/LensForge/) trace output.
+- `us2645157-degraded-input.yaml` — same triplet with perturbed curvatures (pin-blur starting state) and `optimization` + `configs` sections for the `optimize` subcommand.
+- `optimize-demo.rb` — compares the old `spot_rms`-only merit with the off-axis spot merit kinds on the degraded US2645157 triplet: DLS logs, per-field RMS table and before/after PNG cross-sections.
+- `ar-coating-input.yaml` — single-layer MgF2 AR coating on N-SK16.
+- `dielectric-mirror-input.yaml` — 9-layer quarter-wave Bragg reflector (SiO2/TiO2).
+- `run-demo.rb` — end-to-end demo script producing spot diagrams, aberration graphs, an SVG/PNG raytrace diagram and TMM results.
+- `psf-mtf-demo-input.yaml` + `psf-mtf-demo.rb` — PSF/OTF/MTF demo on the escape-optimised US2645157 triplet: a single `rayweave psf` run (RCP+LCP) computes the PSF and FFT-derived OTF/MTF, then prints a Strehl/FWHM/EE50/Airy/MTF50-30-10 table (MTF reported up to 200 c/mm via `--max-freq`), draws vertically stacked pseudo-colour PSF maps (`graph psf`), the overlaid peak-row intensity profiles (`graph psf --psf-profile`) and per-field sagittal/tangential MTF curves (`graph mtf`). The 0/16/24° fields show a monotone 0° > 16° > 24° Strehl profile (~0.99/0.62/0.59); `--lens 6elements` (or any YAML path) switches to another lens with the MTF cap kept by the CLI flag.
 - `README.md` — detailed documentation of all sample files and workflow.
 
 The [`samples/`](samples/) directory also includes generated artifacts (spot-diagram data, SVG diagrams, chief-ray results) produced by the demo pipeline.
@@ -346,4 +346,4 @@ the ray-optics authors for open-sourcing it.
 
 ## License
 
-This project is MIT licensed. The sample lens data in `samples/us2645157.yaml` is derived from US patent 2,645,157 and carries the original MIT license (© 2014 Daniel J. Reiley).
+This project is MIT licensed. The sample lens data in `samples/us2645157-input.yaml` is derived from US patent 2,645,157 and carries the original MIT license (© 2014 Daniel J. Reiley).

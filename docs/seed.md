@@ -922,8 +922,6 @@ rayweave seed run --draws 10000 --keep 10 --verbose < zoom.yaml > seed.yaml
 rayweave seed run --draws 10000 --sampler sobol   < zoom.yaml > sobol.yaml
 rayweave seed run --draws 10000 --sampler uniform < zoom.yaml > uniform.yaml
 
-# Save the seeds and optimize them
-rayweave seed run --draws 10000 --keep 10 --save seed < zoom.yaml > seed.yaml
 # Save them as drawings with marginal rays (the document stays embedded)
 rayweave seed run --draws 10000 --keep 10 --save seeds/seed.svg < zoom.yaml > seed.yaml
 

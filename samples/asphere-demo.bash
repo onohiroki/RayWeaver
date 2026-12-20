@@ -5,7 +5,7 @@ set -euo pipefail
 # asphere-demo.bash — add a single asphere to an optimized spherical lens
 #
 # Purpose: show the `rayweave asphere` workflow on a lens that is already
-# fully optimized with spherical surfaces. asphere-demo-init.yaml is an
+# fully optimized with spherical surfaces. asphere-demo-input.yaml is an
 # optimized 6-element double-Gauss (f/2.8 50 mm) whose curvatures have NO
 # aspherical correction. For EACH case (full aperture, and the stopped-down
 # variant when one is requested):
@@ -19,7 +19,7 @@ set -euo pipefail
 #
 # Options
 #   --clean      remove every generated artifact (full-aperture and stopped-down
-#                tagged outputs); the tracked asphere-demo-init.yaml and
+#                tagged outputs); the tracked asphere-demo-input.yaml and
 #                asphere-demo.bash are never touched.
 #   --epd X      stopped-down EPD as a FRACTION of the full entrance pupil when
 #                0 < X < 1 (e.g. --epd 0.5 = half aperture), or as an absolute
@@ -56,7 +56,7 @@ set -euo pipefail
 # Resolve the script's own directory so the demo runs from any CWD.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUTDIR="$SCRIPT_DIR"
-BASE_INIT="$SCRIPT_DIR/asphere-demo-init.yaml"
+BASE_INIT="$SCRIPT_DIR/asphere-demo-input.yaml"
 
 TOP_K=3
 DLS_ITER=30
