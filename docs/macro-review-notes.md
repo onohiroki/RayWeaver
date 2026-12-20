@@ -242,4 +242,3 @@ follow these rules and the normative text in [`macro.md`](macro.md).
   findings, including the 18 demo macros and their resolved follow-ups
 - `samples/*-input.yaml` / `samples/*-input.rb` — the 24 sample lens inputs in
   YAML and concise Ruby DSL form; `samples/*-demo.rb` are the 18 demo macros
-  (the legacy `samples/asphere-demo.bash` remains for gnuplot charts)

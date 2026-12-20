@@ -290,8 +290,13 @@ func buildAxis(label, unit string, explicit []float64, lo, hi float64, hasData b
 		return graph.Axis{}, err
 	}
 	if ok {
-		lo, hi = emin, emax
-	} else if !hasData {
+		ticks := make([]float64, 5)
+		for i := range ticks {
+			ticks[i] = emin + (emax-emin)*float64(i)/float64(len(ticks)-1)
+		}
+		return graph.Axis{Label: label, Unit: unit, Min: emin, Max: emax, Ticks: ticks}, nil
+	}
+	if !hasData {
 		lo, hi = 0, 1
 	}
 	lo, hi, ticks := niceAxis(lo, hi)

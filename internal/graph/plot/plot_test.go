@@ -53,6 +53,18 @@ func TestBuildLineScatterHeatmap(t *testing.T) {
 	if p0.XAxis.Min >= 0 || p0.XAxis.Max <= 2 || p0.YAxis.Min >= 0 || p0.YAxis.Max <= 4 {
 		t.Errorf("line axes = %+v / %+v", p0.XAxis, p0.YAxis)
 	}
+	spec.Panels[0].XRange = []float64{0, 10}
+	spec.Panels[0].YRange = []float64{-5, 5}
+	gExplicit, err := Build(spec)
+	if err != nil {
+		t.Fatalf("Build explicit range: %v", err)
+	}
+	if ax := gExplicit.Panels[0].XAxis; ax.Min != 0 || ax.Max != 10 || len(ax.Ticks) < 2 {
+		t.Errorf("explicit x axis = %+v", ax)
+	}
+	if ay := gExplicit.Panels[0].YAxis; ay.Min != -5 || ay.Max != 5 || len(ay.Ticks) < 2 {
+		t.Errorf("explicit y axis = %+v", ay)
+	}
 	p1 := g.Panels[1]
 	if p1.Heatmap == nil || p1.Heatmap.Palette != graph.HeatmapDiverging {
 		t.Fatalf("heatmap = %+v", p1.Heatmap)

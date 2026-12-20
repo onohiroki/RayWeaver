@@ -911,9 +911,10 @@ not add a shell executor. Consequences for the sample rewrite:
 - `awk`, `sed`, `grep`, `bc`, `cut`, `paste`, `tee`, `cat`, `printf`, and shell
   arithmetic are replaced by Ruby control flow, `String`/`Enumerable` methods,
   `format`, and `File.write`.
-- `gnuplot`-based diagnostic charts are omitted from the Ruby
-  `asphere-demo.rb`; the legacy `asphere-demo.bash` retains them behind
-  `--chart`.
+- `gnuplot` is not used by Ruby macros. `asphere-demo.rb --chart` draws its
+  OPD-overlap, focus-footprint and field-defocus diagnostics through the
+  built-in generic `Rayweave.plot` / Go graph renderer; no shell-based plotting
+  remains.
 - If a future sample needs an external tool that `go-mrbvm` cannot spawn, it
   stays deferred or requires a separate tooling decision; no hidden fallback
   shell execution is added here.
@@ -927,11 +928,11 @@ not add a shell executor. Consequences for the sample rewrite:
 - CLI behavior must not change as part of adding macros: the child process is
   the existing binary, and no command semantics are duplicated in Ruby.
 - Sample macros are `samples/*-demo.rb` with `samples/*-input.yaml` /
-  `*-input.rb` data; the legacy gnuplot chart demo `samples/asphere-demo.bash`
-  is the only retained bash script. Parity checks compare Ruby outputs/options
-  with the original bash behaviour on generated files and stdout/stderr,
-  excluding timestamps, `metadata.tool` build and command provenance, and
-  absolute paths; `--clean` must remove exactly the generated files.
+  `*-input.rb` data; all sample demos are Ruby macros and no bash script
+  remains. Parity checks compare Ruby outputs/options with the original bash
+  behaviour on generated files and stdout/stderr, excluding timestamps,
+  `metadata.tool` build and command provenance, and absolute paths; `--clean`
+  must remove exactly the generated files.
 - Default `JSON`, `YAML`, and `CSV` are tested without `require` and with the
   compatibility shims, for both `.rb` and compiled `.mrb` scripts; CSV API,
   option validation, and supported limits are covered by tests.

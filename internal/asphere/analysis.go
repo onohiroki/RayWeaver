@@ -230,13 +230,13 @@ func BuildOPDProfiles(footprints []FieldFootprintData, surfaceIDs []int, rings i
 	return out
 }
 
-// buildBeamOPDProfile emits the field-local profile used by the demo: raw
+// buildBeamOPDProfile emits the field-local beam-frame profile: raw
 // preprocessed OPD versus tangential position, split into +s and -s half beams.
 // Footprints carry one entry per (field, wavelength); their hits are pooled per
 // field and binned once on a shared tangential grid (weight-mean over
 // wavelengths), so each field emits ONE sweep whose t values increase
-// monotonically — downstream gnuplot curves stay connected without wrap-around
-// segments between per-wavelength runs.
+// monotonically — downstream curves stay connected without wrap-around segments
+// between per-wavelength runs.
 func buildBeamOPDProfile(profile *types.AsphereOPDProfile, footprints []FieldFootprintData, bins int) {
 	if bins < 1 {
 		bins = 1

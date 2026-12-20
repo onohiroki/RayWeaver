@@ -27,7 +27,7 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 | Ruby DSL specification | Done | `docs/macro.md` |
 | Feature/documentation coverage matrix | Done | this file |
 | Documentation index and agent map entries | Done | `docs/README.md`, `AGENTS.md` |
-| Sample macros (all 18 scripts) | Done | all 18 `samples/*-demo.rb` macros and 24 `samples/*-input.yaml` / `*-input.rb` inputs are in `samples/`; legacy `asphere-demo.bash` remains only for gnuplot `--chart` |
+| Sample macros (all 18 scripts) | Done | all 18 `samples/*-demo.rb` macros and 24 `samples/*-input.yaml` / `*-input.rb` inputs are in `samples/`; `asphere-demo.rb --chart` uses the built-in Go plot renderer; no `.bash` sample remains |
 | Macro CLI invocation rules | Done | `-r/--require` preloads; no-script / `-` stdin (source or RITE bytecode); single main script, arguments after `SCRIPT` are `ARGV`; `macro.md` §1 + `macro-design.md` §7 |
 | Pre-implementation contract decisions | Done | `docs/macro-review-notes.md` §3 records all decided DSL, Document, command/Result, library, require/preload, and helper contracts |
 | Default standard libraries (`JSON`, `YAML`, `CSV`) | Done | registered before prelude/user scripts; embedded require shims; CSV contract and option/error tests in `internal/macro` |
@@ -37,7 +37,7 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 | Ruby prelude DSL v1 | Done (core) | `Document`/`Config`/`Surface`, builders/default metadata, command dispatch/Result/stderr, YAML/CSV/ENV, glob/clean, `import`, `clispec` keyword validation/rendering, contract and drift tests implemented |
 | `clispec` drift test | Done | proves every clispec flag/alias/short/kind renders and unknown keywords fail before spawn |
 | Pilot sample rewrites (3 scripts) | Done | `run-demo`, `optimize-demo`, `wavefront-demo` are `samples/*-demo.rb` with verified Ruby/input pairs |
-| Remaining sample rewrites and `.bash` removal | Done (except chart bash) | 17 legacy bash demos removed after Ruby equivalents; `asphere-demo.bash` retained solely for gnuplot `--chart`; `samples.test.ruby/` removed |
+| Remaining sample rewrites and `.bash` removal | Done | all 18 legacy bash demos removed after Ruby equivalents; `samples.test.ruby/` removed |
 | Final documentation move and gates | Done | macro manual promoted to the subcommand index; full Go tests, Windows build/vet, staticcheck and sample runs pass |
 
 ## RayWeaver feature → documentation → macro specification
@@ -123,19 +123,18 @@ it. The status column records implemented coverage or an intentional deferral.
 | Pipelines / command substitution | `Document` chaining and `Result#stdout`/`#document` | Done |
 | Binary discovery (`RAYWEAVE`, `PATH`, script dir) | Macro host resolves the running `rayweave` executable; scripts need no lookup logic | Done |
 | `query --gate` exit status as boolean | Ruby condition + `Rayweave.gate` (or `query(check: false).status`) | Done |
-| `gnuplot` diagnostic charts | Deferred | No process-spawn API in `go-mrbvm`; the legacy `asphere-demo.bash --chart` retains them for POSIX shells and `asphere-demo.rb` rejects `--chart`. |
+| `gnuplot` diagnostic charts | Done (Go renderer) | Ruby macros use `Rayweave.plot` / `internal/graph/plot` + gg/gg-svg instead of gnuplot; `asphere-demo.rb --chart` draws the charts. |
 
 ## Sample migration matrix
 
 All 18 original bash demos are now Ruby macros `samples/*-demo.rb` with
 `samples/*-input.yaml` inputs and concise `samples/*-input.rb` DSL versions.
-The legacy `samples/asphere-demo.bash` remains only for the gnuplot `--chart`
-diagnostics; the other 17 `.bash` files were removed.
+All `.bash` samples were removed.
 
 | Demo macro | Main RayWeaver features | Macro building blocks | Status / caveat |
 |---|---|---|---|
 | `6elements-optimization-demo.rb` | `optimize`, `vignette`, `paraxial`, `chief`, `trace`, `plot`, `query`, gates, reports, cleanup | `Document`, command methods, `dig`, `gate`, `File`/`clean` | Done |
-| `asphere-demo.rb` | `asphere`, `chief`/`trace`/`plot`, ranking/validation/`--apply`, spot RMS, diagrams, `--epd`/`--fno`, `--clean` | `Document` surface editing, `asphere`, `plot`, `clean` | Done (core); gnuplot `--chart` remains in legacy `asphere-demo.bash` |
+| `asphere-demo.rb` | `asphere`, `chief`/`trace`/`plot`, ranking/validation/`--apply`, spot RMS, diagrams, `--epd`/`--fno`, `--chart`, `--clean` | `Document` surface editing, `asphere`, `plot`, `Rayweave.plot`, `clean` | Done |
 | `asphere-optimize-demo.rb` | `optimize --exclude-param`, `chief`, `trace`, `plot`, `query`, reports/gates | `Document`, `optimize`, `chief`, `plot`, `gate` | Done |
 | `escape-demo.rb` | `escape`, `escape extract`, `psf`, `plot`, `graph element-powers`, `list global`, JSONL `query`, long run, cleanup | `escape`, `escape(:extract)`, `psf`, `graph`, `list`, `jsonl`, `File`/`clean` | Done |
 | `ghost-demo.rb` | `chief --clear-aperture --preserve-rays`, `trace`, `query`, `plot` | `Document`, `chief`, `trace`, `plot`, `dig`, `File` | Done |
@@ -156,12 +155,11 @@ diagnostics; the other 17 `.bash` files were removed.
 
 ## Findings from the macro drafts
 
-All 18 original shell demos are now Ruby macros `samples/*-demo.rb`; the
-legacy `samples/asphere-demo.bash` remains only for the gnuplot `--chart`
-diagnostics. Lens data is `samples/*-input.yaml` with concise Ruby DSL versions
-`samples/*-input.rb`. The runtime, macro execution, all 24 input pairs and the
-18 demo macros (their default modes, including `--clean`) were verified from
-temp copies after the stdout-routing change, and the 17 non-chart `.bash`
+All 18 original shell demos are now Ruby macros `samples/*-demo.rb`; no
+`.bash` sample remains. Lens data is `samples/*-input.yaml` with concise Ruby
+DSL versions `samples/*-input.rb`. The runtime, macro execution, all 24 input
+pairs and the 18 demo macros (their default modes, including `--clean`) were
+verified from temp copies after the stdout-routing change, and the 18 `.bash`
 scripts were removed. `escape-demo.rb --lens 6elements` was additionally
 smoke-tested with a reduced optimization budget for its long SVG-save path.
 
@@ -197,7 +195,7 @@ smoke-tested with a reduced optimization budget for its long SVG-save path.
 4. **`list global` as a Document** — `res.list(:global, format: :yaml).document` works and is used by `escape-demo`.
 5. **Cleanup exclusions** — `asphere-demo --clean` uses `Rayweave.glob` + `File.delete` with an explicit skip list so tracked inputs/scripts survive; `Rayweave.clean` stays the simple removal helper.
 6. **Ruby-only query replacements** — scripts use `Document#dig`, raw `[]`, `Array#find/map/select/inject`, `Math.sqrt`, and Ruby format strings; `query` remains available for parity.
-7. **Deferred external command** — `gnuplot` charts remain only in the legacy `asphere-demo.bash --chart`; `asphere-demo.rb` rejects `--chart`. No Ruby sample needs `yq` or `mktemp`.
+7. **External plotting** — Ruby macros use `Rayweave.plot` (Go `internal/graph/plot` + gg/gg-svg); `asphere-demo.rb --chart` is implemented without gnuplot. No Ruby sample needs `yq`, `gnuplot` or `mktemp`.
 8. **Runtime checks** — `go-mrbc`/`go-mrbvm` support for keyword splats, `ensure`, `File.open(..., "a")`, `String#sub/scan`, `Float#nan?` and the format specifiers is exercised by the runtime tests and sample demos.
 
 ## Documentation and verification checklist
@@ -226,6 +224,6 @@ smoke-tested with a reduced optimization budget for its long SVG-save path.
 - [x] Pre-implementation review contracts decided and recorded in `docs/macro-review-notes.md` §3 and `docs/macro.md`.
 - [x] Draft macro translations for all 18 sample shell scripts, now `samples/*-demo.rb`.
 - [x] Pilot sample checks (`run-demo`, `optimize-demo`, `wavefront-demo`); all 18 demos execute and pass their gates.
-- [x] Verify all 18 sample demos and remove the 17 non-chart `.bash` files (`asphere-demo.bash` retained for gnuplot `--chart`).
+- [x] Verify all 18 sample demos and remove all legacy `.bash` files.
 - [x] Final docs/index updates and full gates (`go test ./...`,
       `staticcheck ./...`, Windows build/vet, macro/sample checks).
