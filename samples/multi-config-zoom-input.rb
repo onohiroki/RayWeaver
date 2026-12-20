@@ -315,16 +315,16 @@ config id: "config0", name: "Wide", weight: 1.0, active: true do |cfg|
   field image_height: 10.0, weight: 1.0
   field image_height: 12.0, weight: 1.0
   wavelength id: 0, value: 0.00058756, weight: 1.0
-  surface curvature: 0.008, thickness: 10.0, material: { key: "BK7" }, diameter: 20.0
+  surface curvature: 0.008, thickness: 10.0, material: :BK7, diameter: 20.0
   surface curvature: -0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 20.0, diameter: 40.0
-  surface curvature: -0.01, thickness: 10.0, material: { key: "F2" }, diameter: 40.0
+  surface curvature: -0.01, thickness: 10.0, material: :F2, diameter: 40.0
   surface curvature: 0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 50.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 20.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 40.0, diameter: 40.0
   surface curvature: 0.0, thickness: 0.0, diameter: 40.0
   cfg.ray_paths = [
@@ -359,16 +359,16 @@ config id: "config1", name: "Mid", weight: 1.0, active: true do |cfg|
   field image_height: 10.0, weight: 1.0
   field image_height: 12.0, weight: 1.0
   wavelength id: 0, value: 0.00058756, weight: 1.0
-  surface curvature: 0.008, thickness: 10.0, material: { key: "BK7" }, diameter: 20.0
+  surface curvature: 0.008, thickness: 10.0, material: :BK7, diameter: 20.0
   surface curvature: -0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 40.0, diameter: 40.0
-  surface curvature: -0.01, thickness: 10.0, material: { key: "F2" }, diameter: 40.0
+  surface curvature: -0.01, thickness: 10.0, material: :F2, diameter: 40.0
   surface curvature: 0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 30.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 20.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 40.0, diameter: 40.0
   surface curvature: 0.0, thickness: 0.0, diameter: 40.0
   cfg.ray_paths = [
@@ -403,16 +403,16 @@ config id: "config2", name: "Tele", weight: 1.0, active: true do |cfg|
   field image_height: 10.0, weight: 1.0
   field image_height: 12.0, weight: 1.0
   wavelength id: 0, value: 0.00058756, weight: 1.0
-  surface curvature: 0.008, thickness: 10.0, material: { key: "BK7" }, diameter: 20.0
+  surface curvature: 0.008, thickness: 10.0, material: :BK7, diameter: 20.0
   surface curvature: -0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 60.0, diameter: 40.0
-  surface curvature: -0.01, thickness: 10.0, material: { key: "F2" }, diameter: 40.0
+  surface curvature: -0.01, thickness: 10.0, material: :F2, diameter: 40.0
   surface curvature: 0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 10.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 0.0, diameter: 40.0
   surface curvature: 0.0, thickness: 20.0, diameter: 40.0
-  surface curvature: 0.01, thickness: 10.0, material: { key: "BK7" }, diameter: 40.0
+  surface curvature: 0.01, thickness: 10.0, material: :BK7, diameter: 40.0
   surface curvature: -0.01, thickness: 40.0, diameter: 40.0
   surface curvature: 0.0, thickness: 0.0, diameter: 40.0
   cfg.ray_paths = [

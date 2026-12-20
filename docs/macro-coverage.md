@@ -13,13 +13,10 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 
 ## Status legend
 
-- **Done** — written/verified in this branch.
-- **Designed** — behavior is specified in `macro.md`; implementation not started.
-- **Planned** — work item not yet started.
+- **Done** — implemented and verified in this branch.
 - **Deferred** — intentionally postponed (for example, external commands not
   supported by `go-mrbvm`).
 - **Unchanged** — existing component not modified by this feature.
-- **In progress** — partially implemented on `feat/macro`; remaining work is tracked in the checklists below.
 
 ## Current milestones
 
@@ -47,7 +44,7 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 
 The CLI/manual side lists every user-facing feature documented in
 `docs/README.md`; the macro side names the `macro.md` section/API that covers
-it. All macro rows are `Designed` until the host/DSL implementation lands.
+it. The status column records implemented coverage or an intentional deferral.
 
 | RayWeaver feature / command | Owning manual(s) | Macro API / specification (`macro.md`) | Status | Notes |
 |---|---|---|---|---|
@@ -87,25 +84,25 @@ it. All macro rows are `Designed` until the host/DSL implementation lands.
 | `wavefront` | `wavefront.md` | §4.1 `doc.wavefront(**opts)` | Done | |
 | `query` (selector/expr/jsonl/csv/gate) | `query.md` | §4.1 `doc.query(*args, **opts)` → `Result`; §5.1 `Document#dig` and `jsonl` replace common uses | Done | In-memory Ruby access removes many separate `query` processes; CLI query remains for parity. |
 | `clean` (strip results) | `clean.md` | §4.1 `doc.clean(**opts)`; also `Document` editing | Done | |
-| Detached long runs (`rwrun`) | `rwrun.md` | `macro-design.md` §4.3/§5; `macro.md` §2 child contract | Done | Validate signal forwarding (Unix) and inherited stop file (Windows) in the spike. |
+| Detached long runs (`rwrun`) | `rwrun.md` | `macro-design.md` §4.3/§5; `macro.md` §2 child contract | Done | Child signal forwarding and signal status are covered by runtime tests; `RAYWEAVE_STOP_FILE` is inherited through the child environment. |
 | MCP server | `mcp.md` | — | Unchanged | Not part of the macro CLI feature in this plan. |
 | Batch `importsweep` companion | `importsweep.md` | — | Unchanged | Separate binary; not a macro requirement. |
 | Help, version, global `--config` | `help.go`, manuals | §1 macro help; §4.3 `config:` kwarg | Done | Macro has its own `rayweave macro --help`; CLI help remains CLI help. |
 | Windows support | `windows.md` | `macro-design.md` §3.3/§6; `macro.md` §8 | Done | Pure-Go dependencies; Windows build and vet gates pass. |
 | `clispec` flag surface (all flags) | `internal/clispec` | §4.3 kwargs conversion + §4.4 raw `run`/`cli` | Done | Drift test proves every flag/alias/kind renders; the raw path guarantees completeness. |
 
-### Flag conversion coverage checklist (to verify in the drift test)
+### Flag conversion coverage checklist (covered by the drift test)
 
-- [ ] Every `clispec.Spec` command/flag appears in the prelude acceptance set.
-- [ ] `Bool` true/false/nil, `BoolString` explicit true/false, `Int`, `Float`,
+- [x] Every `clispec.Spec` command/flag appears in the prelude acceptance set.
+- [x] `Bool` true/false/nil, `BoolString` explicit true/false, `Int`, `Float`,
       `String`, `IntList`/`FloatList`/`StringList` repeatable vs comma forms,
       and clispec aliases all render correctly.
-- [ ] Short flags use their long names (`output:` → `--output`).
-- [ ] Every command with positional selectors/actions is covered by a sugar
+- [x] Short flags use their long names (`output:` → `--output`).
+- [x] Every command with positional selectors/actions is covered by a sugar
       method or explicitly listed as raw `run`/`cli` (no silent omissions).
-- [ ] Unknown keyword raises `ArgumentError` before spawning; raw `run` passes
+- [x] Unknown keyword raises `ArgumentError` before spawning; raw `run` passes
       tokens verbatim.
-- [ ] Symbol→String normalization covers builder/tree keys and values, and a
+- [x] Symbol→String normalization covers builder/tree keys and values, and a
       hyphen-free material symbol such as `:NBK7` resolves to the catalog glass
       `N-BK7` through the existing CLI lookup (not a macro-side matcher).
 
@@ -223,7 +220,7 @@ smoke-tested with a reduced optimization budget for its long SVG-save path.
 - [x] Composite SourceFS (built-in shims first, script-local helpers restricted), `Options.Compiler` wiring, `Require` capability.
 - [x] CSV API/options/limits tests plus YAML order/error tests, DocumentError fields, glob/clean/require/preload/signal tests; CLI tests cover `.rb` and `.mrb`.
 - [x] Prelude `Document`, lens builder, command methods, helpers v1.
-- [x] `clispec` drift test and contract tests (in `internal/macro`); remaining sample parity stays below.
+- [x] `clispec` drift test and contract tests (in `internal/macro`); sample inputs and demos are verified separately below.
 - [x] Pre-implementation review contracts decided and recorded in `docs/macro-review-notes.md` §3 and `docs/macro.md`.
 - [x] Draft macro translations for all 18 sample shell scripts, now `samples/*-demo.rb`.
 - [x] Pilot sample checks (`run-demo`, `optimize-demo`, `wavefront-demo`); all 18 demos execute and pass their gates.

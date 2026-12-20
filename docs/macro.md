@@ -839,10 +839,10 @@ not add a shell executor. Consequences for the sample rewrite:
 
 ## 8. Compatibility and verification contract
 
-- Every `clispec` flag must be reachable through keyword conversion; a drift
-  test will compare the specs with the prelude. Raw `run`/`cli` covers CLI
-  forms not represented in clispec (for example arbitrary positional tokens or
-  future flags).
+- Every `clispec` flag is reachable through keyword conversion; the drift test
+  compares the specs with the prelude. Raw `run`/`cli` covers CLI forms not
+  represented in clispec (for example arbitrary positional tokens or future
+  flags).
 - CLI behavior must not change as part of adding macros: the child process is
   the existing binary, and no command semantics are duplicated in Ruby.
 - Sample macros are `samples/*-demo.rb` with `samples/*-input.yaml` /

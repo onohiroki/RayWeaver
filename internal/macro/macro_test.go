@@ -139,6 +139,28 @@ func TestDefaultDocumentOutputRouting(t *testing.T) {
 		t.Errorf("suppressed stderr = %q", stderr)
 	}
 
+	// STDOUT/$stdout follow the same routing as Kernel#puts.
+	script = writeRaw("streams.rb", "doc = document\nSTDOUT.puts \"const-out\"\n$stdout.puts \"global-out\"\ndoc[\"custom\"] = 1\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("streams run: %v stderr=%s", err, stderr)
+	}
+	if !strings.Contains(out, "custom: 1") || strings.Contains(out, "const-out") || strings.Contains(out, "global-out") {
+		t.Errorf("streams stdout must contain only the document:\n%s", out)
+	}
+	if !strings.Contains(stderr, "const-out\n") || !strings.Contains(stderr, "global-out\n") {
+		t.Errorf("STDOUT/$stdout did not go to stderr: %q", stderr)
+	}
+
+	script = writeRaw("streams-suppressed.rb", "Rayweave.suppress_document_output!\nSTDOUT.puts \"const-out\"\n$stdout.puts \"global-out\"\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	if err != nil {
+		t.Fatalf("streams suppressed run: %v stderr=%s", err, stderr)
+	}
+	if out != "const-out\nglobal-out\n" || stderr != "" {
+		t.Errorf("streams suppressed stdout=%q stderr=%q", out, stderr)
+	}
+
 	// Preload suppression also switches main-script output to stdout.
 	pre := writeRaw("pre_suppress.rb", "Rayweave.suppress_document_output!\n")
 	main := writeRaw("after_preload.rb", "puts \"from main\"\n")
@@ -159,6 +181,16 @@ func TestDefaultDocumentOutputRouting(t *testing.T) {
 	}
 	if out != "" {
 		t.Errorf("exit-doc stdout = %q, want empty", out)
+	}
+
+	script = writeRaw("exit-zero-doc.rb", "doc = document\nRayweave.exit(0)\n")
+	out, stderr, err = runScript(t, script, nil, nil, "")
+	ee, ok = err.(*ExitError)
+	if !ok || ee.Code != 0 {
+		t.Fatalf("exit-zero doc error = %T %v, want ExitError{0}; stderr=%s", err, err, stderr)
+	}
+	if out != "" {
+		t.Errorf("exit-zero stdout = %q, want empty", out)
 	}
 }
 

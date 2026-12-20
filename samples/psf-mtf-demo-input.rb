@@ -13,12 +13,12 @@ config id: "config0", name: "degraded_start", weight: 0, active: true do |cfg|
   wavelength id: 0, value: 0.0004861, weight: 1
   wavelength value: 0.0005876, weight: 1
   wavelength value: 0.0006563, weight: 1
-  surface curvature: 0.09341997031986016, conic: 0, thickness: 1.524, material: { key: "SK18" }, computed_diameter: 9.743125216956289
+  surface curvature: 0.09341997031986016, conic: 0, thickness: 1.524, material: :SK18, computed_diameter: 9.743125216956289
   surface 2, -239.39679547519998, 2.3368, conic: 0, computed_diameter: 9.480197075618014
-  surface curvature: -0.07749141534421253, conic: 0, thickness: 0.508, material: { key: "SF12" }, computed_diameter: 5.199332339708295
+  surface curvature: -0.07749141534421253, conic: 0, thickness: 0.508, material: :SF12, computed_diameter: 5.199332339708295
   surface 4, 10.5917184406, 1.4986, conic: 0, computed_diameter: 4.481962830742521
   surface conic: 0, thickness: 1.016, diameter: 3.7825297358
-  surface curvature: 0.02300805346608626, conic: 0, thickness: 1.524, material: { key: "SK18" }, computed_diameter: 3.3706523126634833
+  surface curvature: 0.02300805346608626, conic: 0, thickness: 1.524, material: :SK18, computed_diameter: 3.3706523126634833
   surface curvature: -0.09769148146620998, conic: 0, thickness: 21.36695183553, computed_diameter: 4.1831974215913545
   surface conic: 0, thickness: 0
   cfg.ray_paths = []

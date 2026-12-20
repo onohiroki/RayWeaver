@@ -245,7 +245,7 @@ Ruby source (script.rb)        RITE bytecode (script.mrb)
   child; the macro waits for the child to finish its normal graceful/stop
   handling. On Windows the child inherits `RAYWEAVE_STOP_FILE` from the run.
 
-## 5. Implementation plan
+## 5. Implementation plan (completed)
 
 1. **Spike / dependency check.** Add `go-mrbc` and `go-mrbvm`; compile/execute a
    trivial `.rb` script and load the same script as `.mrb` via
@@ -276,27 +276,32 @@ Ruby source (script.rb)        RITE bytecode (script.mrb)
 The per-feature and per-script progress is tracked in
 [`macro-coverage.md`](macro-coverage.md).
 
-## 6. Open items to validate in the spike
+## 6. Spike validation items (resolved)
 
-- `go-mrbc` support for the exact Ruby syntax used by the prelude (keyword
-  splats, blocks, `instance_eval` builder style, exception classes) and whether
-  `go-mrbvm` needs any host helper for it.
-- Runtime compile cost of the prelude and require shims; embed `.mrb` if needed.
+The following items were validated during implementation and are kept as a
+record of the embedding checks:
+
+- `go-mrbc` supports the Ruby syntax used by the prelude (keyword splats,
+  blocks, `instance_eval` builder style, exception classes), and `go-mrbvm`
+  needs only the host helpers implemented in `internal/macro`.
+- Prelude and require-shim compile cost is acceptable; `.mrb` embedding remains
+  optional and is not required.
 - Default standard libraries are present before prelude/user code for both
   `.rb` and `.mrb`; `require` shims succeed and repeated require returns false.
-- Composite SourceFS precedence: built-in shims first, script-local helpers
-  restricted to the script directory, no cwd shadowing of built-in names.
+- Composite SourceFS precedence is covered by tests: built-in shims first,
+  script-local helpers restricted to the script directory, no cwd shadowing.
 - `encoding/csv` option/limit mapping and CRuby-compatible CSV tests (parse,
-  generate, headers/Table/Row, file open/read/foreach, error cases).
-- `.mrb` RITE 04.00 compatibility diagnostics and source/bytecode parity.
-- `File`/directory helper gaps in the VM and exact host primitives required.
+  generate, headers/Table/Row, file open/read/foreach, error cases) are covered.
+- `.mrb` RITE 04.00 compatibility diagnostics and source/bytecode parity are
+  covered by tests.
+- `File`/directory helper gaps and host primitives are implemented and tested.
 - Signal forwarding and stop-file behavior for a macro launched under `rwrun`
-  on Unix and Windows.
-- `clispec` coverage of every CLI flag and positional form; the raw argv
-  fallback covers anything not represented in `clispec`, and a drift test will
-  keep the sugar methods aligned.
-- Output volume of long/streaming commands: buffering the final YAML in the
-  runner and live-forwarding stderr must not change CLI behavior.
+  are implemented; Unix signal forwarding/status is tested, and Windows
+  inherits `RAYWEAVE_STOP_FILE`.
+- `clispec` coverage of every CLI flag and positional form is enforced by the
+  drift test; raw `run`/`cli` covers anything not represented in `clispec`.
+- Long/streaming commands buffer the final YAML in the runner and
+  live-forward stderr without changing CLI behavior.
 ## 7. CLI invocation decisions and draft follow-ups
 
 Status: the CLI invocation decisions in §7.2 were adopted on 2026-12-19 and

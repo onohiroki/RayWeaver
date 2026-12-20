@@ -7,12 +7,12 @@ glass "SK18", nd: 1.63854, vd: 55.42
 glass "SF12", nd: 1.64831, vd: 33.84
 
 config id: "config1", name: "Config1", weight: 1, active: true do |cfg|
-  surface 1, 10.2871491742, 1.524, { key: "SK18" }, diameter: 10.0
+  surface 1, 10.2871491742, 1.524, :SK18, diameter: 10.0
   surface 2, -239.3967954752, 2.3368, diameter: 10.0
-  surface 3, -12.826987173, 0.508, { key: "SF12" }, diameter: 6.0
+  surface 3, -12.826987173, 0.508, :SF12, diameter: 6.0
   surface 4, 10.5917184406, 1.4986, diameter: 6.0
   surface 5, 0.0, 1.016, diameter: 3.7825297358
-  surface 6, 61.84562942, 1.524, { key: "SK18" }, diameter: 6.0
+  surface 6, 61.84562942, 1.524, :SK18, diameter: 6.0
   surface 7, -10.0074859032, 21.36695183553, diameter: 6.0
   surface 8, 0.0, 0.0
 end
