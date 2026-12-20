@@ -223,10 +223,17 @@ type optilandSurfApert struct {
 }
 
 type optilandInteraction struct {
-	Type         string          `json:"type"`
-	IsReflective bool            `json:"is_reflective"`
-	Coating      json.RawMessage `json:"coating"`
-	BSDF         json.RawMessage `json:"bsdf"`
+	Type         string                `json:"type"`
+	IsReflective bool                  `json:"is_reflective"`
+	Coating      json.RawMessage       `json:"coating"`
+	BSDF         json.RawMessage       `json:"bsdf"`
+	FocalLength  *optiFloat            `json:"focal_length"`
+	PhaseProfile *optilandPhaseProfile `json:"phase_profile"`
+}
+
+type optilandPhaseProfile struct {
+	PhaseType    string      `json:"phase_type"`
+	Coefficients []optiFloat `json:"coefficients"`
 }
 
 // ParseOptiland converts an Optiland native JSON Optic document (to_dict /
@@ -584,6 +591,17 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 				coeffs = append(coeffs, v)
 			}
 			s.Coefficients = coeffs
+		case "OddAsphere":
+			if !math.IsInf(radius, 0) && radius != 0 {
+				s.Curvature = 1.0 / radius
+			}
+			s.Conic = conic
+			s.Type = types.RadialPolynomial
+			coeffs := make([]float64, 0, len(geom.Coefficients))
+			for _, c := range geom.Coefficients {
+				coeffs = append(coeffs, float64(c))
+			}
+			s.Coefficients = coeffs
 		default:
 			warn("surface %d: geometry type %q is not supported; imported as a sphere", id, geom.Type)
 			if !math.IsInf(radius, 0) && radius != 0 {
@@ -600,6 +618,60 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 			}
 			if hasJSONValue(src.InteractionModel.BSDF) {
 				warn("surface %d: BSDF scattering is not imported", id)
+			}
+			switch src.InteractionModel.Type {
+			case "ThinLensInteractionModel":
+				if reflective {
+					warn("surface %d: reflective thin lens is not supported; imported as transmissive", id)
+					reflective = false
+				}
+				if src.InteractionModel.FocalLength == nil {
+					warn("surface %d: ThinLensInteractionModel has no focal_length; imported as its geometry", id)
+				} else {
+					f := float64(*src.InteractionModel.FocalLength)
+					if math.IsNaN(f) || math.IsInf(f, 0) {
+						warn("surface %d: non-finite thin-lens focal_length ignored", id)
+					} else {
+						if geom.Type != "Plane" {
+							warn("surface %d: thin lens geometry %q is not a plane; focal length and plane geometry imported", id, geom.Type)
+						}
+						s.Type = types.ThinLens
+						s.FocalLength = f
+						s.ThinLensKind = types.ThinLensKindOptiland
+						s.Curvature = 0
+						s.Conic = 0
+						s.Coefficients = nil
+						s.NormRadius = 0
+					}
+				}
+			case "PhaseInteractionModel":
+				pp := src.InteractionModel.PhaseProfile
+				switch {
+				case pp == nil:
+					warn("surface %d: PhaseInteractionModel has no phase_profile; imported as its geometry", id)
+				case pp.PhaseType != "radial":
+					warn("surface %d: phase profile %q is not supported; surface imported without its phase", id, pp.PhaseType)
+				default:
+					if reflective {
+						warn("surface %d: reflective phase interaction is not supported; imported as transmissive", id)
+						reflective = false
+					}
+					if geom.Type != "Plane" {
+						warn("surface %d: phase interaction geometry %q is not a plane; imported with its geometry", id, geom.Type)
+					}
+					phase := make([]float64, len(pp.Coefficients))
+					for j, c := range pp.Coefficients {
+						phase[j] = -float64(c)
+					}
+					s.Type = types.PhaseFresnel
+					s.PhaseCoefficients = phase
+					s.NormRadius = 1
+					s.DesignWavelength = 0
+					s.DiffractionOrder = 1
+				}
+			case "", "RefractiveReflectiveModel":
+			default:
+				warn("surface %d: interaction model %q is not supported; imported as refractive/reflective", id, src.InteractionModel.Type)
 			}
 		} else if hasJSONValue(src.Coating) || hasJSONValue(src.BSDF) {
 			warn("surface %d: coating/BSDF is not imported", id)

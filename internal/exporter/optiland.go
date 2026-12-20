@@ -121,10 +121,17 @@ type optilandOutSurface struct {
 }
 
 type optilandOutInteraction struct {
-	Type         string `json:"type"`
-	IsReflective bool   `json:"is_reflective"`
-	Coating      any    `json:"coating"`
-	BSDF         any    `json:"bsdf"`
+	Type         string                   `json:"type"`
+	IsReflective bool                     `json:"is_reflective"`
+	Coating      any                      `json:"coating"`
+	BSDF         any                      `json:"bsdf"`
+	FocalLength  *optilandNumber          `json:"focal_length,omitempty"`
+	PhaseProfile *optilandOutPhaseProfile `json:"phase_profile,omitempty"`
+}
+
+type optilandOutPhaseProfile struct {
+	PhaseType    string           `json:"phase_type"`
+	Coefficients []optilandNumber `json:"coefficients"`
 }
 
 type optilandOutCS struct {
@@ -305,6 +312,13 @@ func buildOptilandOptic(input *types.Input, configIdx int, gc *glass.Catalog, wa
 	for i := range cfg.Surfaces {
 		s := &cfg.Surfaces[i]
 		cs := optilandCSFromMat(posed[i].LocalToGlobal)
+		interaction := optilandOutInteraction{
+			Type:         "RefractiveReflectiveModel",
+			IsReflective: s.Reflect,
+		}
+		if s.Holographic != nil {
+			warnf(warn, "surface %d: holographic phase element not representable in Optiland JSON; exported without it", s.ID)
+		}
 		var geom optilandOutGeometry
 		switch s.Type {
 		case types.AspherePolynomial:
@@ -327,17 +341,61 @@ func buildOptilandOptic(input *types.Input, configIdx int, gc *glass.Catalog, wa
 				MaxIter:      &maxIter,
 				Coefficients: &coeffs,
 			}
+		case types.RadialPolynomial:
+			radius := radiusOrInf(s)
+			conic := optilandNumber(s.Conic)
+			tol := optilandNumber(1e-6)
+			maxIter := 100
+			coeffs := make([]optilandNumber, len(s.Coefficients))
+			for j, c := range s.Coefficients {
+				coeffs[j] = optilandNumber(c)
+			}
+			geom = optilandOutGeometry{
+				Type:         "OddAsphere",
+				CS:           cs,
+				Radius:       optilandNumber(radius),
+				Conic:        &conic,
+				Tol:          &tol,
+				MaxIter:      &maxIter,
+				Coefficients: &coeffs,
+			}
+		case types.PhaseFresnel:
+			if len(s.Coefficients) > 0 {
+				warnf(warn, "surface %d: even-asphere base of phase surface not representable in Optiland JSON; exported without it", s.ID)
+			}
+			if s.Reflect {
+				warnf(warn, "surface %d: reflective phase surface not representable in Optiland JSON; exported as transmissive", s.ID)
+				interaction.IsReflective = false
+			}
+			if s.DesignWavelength > 0 {
+				warnf(warn, "surface %d: phase design wavelength and efficiency are not represented in Optiland JSON", s.ID)
+			}
+			geom = optilandStandardGeometry(s, cs, warn)
+			normR := surface.EffectivePhaseNormRadius(*s)
+			order := s.DiffractionOrder
+			if order == 0 {
+				order = 1
+			}
+			coeffs := make([]optilandNumber, len(s.PhaseCoefficients))
+			for j, phi := range s.PhaseCoefficients {
+				coeffs[j] = optilandNumber(-float64(order) * phi / math.Pow(normR, float64(2*j+2)))
+			}
+			interaction.Type = "PhaseInteractionModel"
+			interaction.PhaseProfile = &optilandOutPhaseProfile{PhaseType: "radial", Coefficients: coeffs}
+		case types.ThinLens:
+			if s.Curvature != 0 || s.Conic != 0 || len(s.Coefficients) > 0 {
+				warnf(warn, "surface %d: thin-lens geometry is not a plane; exported as a plane", s.ID)
+			}
+			geom = optilandOutGeometry{
+				Type:   "Plane",
+				CS:     cs,
+				Radius: optilandNumber(math.Inf(1)),
+			}
+			fl := optilandNumber(s.FocalLength)
+			interaction.Type = "ThinLensInteractionModel"
+			interaction.FocalLength = &fl
 		case types.AsphereZernike:
 			warnf(warn, "surface %d: Zernike asphere not representable in Optiland JSON; exported as sphere + conic", s.ID)
-			geom = optilandStandardGeometry(s, cs, warn)
-		case types.PhaseFresnel:
-			warnf(warn, "surface %d: phase surface not representable in Optiland JSON; exported as sphere + conic", s.ID)
-			geom = optilandStandardGeometry(s, cs, warn)
-		case types.RadialPolynomial:
-			warnf(warn, "surface %d: radial polynomial asphere not representable in Optiland JSON; exported as sphere + conic", s.ID)
-			geom = optilandStandardGeometry(s, cs, warn)
-		case types.ThinLens:
-			warnf(warn, "surface %d: thin lens not representable in Optiland JSON; exported as a plane", s.ID)
 			geom = optilandStandardGeometry(s, cs, warn)
 		default:
 			geom = optilandStandardGeometry(s, cs, warn)
@@ -353,19 +411,14 @@ func buildOptilandOptic(input *types.Input, configIdx int, gc *glass.Catalog, wa
 			}
 		}
 		surfaces = append(surfaces, optilandOutSurface{
-			Type:         "Surface",
-			Thickness:    optilandNumber(s.Thickness),
-			Geometry:     geom,
-			MaterialPost: matPost,
-			IsStop:       i == stopIdx,
-			Aperture:     aperture,
-			Comment:      "",
-			InteractionModel: optilandOutInteraction{
-				Type:         "RefractiveReflectiveModel",
-				IsReflective: s.Reflect,
-				Coating:      nil,
-				BSDF:         nil,
-			},
+			Type:             "Surface",
+			Thickness:        optilandNumber(s.Thickness),
+			Geometry:         geom,
+			MaterialPost:     matPost,
+			IsStop:           i == stopIdx,
+			Aperture:         aperture,
+			Comment:          "",
+			InteractionModel: interaction,
 		})
 	}
 

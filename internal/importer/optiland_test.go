@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/raymath"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
@@ -449,6 +450,99 @@ func TestParseOptilandUnsupportedAndApertures(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
 		}
+	}
+}
+
+// TestParseOptilandSurfaceTypes reads a fixture written by Optiland containing
+// OddAsphere (mapped to radial_polynomial), ThinLensInteractionModel (mapped to
+// thin_lens with its Optiland formula) and PhaseInteractionModel with a
+// RadialPhaseProfile (mapped to phase_fresnel).
+func TestParseOptilandSurfaceTypes(t *testing.T) {
+	data, err := os.ReadFile("testdata/optiland-surface-types.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ParseOptiland(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none", result.Warnings)
+	}
+	if len(result.Surfaces) != 4 {
+		t.Fatalf("surfaces = %d, want 4", len(result.Surfaces))
+	}
+	odd := result.Surfaces[0]
+	if odd.Type != types.RadialPolynomial || math.Abs(odd.Curvature-0.1) > 1e-12 || odd.Conic != -0.5 ||
+		len(odd.Coefficients) != 4 || odd.Coefficients[2] != 0.001 || odd.Coefficients[3] != 1e-5 {
+		t.Errorf("odd asphere = %+v, want radial_polynomial cv .1 conic -.5 coefficients [0 0 .001 1e-5]", odd)
+	}
+	thin := result.Surfaces[1]
+	if thin.Type != types.ThinLens || thin.FocalLength != 5 || thin.ThinLensKind != types.ThinLensKindOptiland ||
+		thin.Thickness != 10 {
+		t.Errorf("thin lens = %+v, want thin_lens focal 5 optiland kind thickness 10", thin)
+	}
+	phase := result.Surfaces[2]
+	if phase.Type != types.PhaseFresnel || phase.NormRadius != 1 || phase.DesignWavelength != 0 ||
+		phase.DiffractionOrder != 1 || len(phase.PhaseCoefficients) != 2 ||
+		phase.PhaseCoefficients[0] != -0.01 || phase.PhaseCoefficients[1] != 0 {
+		t.Errorf("phase surface = %+v, want phase_fresnel normR 1 order 1 coefficients [-.01 0]", phase)
+	}
+
+	// Reference intersections from Optiland tracing the same fixture at the
+	// d-line for an on-axis and an oblique ray.
+	surface.Precompute(result.Surfaces)
+	gc := glass.NewCatalog()
+	for _, g := range result.GlassEntries {
+		gc.Add(g)
+	}
+	eng := ray.NewEngine(gc, nil)
+	cases := []struct {
+		name string
+		in   types.RayState
+		want []types.Vec3
+	}{
+		{
+			name: "axis",
+			in:   types.RayState{Origin: types.Vec3{Y: 1, Z: -10}, Direction: types.Vec3{Z: 1}},
+			want: []types.Vec3{
+				{Y: 1, Z: 0.05107266},
+				{Y: 1, Z: 10},
+				{Y: -1, Z: 20},
+				{Y: -3.00001984, Z: 30},
+			},
+		},
+		{
+			name: "oblique",
+			in:   types.RayState{Origin: types.Vec3{Y: 1, Z: -10}, Direction: types.Vec3{Y: 0.02, Z: 1}},
+			want: []types.Vec3{
+				{Y: 1.20148128, Z: 0.07406382},
+				{Y: 1.4, Z: 10},
+				{Y: -1.2, Z: 20},
+				{Y: -3.80002476, Z: 30},
+			},
+		},
+	}
+	for _, tc := range cases {
+		work := append([]types.Surface(nil), result.Surfaces...)
+		r := types.Ray{ID: tc.name, Wavelength: 0.0005875618, Path: []int{1, 2, 3, 4}, Initial: tc.in}
+		res := eng.TraceRay(r, work, false)
+		if res.Error != "" {
+			t.Fatalf("%s: trace failed: %s", tc.name, res.Error)
+		}
+		for i := range tc.want {
+			assertOptilandTracePoint(t, res.Surfaces[i], tc.want[i], 2e-5)
+		}
+	}
+}
+
+func assertOptilandTracePoint(t *testing.T, got types.SurfaceResult, want types.Vec3, tol float64) {
+	t.Helper()
+	if math.Abs(got.Position.X-want.X) > tol ||
+		math.Abs(got.Position.Y-want.Y) > tol ||
+		math.Abs(got.Position.Z-want.Z) > tol {
+		t.Errorf("surface %d position = (%.8f, %.8f, %.8f), want (%.8f, %.8f, %.8f)",
+			got.SurfaceID, got.Position.X, got.Position.Y, got.Position.Z, want.X, want.Y, want.Z)
 	}
 }
 

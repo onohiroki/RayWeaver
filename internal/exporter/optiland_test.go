@@ -98,6 +98,96 @@ func TestWriteOptilandRoundTrip(t *testing.T) {
 	}
 }
 
+// TestWriteOptilandSurfaceTypes round-trips OddAsphere, ThinLensInteractionModel
+// and PhaseInteractionModel (radial phase) including a multi-config export.
+func TestWriteOptilandSurfaceTypes(t *testing.T) {
+	cfg := types.Config{
+		ID: "config1",
+		Surfaces: []types.Surface{
+			{ID: 1, Type: types.RadialPolynomial, Curvature: 0.1, Conic: -0.5,
+				Coefficients: []float64{0, 0, 0.001, 1e-5}, Thickness: 10, Diameter: 10},
+			{ID: 2, Type: types.ThinLens, FocalLength: 5, ThinLensKind: types.ThinLensKindOptiland,
+				Thickness: 10, Diameter: 10},
+			{ID: 3, Type: types.PhaseFresnel, PhaseCoefficients: []float64{0.01, -0.0002},
+				NormRadius: 1, Thickness: 10, Diameter: 10},
+			{ID: 4, Type: types.Sphere},
+		},
+		Fields:      []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}},
+		Wavelengths: []types.WavelengthItem{{ID: 0, Value: 0.00058756, Weight: 1}},
+		Aperture:    &types.ApertureConfig{EntrancePupilDiameter: 8},
+	}
+	in := &types.Input{Configs: []types.Config{cfg}, Chief: &types.ChiefInput{
+		Pupil:               &types.PupilConfig{Mode: types.PupilModeApertureStop, StopSurface: 1},
+		ReferenceWavelength: 0.00058756,
+	}}
+	var warns []string
+	out, err := WriteOptiland(in, []int{0}, nil, func(f string, a ...any) {
+		warns = append(warns, fmt.Sprintf(f, a...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warns) != 0 {
+		t.Errorf("export warnings = %v, want none", warns)
+	}
+	for _, want := range []string{`"OddAsphere"`, `"ThinLensInteractionModel"`, `"PhaseInteractionModel"`, `"phase_type": "radial"`} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("output missing %s:\n%s", want, out)
+		}
+	}
+	pr, err := importer.ParseOptiland(string(out))
+	if err != nil {
+		t.Fatalf("re-import failed: %v\n%s", err, out)
+	}
+	if len(pr.Warnings) != 0 {
+		t.Errorf("re-import warnings = %v", pr.Warnings)
+	}
+	if len(pr.Surfaces) != 4 {
+		t.Fatalf("surfaces = %d, want 4", len(pr.Surfaces))
+	}
+	if s := pr.Surfaces[0]; s.Type != types.RadialPolynomial || s.Curvature != 0.1 || s.Conic != -0.5 ||
+		len(s.Coefficients) != 4 || s.Coefficients[2] != 0.001 || s.Coefficients[3] != 1e-5 {
+		t.Errorf("odd asphere round trip = %+v", s)
+	}
+	if s := pr.Surfaces[1]; s.Type != types.ThinLens || s.FocalLength != 5 || s.ThinLensKind != types.ThinLensKindOptiland {
+		t.Errorf("thin lens round trip = %+v", s)
+	}
+	if s := pr.Surfaces[2]; s.Type != types.PhaseFresnel || s.NormRadius != 1 ||
+		len(s.PhaseCoefficients) != 2 || s.PhaseCoefficients[0] != 0.01 || s.PhaseCoefficients[1] != -0.0002 {
+		t.Errorf("phase round trip = %+v", s)
+	}
+	path := []int{1, 2, 3, 4}
+	origin := types.Vec3{Y: 1, Z: -10}
+	srcTrace := traceForTest(t, in.Configs[0].Surfaces, nil, path, origin, 0.0005875618)
+	rtTrace := traceForTest(t, pr.Surfaces, pr.GlassEntries, path, origin, 0.0005875618)
+	assertSameTrace(t, "optiland surface types", srcTrace, rtTrace)
+
+	// MultiConfiguration export: a second config with different thicknesses
+	// retains the new surface kinds alongside the first.
+	cfg2 := cfg
+	cfg2.ID = "config2"
+	cfg2.Surfaces = append([]types.Surface(nil), cfg.Surfaces...)
+	cfg2.Surfaces[1].Thickness = 12
+	in.Configs = append(in.Configs, cfg2)
+	multi, err := WriteOptiland(in, []int{0, 1}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm, err := importer.ParseOptiland(string(multi))
+	if err != nil {
+		t.Fatalf("multi re-import failed: %v\n%s", err, multi)
+	}
+	if len(pm.ConfigSurfaces) != 1 {
+		t.Fatalf("multi extra configs = %d, want 1", len(pm.ConfigSurfaces))
+	}
+	second := pm.ConfigSurfaces[2]
+	if len(second) != 4 || second[0].Type != types.RadialPolynomial ||
+		second[1].Type != types.ThinLens || second[1].Thickness != 12 ||
+		second[2].Type != types.PhaseFresnel {
+		t.Errorf("multi-config surfaces = %+v, want radial/thin/phrase in config2", second)
+	}
+}
+
 // TestWriteOptilandMaterials checks the AbbeMaterial and IdealMaterial
 // encodings and the constant-dispersion catalog entry round-trip.
 func TestWriteOptilandMaterials(t *testing.T) {
