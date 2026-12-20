@@ -27,6 +27,11 @@ designer balance fields, wavelengths and configs (zoom positions).
 
 ## 2. Term kinds
 
+Contrast/MTF merit kinds (`geometric_mtf_*`, `cumulant_mtf_*`,
+`wavefront_shift_*`, `wavefront_pair_phase`, `diffraction_mtf_*`) are
+documented in [contrast-mtf.md](contrast-mtf.md); the catalog entry is in
+[`../merit-and-constraints.md`](../merit-and-constraints.md).
+
 | Kind | Residual |
 |---|---|---|
 | `spot_rms` | RMS radial spot size on the reference surface (see below) |

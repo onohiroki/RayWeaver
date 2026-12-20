@@ -176,7 +176,7 @@ everywhere, add it to the document that owns the topic, not to this file.
 | Coatings (transfer matrix) | [docs/tmm.md](docs/tmm.md), [methods/thin-film-tmm.md](docs/methods/thin-film-tmm.md) |
 | DLS optimization, variables, hard solves, apertures, glass hull/attraction, snap | [docs/optimize.md](docs/optimize.md) |
 | WebGPU merit tracing, device selection, float32 policy | [docs/webgpu.md](docs/webgpu.md) |
-| Merit terms and constraints (full catalog), contrast/MTF kinds | [docs/merit-and-constraints.md](docs/merit-and-constraints.md), [docs/contrast.md](docs/contrast.md), [methods/merit-functions.md](docs/methods/merit-functions.md) |
+| Merit terms and constraints (full catalog), contrast/MTF kinds | [docs/merit-and-constraints.md](docs/merit-and-constraints.md), [docs/contrast.md](docs/contrast.md), [methods/merit-functions.md](docs/methods/merit-functions.md), [methods/contrast-mtf.md](docs/methods/contrast-mtf.md) |
 | DLS internals, determinism, adaptive damping, active-set region method | [methods/dls-optimization.md](docs/methods/dls-optimization.md), [methods/region-active.md](docs/methods/region-active.md) |
 | Escape-function global optimization, save/stream/signals | [docs/escape.md](docs/escape.md), [methods/escape-function.md](docs/methods/escape-function.md) |
 | Sobol initial-solution search, element-power families, HDBSCAN | [docs/seed.md](docs/seed.md) |
