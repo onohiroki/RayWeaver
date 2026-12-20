@@ -681,15 +681,19 @@ type MeritTerm struct {
 	// Fraction is the encircled-energy fraction for the spot_ee_radius kind
 	// (0..1, default 0.8 = EE80). Ignored by other kinds.
 	Fraction float64 `yaml:"fraction,omitempty"`
-	// SoftAperture is the smoothstep transition width of soft_spot_rms: the
-	// signed margin (mm; TIR angular margin in rad) over which a ray's weight
-	// rises from 0 at the failure boundary to 1. nil uses the built-in default
+	// SoftAperture is the C¹ transition width of soft_spot_rms: the signed
+	// margin (mm for aperture/glass path/miss, rad for TIR) over which the
+	// condition's through-factor transitions. Aperture/glass path use a
+	// failure-side ramp (passing rays keep full weight; a violation fades from
+	// 1 at the boundary to 0 at −SoftAperture); TIR/miss use a threshold ramp
+	// (0 at the boundary, 1 at +SoftAperture). nil uses the built-in default
 	// (0.05); a non-positive value is rejected and falls back to the default.
 	SoftAperture *float64 `yaml:"soft_aperture,omitempty"`
 	// ProgressWeight is the soft_spot_rms penalty per unit progress loss, in mm
-	// (value = spot RMS + ProgressWeight·(1 − mean progress)). nil uses the
-	// built-in default (0.05); explicit 0 reduces the term to the soft-weighted
-	// spot RMS alone.
+	// (value = equal-weight soft spot RMS + ProgressWeight·(1 − mean progress)).
+	// Passing rays have progress 1 so the term vanishes when the pupil clears.
+	// nil uses the built-in default (0.05); explicit 0 reduces the term to the
+	// soft spot RMS alone.
 	ProgressWeight *float64 `yaml:"progress_weight,omitempty"`
 	SurfaceSet     []int    `yaml:"surface_set"`
 	Weight         float64  `yaml:"weight"`
