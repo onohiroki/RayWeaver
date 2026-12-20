@@ -30,7 +30,7 @@ rayweave import --format optiland < lens.opt > system.yaml
 | ZEMAX | `STANDARD`, `EVENASPH` | `sphere`, `asphere_polynomial` |
 | OSLO | `SRF` (`RD`/`TH`/`GL`/`AP`/`CV`), `NXT` | `sphere` |
 | CODE V | `RDY`/`THI`/`GLA`/`K`/`CIR`/`STO`; `ASP`/`A..J` | `sphere`, `asphere_polynomial` |
-| Optiland | JSON `StandardGeometry`/`Plane`, `EvenAsphere`, `Material`/`IdealMaterial`/`AbbeMaterial`, `RadialAperture` | `sphere`, `asphere_polynomial` |
+| Optiland | JSON `StandardGeometry`/`Plane`, `EvenAsphere`, `Material`/`IdealMaterial`/`AbbeMaterial`/`DataMaterial`, `RadialAperture`, single Optic or MultiConfiguration | `sphere`, `asphere_polynomial`, multiple configs |
 
 Conic constants (`K`, `CON`, `CONI`) map to the `conic` field. Even asphere
 polynomial coefficients (`A`/`B`/`C`/`D`/`E`/`F`/`G`/`H`/`J`, `A4`/`A6`/
@@ -44,11 +44,15 @@ dispersion is recovered without an AGF catalog.
 ## Optiland native JSON
 
 Optiland's native format is JSON written by `save_optiland_file`
-(`Optic.to_dict` / `Optic.from_dict`, schema `version: 1.0`). It is the only
-format whose object plane is explicit: the first surface group entry is an
-`ObjectSurface` and becomes RayWeaver's implicit surface 0; the remaining
-surfaces (including the image plane) get surface IDs `1..n`. One document
-holds one config.
+(`Optic.to_dict` / `Optic.from_dict`, schema `version: 1.0`) or by
+`MultiConfiguration.to_dict` (`version: 1`, `configurations[]`, `links[]`).
+It is the only format whose object plane is explicit: the first surface group
+entry is an `ObjectSurface` and becomes RayWeaver's implicit surface 0; the
+remaining surfaces (including the image plane) get surface IDs `1..n`. A
+MultiConfiguration's first entry is RayWeaver's base config (`config1`); the
+additional entries become `config2..configN` with their own surfaces, fields,
+wavelengths, stop and aperture. Cross-configuration pickup links are not
+imported (each configuration's resolved values are used) and are warned.
 
 The loader accepts Python's `allow_nan` JSON tokens (`Infinity` /
 `-Infinity` for plane radii and infinite object distances), since Optiland
@@ -65,6 +69,7 @@ writes those for ordinary systems.
 | `material_post.type` `Material` (name) | catalog glass key (resolved by the AGF catalog or built-in fallback) |
 | `material_post.type` `AbbeMaterial` (`index`/`abbe`) | inline model glass (`nd`/`vd`). `AbbeMaterialE` is approximated as d-line with a warning |
 | `material_post.type` `IdealMaterial` (`index`, `absorp`) | constant-index catalog glass `OPTILAND_IDEAL_<n>`; nonzero absorption is dropped with a warning |
+| `material_post.type` `DataMaterial` (`definition.dispersion`) | self-contained `glass_catalog.entries` entry keyed by the material name: tabulated n → `type: tabulated` with the table in mm; formula 1/2 → Sellmeier 1 (squared/direct resonance, constant term 0, up to 3 pairs); formula 3 matching Laurent/Schott or AGF Extended3 exponents → `laurent`/`extended_3`; formula 5 matching Cauchy exponents → `cauchy`; other formulas are sampled into a 241-point tabulated n table over the stated `wavelength_range_um` (or the document wavelength range) with a warning. Extinction (`k`) is not supported and is dropped with a warning |
 | surface `aperture.type` `RadialAperture` | clear `diameter = 2·r_max`; `r_min > 0` (obscuration) is warned and dropped |
 | surface `is_stop` | stop surface (`chief.pupil.stop_surface`) |
 | `StandardGeometry` `radius`/`conic`, `Plane`, `EvenAsphere` `coefficients` | sphere + conic, plane, `asphere_polynomial` (Optiland's list starts at `r²`; that leading term is dropped with a warning when nonzero and the rest maps to RayWeaver's `r⁴...` coefficients) |
@@ -82,8 +87,9 @@ rather than silently approximated: other geometry types (freeform, toroidal,
 NURBS, Zernike, gratings, …) are imported as a sphere when a radius/conic
 exists; coatings, BSDFs, pickups, solves, apodization, object-space
 telecentricity, polarization and extra sequences are not imported (resolved
-surface values are kept); and a document with a `version` other than `1.0` is
-read best-effort with a warning.
+surface values are kept); a multi-configuration `links` list (cross-config
+pickups) is not imported; and a document with a `version` other than the
+supported `1.0` (or MultiConfiguration `1`) is read best-effort with a warning.
 
 ## ZEMAX fields and vignetting
 

@@ -17,7 +17,8 @@ import (
 // into the (text) output.
 //
 // Config selection: ZEMAX and CODE V export every config by default (as ZEMAX
-// multi-config / CODE V zoom positions); OSLO and Optiland export config 0. --config
+// multi-config / CODE V zoom positions); OSLO exports config 0, Optiland
+// writes every config as MultiConfiguration. --config
 // forces a single config in every case.
 //
 // Output: with -o/--output FILE the foreign format is written to FILE and the
@@ -62,11 +63,7 @@ func runExport(data []byte) {
 		}
 		out, err = exporter.WriteOslo(&input, idx, gc, warn)
 	case "optiland":
-		idx := 0
-		if len(configs) > 0 {
-			idx = configs[0]
-		}
-		out, err = exporter.WriteOptiland(&input, idx, gc, warn)
+		out, err = exporter.WriteOptiland(&input, configs, gc, warn)
 	default:
 		errExitf("Error: unknown format %q", formatName)
 	}
@@ -111,7 +108,7 @@ func configIndicesForExport(input *types.Input, format string, configFlag *strin
 		}
 		return []int{idx}
 	}
-	if format == "oslo" || format == "optiland" {
+	if format == "oslo" {
 		if len(input.Configs) == 0 {
 			errExitf("Error: no configs to export")
 		}

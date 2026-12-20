@@ -1037,10 +1037,11 @@ Supported surface types:
   ZEMAX: STANDARD → sphere, EVENASPH → asphere_polynomial
   OSLO:  SRF (RD/TH/GL/AP/CV) → sphere, NXT format
   CODE V: RDY/THI/GLA/K/CIR/STO → sphere, ASP/A..J → asphere_polynomial
-  OPTILAND: JSON (StandardGeometry/Plane/EvenAsphere, decenters/tilts and
-            reflective fold mirrors), one config per file. Unsupported
-            features are reported on stderr. .json (like .opt) is read only
-            with --format optiland; the format is never inferred.
+  OPTILAND: JSON StandardGeometry/Plane/EvenAsphere, decenters/tilts,
+            reflective fold mirrors, inline DataMaterial dispersion and
+            MultiConfiguration zoom positions. Unsupported features are
+            reported on stderr. .json (like .opt) is read only with
+            --format optiland; the format is never inferred.
 
 Examples:
   rayweave import --format zemax < lens.zmx > system.yaml
@@ -1066,10 +1067,11 @@ Options:
   -o, --output FILE   write the foreign format to FILE and pass the input YAML
                         through to stdout; without it the foreign format goes
                         to stdout
-  --config ID         export a single config; otherwise ZEMAX and CODE V
-                        export every config (as ZEMAX multi-config MNUM/CONFIG/
-                        THIC/SDIA, CODE V zoom positions ZOOM n + ZOO rows),
-                        OSLO and Optiland export config 0
+  --config ID         export a single config; otherwise ZEMAX, CODE V and
+                        Optiland export every config (as ZEMAX multi-config
+                        MNUM/CONFIG/THIC/SDIA, CODE V zoom positions ZOOM n +
+                        ZOO rows, Optiland MultiConfiguration), OSLO exports
+                        config 0
   --nd-vd             CODE V: write every glass as its inline nd:vd model form
                         instead of the NAME_MANUFACTURER catalog name
   --glass-dir DIR     AGF glass catalog directory (for resolving glass
@@ -1082,7 +1084,7 @@ Config / format mapping:
   CODE V all configs -> zoom positions (ZOOM n + ZOO RDY/THI/K/CIR/A..J rows;
          per-config vignetting as ZOO VUY/VLY/VUX/VLX F<n> rows)
   OSLO   single config only (NXT format)
-  OPTILAND single config only (native JSON; --config selects which)
+  OPTILAND all configs -> MultiConfiguration JSON (or one selected Optic)
 
 Surface features:
   sphere / conic / even polynomial asphere, catalog + model glasses, fields,
@@ -1098,10 +1100,9 @@ Limitations (reported on stderr):
   ZEMAX/CODE V/OSLO export folded mirrors as transmit surfaces (no unfolding)
   Zernike aspheres export as sphere + conic
   OSLO cannot represent conics/aspheres/decenters (exported as spheres)
-  Optiland JSON exports one config, writes decenters and mirrors into
-    geometry.cs/is_reflective, drops coatings, writes model glasses as
-    AbbeMaterial, and writes non-finite radii/object planes as Infinity tokens
-    (Python json convention)
+  Optiland JSON writes decenters/mirrors into geometry.cs/is_reflective and
+    DataMaterial/AbbeMaterial, drops coatings, and writes non-finite radii /
+    object planes as Infinity tokens (Python json convention)
   multi-config per-config curvature differences cannot be expressed in ZEMAX
     THIC/SDIA (warned)
 

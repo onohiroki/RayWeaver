@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/importer"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
@@ -15,7 +16,7 @@ import (
 
 func roundTripOptiland(t *testing.T, in *types.Input, idx int, w Warn) (*importer.ParseResult, []byte) {
 	t.Helper()
-	out, err := WriteOptiland(in, idx, nil, w)
+	out, err := WriteOptiland(in, []int{idx}, nil, w)
 	if err != nil {
 		t.Fatalf("optiland export failed: %v", err)
 	}
@@ -169,7 +170,7 @@ func TestWriteOptilandObjectHeightAndWarnings(t *testing.T) {
 		t.Errorf("unexpected r^2 warning: %v", pr.Warnings)
 	}
 	joined := strings.Join(warns, "\n")
-	for _, want := range []string{"single system", "vignetting decenter/tangent", "Zernike"} {
+	for _, want := range []string{"vignetting decenter/tangent", "Zernike"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
 		}
@@ -258,7 +259,7 @@ func TestWriteOptilandApertures(t *testing.T) {
 		in := testInput()
 		a := c.a
 		in.Chief.Aperture = &a
-		out, err := WriteOptiland(in, 0, nil, nil)
+		out, err := WriteOptiland(in, []int{0}, nil, nil)
 		if err != nil {
 			t.Fatalf("%+v: %v", c.a, err)
 		}
@@ -302,5 +303,130 @@ func TestWriteOptilandFoldedMirror(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestWriteOptilandMultiConfig checks that several RayWeaver configs become
+// an Optiland MultiConfiguration document and round-trip back to per-config
+// surfaces, fields and wavelengths.
+func TestWriteOptilandMultiConfig(t *testing.T) {
+	in := testInput()
+	cfg2 := in.Configs[0]
+	cfg2.ID, cfg2.Name = "config2", "Config2"
+	cfg2.Surfaces = append([]types.Surface(nil), in.Configs[0].Surfaces...)
+	cfg2.Surfaces[0].Thickness = 6.5
+	cfg2.Fields = []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}, {ID: 1, AngleDeg: 3, Weight: 1}}
+	cfg2.Wavelengths = []types.WavelengthItem{
+		{ID: 0, Value: 0.00058756, Weight: 1},
+		{ID: 1, Value: 0.00055, Weight: 1},
+	}
+	in.Configs = append(in.Configs, cfg2)
+
+	out, err := WriteOptiland(in, []int{0, 1}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte(`"configurations"`)) || !bytes.Contains(out, []byte(`"links": []`)) {
+		t.Fatalf("multi-config output missing configurations/links:\n%s", out)
+	}
+	pr, err := importer.ParseOptiland(string(out))
+	if err != nil {
+		t.Fatalf("multi-config re-import failed: %v", err)
+	}
+	if len(pr.ConfigSurfaces) != 1 {
+		t.Fatalf("re-imported extra configs = %d, want 1", len(pr.ConfigSurfaces))
+	}
+	if got := pr.ConfigSurfaces[2][0].Thickness; got != 6.5 {
+		t.Errorf("config 2 thickness = %g, want 6.5", got)
+	}
+	if fs := importer.ConfigFields(pr, 2); len(fs) != 2 || fs[1].AngleDeg != 3 {
+		t.Errorf("config 2 fields = %+v, want 2 fields with angle 3", fs)
+	}
+	if ws := importer.ConfigWavelengths(pr, 2); len(ws) != 2 || ws[1].Value != 0.00055 {
+		t.Errorf("config 2 wavelengths = %+v, want 0.58756um and 0.55um", ws)
+	}
+	// Selecting a single config writes a plain Optic document, not a wrapper.
+	single, err := WriteOptiland(in, []int{1}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(single, []byte(`"configurations"`)) {
+		t.Errorf("single-config export unexpectedly contains configurations")
+	}
+}
+
+// TestWriteOptilandInlineMaterials checks that tabulated and analytic catalog
+// glasses export as self-contained DataMaterial and survive re-import.
+func TestWriteOptilandInlineMaterials(t *testing.T) {
+	in := testInput()
+	entries := []types.Glass{
+		{Type: types.GlassTypeCatalog, Key: "TestSell", Name: "TestSell", DispersionFormula: types.Sellmeier1,
+			Coefficients: []float64{1.03961212, 0.00600069867, 0.231792344, 0.0200179144, 1.01046945, 103.560653}},
+		{Type: types.GlassTypeCatalog, Key: "TestCau", Name: "TestCau", DispersionFormula: types.Cauchy,
+			Coefficients: []float64{1.5, 0.01, 0.001}},
+		{Type: types.GlassTypeTabulated, Label: "TestTab", Name: "TestTab", RefractiveIndices: types.RefractiveIndexTable{
+			{Wavelength: 0.0004, Value: 1.60}, {Wavelength: 0.0005, Value: 1.58}, {Wavelength: 0.0006, Value: 1.57},
+		}},
+		{Type: types.GlassTypeCatalog, Key: "TestHart", Name: "TestHart", DispersionFormula: types.Hartmann,
+			Coefficients: []float64{1.5, 0.01, 0.1}},
+	}
+	in.GlassCatalog = &types.GlassCatalog{Entries: entries}
+	in.Configs[0].Surfaces[0].Material = types.Material{Key: "TestSell"}
+	in.Configs[0].Surfaces[1].Material = types.Material{Key: "TestCau"}
+	in.Configs[0].Surfaces[2].Material = types.Material{Key: "TestTab"}
+	in.Configs[0].Surfaces[3].Material = types.Material{Key: "TestHart"}
+	gc := glass.NewCatalog()
+	for _, g := range entries {
+		gc.Add(g)
+	}
+	var warns []string
+	collect := func(f string, a ...any) { warns = append(warns, fmt.Sprintf(f, a...)) }
+	out, err := WriteOptiland(in, []int{0}, gc, collect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte(`"type": "DataMaterial"`)) {
+		t.Errorf("output has no DataMaterial:\n%s", out)
+	}
+	if !bytes.Contains(out, []byte(`"formula": "formula 2"`)) || !bytes.Contains(out, []byte(`"formula": "formula 5"`)) {
+		t.Errorf("expected Sellmeier/Cauchy formula encodings in output")
+	}
+	pr, err := importer.ParseOptiland(string(out))
+	if err != nil {
+		t.Fatalf("re-import failed: %v", err)
+	}
+	find := func(label string) *types.Glass {
+		for i := range pr.GlassEntries {
+			if pr.GlassEntries[i].Label == label {
+				return &pr.GlassEntries[i]
+			}
+		}
+		return nil
+	}
+	sell := find("TestSell")
+	if sell == nil || sell.DispersionFormula != types.Sellmeier1 {
+		t.Fatalf("TestSell = %+v, want sellmeier_1", sell)
+	}
+	if n, err := glass.CalcRefractiveIndex(sell, 0.0005876); err != nil || math.Abs(n-1.5168) > 1e-4 {
+		t.Errorf("TestSell n(0.5876) = %g (%v), want ~1.5168", n, err)
+	}
+	cau := find("TestCau")
+	if cau == nil || cau.DispersionFormula != types.Cauchy {
+		t.Fatalf("TestCau = %+v, want cauchy", cau)
+	}
+	if n, err := glass.CalcRefractiveIndex(cau, 0.0005876); err != nil || math.Abs(n-1.53735080) > 1e-5 {
+		t.Errorf("TestCau n(0.5876) = %g (%v), want ~1.53735", n, err)
+	}
+	tab := find("TestTab")
+	if tab == nil || tab.Type != types.GlassTypeTabulated || len(tab.RefractiveIndices) != 3 {
+		t.Fatalf("TestTab = %+v, want tabulated", tab)
+	}
+	if n, err := glass.CalcRefractiveIndex(tab, 0.00055); err != nil || math.Abs(n-1.5740625) > 1e-6 {
+		t.Errorf("TestTab n(0.55um) = %g (%v), want 1.5740625", n, err)
+	}
+	// The Hartmann formula has no exact Optiland mapping; it falls back to a
+	// sampled table with a warning.
+	if len(warns) == 0 || !strings.Contains(strings.Join(warns, "\n"), "tabulated DataMaterial") {
+		t.Errorf("warnings = %v, want a tabulated-fallback warning", warns)
 	}
 }

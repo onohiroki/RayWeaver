@@ -153,26 +153,64 @@ type optilandOutAperture struct {
 	RMin optilandNumber `json:"r_min"`
 }
 
-// WriteOptiland renders a single config as Optiland's native JSON document
-// (the inverse of ParseOptiland). Optiland's native format stores one Optic,
-// so configIdx selects the one system written; per-config differences beyond
-// that are not represented. Fields, wavelengths and the stop come from the
-// selected config. Unsupported RayWeaver features (Zernike aspheres,
-// coatings, multi-config, dispersion of model glasses) are reported through
-// warn and exported best-effort; decenters/tilts are written into each
+// WriteOptiland renders the selected configs as Optiland native JSON. One
+// config is written as a single Optic document; several are written as a
+// MultiConfiguration document ({"version": 1, "configurations": [...],
+// "links": []}). The inverse of ParseOptiland. Fields, wavelengths, apertures
+// and stops come from each selected config. Unsupported RayWeaver features
+// (Zernike aspheres, coatings, dispersion of model glasses) are reported
+// through warn and exported best-effort; decenters/tilts are written into each
 // surface's geometry.cs as Optiland absolute coordinate systems and fold
 // mirrors become is_reflective surfaces at their folded absolute pose.
-func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Warn) ([]byte, error) {
-	if configIdx < 0 || configIdx >= len(input.Configs) {
-		return nil, fmt.Errorf("config index %d out of range", configIdx)
+func WriteOptiland(input *types.Input, configs []int, gc *glass.Catalog, warn Warn) ([]byte, error) {
+	if len(configs) == 0 {
+		return nil, fmt.Errorf("no configs to export")
 	}
-	if len(input.Configs) > 1 {
-		warnf(warn, "Optiland JSON stores a single system; exported config %q only (use --config to select another)", input.Configs[configIdx].ID)
+	for _, idx := range configs {
+		if idx < 0 || idx >= len(input.Configs) {
+			return nil, fmt.Errorf("config index %d out of range", idx)
+		}
 	}
-	input = withMaterializedStop(input, []int{configIdx}, gc, warn)
+	input = withMaterializedStop(input, configs, gc, warn)
+	docs := make([]optilandOutDoc, 0, len(configs))
+	for _, idx := range configs {
+		doc, err := buildOptilandOptic(input, idx, gc, warn)
+		if err != nil {
+			return nil, err
+		}
+		docs = append(docs, doc)
+	}
+	var payload any
+	if len(docs) == 1 {
+		payload = docs[0]
+	} else {
+		payload = optilandOutMultiDoc{
+			Version:        json.Number("1"),
+			Configurations: docs,
+			Links:          []any{},
+		}
+	}
+	out, err := json.MarshalIndent(payload, "", " ")
+	if err != nil {
+		return nil, err
+	}
+	out = optilandNonFiniteTokens(out)
+	out = append(bytes.TrimRight(out, " \n"), '\n')
+	return out, nil
+}
+
+// optilandOutMultiDoc is Optiland's MultiConfiguration serialization
+// (MultiConfiguration.to_dict / from_dict).
+type optilandOutMultiDoc struct {
+	Version        json.Number      `json:"version"`
+	Configurations []optilandOutDoc `json:"configurations"`
+	Links          []any            `json:"links"`
+}
+
+func buildOptilandOptic(input *types.Input, configIdx int, gc *glass.Catalog, warn Warn) (optilandOutDoc, error) {
 	cfg := &input.Configs[configIdx]
 	if len(cfg.Surfaces) == 0 {
-		return nil, fmt.Errorf("config %q has no surfaces", cfg.ID)
+		return optilandOutDoc{}, fmt.Errorf("config %q has no surfaces", cfg.ID)
 	}
 
 	fields := cfg.Fields
@@ -226,7 +264,7 @@ func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Wa
 	// Wavelengths: RayWeaver stores mm, Optiland's default unit is um.
 	wavelengths, primary, err := exportWavelengths(input, cfg)
 	if err != nil {
-		return nil, err
+		return optilandOutDoc{}, err
 	}
 	outWavelengths := make([]optilandOutWavelength, 0, len(wavelengths))
 	for i, w := range wavelengths {
@@ -346,13 +384,7 @@ func WriteOptiland(input *types.Input, configIdx int, gc *glass.Catalog, warn Wa
 		}},
 	}
 
-	out, err := json.MarshalIndent(doc, "", " ")
-	if err != nil {
-		return nil, err
-	}
-	out = optilandNonFiniteTokens(out)
-	out = append(bytes.TrimRight(out, " \n"), '\n')
-	return out, nil
+	return doc, nil
 }
 
 // optilandCSFromMat converts an absolute RayWeaver pose (LocalToGlobal) to an
@@ -459,6 +491,9 @@ func optilandMaterialFor(m types.Material, gc *glass.Catalog, warn Warn, id int)
 						"index":             g.ND,
 						"absorp":            0.0,
 					}
+				}
+				if data := optilandDataMaterialFor(g, m.Key, warn, id); data != nil {
+					return data
 				}
 				if g.Manufacturer != "" {
 					reference = g.Manufacturer

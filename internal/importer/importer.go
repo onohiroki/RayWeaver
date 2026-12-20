@@ -64,6 +64,16 @@ type ParseResult struct {
 	// index], where config index c = zoom position c.
 	ConfigFieldVignetting map[int]map[int]types.VignettingDef
 
+	// Per-config overrides for importers whose native format stores complete
+	// independent configurations (Optiland MultiConfiguration). Keys use the
+	// same external config numbering as ConfigSurfaces: 2..N address the extra
+	// configs; config 0 keeps the base Fields/Wavelengths/StopSurface.
+	ConfigFieldsMap              map[int][]types.FieldItem
+	ConfigWavelengthsMap         map[int][]types.WavelengthItem
+	ConfigStopSurface            map[int]int
+	ConfigAperture               map[int]*types.ApertureConfig
+	ConfigReferenceWavelengthIdx map[int]int
+
 	// NeedsImageDistance is set by the OSLO parser when the image surface
 	// carries WRSP Inf, an auto-image-distance solve. The caller applies
 	// ApplyImageDistance to replace the last empty thickness with the

@@ -21,7 +21,7 @@ the text output.
 |---|---|
 | `--format zemax\|codev\|oslo\|optiland` | output format; required unless `-o` is given — then the format is inferred from the file extension (`.zmx` / `.seq` / `.len` / `.opt`). `.json` is deliberately not inferred (too generic), so `-o out.json` needs `--format optiland` |
 | `-o, --output FILE` | write the foreign format to FILE and pass the input YAML through to stdout unchanged (like `plot -o`); without it the foreign format goes to stdout |
-| `--config ID` | export a single config; otherwise ZEMAX/CODE V export every config, OSLO and Optiland export config 0 |
+| `--config ID` | export a single config; otherwise ZEMAX, CODE V and Optiland export every config, OSLO exports config 0 |
 | `--nd-vd` | CODE V: write every glass as its inline `nd:vd` model form instead of the catalog name |
 | `--glass-dir dir` | load an AGF glass catalog from a directory (resolves glass names / OSLO model-glass indices) |
 | `--glass-file FILE` | load an extra AGF glass catalog file (repeatable) |
@@ -41,7 +41,7 @@ rayweave export -o out.seq < system.yaml | rayweave import --format codev
 | ZEMAX | every config as ZEMAX multi-config: base geometry (config 1) + `MNUM`/`CONFIG` + `THIC`/`SDIA` overrides | the selected config only |
 | CODE V | every config as zoom positions: `ZOOM n` header + `ZOO <code> S<n> <v1> ... <vn>` rows | the selected config only |
 | OSLO | config 0 | the selected config only |
-| Optiland | config 0, with a warning | the selected config only |
+| Optiland | every config as MultiConfiguration | the selected config as a single Optic |
 
 The base (first) config always maps to ZEMAX config 1 / CODE V zoom position 1.
 Per-config curvature/conic/asphere differences cannot be expressed in ZEMAX
@@ -112,21 +112,29 @@ warned.
 
 ## Optiland native JSON
 
-Optiland's native format is a single JSON document written by
+Optiland's native format is one JSON Optic document written by
 `save_optiland_file` (`Optic.to_dict` / `Optic.from_dict`, schema
-`version: 1.0`). Export writes the selected config as one system: an
-`ObjectSurface` for RayWeaver's implicit surface 0, then one `Surface` per
-RayWeaver surface (the last is the image plane), an explicit `aperture`
-(`EPD` / `imageFNO` / `objectNA`), fields with their `field_definition`,
-wavelengths in µm with the primary flag, pickups/solves empty, and `stop`
-marking plus `RadialAperture` clear semi-diameters on the surfaces.
+`version: 1.0`), or a MultiConfiguration document (`version: 1`,
+`configurations[]`, `links[]`). Export writes all selected configs as a
+MultiConfiguration when several are selected (`links` empty), or a single
+Optic when `--config` selects one. Each Optic has an `ObjectSurface` for
+RayWeaver's implicit surface 0, then one `Surface` per RayWeaver surface (the
+last is the image plane), its explicit `aperture` (`EPD` / `imageFNO` /
+`objectNA`), fields with their `field_definition`, wavelengths in µm with the
+primary flag, pickups/solves empty, and `stop` marking plus `RadialAperture`
+clear semi-diameters on the surfaces. Configurations keep independent fields,
+wavelengths, apertures and stops.
 
 - Sphere/conic → `StandardGeometry`; plane → `Plane`; `asphere_polynomial` →
   `EvenAsphere` (`coefficients` gets a leading zero for the `r²` term).
 - Catalog glass keys → `Material` (name + catalog manufacturer reference when
-  known); inline model glass (`nd`/`vd`) → `AbbeMaterial`; a model glass with
-  no Abbe number and constant-index catalog entries (the importer's
-  `OPTILAND_IDEAL_*`) → `IdealMaterial`.
+  known) for plain named/model entries; catalog or tabulated entries with
+  explicit dispersion data → self-contained `DataMaterial` (Sellmeier/Laurent/
+  Extended3/Cauchy formulas where Optiland has the same algebra, otherwise a
+  121-point sampled n table); inline model glass (`nd`/`vd`) → `AbbeMaterial`;
+  a model glass with no Abbe number and constant-index catalog entries (the
+  importer's `OPTILAND_IDEAL_*`) → `IdealMaterial`. Absorption/extinction is
+  not written.
 - Object-height fields write the object surface `z` from `object_z`; fields
   of other types leave the object plane at `-Infinity`. Infinite radii and
   object planes are written as bare `Infinity` / `-Infinity` tokens following
@@ -147,6 +155,8 @@ marking plus `RadialAperture` clear semi-diameters on the surfaces.
 - A file saved as `.json` is valid Optiland input; the extension alone only
   matters for `export -o` inference, where `.opt` selects Optiland and
   `.json` does not.
+- MultiConfiguration output has an empty `links` list (RayWeaver pickups are
+  not exported as cross-configuration pickups).
 
 ## Limitations (reported on stderr)
 
@@ -157,18 +167,18 @@ marking plus `RadialAperture` clear semi-diameters on the surfaces.
   carries a single config.
 - Object-height (finite-conjugate) fields export to ZEMAX (`FTYP 1`) and
   Optiland (`ObjectHeightField`); CODE V and OSLO skip them with a warning.
-- Optiland JSON holds one system: extra configs are not represented (the
-  export warns and writes the selected config). Optiland export writes
-  per-surface decenters/tilts and fold mirrors at their absolute poses into
-  `geometry.cs`/`is_reflective`, drops coatings, writes Zernike/phase surfaces
-  as sphere + conic, writes a model glass with no Abbe number (and the
-  constant-index `OPTILAND_IDEAL_*` catalog entries) as `IdealMaterial`, and
-  leaves the object plane at infinity with a warning when object-height fields
-  carry no finite `object_z`.
+- Optiland export writes per-surface decenters/tilts and fold mirrors at
+  their absolute poses into `geometry.cs`/`is_reflective`, drops coatings and
+  absorption, writes Zernike/phase surfaces as sphere + conic, writes a model
+  glass with no Abbe number (and the constant-index `OPTILAND_IDEAL_*` catalog
+  entries) as `IdealMaterial`, writes unsupported catalog dispersion formulas
+  as a sampled DataMaterial table (warned), leaves the object plane at
+  infinity with a warning when object-height fields carry no finite
+  `object_z`, and writes MultiConfiguration `links: []`.
 - Multiple decenter steps on one surface collapse to the first (CODE V `DAR`
   carries one block per surface; consecutive ZEMAX `COORDBRK` surfaces would
   otherwise be dropped on re-import).
-- Per-config fields/wavelengths differences use the first config's values.
+- Per-config fields/wavelengths differences use the first config's values in ZEMAX/CODE V/OSLO (Optiland preserves them per configuration).
 - ZEMAX writes `configs[0].wavelengths[].value` as `WAVL` in micrometres and
   `configs[0].wavelengths[].weight` as `WWGT`; `PWAV` is the 1-based position
   of `chief.reference_wavelength` in that table. CODE V writes the same data

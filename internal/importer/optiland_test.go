@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/raymath"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
@@ -444,6 +445,180 @@ func TestParseOptilandUnsupportedAndApertures(t *testing.T) {
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
+		}
+	}
+}
+
+// TestParseOptilandInlineMaterials reads a document carrying self-contained
+// DataMaterial entries: native formula mapping (Sellmeier/Cauchy) and the
+// tabulated fallback for an unsupported formula.
+func TestParseOptilandInlineMaterials(t *testing.T) {
+	data, err := os.ReadFile("testdata/optiland-inline-materials.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ParseOptiland(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Surfaces) != 10 {
+		t.Fatalf("surfaces = %d, want 10", len(result.Surfaces))
+	}
+	if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "formula 7") {
+		t.Errorf("warnings = %v, want the formula-7 table conversion warning", result.Warnings)
+	}
+	find := func(label string) *types.Glass {
+		for i := range result.GlassEntries {
+			if result.GlassEntries[i].Label == label {
+				return &result.GlassEntries[i]
+			}
+		}
+		return nil
+	}
+	sell := find("Sell1")
+	if sell == nil {
+		t.Fatal("Sell1 glass entry missing")
+	}
+	if sell.Type != types.GlassTypeCatalog || sell.DispersionFormula != types.Sellmeier1 {
+		t.Errorf("Sell1 = %+v, want cartesian sellmeier_1", sell)
+	}
+	wantSell := []float64{0.5, 0.01 * 0.01, 0.3, 0.02 * 0.02, 0, 0}
+	if len(sell.Coefficients) != len(wantSell) {
+		t.Errorf("Sell1 coefficients = %v, want %v", sell.Coefficients, wantSell)
+	} else {
+		for i := range wantSell {
+			if math.Abs(sell.Coefficients[i]-wantSell[i]) > 1e-12 {
+				t.Errorf("Sell1 coefficient %d = %g, want %g", i, sell.Coefficients[i], wantSell[i])
+			}
+		}
+	}
+	if n, err := glass.CalcRefractiveIndex(sell, 0.0005876); err != nil || math.Abs(n-1.34182443) > 1e-6 {
+		t.Errorf("Sell1 n(0.5876) = %g (%v), want 1.34182443", n, err)
+	}
+
+	tab := find("TabN")
+	if tab == nil || tab.Type != types.GlassTypeTabulated || len(tab.RefractiveIndices) != 3 {
+		t.Fatalf("TabN = %+v, want tabulated 3-point table", tab)
+	}
+	if math.Abs(tab.RefractiveIndices[1].Wavelength-0.0005) > 1e-12 || tab.RefractiveIndices[1].Value != 1.58 {
+		t.Errorf("TabN sample 1 = %+v, want 0.0005 mm -> 1.58", tab.RefractiveIndices[1])
+	}
+	if n, err := glass.CalcRefractiveIndex(tab, 0.00055); err != nil || math.Abs(n-1.5740625) > 1e-6 {
+		t.Errorf("TabN n(0.55um) = %g (%v), want 1.5740625", n, err)
+	}
+
+	cau := find("Cau1")
+	if cau == nil || cau.DispersionFormula != types.Cauchy {
+		t.Fatalf("Cau1 = %+v, want cauchy", cau)
+	}
+	if n, err := glass.CalcRefractiveIndex(cau, 0.0005876); err != nil || math.Abs(n-1.53978026) > 1e-6 {
+		t.Errorf("Cau1 n(0.5876) = %g (%v), want 1.53978026", n, err)
+	}
+
+	fb := find("Fallback7")
+	if fb == nil || fb.Type != types.GlassTypeTabulated || len(fb.RefractiveIndices) != 241 {
+		t.Fatalf("Fallback7 = %+v, want tabulated 241-point table", fb)
+	}
+	if n, err := glass.CalcRefractiveIndex(fb, 0.0005876); err != nil || math.Abs(n-1.54148722) > 1e-4 {
+		t.Errorf("Fallback7 n(0.5876) = %g (%v), want ~1.54148722", n, err)
+	}
+
+	// Surfaces carry the corresponding material keys.
+	wantKeys := map[int]string{
+		2: "Sell1", 4: "TabN", 6: "Cau1", 8: "Fallback7",
+	}
+	for id, key := range wantKeys {
+		if got := result.Surfaces[id-1].Material.Key; got != key {
+			t.Errorf("surface %d material = %q, want %q", id, got, key)
+		}
+	}
+}
+
+// TestParseOptilandMultiConfig reads an Optiland MultiConfiguration document
+// (three zoom positions with different thickness/radius) and checks per-config
+// surfaces, fields, wavelengths, stop and aperture.
+func TestParseOptilandMultiConfig(t *testing.T) {
+	data, err := os.ReadFile("testdata/optiland-multiconfig.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ParseOptiland(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Surfaces) != 7 {
+		t.Fatalf("base surfaces = %d, want 7", len(result.Surfaces))
+	}
+	if len(result.ConfigSurfaces) != 2 {
+		t.Fatalf("extra config surfaces = %d, want 2 (keys 2 and 3)", len(result.ConfigSurfaces))
+	}
+	base := result.Surfaces[4]
+	if math.Abs(base.Thickness-2.95208) > 1e-9 {
+		t.Errorf("base surface 5 thickness = %g, want 2.95208", base.Thickness)
+	}
+	for key, wantThick := range map[int]float64{2: 36.0, 3: 48.0} {
+		surfs, ok := result.ConfigSurfaces[key]
+		if !ok || len(surfs) != 7 {
+			t.Fatalf("config key %d surfaces missing (len %d)", key, len(surfs))
+		}
+		if math.Abs(surfs[4].Thickness-wantThick) > 1e-9 {
+			t.Errorf("config key %d surface 5 thickness = %g, want %g", key, surfs[4].Thickness, wantThick)
+		}
+		wantCurv := -1.0 / 20.0
+		if key == 3 {
+			wantCurv = -1.0 / 24.0
+		}
+		if math.Abs(surfs[2].Curvature-wantCurv) > 1e-12 {
+			t.Errorf("config key %d surface 3 curvature = %g, want %g", key, surfs[2].Curvature, wantCurv)
+		}
+		if len(ConfigFields(result, key)) != 3 {
+			t.Errorf("config key %d fields = %d, want 3", key, len(ConfigFields(result, key)))
+		}
+		if len(ConfigWavelengths(result, key)) != 3 {
+			t.Errorf("config key %d wavelengths = %d, want 3", key, len(ConfigWavelengths(result, key)))
+		}
+		if StopSurfaceFor(result, key) != 4 {
+			t.Errorf("config key %d stop = %d, want 4", key, StopSurfaceFor(result, key))
+		}
+		if a := ApertureFor(result, key); a == nil || a.EntrancePupilDiameter != 10 {
+			t.Errorf("config key %d aperture = %+v, want EPD 10", key, a)
+		}
+	}
+	if got := ConfigIndexes(result); len(got) != 2 || got[0] != 2 || got[1] != 3 {
+		t.Errorf("ConfigIndexes = %v, want [2 3]", got)
+	}
+	if len(result.Warnings) == 0 {
+		t.Error("expected a warning that cross-configuration pickups/links are not imported")
+	} else if !strings.Contains(strings.Join(result.Warnings, "\n"), "links") {
+		t.Errorf("warnings = %v, want link warning", result.Warnings)
+	}
+}
+
+// TestOptilandFormulaMapping checks the exact formula algebra maps for the
+// refractiveindex.info formulas with a RayWeaver equivalent against Optiland
+// 0.6.3 evaluations at 0.5876 um.
+func TestOptilandFormulaMapping(t *testing.T) {
+	cases := []struct {
+		name    string
+		formula string
+		c       []float64
+		want    float64
+	}{
+		{"sellmeier squared", "formula 1", []float64{0, 0.5, 0.01, 0.3, 0.02}, 1.34182443},
+		{"sellmeier direct", "formula 2", []float64{0, 0.5, 0.01, 0.3, 0.02}, 1.35401595},
+		{"laurent pattern", "formula 3", []float64{2.0, 0.01, 2, 0.001, -2, 0.0001, -4, 0.00001, -6, 0.000001, -8}, 1.41686313},
+		{"cauchy", "formula 5", []float64{1.5, 0.01, -2, 0.001, -4, 0.0001, -6}, 1.53978026},
+	}
+	for _, tc := range cases {
+		f, coeffs, ok := optilandFormulaToGlass(tc.formula, tc.c)
+		if !ok {
+			t.Errorf("%s: formula %q was not mapped", tc.name, tc.formula)
+			continue
+		}
+		g := &types.Glass{Type: types.GlassTypeCatalog, DispersionFormula: f, Coefficients: coeffs}
+		n, err := glass.CalcRefractiveIndex(g, 0.0005876)
+		if err != nil || math.Abs(n-tc.want) > 1e-6 {
+			t.Errorf("%s: mapped n(0.5876) = %g (%v), want %g", tc.name, n, err, tc.want)
 		}
 	}
 }

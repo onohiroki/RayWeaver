@@ -532,7 +532,7 @@ func TestConfigIndicesForExport(t *testing.T) {
 		{name: "zemax all", format: "zemax", n: 3, want: []int{0, 1, 2}},
 		{name: "codev all", format: "codev", n: 3, want: []int{0, 1, 2}},
 		{name: "oslo default", format: "oslo", n: 3, want: []int{0}},
-		{name: "optiland default", format: "optiland", n: 3, want: []int{0}},
+		{name: "optiland all", format: "optiland", n: 3, want: []int{0, 1, 2}},
 		{name: "zemax single", format: "zemax", flag: &cfg2, n: 3, want: []int{1}},
 		{name: "oslo single", format: "oslo", flag: &cfg1, n: 3, want: []int{0}},
 		{name: "optiland single", format: "optiland", flag: &cfg2, n: 3, want: []int{1}},

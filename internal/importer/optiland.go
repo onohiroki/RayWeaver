@@ -205,13 +205,15 @@ type optilandCS struct {
 }
 
 type optilandMaterial struct {
-	Type     string    `json:"type"`
-	Name     string    `json:"name"`
-	Filename string    `json:"filename"`
-	Index    optiFloat `json:"index"`
-	Absorp   optiFloat `json:"absorp"`
-	Abbe     optiFloat `json:"abbe"`
-	Model    string    `json:"model"`
+	Type       string               `json:"type"`
+	Name       string               `json:"name"`
+	Filename   string               `json:"filename"`
+	Index      optiFloat            `json:"index"`
+	Absorp     optiFloat            `json:"absorp"`
+	Abbe       optiFloat            `json:"abbe"`
+	Model      string               `json:"model"`
+	Definition *optilandMaterialDef `json:"definition"`
+	Bounds     string               `json:"bounds"`
 }
 
 type optilandSurfApert struct {
@@ -236,10 +238,156 @@ type optilandInteraction struct {
 // ParseResult.Warnings for the caller to print.
 func ParseOptiland(input string) (*ParseResult, error) {
 	raw := quoteOptilandNonFinite([]byte(decodeBOM(input)))
+	var env struct {
+		Version        optiFloat         `json:"version"`
+		Configurations []json.RawMessage `json:"configurations"`
+		Links          [][]int           `json:"links"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, fmt.Errorf("invalid Optiland JSON: %w", err)
+	}
+	if len(env.Configurations) > 0 {
+		return parseOptilandMulti(env.Version, env.Configurations, env.Links)
+	}
 	var doc optilandDocument
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("invalid Optiland JSON: %w", err)
 	}
+	return parseOptilandOptic(&doc)
+}
+
+// parseOptilandMulti parses a MultiConfiguration document
+// ({"version": 1, "configurations": [<Optic dict>, ...], "links": [...]}).
+// Each configuration is parsed independently; the extra configurations are
+// stored under the same external config keys 2..N that the CODE V zoom path
+// uses (config 0 is the base / config 1). Cross-configuration pickup links are
+// not imported: each configuration's resolved surface values are used.
+func parseOptilandMulti(version optiFloat, raws []json.RawMessage, links [][]int) (*ParseResult, error) {
+	if len(raws) == 0 {
+		return nil, fmt.Errorf("optiland MultiConfiguration has no configurations")
+	}
+	results := make([]*ParseResult, 0, len(raws))
+	for i, raw := range raws {
+		var doc optilandDocument
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return nil, fmt.Errorf("invalid Optiland MultiConfiguration configuration %d: %w", i, err)
+		}
+		one, err := parseOptilandOptic(&doc)
+		if err != nil {
+			return nil, fmt.Errorf("optiland configuration %d: %w", i, err)
+		}
+		results = append(results, one)
+	}
+	base := results[0]
+	if math.Abs(float64(version)-1) > 1e-9 && version != 0 {
+		base.Warnings = append(base.Warnings, fmt.Sprintf("Optiland MultiConfiguration version %g is newer than the supported 1; read best-effort", float64(version)))
+	}
+	if len(links) > 0 {
+		base.Warnings = append(base.Warnings, "cross-configuration pickups/links are not imported; each configuration's resolved surface values are used")
+	}
+	if base.ConfigSurfaces == nil {
+		base.ConfigSurfaces = map[int][]types.Surface{}
+	}
+	if base.ConfigFieldsMap == nil {
+		base.ConfigFieldsMap = map[int][]types.FieldItem{}
+	}
+	if base.ConfigWavelengthsMap == nil {
+		base.ConfigWavelengthsMap = map[int][]types.WavelengthItem{}
+	}
+	if base.ConfigStopSurface == nil {
+		base.ConfigStopSurface = map[int]int{}
+	}
+	if base.ConfigAperture == nil {
+		base.ConfigAperture = map[int]*types.ApertureConfig{}
+	}
+	if base.ConfigReferenceWavelengthIdx == nil {
+		base.ConfigReferenceWavelengthIdx = map[int]int{}
+	}
+	for i := 1; i < len(results); i++ {
+		one := results[i]
+		key := i + 1 // external key 2 for the second configuration (config 2)
+		mergeOptilandGlassEntries(base, one, i)
+		base.ConfigSurfaces[key] = one.Surfaces
+		base.ConfigFieldsMap[key] = one.Fields
+		base.ConfigWavelengthsMap[key] = one.Wavelengths
+		base.ConfigStopSurface[key] = one.StopSurface
+		base.ConfigReferenceWavelengthIdx[key] = one.ReferenceWavelengthIdx
+		if a := optilandApertureSpec(one); a != nil {
+			base.ConfigAperture[key] = a
+		}
+		for _, w := range one.Warnings {
+			base.Warnings = append(base.Warnings, fmt.Sprintf("config %d: %s", i+1, w))
+		}
+	}
+	return base, nil
+}
+
+func optilandApertureSpec(r *ParseResult) *types.ApertureConfig {
+	switch {
+	case r.EntrancePupilDiameter > 0:
+		return &types.ApertureConfig{EntrancePupilDiameter: r.EntrancePupilDiameter}
+	case r.FNO > 0:
+		return &types.ApertureConfig{FNumber: r.FNO}
+	case r.NumericalAperture > 0:
+		return &types.ApertureConfig{NumericalAperture: r.NumericalAperture}
+	}
+	return nil
+}
+
+func mergeOptilandGlassEntries(base, extra *ParseResult, configIndex int) {
+	find := func(label string) *types.Glass {
+		for i := range base.GlassEntries {
+			if strings.EqualFold(base.GlassEntries[i].Label, label) {
+				return &base.GlassEntries[i]
+			}
+		}
+		return nil
+	}
+	for _, g := range extra.GlassEntries {
+		if g.Label == "" {
+			continue
+		}
+		existing := find(g.Label)
+		if existing == nil {
+			base.GlassEntries = append(base.GlassEntries, g)
+			continue
+		}
+		if optilandSameGlass(*existing, g) {
+			continue
+		}
+		newKey := fmt.Sprintf("%s_c%d", g.Label, configIndex+1)
+		oldKey := g.Label
+		for i := range extra.Surfaces {
+			if strings.EqualFold(extra.Surfaces[i].Material.Key, oldKey) {
+				extra.Surfaces[i].Material.Key = newKey
+			}
+		}
+		g.Key, g.Label, g.Name = newKey, newKey, newKey
+		base.GlassEntries = append(base.GlassEntries, g)
+		base.Warnings = append(base.Warnings, fmt.Sprintf("config %d: glass %q differs from the base configuration; kept as %q", configIndex+1, oldKey, newKey))
+	}
+}
+
+func optilandSameGlass(a, b types.Glass) bool {
+	if a.Type != b.Type || a.DispersionFormula != b.DispersionFormula ||
+		a.ND != b.ND || a.VD != b.VD || len(a.Coefficients) != len(b.Coefficients) ||
+		len(a.RefractiveIndices) != len(b.RefractiveIndices) {
+		return false
+	}
+	for i := range a.Coefficients {
+		if a.Coefficients[i] != b.Coefficients[i] {
+			return false
+		}
+	}
+	for i := range a.RefractiveIndices {
+		if a.RefractiveIndices[i] != b.RefractiveIndices[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 	if doc.SurfaceGroup == nil || len(doc.SurfaceGroup.Surfaces) == 0 {
 		return nil, fmt.Errorf("missing surface_group.surfaces in Optiland JSON")
 	}
@@ -537,6 +685,10 @@ func ParseOptiland(input string) (*ParseResult, error) {
 				s.Material = types.Material{ND: idx, VD: abbe}
 			} else {
 				warn("surface %d: AbbeMaterialE needs positive index and abbe", id)
+			}
+		case "DataMaterial":
+			if key := addOptilandDataGlass(result, mat, id, warn); key != "" {
+				s.Material = types.Material{Key: key}
 			}
 		default:
 			name := strings.TrimSpace(mat.Name)
