@@ -131,6 +131,9 @@ func WriteZemax(input *types.Input, configs []int, gc *glass.Catalog, warn Warn)
 		if s.Type == types.ThinLens {
 			warnf(warn, "surface %d: thin lens not representable in ZMX; exported as a plane", s.ID)
 		}
+		if s.Holographic != nil {
+			warnf(warn, "surface %d: holographic phase element not representable in ZMX; exported without it", s.ID)
+		}
 		writeZemaxSurface(&b, e.znum, s, e == stopEntry)
 	}
 

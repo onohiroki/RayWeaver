@@ -41,9 +41,9 @@ rayweave export -o out.seq < system.yaml | rayweave import --format codev
 |---|---|---|
 | ZEMAX | every config as ZEMAX multi-config: base geometry (config 1) + `MNUM`/`CONFIG` + `THIC`/`SDIA` overrides | the selected config only |
 | CODE V | every config as zoom positions: `ZOOM n` header + `ZOO <code> S<n> <v1> ... <vn>` rows | the selected config only |
-| OSLO | config 0 | the selected config only |
+| OSLO | config 0 (other configs dropped with a warning) | the selected config only |
 | Optiland | every config as MultiConfiguration | the selected config as a single Optic |
-| RayOptics | config 0 | the selected config only |
+| RayOptics | config 0 (other configs dropped with a warning) | the selected config only |
 
 The base (first) config always maps to ZEMAX config 1 / CODE V zoom position 1.
 Per-config curvature/conic/asphere differences cannot be expressed in ZEMAX
@@ -128,7 +128,19 @@ clear semi-diameters on the surfaces. Configurations keep independent fields,
 wavelengths, apertures and stops.
 
 - Sphere/conic → `StandardGeometry`; plane → `Plane`; `asphere_polynomial` →
-  `EvenAsphere` (`coefficients` gets a leading zero for the `r²` term).
+  `EvenAsphere` (`coefficients` gets a leading zero for the `r²` term);
+  `radial_polynomial` → `OddAsphere` (`coefficients[i]` multiplies `r^(i+1)`).
+- `phase_fresnel` → `PhaseInteractionModel` with a radial
+  `RadialPhaseProfile` (`phase_type: radial`) and normalized coefficients
+  `-order·phase_coefficients[i]/norm_radius^(2i+2)`, so the Optiland trace
+  matches RayWeaver's deflection; the even-polynomial base of a phase surface
+  is warned and exported without it. `design_wavelength`/diffraction
+  efficiency is not represented in Optiland (warned when set), and a
+  reflective phase surface is exported as transmissive with a warning.
+- `thin_lens` → a `Plane` geometry with `ThinLensInteractionModel` and
+  `focal_length` (mm); a non-plane thin-lens geometry is warned and flattened.
+  Holographic two-point elements have no Optiland JSON equivalent and are
+  warned.
 - Catalog glass keys → `Material` (name + catalog manufacturer reference when
   known) for plain named/model entries; catalog or tabulated entries with
   explicit dispersion data → self-contained `DataMaterial` (Sellmeier/Laurent/
@@ -187,9 +199,23 @@ multi-configuration sequential document; only the selected config is written
   the `r²` term; `radial_polynomial` → `RadialPolynomial` with conic `ec =
   conic + 1` and the odd/even `coefficients` in `coefs`; `thin_lens` →
   RayOptics `ThinLens` with `_power = 1/focal_length`, `phase_element.ref_wl`
-  in nm from `design_wavelength`, default `ref_index` and maximum aperture.
-  `asphere_zernike` and `phase_fresnel` are warned and written as sphere +
-  conic.
+  in nm from `design_wavelength`, default `ref_index` and maximum aperture;
+  an Optiland thin lens (`thin_lens_kind: optiland`) is warned because
+  RayOptics uses its own slightly different off-axis thin-lens formula. A
+  thin lens with `holographic` source points writes those points as its
+  `phase_element` instead of the canonical two-point thin-lens hologram.
+  `asphere_zernike` is warned and written as sphere + conic.
+- `phase_fresnel` → its Spherical/Conic/EvenPolynomial base profile plus a
+  `rayoptics.oprops.doe.DiffractiveElement` phase element with
+  `phase_fct_name: radial_phase_fct`, `coefficients[i] =
+  -phase_coefficients[i]·ref_wl_mm/(2π·norm_radius^(2i+2))` (so RayWeaver's
+  `phase_coefficients` in radians, `norm_radius` and `design_wavelength`
+  round-trip), `ref_wl` in nm and `order = diffraction_order`. A surface with
+  `holographic` writes a `HolographicElement` phase element with its source
+  points, virtual flags and `ref_wl` (nm). RayOptics' phase element bypasses
+  interface refraction; on a non-air-immersed phase surface the exporter warns
+  that RayOptics may trace it differently from RayWeaver's
+  refraction-plus-phase model.
 - Every surface's absolute physical pose is resolved with the same fold and
   decenter walk RayWeaver traces (`surface.Precompute`), undoing the folded
   beam-frame rotation/sag sign on odd reflection parity. It is written as a
@@ -239,21 +265,26 @@ multi-configuration sequential document; only the selected config is written
   Optiland (`ObjectHeightField`); CODE V and OSLO skip them with a warning.
 - Optiland export writes per-surface decenters and fold mirrors at
   their absolute poses into `geometry.cs`/`is_reflective`, drops coatings and
-  absorption, writes Zernike/phase surfaces as sphere + conic, writes a model
+  absorption, writes Zernike surfaces as sphere + conic, drops a phase
+  surface's even-polynomial base and its design wavelength/efficiency (warned),
+  writes holographic elements without their phase (warned), writes a model
   glass with no Abbe number (and the constant-index `OPTILAND_IDEAL_*` catalog
   entries) as `IdealMaterial`, writes unsupported catalog dispersion formulas
   as a sampled DataMaterial table (warned), leaves the object plane at
   infinity with a warning when object-height fields carry no finite
   `object_z`, and writes MultiConfiguration `links: []`.
-- RayOptics `.roa` export is single-config only, warns and exports Zernike /
-  phase surfaces as sphere + conic, samples unsupported catalog dispersion
-  formulas as `InterpolatedMedium` tables (falling back to `ModelGlass` nd/vd
-  if sampling fails), drops vignetting tangent and trailing image-surface
-  thickness, and warns/uses air for unknown glass keys. Decenters are
-  re-expressed as equivalent physical `decenter` poses rather than preserving
-  the source `DecenterData` dtype (`bend`/reverse/dec-and-return) or step
-  grouping. Other exporters cannot represent `thin_lens` or
-  `radial_polynomial`: they warn and export a plane or sphere + conic.
+- RayOptics `.roa` export is single-config only (RayOptics stores one
+  `OpticalModel` per file; only config 0 unless `--config` selects another),
+  warns and exports Zernike surfaces as sphere + conic, samples unsupported
+  catalog dispersion formulas as `InterpolatedMedium` tables (falling back to
+  `ModelGlass` nd/vd if sampling fails), drops vignetting tangent and trailing
+  image-surface thickness, and warns/uses air for unknown glass keys.
+  Decenters are re-expressed as equivalent physical `decenter` poses rather
+  than preserving the source `DecenterData` dtype
+  (`bend`/reverse/dec-and-return) or step grouping. ZEMAX, CODE V and OSLO
+  cannot represent `thin_lens`, `radial_polynomial`, `phase_fresnel` or
+  `holographic` elements: they warn and export a plane/sphere or omit the
+  phase.
 - Multiple decenter steps on one surface collapse to the first (CODE V `DAR`
   carries one block per surface; consecutive ZEMAX `COORDBRK` surfaces would
   otherwise be dropped on re-import).

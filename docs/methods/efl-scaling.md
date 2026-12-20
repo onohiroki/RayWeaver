@@ -21,13 +21,20 @@ The quantities scaled are:
 - **diameters**
 - polynomial asphere **coefficients** `a₄, a₆, …` (which scale as
   `1/s^(2i+3)`, so that the physical sag `aᵢ h^(2i+4)` scales as `s`; for
-  `a₄` this is `1/s³`, for `a₆` `1/s⁵`, …)
+  `a₄` this is `1/s³`, for `a₆` `1/s⁵`, …), including the optional
+  even-polynomial base `coefficients` of a `phase_fresnel` surface
 - radial polynomial **coefficients** `a₁, a₂, …` (which scale as `1/s^i` for
   `aᵢ h^(i+1)`)
+- phase **coefficients** `phase_coefficients[i]` of a `phase_fresnel` surface:
+  unchanged when the profile is normalized by `norm_radius` or the surface's
+  clear diameter (the phase argument `r/norm` is dimensionless), and scaled as
+  `1/s^(2i+2)` when it is unnormalised (unit radius)
 - ideal `thin_lens` **focal length** (`focal_length` scales as `s`; its
   construction wavelength is a wavelength, not a length, and stays fixed)
-- asphere **normalization radii** (Zernike coefficients are dimensionless in
-  `h/norm_radius` and therefore stay unchanged)
+- **holographic** source points `ref_pt` / `obj_pt` (they are lengths in the
+  surface's local frame; the construction wavelength stays fixed)
+- asphere and phase **normalization radii** (Zernike coefficients are
+  dimensionless in `h/norm_radius` and therefore stay unchanged)
 - field **image heights**, finite-conjugate object distances and the virtual
   entrance-pupil position/diameter
 - the `scale`/`offset`-style glass model is untouched (glass indices have no

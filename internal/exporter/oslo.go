@@ -87,6 +87,9 @@ func writeOsloBlock(b *strings.Builder, s *types.Surface, isStop bool, gc *glass
 	if s.Type == types.ThinLens {
 		warnf(warn, "surface %d: thin lens not representable in OSLO LEN; exported as a plane", s.ID)
 	}
+	if s.Holographic != nil {
+		warnf(warn, "surface %d: holographic phase element not representable in OSLO LEN; exported without it", s.ID)
+	}
 	if len(s.Decenter) > 0 {
 		warnf(warn, "surface %d: decenter not representable in OSLO LEN; skipped", s.ID)
 	}

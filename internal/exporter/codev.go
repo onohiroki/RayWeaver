@@ -228,6 +228,9 @@ func writeCodeVSurface(b *strings.Builder, s *types.Surface, surfNum int, isImag
 	if s.Type == types.ThinLens {
 		warnf(warn, "surface %d: thin lens not representable in CODE V; exported as a plane", s.ID)
 	}
+	if s.Holographic != nil {
+		warnf(warn, "surface %d: holographic phase element not representable in CODE V; exported without it", s.ID)
+	}
 
 	asphere := s.Type == types.AspherePolynomial
 	if asphere && !hasAnyNonZero(s.Coefficients) && s.Conic == 0 {

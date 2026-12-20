@@ -1037,17 +1037,21 @@ Supported surface types:
   ZEMAX: STANDARD → sphere, EVENASPH → asphere_polynomial
   OSLO:  SRF (RD/TH/GL/AP/CV) → sphere, NXT format
   CODE V: RDY/THI/GLA/K/CIR/STO → sphere, ASP/A..J → asphere_polynomial
-  OPTILAND: JSON StandardGeometry/Plane/EvenAsphere, decenters/tilts,
-            reflective fold mirrors, inline DataMaterial dispersion and
-            MultiConfiguration zoom positions. Unsupported features are
-            reported on stderr. .json (like .opt) is read only with
-            --format optiland; the format is never inferred.
+  OPTILAND: JSON StandardGeometry/Plane/EvenAsphere/OddAsphere,
+            ThinLensInteractionModel (thin_lens_kind: optiland) and
+            PhaseInteractionModel/RadialPhaseProfile (phase_fresnel),
+            decenters/tilts, reflective fold mirrors, inline DataMaterial
+            dispersion and MultiConfiguration zoom positions. Unsupported
+            features are reported on stderr. .json (like .opt) is read only
+            with --format optiland; the format is never inferred.
   RAYOPTICS: .roa json_tricks JSON Spherical/Conic/EvenPolynomial and
-            RadialPolynomial profiles, ThinLens interfaces,
-            catalog/model/constant/interpolated media, fields, wavelengths,
-            aperture, legacy/canonical vignetting, mirror fold/decenter/bend/
-            reverse poses and non-core profile warnings; .roa is read only
-            with --format rayoptics.
+            RadialPolynomial profiles, ThinLens interfaces, DiffractiveElement
+            (radial_phase_fct -> phase_fresnel) and HolographicElement
+            (surface holographic phase) phase elements, catalog/model/
+            constant/interpolated media, fields, wavelengths, aperture,
+            legacy/canonical vignetting, mirror fold/decenter/bend/reverse
+            poses and non-core profile warnings; .roa is read only with
+            --format rayoptics.
 
 Examples:
   rayweave import --format zemax < lens.zmx > system.yaml
@@ -1077,8 +1081,9 @@ Options:
   --config ID         export a single config; otherwise ZEMAX, CODE V and
                         Optiland export every config (as ZEMAX multi-config
                         MNUM/CONFIG/THIC/SDIA, CODE V zoom positions ZOOM n +
-                        ZOO rows, Optiland MultiConfiguration), OSLO and
-                        RayOptics export config 0
+                        ZOO rows, Optiland MultiConfiguration), while OSLO
+                        and RayOptics are single-model formats and export
+                        config 0 (warned when other configs are dropped)
   --nd-vd             CODE V: write every glass as its inline nd:vd model form
                         instead of the NAME_MANUFACTURER catalog name
   --glass-dir DIR     AGF glass catalog directory (for resolving glass
@@ -1095,9 +1100,10 @@ Config / format mapping:
   RAYOPTICS single config only (json_tricks .roa OpticalModel)
 
 Surface features:
-  sphere / conic / even or radial polynomial asphere / thin lens (RayOptics),
-  catalog + model glasses, fields, wavelengths, aperture stop, diameters,
-  per-surface decenters
+  sphere / conic / even or radial polynomial asphere / thin lens /
+  phase_fresnel (radial diffractive phase; ZEMAX/CODE V/Optiland/RayOptics) /
+  holographic two-point phase element (RayOptics), catalog + model glasses,
+  fields, wavelengths, aperture stop, diameters, per-surface decenters
   (ZEMAX COORDBRK, CODE V DAR, RayOptics DecenterData), ZEMAX/CODE V
   vignetting and RayOptics fold mirrors.
 
@@ -1108,15 +1114,19 @@ CODE V glass names follow the NAME_MANUFACTURER convention (uppercase, no
 
 Limitations (reported on stderr):
   ZEMAX/CODE V/OSLO export folded mirrors as transmit surfaces (no unfolding)
-  Zernike/radial-polynomial aspheres export as sphere + conic; thin lenses as
-    a plane (ZEMAX/CODE V/Optiland) or sphere (OSLO)
+  Zernike aspheres export as sphere + conic; ZEMAX/CODE V/OSLO write thin
+    lenses and radial/phase surfaces as plane/sphere or omit their phase
   OSLO cannot represent conics/aspheres/decenters (exported as spheres)
   Optiland JSON writes decenters/mirrors into geometry.cs/is_reflective and
-    DataMaterial/AbbeMaterial, drops coatings, and writes non-finite radii /
-    object planes as Infinity tokens (Python json convention)
-  RayOptics .roa is single-config; catalog glasses with dispersion formulas
-    without a matching RayOptics vendor class are sampled as InterpolatedMedium
-    tables (warned)
+    DataMaterial/AbbeMaterial, drops coatings, writes non-finite radii /
+    object planes as Infinity tokens (Python json convention), drops a phase
+    surface's even-asphere base and design wavelength/efficiency, and omits
+    holographic elements (all warned)
+  RayOptics .roa is single-config (other configs are dropped with a warning);
+    a phase element replaces interface refraction in RayOptics, so non-air
+    immersed phase surfaces are warned; catalog glasses with dispersion
+    formulas without a matching RayOptics vendor class are sampled as
+    InterpolatedMedium tables (warned)
   multi-config per-config curvature differences cannot be expressed in ZEMAX
     THIC/SDIA (warned)
 

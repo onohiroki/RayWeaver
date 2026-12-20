@@ -49,6 +49,17 @@ func runExport(data []byte) {
 	}
 
 	configs := configIndicesForExport(&input, formatName, &configFlag)
+	if configFlag == "" && len(input.Configs) > 1 &&
+		(formatName == "oslo" || formatName == "rayoptics") {
+		label := formatName
+		if formatName == "rayoptics" {
+			label = "RayOptics"
+		} else {
+			label = "OSLO"
+		}
+		errOut("Warning: %s export supports one config; exporting config %q and dropping %d other config(s) (use --config to select one)",
+			label, input.Configs[0].ID, len(input.Configs)-1)
+	}
 
 	var out []byte
 	var err error

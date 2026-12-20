@@ -31,8 +31,8 @@ rayweave import --format rayoptics < lens.roa > system.yaml
 | ZEMAX | `STANDARD`, `EVENASPH` | `sphere`, `asphere_polynomial` |
 | OSLO | `SRF` (`RD`/`TH`/`GL`/`AP`/`CV`), `NXT` | `sphere` |
 | CODE V | `RDY`/`THI`/`GLA`/`K`/`CIR`/`STO`; `ASP`/`A..J` | `sphere`, `asphere_polynomial` |
-| Optiland | JSON `StandardGeometry`/`Plane`, `EvenAsphere`, `Material`/`IdealMaterial`/`AbbeMaterial`/`DataMaterial`, `RadialAperture`, single Optic or MultiConfiguration | `sphere`, `asphere_polynomial`, multiple configs |
-| RayOptics | `.roa` json_tricks JSON: `Spherical`/`Conic`/`EvenPolynomial`/`RadialPolynomial` profiles, `ThinLens` interfaces, catalog/model/constant/interpolated media | `sphere`, `asphere_polynomial`, `radial_polynomial`, `thin_lens` |
+| Optiland | JSON `StandardGeometry`/`Plane`, `EvenAsphere`, `OddAsphere`, `ThinLensInteractionModel`, `PhaseInteractionModel` (`RadialPhaseProfile`), `Material`/`IdealMaterial`/`AbbeMaterial`/`DataMaterial`, `RadialAperture`, single Optic or MultiConfiguration | `sphere`, `asphere_polynomial`, `radial_polynomial`, `thin_lens`, `phase_fresnel`, multiple configs |
+| RayOptics | `.roa` json_tricks JSON: `Spherical`/`Conic`/`EvenPolynomial`/`RadialPolynomial` profiles, `ThinLens` interfaces, `DiffractiveElement` (`radial_phase_fct`) and `HolographicElement` phase elements, catalog/model/constant/interpolated media | `sphere`, `asphere_polynomial`, `radial_polynomial`, `thin_lens`, `phase_fresnel`, `holographic` phase element |
 
 Conic constants (`K`, `CON`, `CONI`) map to the `conic` field. Even asphere
 polynomial coefficients (`A`/`B`/`C`/`D`/`E`/`F`/`G`/`H`/`J`, `A4`/`A6`/
@@ -76,6 +76,9 @@ writes those for ordinary systems.
 | surface `aperture.type` `RadialAperture` | clear `diameter = 2·r_max`; `r_min > 0` (obscuration) is warned and dropped |
 | surface `is_stop` | stop surface (`chief.pupil.stop_surface`) |
 | `StandardGeometry` `radius`/`conic`, `Plane`, `EvenAsphere` `coefficients` | sphere + conic, plane, `asphere_polynomial` (Optiland's list starts at `r²`; that leading term is dropped with a warning when nonzero and the rest maps to RayWeaver's `r⁴...` coefficients) |
+| `OddAsphere` (`radius`, `conic`, `coefficients`) | `radial_polynomial`: `coefficients[i]` multiplies `r^(i+1)` (the conic base uses `radius`/`conic`) |
+| `interaction_model` `ThinLensInteractionModel` (`focal_length`) | `thin_lens` with `thin_lens_kind: optiland` and `focal_length` in mm (the plane geometry is kept; a non-plane geometry is warned and flattened). Traced with Optiland's `ThinLensInteractionModel` direction formula, including its small off-axis difference from the RayOptics holographic thin lens |
+| `interaction_model` `PhaseInteractionModel` with `RadialPhaseProfile` (`phase_type: radial`, `coefficients`) | `phase_fresnel` with `norm_radius: 1`, `phase_coefficients[i] = -coefficients[i]`, `diffraction_order: 1` and `design_wavelength: 0` (efficiency 1). Other phase profile types are warned and imported without their phase; reflective phase models are warned and imported as transmissive; a non-plane geometry is kept |
 
 Decenter/tilt coordinates are imported for every surface in the surface group.
 A tilted or shifted non-mirror surface does not bend the coordinate frame of
@@ -87,12 +90,13 @@ coordinate folded layouts with zero thicknesses) is still reproduced.
 
 Other unsupported features are reported on stderr and imported best-effort
 rather than silently approximated: other geometry types (freeform, toroidal,
-NURBS, Zernike, gratings, …) are imported as a sphere when a radius/conic
-exists; coatings, BSDFs, pickups, solves, apodization, object-space
-telecentricity, polarization and extra sequences are not imported (resolved
-surface values are kept); a multi-configuration `links` list (cross-config
-pickups) is not imported; and a document with a `version` other than the
-supported `1.0` (or MultiConfiguration `1`) is read best-effort with a warning.
+NURBS, Zernike, grating/other phase profiles, …) are imported as a sphere when a
+radius/conic exists; coatings, BSDFs, pickups, solves, apodization,
+object-space telecentricity, polarization and extra sequences are not imported
+(resolved surface values are kept); a multi-configuration `links` list
+(cross-config pickups) is not imported; and a document with a `version` other
+than the supported `1.0` (or MultiConfiguration `1`) is read best-effort with a
+warning.
 
 ## RayOptics `.roa`
 
@@ -124,7 +128,9 @@ are warned and read as mm.
 | profile `EvenPolynomial` (`cv`, `cc`, `coefs`) | `asphere_polynomial` (RayOptics `coefs[0]` is the `r²` term, dropped with a warning when nonzero; the rest map to `r⁴...` `coefficients`) |
 | profile `RadialPolynomial` (`cv`, `ec`, `coefs` or legacy `coef1..coef10`) | `radial_polynomial` with conic `ec - 1` and `coefs[i]` multiplying `r^(i+1)` (odd and even terms preserved; unit-scaled) |
 | other profiles (toroids, Zernike, ...) | warned and fall back to a sphere using `cv`/`cc` |
-| `ThinLens` interface (`_power`, `phase_element.ref_wl`) | `thin_lens` with `focal_length = scale / power` (mm) and `design_wavelength` from `ref_wl` nm (550 nm default); traced as RayOptics' ideal thin-lens phase element, including its chromatic scaling and backward trace |
+| `ThinLens` interface (`_power`, `phase_element.ref_wl`) | `thin_lens` with `focal_length = scale / power` (mm) and `design_wavelength` from `ref_wl` nm (550 nm default); traced as RayOptics' ideal thin-lens phase element, including its chromatic scaling and backward trace. A non-default `phase_element` point/virtual configuration is stored in `holographic` and used by the trace |
+| `Surface` `phase_element` `DiffractiveElement` with `phase_fct_name: radial_phase_fct` (`coefficients`, `ref_wl`, `order`) | `phase_fresnel` with `phase_coefficients[i] = -2π·coefficients[i]/ref_wl_mm`, `norm_radius: 1`, `design_wavelength = ref_wl` and `diffraction_order = order`; the surface's Spherical/Conic/EvenPolynomial profile (curvature, conic, even coefficients) is kept as the phase surface's base geometry and coefficients are unit-scaled. Other phase functions and non-Surface bases are warned. RayOptics' phase element replaces interface refraction, whereas RayWeaver refracts by the surface then applies the phase; they agree on an air/plane diffractive surface (the common case), and RayWeaver applies both refraction and phase on a curved/immersed one |
+| `Surface` `phase_element` `HolographicElement` (`ref_pt`, `ref_virtual`, `obj_pt`, `obj_virtual`, `ref_wl`) | the surface's `holographic` element (`ref_pt`/`obj_pt` converted to mm, virtual flags preserved) and `design_wavelength = ref_wl` nm (550 nm default); the surface geometry is kept unchanged. Traced with RayOptics' two-point hologram phase relation including wavelength scaling and backward trace |
 | `interact_mode` `transmit`; `dummy` / `phantom` | transmissive surface / plane best-effort (phantom warned) |
 | `interact_mode` `reflect` | `reflect: true` plus the canonical fold step (`decenter: [{tilt: [0, 180, 0], scope: both}]`), positive unfolded thickness and the folded-beam-frame profile: the curvature and even-asphere coefficients flip sign on odd reflection parity. The physical mirror pose is placed before the fold step and following surfaces are re-expressed in the folded frame, so tilted/folded mirrors trace the same physical layout |
 | `decenter` (`DecenterData`: dtype `decenter`, `dec and return`, `bend` or `reverse`, `dec`, `euler`, `rot_mat`) | RayWeaver `decenter` steps reproducing the surface's physical pose; `rot_mat` is used when present, otherwise the euler angles give `Rx(-α)·Ry(-β)·Rz(γ)` (degrees). Translations are converted to mm, multi-axis poses become ordered steps, and the `decenter` / `dec and return` / `bend` / `reverse` before/after transform semantics match RayOptics. A decenter on the object interface is warned and ignored |
@@ -151,9 +157,9 @@ are warned and read as mm.
 Non-core profiles and interface types, and unsupported interaction modes, are
 warned as described above; mirror surfaces are imported as ideal fold mirrors
 (a non-air mirror medium is warned and dropped). `ThinLens` extra metadata
-(`ref_index`, `bending`, `label`, and non-default `phase_element` point
-positions) is not stored; the optical power and construction wavelength are
-preserved.
+(`ref_index`, `bending`, `label`) is not stored; the optical power,
+construction wavelength and any non-default `holographic` source points are
+preserved. A `HolographicElement` on a mirror is warned and ignored.
 
 ## ZEMAX fields and vignetting
 
