@@ -32,7 +32,7 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 | Pre-implementation contract decisions | Done | `docs/macro-review-notes.md` §3 records all decided DSL, Document, command/Result, library, require/preload, and helper contracts |
 | Default standard libraries (`JSON`, `YAML`, `CSV`) | Done | registered before prelude/user scripts; embedded require shims; CSV contract and option/error tests in `internal/macro` |
 | `.mrb` bytecode script input | Done | direct RITE 04.00 load via go-mrbvm; same host setup as `.rb`; CLI tests for `.mrb`, RITE magic, stdin bytecode |
-| Embedding spike (`go-mrbc` + `go-mrbvm`) | Done | go-mrbc v0.3.2 + go-mrbvm v0.3.1 embedded; `.rb`/`.mrb`/stdin, require shims, Windows build and staticcheck checked |
+| Embedding spike (`go-mrbc` + `go-mrbvm`) | Done | go-mrbc v0.3.4 + go-mrbvm v0.3.4 embedded; `.rb`/`.mrb`/stdin, require shims, Windows build and staticcheck checked |
 | `internal/macro` host runtime and `rayweave macro` | Done (core) | child runner, YAML/JSON/CSV host bridge, SourceFS, require shims, signal forwarding and child signal status tested; macro CLI/ARGV/stdin/preload and `--` parsing tested |
 | Ruby prelude DSL v1 | Done (core) | `Document`/`Config`/`Surface`, builders/default metadata, command dispatch/Result/stderr, YAML/CSV/ENV, glob/clean, `import`, `clispec` keyword validation/rendering, contract and drift tests implemented |
 | `clispec` drift test | Done | proves every clispec flag/alias/short/kind renders and unknown keywords fail before spawn |

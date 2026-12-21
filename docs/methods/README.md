@@ -14,6 +14,7 @@ instead.
 | [cam.md](cam.md) | first-order cam solve: per-position EFL/defocus/image-plane residuals, regularised Gauss-Newton, trust region, thickness-floor active set |
 | [merit-functions.md](merit-functions.md) | merit terms (spot RMS, distortion, colour, Seidel, OPD RMS), weights |
 | [../merit-and-constraints.md](../merit-and-constraints.md) | consolidated catalog of every merit term and constraint (setting, effect, computation) |
+| [contrast-mtf.md](contrast-mtf.md) | contrast/MTF merit kinds: geometric MTF, second-cumulant (cMTF) surrogate, wavefront shift, wavefront pair phase, diffraction MTF |
 | [dls-optimization.md](dls-optimization.md) | damped least squares: normalised variables, finite-difference Jacobian, augmented-Lagrangian constraints, damping control |
 | [region-active.md](region-active.md) | Okudaira Region Active Method: Lagrange-multiplier-based dynamic active-set with hysteresis for inequality constraints |
 | [escape-function.md](escape-function.md) | escape-function global optimization |
