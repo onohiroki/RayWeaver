@@ -86,8 +86,8 @@ and `rayweave.exe`; the rest of every entry is unchanged (see
 [windows.md](windows.md)).
 
 This repository ignores root-level `*.json`, so a local `opencode.json` or
-`.mcp.json` stays untracked. The shared VS Code entry lives at
-[`.vscode/mcp.json`](../.vscode/mcp.json) and uses `${workspaceFolder}`; add
+`.mcp.json` stays untracked. A VS Code entry in `.vscode/mcp.json` can use
+`${workspaceFolder}` (see [GitHub Copilot](#github-copilot) below); add
 `!/.mcp.json` to `.gitignore` only if you want to commit a portable
 Claude Code/Copilot entry, whose absolute paths are machine-specific.
 
@@ -179,8 +179,7 @@ needed if you want a bound shorter than the default.
 ### GitHub Copilot
 
 **VS Code** uses `.vscode/mcp.json` (the VS Code format, top-level `servers`),
-which supports `cwd` and the `${workspaceFolder}` variable. This repository
-ships one at [`.vscode/mcp.json`](../.vscode/mcp.json):
+which supports `cwd` and the `${workspaceFolder}` variable. A minimal entry:
 
 ```json
 {

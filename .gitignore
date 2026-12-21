@@ -57,3 +57,7 @@ untrack-*
 escape-report
 optimize.test
 /build.bash
+# Local-only working files (not tracked in the repository).
+/AGENTS.md
+/ai-agent-optical-design.ja.md
+/.vscode/
