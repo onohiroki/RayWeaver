@@ -189,6 +189,14 @@ func main() {
 		}
 		return
 	}
+	// Shebang/shorthand: `rayweave script.rb [ARGV...]` (extension-only) runs
+	// as macro so `#!/usr/bin/env rayweave` works without -S.
+	if isMacroScriptArg(args[0]) {
+		if code := runMacro(args); code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
 
 	// Subcommand help (no stdin required) — check before any flag parsing.
 	// The words before --help name the topic, so "seed sweep --help" reaches
