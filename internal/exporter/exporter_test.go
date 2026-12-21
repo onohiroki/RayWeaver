@@ -702,6 +702,8 @@ func TestFormatFromExt(t *testing.T) {
 		{"out.OPT", "optiland"},
 		{"out.roa", "rayoptics"},
 		{"out.ROA", "rayoptics"},
+		{"out.rb", "ruby"},
+		{"macro.RB", "ruby"},
 		{"out.json", ""}, // .json is not inferred (too generic); use --format optiland
 		{"out.txt", ""},
 		{"noext", ""},

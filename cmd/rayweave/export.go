@@ -11,7 +11,7 @@ import (
 
 // runExport renders a pipeline YAML document back out as a native lens file
 // for another optical design tool: ZEMAX ZMX, CODE V SEQ, OSLO LEN,
-// Optiland JSON or RayOptics ROA.
+// Optiland JSON, RayOptics ROA or a Ruby macro script.
 //
 // Foreign-format output is exempt from the CLI/YAML precedence rules (like
 // `import`): every flag is a pure output setting and nothing is written back
@@ -39,7 +39,7 @@ func runExport(data []byte) {
 	// (.zmx / .seq / .len), like plot inferring SVG/PNG from the extension.
 	formatName := resolveExportFormat(opts.String("format"), outPath)
 	if formatName == "" {
-		errExitf("Error: --format is required (zemax|codev|oslo|optiland|rayoptics), or give -o FILE with a .zmx/.seq/.len/.opt/.roa extension")
+		errExitf("Error: --format is required (zemax|codev|oslo|optiland|rayoptics|ruby), or give -o FILE with a .zmx/.seq/.len/.opt/.roa/.rb extension")
 	}
 
 	input := parseYAML[types.Input](data)
@@ -82,6 +82,8 @@ func runExport(data []byte) {
 			idx = configs[0]
 		}
 		out, err = exporter.WriteRayOptics(&input, idx, gc, warn)
+	case "ruby":
+		out, err = exporter.WriteRuby(data, configs)
 	default:
 		errExitf("Error: unknown format %q", formatName)
 	}
@@ -138,6 +140,11 @@ func configIndicesForExport(input *types.Input, format string, configFlag *strin
 		configs = append(configs, i)
 	}
 	if len(configs) == 0 {
+		if format == "ruby" {
+			// A Ruby macro can rebuild a config-less document too (for example
+			// a coating or mirror demo), so do not require configs here.
+			return nil
+		}
 		errExitf("Error: no configs to export")
 	}
 	return configs

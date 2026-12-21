@@ -1063,27 +1063,30 @@ Examples:
   rayweave import --format rayoptics < lens.roa > system.yaml
 `)
 	case "export":
-		fmt.Print(`Usage: rayweave export --format zemax|codev|oslo|optiland|rayoptics [--config ID] < system.yaml > out.zmx|.seq|.len|.opt|.roa
+		fmt.Print(`Usage: rayweave export --format zemax|codev|oslo|optiland|rayoptics|ruby [--config ID] < system.yaml > out.zmx|.seq|.len|.opt|.roa|.rb
 
 Exports a RayWeaver system back out as a native lens file for another optical
 design tool. This is the inverse of "rayweave import". The output is plain
 text written to stdout (foreign format). With -o/--output FILE the foreign
 format is written to FILE instead and the input YAML passes through to stdout,
-so the pipeline keeps flowing (like "rayweave plot -o").
+so the pipeline keeps flowing (like "rayweave plot -o"). --format ruby writes
+a Ruby macro script that rebuilds the document and emits its YAML when run with
+"rayweave macro".
 
 Options:
-  --format zemax|codev|oslo|optiland|rayoptics
+  --format zemax|codev|oslo|optiland|rayoptics|ruby
                         output format; when -o/--output is given and --format
                         is omitted, the format is inferred from the file
-                        extension (.zmx / .seq / .len / .opt / .roa; .json is
+                        extension (.zmx / .seq / .len / .opt / .roa / .rb; .json is
                         NOT inferred, so Optiland JSON needs --format optiland)
   -o, --output FILE   write the foreign format to FILE and pass the input YAML
                         through to stdout; without it the foreign format goes
                         to stdout
-  --config ID         export a single config; otherwise ZEMAX, CODE V and
-                        Optiland export every config (as ZEMAX multi-config
-                        MNUM/CONFIG/THIC/SDIA, CODE V zoom positions ZOOM n +
-                        ZOO rows, Optiland MultiConfiguration), while OSLO
+  --config ID         export a single config; otherwise ZEMAX, CODE V,
+                        Optiland and Ruby export every config (as ZEMAX
+                        multi-config MNUM/CONFIG/THIC/SDIA, CODE V zoom
+                        positions ZOOM n + ZOO rows, Optiland
+                        MultiConfiguration, or Ruby config blocks), while OSLO
                         and RayOptics are single-model formats and export
                         config 0 (warned when other configs are dropped)
   --nd-vd             CODE V: write every glass as its inline nd:vd model form
@@ -1100,6 +1103,8 @@ Config / format mapping:
   OSLO   single config only (NXT format)
   OPTILAND all configs -> MultiConfiguration JSON (or one selected Optic)
   RAYOPTICS single config only (json_tricks .roa OpticalModel)
+  RUBY   all configs -> Ruby macro script rebuilding the whole document
+         (run with "rayweave macro out.rb"); --config selects one config
 
 Surface features:
   sphere / conic / even or radial polynomial asphere / thin lens /
@@ -1139,6 +1144,7 @@ Examples:
   rayweave export --format oslo --config config1 < system.yaml > out.len
   rayweave export --format rayoptics < system.yaml > out.roa
   rayweave export -o out.opt < system.yaml > /dev/null
+  rayweave export --format ruby < system.yaml > out.rb && rayweave macro out.rb
 `)
 	case "scale":
 		fmt.Print(`Usage: rayweave scale --efl TARGET [--config ID] < system.yaml > scaled.yaml
