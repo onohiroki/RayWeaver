@@ -121,7 +121,7 @@ own relative outputs land (`--csv a.csv`, `--yaml b.yaml`, `plot -o`). The
 
 stdout and stderr are always kept in separate files — stdout carries the
 pipeline document, stderr the diagnostics and the JSONL progress stream. Never
-merge them (see AGENTS.md).
+merge them.
 
 ### Which rayweave gets run
 
