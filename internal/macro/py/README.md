@@ -1,0 +1,30 @@
+# Embedded Python macro runtime
+
+These files are embedded into the RayWeaver binary by `internal/macro/python.go`:
+
+- `pylib.mrb` — py2mrb v0.3.4's `runtime/pylib/pylib.rb` compiled with
+  `go-mrbc` v0.3.2 (`PyHostBridge` included);
+- `rayweave.mrb` — `internal/macro/rayweave.py` compiled as the precompiled
+  Python module `rayweave` with `py2mrb -m rayweave -no-runtime`;
+- `python_finish.mrb` — `python_finish.py` compiled with
+  `py2mrb -no-runtime`, run after the main program to emit the default
+  Document when needed;
+- `python_host.rb` / `python_postload.rb` — Ruby bootstrap and host adapters
+  compiled at runtime with RayWeaver's existing `go-mrbc` dependency.
+
+Regenerate the Python artifacts from the sibling py2mrb/go-mrbc checkouts:
+
+```sh
+# from the RayWeaver repository root
+gomrbc -o internal/macro/py/pylib.mrb \
+  /path/to/py2mrb/runtime/pylib/pylib.rb
+py2mrb -m rayweave -no-runtime -o internal/macro/py/rayweave.mrb \
+  internal/macro/rayweave.py
+py2mrb -no-runtime -o internal/macro/py/python_finish.mrb \
+  internal/macro/py/python_finish.py
+```
+
+The wrapper exports more than 50 module globals. Use py2mrb v0.3.4 or newer:
+it includes the extended-register jump-offset fix in `internal/compiler/asm.go`
+(earlier releases corrupted the generated module accessor's `JMPNOT` operands
+above `R255`).

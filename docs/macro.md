@@ -1,10 +1,12 @@
-# `rayweave macro` — Ruby macro language
+# `rayweave macro` — Ruby and Python macro language
 
-Status: **implemented** on branch `feat/macro` (2026-12-19). The embedded
+Status: **implemented** on branch `feat/macro` (2026-12-19); Python macro
+support is implemented on `feat/macro-python` (2026-12-20). The embedded
 `go-mrbc`/`go-mrbvm` runtime, `rayweave macro` subcommand, Ruby DSL prelude,
-host bridges, default libraries and sample layout are in place. The rationale
-and runtime decisions are in [`macro-design.md`](macro-design.md); feature and
-sample progress is in [`macro-coverage.md`](macro-coverage.md).
+Python runtime and `rayweave` module, host bridges, default libraries and
+sample layout are in place. The rationale and runtime decisions are in
+[`macro-design.md`](macro-design.md); feature and sample progress is in
+[`macro-coverage.md`](macro-coverage.md).
 
 ## 1. Invocation
 
@@ -157,6 +159,63 @@ with SIGINT/SIGTERM.
   self-contained: it works under `rayweave macro` because RayWeaver provides
   those libraries, but not under a plain `gomruby`/`mruby` runtime without
   them.
+
+### Python macros
+
+A Python macro is either a `.py` source script or precompiled RITE 04.00
+bytecode carrying py2mrb's `META` section (`language=python`,
+`compiler=py2mrb`, `requires=pylib`). Python `.mrb` programs and precompiled
+modules are detected from that metadata; Ruby bytecode (`GMRC`/`language=ruby`
+or old binaries without `META`) continues to use the Ruby runtime.
+
+```sh
+# Compile externally with py2mrb, then run the bytecode
+py2mrb -no-runtime -o script.mrb script.py
+rayweave macro script.mrb --clean
+
+# Or let rayweave macro invoke py2mrb from PATH (or RAYWEAVER_PY2MRB)
+rayweave macro script.py --clean
+```
+
+- `py2mrb` is **not** embedded in RayWeaver. For a `.py` script RayWeaver
+  looks up `RAYWEAVER_PY2MRB` first and otherwise `py2mrb` in `PATH`, then runs
+  `py2mrb -no-runtime -o TEMP script.py`. Precompiled `.mrb` programs need no
+  `py2mrb` at run time.
+- RayWeaver embeds py2mrb's Python runtime (`pylib.mrb`, containing
+  `PyHostBridge`), the precompiled `rayweave` Python module and its host
+  bootstrap/adapters. The module and `pylib` are loaded in the same VM before
+  the user program; an embedded `pylib` child in a user `.mrb` is neutralized
+  so the runtime is not initialized twice.
+- Python macros use the same host primitives as Ruby macros: the same child
+  `rayweave` command runner, YAML bridge, CSV primitives, glob/clean helpers,
+  default-document output routing, signal forwarding, `RAYWEAVE_SCRIPT_PATH` /
+  `RAYWEAVE_SCRIPT_DIR` (`rayweave.script_path()` / `script_dir()`), and the
+  same `IO`, `FileRead`, `FileWrite`, `Require` capability policy.
+- `rayweave` exposes both a function-oriented bridge (`load`, `parse`, `save`,
+  `get`, `set`, `clone`, `to_yaml`, pipeline/terminal command functions such
+  as `paraxial`, `chief`, `trace`, `optimize`, `plot`, `graph`, `list`, and
+  helpers `clean`, `glob`, `exists`, `remove`, `jsonl`, `gate`, `exit`) and
+  wrapper classes (`Document`, `Result`, `Config`, `Surface`, `Section`,
+  `Rayweave`, error classes). `import rayweave as rw` is resolved from the
+  embedded precompiled module, so the wrapper source is not needed at run
+  time.
+- Python `print` / `sys.stdout` output is buffered: if the script uses the
+  default Document, the buffered text is moved to stderr and the Document YAML
+  is written to stdout (so stdout still carries only YAML); if no default
+  Document is used, the buffered report text goes to stdout. Calling
+  `rw.Rayweave.suppress_document_output()` switches stdout to direct streaming
+  immediately; `sys.stderr` always goes to stderr. `open`,
+  `print(file=...)`, `sys.exit(n)`, `rayweave.exit(n)`/`Rayweave.exit(n)`,
+  `with open(...)` and file iteration are adapted to the RayWeaver/go-mrbvm
+  host.
+- `-r FILE` preloads work for Python `.py` or `.mrb` programs too; mixing Ruby
+  and Python preloads in one invocation is rejected with a clear error.
+
+The Python bridge is implemented in `internal/macro/python.go`,
+`internal/macro/rayweave.py` (compiled to `internal/macro/py/rayweave.mrb`)
+and the embedded Ruby bootstrap/adapters under `internal/macro/py/`. The
+generated `.mrb` runtime files are checked in alongside the sources so a
+normal Go build needs no Python toolchain or py2mrb compiler.
 
 ### Default standard libraries
 

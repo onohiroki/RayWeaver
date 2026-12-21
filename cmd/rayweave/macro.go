@@ -12,21 +12,24 @@ import (
 
 const macroHelpText = `Usage: rayweave macro [OPTIONS] [--] [SCRIPT [ARGV...]]
 
-Run a Ruby macro script with the RayWeaver DSL.
+Run a Ruby or Python macro script with the RayWeaver DSL.
 
 Options:
   -h, --help           show this help
-  -r, --require FILE   preload a Ruby source or RITE 04.00 bytecode library
+  -r, --require FILE   preload a source or RITE 04.00 bytecode library
                        (repeatable; paths are relative to the current directory)
   --                   stop parsing macro options
 
 With no SCRIPT (or SCRIPT = -), the program is read from stdin. Stdin may be
-Ruby source or RITE 04.00 bytecode (detected by the RITE magic). Tokens after
-SCRIPT (or after '-' for stdin) are passed verbatim to Ruby ARGV.
+Ruby source or RITE 04.00 bytecode (detected by the RITE magic). A SCRIPT whose
+name ends in .py is compiled to temporary bytecode with py2mrb (set
+RAYWEAVER_PY2MRB or have py2mrb in PATH); precompiled Python bytecode is
+detected by its RITE META section. Tokens after SCRIPT (or after '-' for
+stdin) are passed verbatim to Ruby ARGV or Python sys.argv.
 
 Normally stdout carries only the default Document YAML emitted at normal exit;
-Ruby puts/print go to stderr until Rayweave.suppress_document_output! opens
-stdout for report scripts.
+script print/puts go to stderr until Rayweave.suppress_document_output! /
+rayweave.Rayweave.suppress_document_output() opens stdout for report scripts.
 `
 
 func runMacro(args []string) int {
