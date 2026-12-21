@@ -340,9 +340,9 @@ All units are millimetres (wavelengths, thicknesses, radii, coordinates). Coatin
 
 ## Credits
 
-The CODE V / ZEMAX importers and the RayOptics `.roa` mapping draw on [ray-optics](https://github.com/rayoptics/rayoptics)
-for command semantics and model transforms (e.g. TLA dispatch, decenter/return transforms). Thanks to
-the ray-optics authors for open-sourcing it.
+The CODE V / ZEMAX importers and the RayOptics `.roa` mapping draw on [ray-optics](https://github.com/mjhoptics/ray-optics)
+by Michael J. Hayford (mjhoptics) for command semantics and model transforms (e.g. TLA dispatch, decenter/return transforms). Thanks to
+him for open-sourcing it.
 
 ## License
 
