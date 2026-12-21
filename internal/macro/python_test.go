@@ -65,6 +65,23 @@ func TestPythonMacroReportAndIO(t *testing.T) {
 	}
 }
 
+func TestPythonMacroLazyDocument(t *testing.T) {
+	out, stderr, err := runPythonFixture(t, "lazy")
+	if err != nil {
+		t.Fatalf("run: %v\nstderr=%s\nout=%s", err, stderr, out)
+	}
+	for _, want := range []string{
+		"lazy-get 250000 fallback",
+		"lazy-source True",
+		"lazy-edit True True",
+		"lazy-invalid True",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestPythonMacroDefaultDocument(t *testing.T) {
 	out, stderr, err := runPythonFixture(t, "doc")
 	if err != nil {

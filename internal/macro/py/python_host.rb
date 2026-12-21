@@ -12,10 +12,13 @@ $py2mrb_host_setup = Proc.new do
       raise Py::SystemExit, code
     },
     "cli" => Proc.new { |argv_json, stdin, stderr_path|
-      res = RayweaveNative._cli(argv_json.to_s, stdin.to_s, stderr_path)
-      JSON.generate(res)
+      RayweaveNative._cli(argv_json.to_s, stdin.to_s, stderr_path)
     },
     "yaml_load_tagged" => Proc.new { |text| RayweaveNative._yaml_load_tagged(text.to_s) },
+    "json_to_python" => Proc.new { |text| Py.__rayweave_decode_tagged(JSON.parse(text.to_s)) },
+    "python_to_tagged_json" => Proc.new { |value| JSON.generate(Py.__rayweave_encode_tagged(value)) },
+    "yaml_validate" => Proc.new { |text| RayweaveNative._yaml_validate(text.to_s) },
+    "yaml_get_tagged" => Proc.new { |text, path_json| RayweaveNative._yaml_get_tagged(text.to_s, path_json.to_s) },
     "yaml_dump_tagged" => Proc.new { |text| RayweaveNative._yaml_dump_tagged(text.to_s) },
     "glob" => Proc.new { |pattern| RayweaveNative._glob(pattern.to_s) },
     "clean" => Proc.new { |paths, globs, except| RayweaveNative._clean(paths.to_s, globs.to_s, except.to_s) },

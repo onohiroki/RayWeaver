@@ -199,6 +199,12 @@ rayweave macro script.py --clean
   `Rayweave`, error classes). `import rayweave as rw` is resolved from the
   embedded precompiled module, so the wrapper source is not needed at run
   time.
+- Large pipeline outputs are kept as their original YAML source and parsed on
+  demand. `rw.get(doc, path, default)` navigates the host YAML tree and
+  converts only the requested subtree, avoiding materializing multi-megabyte
+  chief/ray-fan documents as Python dicts and lists. Direct `Document` tree
+  access (`doc.root`, `doc[...]`, `doc.dig`) and edits materialize the tree;
+  saving a changed document reserializes it through the host YAML bridge.
 - Python `print` / `sys.stdout` output is buffered: if the script uses the
   default Document, the buffered text is moved to stderr and the Document YAML
   is written to stdout (so stdout still carries only YAML); if no default

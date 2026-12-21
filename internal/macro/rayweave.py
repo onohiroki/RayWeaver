@@ -120,21 +120,41 @@ def _decode(value):
 
 
 def _yaml_signature(obj):
-    return json.dumps(_tagged(obj))
+    return str(_rayweave.python_to_tagged_json(obj))
+
+
+def _yaml_document_error(prefix, path, exc):
+    msg = prefix
+    if path is not None:
+        msg += " " + str(path)
+    msg += ": " + str(exc)
+    return DocumentError(msg, path, None, None, str(exc))
 
 
 def _parse_yaml_data(text, path=None):
     try:
         raw = _rayweave.yaml_load_tagged(str(text))
-        return _decode(json.loads(raw))
+        return _rayweave.json_to_python(str(raw))
     except DocumentError:
         raise
     except Exception as exc:
-        msg = "cannot parse YAML"
-        if path is not None:
-            msg += " " + str(path)
-        msg += ": " + str(exc)
-        raise DocumentError(msg, path, None, None, str(exc))
+        raise _yaml_document_error("cannot parse YAML", path, exc)
+
+
+def _validate_yaml_data(text, path=None):
+    try:
+        _rayweave.yaml_validate(str(text))
+    except DocumentError:
+        raise
+    except Exception as exc:
+        raise _yaml_document_error("cannot parse YAML", path, exc)
+
+
+def _yaml_get_path(text, parts):
+    raw = str(_rayweave.yaml_get_tagged(str(text), json.dumps([str(part) for part in parts])))
+    if raw == "":
+        return False, None
+    return True, _rayweave.json_to_python(raw)
 
 
 def _dump_yaml_data(obj):
@@ -425,12 +445,39 @@ class Config:
 
 # ---- document ------------------------------------------------------------
 
+_LAZY_DOCUMENT_BYTES = 200000
+
+
 class Document:
-    def __init__(self, root=None, original=None, path=None, snapshot=None):
-        self.root = {} if root is None else root
-        self._original = original
-        self._path = path
-        self._snapshot = _yaml_signature(self.root) if snapshot is None else snapshot
+    def __init__(self, root=None, original=None, path=None, snapshot=None, lazy_text=None):
+        if lazy_text is not None:
+            self._root = None
+            self._text = lazy_text
+            self._original = lazy_text
+            self._path = path
+            self._snapshot = snapshot
+            self._dirty = False
+        else:
+            self._root = {} if root is None else root
+            self._text = None
+            self._original = original
+            self._path = path
+            self._snapshot = _yaml_signature(self._root) if snapshot is None else snapshot
+            self._dirty = False
+
+    @property
+    def root(self):
+        return self._ensure_root()
+
+    def _ensure_root(self):
+        if self._root is None:
+            self._root = _parse_yaml_data(self._text, self._path)
+            self._snapshot = None
+            # A lazy document has left its original source untouched until now.
+            # Consuming the live tree may mutate nested values, so force a
+            # fresh serialization on save to preserve those edits.
+            self._dirty = True
+        return self._root
 
     @classmethod
     def load_file(cls, path):
@@ -442,25 +489,32 @@ class Document:
 
     @classmethod
     def parse(cls, yaml_text, path=None):
-        return cls(_parse_yaml_data(yaml_text, path), yaml_text, path)
+        text = str(yaml_text)
+        if len(text) > _LAZY_DOCUMENT_BYTES:
+            _validate_yaml_data(text, path)
+            return cls(path=path, lazy_text=text)
+        return cls(_parse_yaml_data(text, path), text, path)
 
     def __getitem__(self, key):
-        return self.root.get(str(key))
+        return self._ensure_root().get(str(key))
 
     def __setitem__(self, key, value):
-        self.root[str(key)] = _normalize_assigned(value)
+        self._ensure_root()[str(key)] = _normalize_assigned(value)
+        self._dirty = True
 
     def section(self, key):
+        root = self._ensure_root()
         k = str(key)
-        if k not in self.root:
-            self.root[k] = {}
-        value = self.root[k]
+        if k not in root:
+            root[k] = {}
+        value = root[k]
         if not isinstance(value, dict):
             raise TypeError("document section " + k + " is not a mapping")
+        self._dirty = True
         return Section(value)
 
     def dig(self, *path):
-        current = self.root
+        current = self._ensure_root()
         for key in path:
             ok, value = _dig_value(current, key)
             if not ok:
@@ -469,9 +523,21 @@ class Document:
         return current
 
     def to_yaml(self):
-        tagged = _yaml_signature(self.root)
-        if self._original is not None and tagged == self._snapshot:
-            return self._original
+        if self._root is None:
+            if self._text is not None:
+                return self._text
+            if self._original is not None:
+                return self._original
+        if not self._dirty and self._original is not None:
+            if self._root is None:
+                return self._original
+            if self._snapshot is not None:
+                tagged = _yaml_signature(self._root)
+                if tagged == self._snapshot:
+                    return self._original
+            else:
+                return self._original
+        tagged = _yaml_signature(self._ensure_root())
         try:
             return str(_rayweave.yaml_dump_tagged(tagged))
         except Exception as exc:
@@ -485,10 +551,12 @@ class Document:
         return self
 
     def clone(self):
-        return Document(_deep_copy(self.root), self._original, self._path, self._snapshot)
+        if self._root is None and self._text is not None:
+            return Document(path=self._path, lazy_text=self._text)
+        return Document(_deep_copy(self._ensure_root()), self._original, self._path, self._snapshot)
 
     def configs(self):
-        arr = self.root.get("configs")
+        arr = self._ensure_root().get("configs")
         if not isinstance(arr, _LIST_CLASS):
             return []
         out = []
@@ -498,7 +566,7 @@ class Document:
         return out
 
     def config(self, ident=None):
-        arr = self.root.get("configs")
+        arr = self._ensure_root().get("configs")
         if not isinstance(arr, _LIST_CLASS) or len(arr) == 0:
             return None
         if ident is None:
@@ -774,9 +842,8 @@ def _take_opt(opts, key):
 
 
 def _run_raw(stdin_text, argv, check, stderr_path):
-    raw = _rayweave.cli(json.dumps([str(item) for item in argv]), "" if stdin_text is None else str(stdin_text), stderr_path)
-    res = json.loads(str(raw))
-    if res[0] is not True:
+    res = _rayweave.cli(json.dumps([str(item) for item in argv]), "" if stdin_text is None else str(stdin_text), stderr_path)
+    if not res[0]:
         reason = str(res[1])
         path = None if stderr_path is None else str(stderr_path)
         raise DocumentError("cannot open stderr file " + str(path) + ": " + reason, path, None, None, reason)
@@ -945,14 +1012,17 @@ def to_yaml(value):
 
 
 def _get_path(target, path, default=None):
-    if isinstance(target, Document):
-        current = target.root
-    else:
-        current = target
     if isinstance(path, str):
         parts = path.split(".")
     else:
         parts = path
+    if isinstance(target, Document):
+        if target._root is None and target._text is not None:
+            ok, value = _yaml_get_path(target._text, parts)
+            return value if ok else default
+        current = target._ensure_root()
+    else:
+        current = target
     for part in parts:
         ok, value = _dig_value(current, part)
         if not ok:
@@ -967,7 +1037,8 @@ def get(target, path, default=None):
 
 def set(target, path, value):
     if isinstance(target, Document):
-        root = target.root
+        root = target._ensure_root()
+        target._dirty = True
     else:
         root = target
     if isinstance(path, str):

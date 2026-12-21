@@ -3,14 +3,16 @@
 These files are embedded into the RayWeaver binary by `internal/macro/python.go`:
 
 - `pylib.mrb` — py2mrb v0.3.4's `runtime/pylib/pylib.rb` compiled with
-  `go-mrbc` v0.3.2 (`PyHostBridge` included);
+  `go-mrbc` v0.3.4 (`PyHostBridge` included);
 - `rayweave.mrb` — `internal/macro/rayweave.py` compiled as the precompiled
   Python module `rayweave` with `py2mrb -m rayweave -no-runtime`;
 - `python_finish.mrb` — `python_finish.py` compiled with
   `py2mrb -no-runtime`, run after the main program to emit the default
   Document when needed;
 - `python_host.rb` / `python_postload.rb` — Ruby bootstrap and host adapters
-  compiled at runtime with RayWeaver's existing `go-mrbc` dependency.
+  compiled at runtime with RayWeaver's existing `go-mrbc` dependency. They also
+  contain the native tagged-JSON value converters and a compatibility adapter
+  for py2mrb v0.3.4 f-strings with format specs.
 
 Regenerate the Python artifacts from the sibling py2mrb/go-mrbc checkouts:
 

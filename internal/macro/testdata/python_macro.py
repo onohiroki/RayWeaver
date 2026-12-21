@@ -6,6 +6,20 @@ mode = sys.argv[1] if len(sys.argv) > 1 else "report"
 if mode == "doc":
     doc = rw.document()
     doc["custom"] = {"x": 42}
+elif mode == "lazy":
+    rw.Rayweave.suppress_document_output()
+    big = "a: 1\nb:\n  - " + "x" * 250000 + "\n"
+    doc = rw.parse(big)
+    print("lazy-get", len(rw.get(doc, "b.0", "")), rw.get(doc, "missing", "fallback"))
+    print("lazy-source", doc.to_yaml() == big)
+    doc["a"] = 5
+    out = rw.to_yaml(doc)
+    print("lazy-edit", "a: 5" in out, len(out) > len(big))
+    try:
+        rw.parse("bad: [" + "x" * 250000)
+        print("lazy-invalid", "no-error")
+    except Exception as exc:
+        print("lazy-invalid", "DocumentError" in str(type(exc)))
 elif mode == "plain":
     print("plain report")
 elif mode == "mixed":

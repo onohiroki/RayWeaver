@@ -182,6 +182,40 @@ func registerHost(state *mrbvm.State, rt *Runtime) {
 		return mrbvm.StringValue(out), nil
 	})
 
+	mod.DefineClassMethod("_yaml_validate", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		src, err := argString(s, args, 0, "yaml source")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		if err := validateYAML([]byte(src)); err != nil {
+			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
+		}
+		return mrbvm.True, nil
+	})
+
+	mod.DefineClassMethod("_yaml_get_tagged", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		src, err := argString(s, args, 0, "yaml source")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		pathJSON, err := argString(s, args, 1, "yaml path JSON")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		var path []string
+		if err := json.Unmarshal([]byte(pathJSON), &path); err != nil {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "invalid yaml path JSON: "+err.Error())
+		}
+		out, found, err := yamlGetTagged([]byte(src), path)
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
+		}
+		if !found {
+			return mrbvm.StringValue(""), nil
+		}
+		return mrbvm.StringValue(out), nil
+	})
+
 	mod.DefineClassMethod("_yaml_dump_tagged", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
 		src, err := argString(s, args, 0, "tagged yaml JSON")
 		if err != nil {
