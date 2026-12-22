@@ -343,24 +343,107 @@ var (
 	mutedColor = color.NRGBA{105, 105, 105, 255}
 )
 
+// paintTarget is the drawing surface shared by the recording backend (used
+// for SVG/PNG export) and a live gg.Context (used by --window). Keeping the
+// painter on this interface guarantees that the window shows the same layout,
+// colours, markers and text as the exported SVG.
+type paintTarget interface {
+	SetFillRGBA(r, g, b, a float64)
+	SetStrokeRGBA(r, g, b, a float64)
+	SetFont(face text.Face)
+	DrawString(s string, x, y float64)
+	SetLineWidth(width float64)
+	SetLineCap(cap recording.LineCap)
+	SetLineJoin(join recording.LineJoin)
+	SetDash(lengths ...float64)
+	ClearDash()
+	MoveTo(x, y float64)
+	LineTo(x, y float64)
+	ClosePath()
+	Fill()
+	Stroke()
+	DrawCircle(x, y, radius float64)
+	DrawRectangle(x, y, w, h float64)
+}
+
+// ggTarget adapts gg.Context to paintTarget. gg.Context has one solid colour
+// for fill and stroke (SetRGBA), which is sufficient because the painter
+// always sets the colour immediately before filling or stroking.
+type ggTarget struct {
+	dc  *gg.Context
+	err error
+}
+
+func (t *ggTarget) SetFillRGBA(r, g, b, a float64) { t.dc.SetRGBA(r, g, b, a) }
+func (t *ggTarget) SetStrokeRGBA(r, g, b, a float64) {
+	t.dc.SetRGBA(r, g, b, a)
+}
+func (t *ggTarget) SetFont(face text.Face)            { t.dc.SetFont(face) }
+func (t *ggTarget) DrawString(s string, x, y float64) { t.dc.DrawString(s, x, y) }
+func (t *ggTarget) SetLineWidth(width float64)        { t.dc.SetLineWidth(width) }
+func (t *ggTarget) SetDash(lengths ...float64)        { t.dc.SetDash(lengths...) }
+func (t *ggTarget) ClearDash()                        { t.dc.ClearDash() }
+func (t *ggTarget) MoveTo(x, y float64)               { t.dc.MoveTo(x, y) }
+func (t *ggTarget) LineTo(x, y float64)               { t.dc.LineTo(x, y) }
+func (t *ggTarget) ClosePath()                        { t.dc.ClosePath() }
+func (t *ggTarget) DrawCircle(x, y, radius float64)   { t.dc.DrawCircle(x, y, radius) }
+func (t *ggTarget) DrawRectangle(x, y, w, h float64)  { t.dc.DrawRectangle(x, y, w, h) }
+func (t *ggTarget) SetLineCap(cap recording.LineCap) {
+	switch cap {
+	case recording.LineCapRound:
+		t.dc.SetLineCap(gg.LineCapRound)
+	case recording.LineCapSquare:
+		t.dc.SetLineCap(gg.LineCapSquare)
+	default:
+		t.dc.SetLineCap(gg.LineCapButt)
+	}
+}
+func (t *ggTarget) SetLineJoin(join recording.LineJoin) {
+	switch join {
+	case recording.LineJoinRound:
+		t.dc.SetLineJoin(gg.LineJoinRound)
+	case recording.LineJoinBevel:
+		t.dc.SetLineJoin(gg.LineJoinBevel)
+	default:
+		t.dc.SetLineJoin(gg.LineJoinMiter)
+	}
+}
+func (t *ggTarget) Fill() {
+	if err := t.dc.Fill(); err != nil && t.err == nil {
+		t.err = err
+	}
+}
+func (t *ggTarget) Stroke() {
+	if err := t.dc.Stroke(); err != nil && t.err == nil {
+		t.err = err
+	}
+}
+
 type painter struct {
-	rec   *recording.Recorder
+	rec   paintTarget
 	fonts *fontSet
 }
 
-func draw(rec *recording.Recorder, g *graph.Graph, lay layout) error {
-	fonts, err := newFontSet()
-	if err != nil {
-		return err
-	}
-	p := &painter{rec: rec, fonts: fonts}
-	rec.ClearWithColor(gg.White)
+// GraphSize returns the logical canvas dimensions of a graph.
+func GraphSize(g *graph.Graph) (int, int) {
+	lay := computeLayout(g)
+	return lay.width, lay.height
+}
 
+// SheetSize returns the page dimensions of an A4-style sheet.
+func SheetSize(sheet *graph.Sheet) (int, int) {
+	if sheet == nil {
+		return 0, 0
+	}
+	return sheet.Width, sheet.Height
+}
+
+func drawGraph(p *painter, g *graph.Graph, lay layout) {
 	center := float64(lay.width) / 2
 	y := titleBaseline
-	p.text(center, y, g.Title, fonts.title, textColor, anchorCenter)
+	p.text(center, y, g.Title, p.fonts.title, textColor, anchorCenter)
 	y = subtitleBaseline
-	p.text(center, y, g.Subtitle, fonts.subtitle, mutedColor, anchorCenter)
+	p.text(center, y, g.Subtitle, p.fonts.subtitle, mutedColor, anchorCenter)
 	y += 20
 	if len(g.Legend) > 0 {
 		rows := p.legendAtMax(center, y, g.Legend, float64(lay.width)-2*marginX)
@@ -379,7 +462,52 @@ func draw(rec *recording.Recorder, g *graph.Graph, lay layout) error {
 		}
 		p.panel(lay.panelRects[i], panel)
 	}
+}
+
+func draw(rec *recording.Recorder, g *graph.Graph, lay layout) error {
+	fonts, err := newFontSet()
+	if err != nil {
+		return err
+	}
+	rec.ClearWithColor(gg.White)
+	p := &painter{rec: rec, fonts: fonts}
+	drawGraph(p, g, lay)
 	return nil
+}
+
+// DrawContext draws g onto dc in the graph's own logical pixel coordinates.
+// The context is cleared to white first; the caller may wrap the call in a
+// transform to fit the drawing into a window.
+func DrawContext(dc *gg.Context, g *graph.Graph) error {
+	if dc == nil {
+		return fmt.Errorf("nil graphics context")
+	}
+	fonts, err := newFontSet()
+	if err != nil {
+		return err
+	}
+	dc.ClearWithColor(gg.White)
+	tgt := &ggTarget{dc: dc}
+	p := &painter{rec: tgt, fonts: fonts}
+	drawGraph(p, g, computeLayout(g))
+	return tgt.err
+}
+
+// DrawSheetContext draws an A4-style sheet onto dc in the sheet's own pixel
+// coordinates, clearing to white first.
+func DrawSheetContext(dc *gg.Context, sheet *graph.Sheet) error {
+	if dc == nil || sheet == nil || sheet.Width <= 0 || sheet.Height <= 0 {
+		return fmt.Errorf("invalid sheet or graphics context")
+	}
+	fonts, err := newFontSet()
+	if err != nil {
+		return err
+	}
+	dc.ClearWithColor(gg.White)
+	tgt := &ggTarget{dc: dc}
+	p := &painter{rec: tgt, fonts: fonts}
+	drawSheet(p, sheet)
+	return tgt.err
 }
 
 // drawSheet lays out the sections of an A4-style page. Each section gets a

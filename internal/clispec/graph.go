@@ -35,4 +35,6 @@ var Graph = Spec{Command: "graph", Flags: []Flag{
 		Help: "PNG pixel scale (1 = normal, 2 = retina)"},
 	{Name: "embed-document", Kind: Bool, Role: RoleOutput,
 		Help: "embed the input document in a file SVG (stdout SVG always embeds it)"},
+	{Name: "window", Kind: Bool, Role: RoleAction, MCPSkip: true,
+		Help: "open a native window showing the drawing (stdout sends EOF first)"},
 }}

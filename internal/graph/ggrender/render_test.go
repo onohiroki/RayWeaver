@@ -3,12 +3,15 @@ package ggrender
 import (
 	"bytes"
 	"encoding/xml"
+	"image"
 	"image/png"
 	"math"
 	"strings"
 	"testing"
 
 	"image/color"
+
+	"github.com/gogpu/gg"
 
 	"github.com/hiroki/rayweaver/internal/graph"
 	"github.com/hiroki/rayweaver/internal/svgmeta"
@@ -269,5 +272,51 @@ func TestDivergingHeatmapSkipsNaN(t *testing.T) {
 	}
 	if _, err := PNG(g, 1); err != nil {
 		t.Fatalf("diverging PNG: %v", err)
+	}
+}
+
+func nonWhiteCount(img image.Image) int {
+	b := img.Bounds()
+	n := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			if r != 0xffff || g != 0xffff || bl != 0xffff {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func TestDrawContextMatchesGraphSize(t *testing.T) {
+	g := testGraph()
+	w, h := GraphSize(g)
+	lay := computeLayout(g)
+	if w != lay.width || h != lay.height {
+		t.Fatalf("GraphSize = %dx%d, want %dx%d", w, h, lay.width, lay.height)
+	}
+	dc := gg.NewContext(w, h)
+	if err := DrawContext(dc, g); err != nil {
+		t.Fatalf("DrawContext: %v", err)
+	}
+	if n := nonWhiteCount(dc.Image()); n < 500 {
+		t.Errorf("DrawContext painted %d non-white pixels, want the graph drawn", n)
+	}
+}
+
+func TestDrawSheetContext(t *testing.T) {
+	g := testGraph()
+	sheet := graph.NewSheet("A4 test", 1400, 990, g, g, g)
+	w, h := SheetSize(sheet)
+	if w != 1400 || h != 990 {
+		t.Fatalf("SheetSize = %dx%d, want 1400x990", w, h)
+	}
+	dc := gg.NewContext(w, h)
+	if err := DrawSheetContext(dc, sheet); err != nil {
+		t.Fatalf("DrawSheetContext: %v", err)
+	}
+	if n := nonWhiteCount(dc.Image()); n < 1000 {
+		t.Errorf("DrawSheetContext painted %d non-white pixels, want the sheet drawn", n)
 	}
 }

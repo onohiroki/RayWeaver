@@ -34,4 +34,6 @@ var Plot = Spec{Command: "plot", Flags: []Flag{
 		Help: "draw error-coded rays only up to the first erroring surface"},
 	{Name: "embed-document", Kind: Bool, Role: RoleOutput,
 		Help: "embed the input document in SVG output (default: off for -o, always on for stdout SVG)"},
+	{Name: "window", Kind: Bool, Role: RoleAction, MCPSkip: true,
+		Help: "open a native window showing the drawing (stdout sends EOF first)"},
 }}
