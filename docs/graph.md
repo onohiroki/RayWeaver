@@ -69,7 +69,10 @@ with the window button or `Esc`, and is unavailable on headless hosts (error).
 The normal pipeline output is unchanged: `-o` writes the file and stdout YAML,
 without `-o` stdout carries the SVG. Stdout is then closed immediately (EOF)
 before the window opens, so downstream stages do not wait for the window; the
-process stays alive until the window is closed.
+process stays alive until the window is closed. A warning is written to stderr
+with the normal command prefix (`rayweave[graph <kind>]:`), so in a pipeline
+with several `--window` commands the prefix identifies which command owns the
+window.
 
 ```sh
 rayweave graph spot --window < result.yaml

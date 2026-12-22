@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,5 +36,38 @@ func TestCloseStdoutForWindowSendsEOF(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("stdout pipe did not receive EOF")
+	}
+}
+
+func TestWindowAliveWarningNamesCommand(t *testing.T) {
+	oldCmd := currentCmd
+	oldErr := os.Stderr
+	oldJSONL := stderrJSONL
+	oldLog := errLogWriter
+	currentCmd = "graph transverse"
+	stderrJSONL = false
+	errLogWriter = nil
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	warnWindowStaysAlive()
+	_ = w.Close()
+	os.Stderr = oldErr
+	currentCmd = oldCmd
+	stderrJSONL = oldJSONL
+	errLogWriter = oldLog
+	got, err := io.ReadAll(r)
+	_ = r.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(got)
+	if !strings.Contains(text, "rayweave[graph transverse]: Warning: --window") {
+		t.Errorf("warning lacks command prefix: %q", text)
+	}
+	if !strings.Contains(text, "remains alive until the window is closed") {
+		t.Errorf("warning does not explain process lifetime: %q", text)
 	}
 }

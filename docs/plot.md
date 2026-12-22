@@ -132,8 +132,11 @@ The pipeline output is still produced exactly as usual. With `-o`, the file and
 stdout YAML are written; without `-o`, the SVG is written to stdout. In both
 cases stdout is then closed immediately (sending EOF) before the window opens,
 so downstream readers are not held open by the viewer. The process itself stays
-alive until the window is closed. Window creation requires a graphical session;
-on a headless host `--window` exits with an error.
+alive until the window is closed; a warning with the normal
+`rayweave[plot]:` prefix is written to stderr to make this clear (in a pipeline
+with several `--window` commands, the prefix identifies which command owns the
+window). Window creation requires a graphical session; on a headless host
+`--window` exits with an error.
 
 ```sh
 rayweave plot --window < lens.yaml
