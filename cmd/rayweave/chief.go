@@ -41,15 +41,16 @@ func (s chiefSamples) forConfig(items []types.WavelengthItem) []types.Wavelength
 // runConfig carries out the per-config part with that config's surfaces,
 // fields and design wavelengths.
 type chiefRun struct {
-	input      *types.Input
-	opts       *clispec.Options
-	gc         *glass.Catalog
-	pol        types.JonesVector
-	pt         *types.PassThroughTarget
-	fanCfg     *types.RayFanConfig
-	wavelength float64
-	samples    chiefSamples
-	dumpMap    bool
+	input        *types.Input
+	opts         *clispec.Options
+	gc           *glass.Catalog
+	pol          types.JonesVector
+	pt           *types.PassThroughTarget
+	fanCfg       *types.RayFanConfig
+	wavelength   float64
+	samples      chiefSamples
+	dumpMap      bool
+	marginalRays bool
 }
 
 // chiefConfigResult is what one config's chief pass produces for the output.
@@ -190,7 +191,7 @@ func runChief(data []byte) {
 		errExitf("Error: unknown chief.wavelength_set %q (design | spectral | custom)", wavelengthSet)
 	}
 
-	gc, _ := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
+	gc, cc := openGlass(&input, opts.String("glass-dir"), opts.Strings("glass-file")...)
 
 	pol := types.NewCircularJones(true)
 	if input.Rays != nil {
@@ -264,22 +265,35 @@ func runChief(data []byte) {
 
 	fanCfg := resolveRayFanConfig(opts.Bool("ray-fan"), fanPlane, fanRotation)
 
-	// effective dumpMap: --clear-aperture or --marginal-rays implies grid_points
+	marginalRays := opts.Bool("marginal-rays")
+	if !opts.Set("marginal-rays") {
+		// Smart default: keep marginal rays on for easy plotting, but avoid
+		// adding them implicitly when the user explicitly asked for a fan.
+		if opts.Bool("ray-fan") || fanPlane != "" || len(fanRotation) > 0 {
+			marginalRays = false
+		} else {
+			marginalRays = true
+		}
+	}
+
+	// effective dumpMap: --clear-aperture implies grid_points. Marginal-ray
+	// extraction does not require dumping grid points.
 	dumpMap := input.Chief.DumpMap
-	if opts.Bool("clear-aperture") || opts.Bool("marginal-rays") {
+	if opts.Bool("clear-aperture") {
 		dumpMap = true
 	}
 
 	run := &chiefRun{
-		input:      &input,
-		opts:       opts,
-		gc:         gc,
-		pol:        pol,
-		pt:         pt,
-		fanCfg:     fanCfg,
-		wavelength: wavelength,
-		samples:    samples,
-		dumpMap:    dumpMap,
+		input:        &input,
+		opts:         opts,
+		gc:           gc,
+		pol:          pol,
+		pt:           pt,
+		fanCfg:       fanCfg,
+		wavelength:   wavelength,
+		samples:      samples,
+		dumpMap:      dumpMap,
+		marginalRays: marginalRays,
 	}
 
 	// Fields every config falls back to when it declares none: configs[0]'s
@@ -339,9 +353,47 @@ func runChief(data []byte) {
 		input.Rays.Rays = append(input.Rays.Rays, first.marginal...)
 	}
 
+	// Trace rays so `chief | plot` works without a separate trace step.
+	// The trace command remains available for --details/--verbose/--lenient.
+	var firstResults []types.RayResult
+	if !preserveRays {
+		engine := ray.NewEngine(gc, cc)
+		lenient := false
+		if input.Rays != nil && input.Rays.Lenient {
+			lenient = input.Rays.Lenient
+		}
+		if multi {
+			for ti, idx := range targets {
+				cfg := &input.Configs[idx]
+				rayInput := cfg.Rays
+				cfgChiefRays := cfg.ChiefRays
+				configPol := pol
+				if rayInput != nil && rayInput.Polarization != (types.JonesVector{}) {
+					configPol = rayInput.Polarization
+				}
+				label := configLabel(input.Configs, idx)
+				rayList := gatherTraceRays(rayInput, cfgChiefRays, configPol)
+				if len(rayList) == 0 {
+					continue
+				}
+				traced := traceRayList(rayList, cfg.Surfaces, engine, false, false, lenient, configPol, label)
+				cfg.Results = traced
+				if ti == 0 {
+					firstResults = traced
+				}
+			}
+		} else {
+			rayList := gatherTraceRays(input.Rays, first.chiefRays, pol)
+			if len(rayList) > 0 {
+				firstResults = traceRayList(rayList, input.Configs[targets[0]].Surfaces, engine, false, false, lenient, pol, "")
+			}
+		}
+	}
+
 	output := types.Output{
 		Input:     input,
 		ChiefRays: first.chiefRays,
+		Results:   firstResults,
 		Stop:      first.stop,
 	}
 	if preserveRays {
@@ -516,7 +568,7 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 	}
 
 	var marginal []types.Ray
-	if opts.Bool("marginal-rays") && len(results) > 0 {
+	if r.marginalRays && len(results) > 0 {
 		engine := ray.NewEngine(r.gc, nil)
 		marginal = extractMarginalRays(results, pupil.StopSurface, engine, r.wavelength, surfaces, r.pol)
 	}

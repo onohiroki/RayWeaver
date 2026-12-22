@@ -35,13 +35,18 @@ rayweave plot [-o file.svg|.png] [flags] < input.yaml
 
 ## Input
 
-YAML with `configs[].surfaces` plus optional `results[]` (from `trace`) and
-`chief_rays[]`. Pipe after `chief`/`trace` for ray paths:
+YAML with `configs[].surfaces` plus optional `results[]` and `chief_rays[]`.
+For ray paths, piping after `chief` is enough (`chief` emits marginal rays and
+traced `results` by default):
 
 ```sh
-cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.svg
-cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.png
+cat system.yaml | rayweave chief | rayweave plot -o lens.svg
+cat system.yaml | rayweave chief | rayweave plot -o lens.png
 ```
+
+`trace` is still available when you want to trace separately (for example with
+`--details`, `--verbose`, or `--lenient`) or to materialize `results[]` as a
+standalone step: `chief | trace | plot` continues to work.
 
 In single-config mode, use `--config` to choose which config to draw:
 
@@ -91,20 +96,20 @@ Layout rules:
 - panel order is the selection order, and no config labels are drawn.
 
 Rays are drawn from each panel's **own** rays: `configs[].results` and
-`configs[].chief_rays`, written by `chief --all-configs` / `trace`:
+`configs[].chief_rays`. `chief --all-configs` writes both (including traced
+results), so it can be piped directly to `plot`:
 
 ```sh
 rayweave chief --all-configs --clear-aperture --marginal-rays --ray-fan < zoom.yaml \
-  | rayweave trace \
   | rayweave plot --multi-config -o zoom.png
 ```
 
 A panel whose config has no per-config rays is drawn as a cross-section and a
 warning says so. When the document only carries the top-level `results[]` /
-`chief_rays[]` (one config, from a plain `chief | trace`), a multi-config plot
-draws the lens cross-sections without rays and warns, because those rays belong
-to one position only; run `chief` with `--all-configs` (plain `trace` then
-consumes the per-config rays) to overlay them.
+`chief_rays[]` (one config, from a plain single-config `chief`), a multi-config
+plot draws the lens cross-sections without rays and warns, because those rays
+belong to one position only; run `chief` with `--all-configs` to overlay them.
+`trace` is still available as a separate step if you want to trace explicitly.
 
 In single-config mode the drawn rays are `configs[<selected>].results` when the
 document has them, else the top-level sections.
@@ -113,7 +118,6 @@ document has them, else the top-level sections.
 # zoom positions, aligned and to scale, each with its own rays
 cat samples/simple-zoom-input.yaml \
   | rayweave chief --all-configs --marginal-rays \
-  | rayweave trace \
   | rayweave plot --multi-config -o zoom.png
 
 # one config with rays (the usual raytrace diagram)
@@ -185,7 +189,7 @@ RayWeaver reads an SVG with an embedded document automatically (except
 `import`, which expects a foreign lens format):
 
 ```sh
-cat lens.yaml | rayweave chief | rayweave trace | rayweave plot > diagram.svg
+cat lens.yaml | rayweave chief | rayweave plot > diagram.svg
 rayweave paraxial < diagram.svg        # auto-detected
 rayweave plot < diagram.svg > out.svg  # re-renders; comments are preserved
 ```

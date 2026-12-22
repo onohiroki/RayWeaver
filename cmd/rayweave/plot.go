@@ -67,9 +67,10 @@ Invalid rays: a ray whose path records an error code on any surface
   spellings --show-invalid-ray-fan / --clip-invalid-ray-fan remain aliases.
 
 Input: YAML with system surfaces + optional results[] and chief_rays[].
-Pipe after "rayweave trace" for ray paths:
-  cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.svg
-  cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.png
+Pipe after "rayweave chief" for ray paths (chief emits traced results; trace is
+still available as a separate step when needed):
+  cat system.yaml | rayweave chief | rayweave plot -o lens.svg
+  cat system.yaml | rayweave chief | rayweave plot -o lens.png
 
 Single config: use --config to select which config to draw:
   cat result.yaml | rayweave plot --config wide -o wide.svg
@@ -85,7 +86,7 @@ falling back to every config when none is active) as stacked cross-sections;
   line (chief.reference_surface, else the last surface), and the panels are
   stacked so they never overlap. Each panel draws its own rays from
   configs[].results / configs[].chief_rays; produce them with
-  "chief --all-configs ... | trace". Without per-config rays the
+  "chief --all-configs ..." (trace is optional). Without per-config rays the
   panels are drawn as cross-sections (and a warning says so).
 
 Glass types are colour-coded using the nd/vd values from the

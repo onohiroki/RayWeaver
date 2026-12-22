@@ -30,8 +30,11 @@ Options:
   --preserve-rays      with --clear-aperture, keep the existing 'rays' section
                          instead of replacing it with chief rays, and omit
                          chief_rays from the output
-  --marginal-rays      extract marginal (max/min) rays from grid points and
-                         append them for piping into trace/plot
+  --marginal-rays      extract marginal (max/min) rays and append them to
+                         rays[] (and traced results[]). Default: on, except
+                         when --ray-fan/--fan-plane/--fan-rotation is given
+                         without an explicit --marginal-rays. Use
+                         --marginal-rays=false for chief-ray-only output
   --ray-fan            compute ray fan (transverse aberration) for each field
                          (YZ + XZ planes, all fields)
   --fan-plane yz|xz    compute only the YZ (meridional) or XZ (sagittal) fan
@@ -87,10 +90,11 @@ Output: augmented YAML with chief_rays[] section.
 
 With --all-configs (or --configs), each selected config's fields and design
   wavelengths drive its own chief pass, and the results are stored per config
-  (configs[].chief_rays, plus configs[].rays for --marginal-rays). The
-  top-level chief_rays[] keeps its single-config meaning and describes the
-  first selected config, so chief | trace | plot pipelines still work.
-  --fnum is rejected here (one EFL per document); use --epd instead.
+  (configs[].chief_rays, configs[].rays for --marginal-rays, and traced
+  configs[].results). The top-level chief_rays[]/results[] keep their
+  single-config meaning and describe the first selected config, so chief | plot
+  and chief | trace | plot pipelines still work. --fnum is rejected here (one
+  EFL per document); use --epd instead.
 
 Without pass_through, the chief ray passes through the spot centroid on
   the reference surface.  This definition is robust during optimisation

@@ -297,8 +297,11 @@ Options:
   --preserve-rays      with --clear-aperture, keep the existing 'rays' section
                          instead of replacing it with chief rays, and omit
                          chief_rays from the output
-  --marginal-rays      extract marginal (max/min) rays from grid points and
-                         append them for piping into trace/plot
+  --marginal-rays      extract marginal (max/min) rays and append them to
+                         rays[] (and traced results[]). Default: on, except
+                         when --ray-fan/--fan-plane/--fan-rotation is given
+                         without an explicit --marginal-rays. Use
+                         --marginal-rays=false for chief-ray-only output
   --ray-fan            compute ray fan (transverse aberration) for each field
                          (YZ + XZ planes, all fields)
   --fan-plane yz|xz    compute only the YZ (meridional) or XZ (sagittal) fan
@@ -354,10 +357,11 @@ Output: augmented YAML with chief_rays[] section.
 
 With --all-configs (or --configs), each selected config's fields and design
   wavelengths drive its own chief pass, and the results are stored per config
-  (configs[].chief_rays, plus configs[].rays for --marginal-rays). The
-  top-level chief_rays[] keeps its single-config meaning and describes the
-  first selected config, so chief | trace | plot pipelines still work.
-  --fnum is rejected here (one EFL per document); use --epd instead.
+  (configs[].chief_rays, configs[].rays for --marginal-rays, and traced
+  configs[].results). The top-level chief_rays[]/results[] keep their
+  single-config meaning and describe the first selected config, so chief | plot
+  and chief | trace | plot pipelines still work. --fnum is rejected here (one
+  EFL per document); use --epd instead.
 
 Without pass_through, the chief ray passes through the spot centroid on
   the reference surface.  This definition is robust during optimisation
@@ -542,9 +546,10 @@ Invalid rays: a ray whose path records an error code on any surface
   spellings --show-invalid-ray-fan / --clip-invalid-ray-fan remain aliases.
 
 Input: YAML with system surfaces + optional results[] and chief_rays[].
-Pipe after "rayweave trace" for ray paths:
-  cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.svg
-  cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.png
+Pipe after "rayweave chief" for ray paths (chief emits traced results; trace is
+still available as a separate step when needed):
+  cat system.yaml | rayweave chief | rayweave plot -o lens.svg
+  cat system.yaml | rayweave chief | rayweave plot -o lens.png
 
 In single-config mode, use --config to select which config to draw:
   cat result.yaml | rayweave plot --config wide -o wide.svg
@@ -903,11 +908,11 @@ late-stage improvement is not cut off. Set stall_early_stop: false to disable
 this entirely.
 
 Output: best solution in configs[].surfaces (pipeline-compatible with
-"rayweave trace"/"rayweave plot"), plus an global_result section listing
+"rayweave plot"/"rayweave trace"), plus an global_result section listing
 every discovered local minimum with its full surfaces.
 
-  rayweave escape < input.yaml | rayweave trace | rayweave plot
-  rayweave escape extract --index 1 < escape-output.yaml > min1.yaml
+  rayweave escape < input.yaml | rayweave chief | rayweave plot -o best.svg
+  rayweave escape extract --index 1 < escape-output.yaml | rayweave chief | rayweave plot -o min1.svg
 `)
 	case "pso":
 		fmt.Print(`Usage: rayweave pso [--verbose] [--log FILE] [--save FILE]
@@ -1011,11 +1016,11 @@ Input YAML — optimization.pso section:
                                 # the hull-rescue re-solve)
 
 Output: best solution in configs[].surfaces (pipeline-compatible with
-"rayweave trace"/"rayweave plot"), plus an global_result section listing
+"rayweave plot"/"rayweave trace"), plus an global_result section listing
 every discovered local minimum with its full surfaces.
 
-  rayweave pso < input.yaml | rayweave trace | rayweave plot
-  rayweave pso extract --index 1 < pso-output.yaml > min1.yaml
+  rayweave pso < input.yaml | rayweave chief | rayweave plot -o best.svg
+  rayweave pso extract --index 1 < pso-output.yaml | rayweave chief | rayweave plot -o min1.svg
 `)
 	case "import":
 		fmt.Print(`Usage: rayweave import --format zemax < lens.zmx > system.yaml
@@ -1286,7 +1291,7 @@ Options:
   --validate              run a short DLS per fitted surface to verify the asphere improves the merit
   --apply                 insert the top-ranked DLS-validated asphere onto its surface and
                           output the modified system (implies --validate). Pipeline friendly:
-                          asphere --validate --apply < lens.yaml | chief | trace | plot
+                          asphere --validate --apply < lens.yaml | chief | plot
   --dls-iter N            DLS iterations per validated surface (default 20, with --validate)
   --num-rays N            pupil grid rays for validation DLS (default 64)
   --diagnostics LIST      extra diagnostics: opd (OPD map), focus (T/S focus channel)
@@ -1345,7 +1350,7 @@ surface's per-field mean OPD across the footprint radius for the
 OPD-overlap comparison). Pipe into optimize to apply:
   rayweave asphere < lens.yaml | rayweave optimize > optimized.yaml
   rayweave asphere --validate < lens.yaml | rayweave optimize > optimized.yaml
-  rayweave asphere --validate --apply < lens.yaml | rayweave chief | rayweave trace | rayweave plot
+  rayweave asphere --validate --apply < lens.yaml | rayweave chief | rayweave plot
 
 See docs/asphere.md and docs/methods/asphere-candidates.md for details.
 `)

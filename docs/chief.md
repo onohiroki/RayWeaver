@@ -2,8 +2,8 @@
 
 Samples the beam for each field, determines the chief ray (spot centroid or
 stop-centre), and computes spot statistics, marginal rays, ray fans and the
-beam footprint. The output's `rays` section can be piped into `rayweave trace`
-and `rayweave plot`.
+beam footprint. By default it also emits marginal rays and traced `results[]`,
+so the output can be piped directly to `rayweave plot` (`trace` is optional).
 
 ```
 rayweave chief [flags] < system.yaml
@@ -21,7 +21,7 @@ rayweave chief [flags] < system.yaml
 | `--wavelengths W1,...` | explicit per-wavelength stats list in mm (custom set; equal weights) |
 | `--pass-through N` | constrain the chief ray to pass through `(0,0,0)` (centre) of surface N; overrides the YAML `pass_through.surface` |
 | `--chief-ray MODE` | chief-ray definition `entrance_pupil_centre` \| `centroid` \| `vignetting_centre` (empty = `chief.chief_ray_definition`); written back into the output when given. A document with no declared pupil is prepared as a derived entrance pupil, so every definition is honoured; an unknown name exits 1 |
-| `--marginal-rays` | extract marginal (max/min) rays from the grid points and append them for piping into trace/plot |
+| `--marginal-rays` | extract marginal (max/min) rays and append them to `rays[]` (also traced into `results[]`). Default: on, except when `--ray-fan` / `--fan-plane` / `--fan-rotation` is given without an explicit `--marginal-rays` flag. Use `--marginal-rays=false` for chief-ray-only output. |
 | `--clear-aperture` | trace the chief pupil grid through every surface and **write** `computed_diameter = 2 × max radial extent + 2 × clearance` on every surface except the stop. A surface without a `diameter` (fit-managed) gets its realised clear aperture, capped at `max_diameter`; a fixed surface gets a report capped at its `diameter`, and both grow and shrink to the beam. The envelope is taken over the reference and every declared/evaluated wavelength (design table, `--wavelength-set`, or `chief.wavelengths`), so an off-design beam does not get clipped. The footprint comes from `chief.BeamEnvelope`, traced with the computed aperture and cap opened on fit surfaces, so a stale report never truncates the measurement; the extent is the **surface-local** radial height (the quantity the tracer clips on, not a global `max(\|X\|,\|Y\|)` bounding box, which under-reads an off-axis footprint by up to √2), and a ray that fails later in the system still contributes the surfaces it did reach (dropping the whole ray let one undersized aperture downstream starve the envelope of every surface before it). The stop surface is skipped (it defines the beam); the reference/image surface gets a footprint report. The optimiser never writes a clear aperture, so this pass (or `vignette`) is what fills in a fit-managed surface |
 | `--clearance-mm` | with `--clear-aperture`, clearance added to each side of the fitted clear diameter (mm, default 0.2) |
 | `--freeze` | with `--clear-aperture`, turn fit-managed surfaces into fixed ones: `computed_diameter` becomes `diameter`, and `computed_diameter` / `max_diameter` are removed (a fixed surface's report is kept) |
@@ -306,10 +306,11 @@ configs:
   then `chief.fields` / `chief.field_angles`, the same order the single-config
   commands use. `--wl`, `--epd` and `--epz` are document-wide; a per-config
   `pupil` / `aperture` override is cleared by the corresponding flag.
-- The top-level `chief_rays[]` keeps its single-config meaning and describes the
-  **first selected config**, so `chief | trace | plot` keeps working unchanged.
-  A later single-config command that selects another config should read
-  `configs[<id>].chief_rays` (for example `trace --config tele` does).
+- The top-level `chief_rays[]` and `results[]` keep their single-config meaning
+  and describe the **first selected config**, so `chief | plot` and
+  `chief | trace | plot` both keep working unchanged. A later single-config
+  command that selects another config should read `configs[<id>].chief_rays` /
+  `configs[<id>].results`.
 - `--fnum` is rejected with a multi-config run (each position has its own EFL);
   `--epd` / `--epz` apply the same brightness / position to every position and
   clear the per-config overrides of that property.
@@ -318,9 +319,9 @@ configs:
   `diameter` stays shared hardware.
 
 ```sh
-# every zoom position, with marginal rays and fans, ready for trace/plot
+# every zoom position, with marginal rays and fans, ready for plot
 rayweave chief --all-configs --clear-aperture --marginal-rays --ray-fan \
-  < zoom.yaml | rayweave trace | rayweave plot --multi-config -o zoom.svg
+  < zoom.yaml | rayweave plot --multi-config -o zoom.svg
 ```
 
 `clean` removes the per-config `chief_rays` / `results` but keeps
@@ -332,12 +333,18 @@ rayweave chief --all-configs --clear-aperture --marginal-rays --ray-fan \
 # Spot diagrams + paraxial analysis
 rayweave chief < lens.yaml | tee chief.yaml | rayweave paraxial
 
-# SVG raytrace diagram with marginal rays
-rayweave chief --marginal-rays < lens.yaml | rayweave trace | rayweave plot -o diagram.svg
+# SVG raytrace diagram (marginal rays are on by default; chief emits traced results)
+rayweave chief < lens.yaml | rayweave plot -o diagram.svg
+
+# Chief-ray-only diagram
+rayweave chief --marginal-rays=false < lens.yaml | rayweave plot -o diagram.svg
+
+# Ray fan diagram (marginal rays default off when fan is requested)
+rayweave chief --ray-fan < lens.yaml | rayweave plot -o diagram.svg
 
 # Auto-size the lens clear apertures, then draw
 rayweave chief --clear-aperture --clear-aperture-rays 4000 < lens.yaml \
-  | rayweave trace | rayweave plot -o diagram.svg
+  | rayweave plot -o diagram.svg
 
 # Stop-centre chief rays
 rayweave chief --pass-through 5 < lens.yaml | rayweave trace
@@ -351,6 +358,10 @@ rayweave chief --epz 12.5 --fnum 2.5 < lens.yaml | rayweave paraxial
 # Ray fans in three planes
 rayweave chief --fan-rotation 0 45 90 < lens.yaml
 ```
+
+`trace` is optional before `plot` because `chief` already emits traced `results`.
+Use `trace` when you want `--details`, `--verbose`, or `--lenient`, or when
+tracing ray definitions from another source.
 
 ## Method
 

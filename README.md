@@ -211,8 +211,6 @@ cat samples/us2645157-input.yaml \
 # SVG raytrace diagram (stop-centre chief rays via --pass-through)
 cat samples/us2645157-input.yaml \
   | ./rayweave chief --pass-through 5 --clear-aperture \
-  | ./rayweave chief --marginal-rays \
-  | ./rayweave trace \
   | ./rayweave plot -o diagram-stop.svg
 
 # DLS optimization
@@ -230,7 +228,7 @@ cat samples/us2645157-input.yaml \
 
 # Extract local minimum N as a clean lens YAML
 ./rayweave escape extract --index 1 < escape-result.yaml > min1.yaml
-./rayweave escape extract --index 1 < escape-result.yaml | rayweave trace | rayweave plot -o min1.svg
+./rayweave escape extract --index 1 < escape-result.yaml | rayweave chief | rayweave plot -o min1.svg
 
 # Scale a reference design to a target focal length, then optimize it
 cat reference25mm.yaml | ./rayweave scale --efl 50 | ./rayweave optimize > optimized.yaml

@@ -9,6 +9,12 @@ rayweave trace [--config ID] [--glass-dir DIR] [--verbose] [--details] < system.
 rayweave trace single [FLAGS] < system.yaml
 ```
 
+`chief` now emits traced `results[]` by default, so `chief | plot` works
+without a separate `trace` step. Use `trace` when you want `--details`,
+`--verbose`, or `--lenient`, when you want to materialize `results[]` as an
+explicit step, or when tracing ray definitions produced by another source (for
+example `vignette`).
+
 Without `single`, `trace` propagates the rays the document carries and writes
 the results to `results[]`. A document with per-config rays (written by
 `chief --all-configs`) is traced **config by config without any flag**: every
@@ -115,10 +121,15 @@ exist: `rayweave plot --config tele < traced.yaml` draws tele's
 
 ## Piping
 
-`chief` produces a `rays` section that `trace` consumes directly:
+`chief` produces ray definitions and traced `results[]`, so it can be piped
+directly to `plot`. `trace` is still useful when you want to re-trace with
+specific options or to trace rays from another source:
 
 ```sh
-rayweave chief < lens.yaml | rayweave trace | rayweave plot -o lens.svg
+rayweave chief < lens.yaml | rayweave plot -o lens.svg
+
+# explicit trace step (e.g. to request --details / --lenient)
+rayweave chief < lens.yaml | rayweave trace --details | rayweave plot -o lens.svg
 ```
 
 ---
