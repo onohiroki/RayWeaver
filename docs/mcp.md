@@ -482,12 +482,23 @@ disk, so the server can be restarted between `escape` and `job_result`.
 | `rayweave://samples/<name>` | a demo document (pass its text as `document`) |
 | `rayweave://files/<path>` | a workspace file a tool wrote (plot, export) |
 | `rayweave://jobs/<id>/progress` | an `escape`/`pso` JSONL progress stream |
+| `rayweave://schemas` | index of the per-subcommand pipeline YAML JSON Schemas (input/output) |
+| `rayweave://schema/<path>` | a pipeline YAML schema, e.g. `rayweave://schema/chief/input`, `rayweave://schema/chief/output`, `rayweave://schema/seed/sweep/input` |
 
 Each manual file is registered as a static resource on startup (so it appears in
 `resources/list`), and each directory also has a template for paths not known at
 startup. Reading all manuals is expensive; the server instructions point at the
 owning manual for a topic, and `validate`/`list` answer most questions without
 reading any.
+
+The YAML schema resources return the same JSON Schema bytes as
+`rayweave schema <topic> [<subtopic>] [input|output]` (see
+[schema.md](schema.md)). They are partial schemas for the pipeline YAML
+sections a tool's document input expects or a tool appends: the listed sections
+are strict inside while unrelated top-level sections are allowed, and semantic
+rules stay with the command. `rayweave://schemas` lists every available
+resource; `rayweave://schema/plot/output` and other absent kinds are errors
+naming the reason.
 
 ## Errors and cancellation
 

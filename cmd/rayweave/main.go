@@ -222,6 +222,13 @@ func main() {
 		return
 	}
 
+	// schema needs no stdin: it prints the JSON Schema of a subcommand's
+	// pipeline YAML sections. Handle it before any stdin reading.
+	if args[0] == "schema" {
+		runSchema(args[1:])
+		return
+	}
+
 	// Parse optimize-specific flags before stdin reading
 	optVerbose := false
 	optLogFile := ""

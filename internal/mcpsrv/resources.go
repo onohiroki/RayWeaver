@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	docschema "github.com/hiroki/rayweaver/internal/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -45,6 +46,22 @@ func (s *server) registerResources() {
 		Description: "Every document produced in this workspace, newest first, with its command and byte size.",
 		MIMEType:    "application/json",
 	}, s.readDocumentsIndex)
+
+	s.mcp.AddResource(&mcp.Resource{
+		URI:         "rayweave://schemas",
+		Name:        "schemas",
+		Title:       "Pipeline YAML schemas (index)",
+		Description: "Index of the per-subcommand JSON Schemas (input/output) for the pipeline YAML document.",
+		MIMEType:    "text/markdown",
+	}, s.readSchemasIndex)
+
+	s.mcp.AddResourceTemplate(&mcp.ResourceTemplate{
+		URITemplate: "rayweave://schema/{+path}",
+		Name:        "schema",
+		Title:       "A pipeline YAML JSON Schema",
+		Description: "JSON Schema for a subcommand's pipeline YAML sections, e.g. rayweave://schema/chief/input, rayweave://schema/chief/output or rayweave://schema/seed/sweep/input.",
+		MIMEType:    "application/schema+json",
+	}, s.readSchema)
 
 	s.mcp.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "rayweave://documents/{id}",
@@ -154,6 +171,43 @@ func (s *server) readSamplesIndex(ctx context.Context, req *mcp.ReadResourceRequ
 		fmt.Fprintf(&b, "- rayweave://samples/%s\n", n)
 	}
 	return textResource(req.Params.URI, "text/markdown", b.String()), nil
+}
+
+// readSchemasIndex lists the available pipeline YAML schemas with their
+// resource URIs.
+func (s *server) readSchemasIndex(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	var b strings.Builder
+	b.WriteString("# RayWeaver pipeline YAML schemas\n\n")
+	b.WriteString("Partial JSON Schemas (draft 2020-12) for the pipeline YAML sections each subcommand reads (`input`) and writes (`output`). The sections listed by a schema are strict inside; other top-level sections are allowed. Semantic rules (reference integrity, units, mutually exclusive settings) are still enforced by the subcommand.\n\n")
+	b.WriteString("The same schemas are available from the CLI as `rayweave schema <topic> [<subtopic>] [input|output]`.\n\n")
+	for _, c := range docschema.Commands() {
+		line := "- `" + c.Name() + "` — " + c.Summary + ":"
+		if _, err := c.Spec(docschema.Input); err == nil {
+			line += " [input](" + c.ResourceURI(docschema.Input) + ")"
+		}
+		if _, err := c.Spec(docschema.Output); err == nil {
+			line += " [output](" + c.ResourceURI(docschema.Output) + ")"
+		}
+		b.WriteString(line + "\n")
+	}
+	return textResource(req.Params.URI, "text/markdown", b.String()), nil
+}
+
+// readSchema serves one schema resource such as rayweave://schema/chief/input.
+func (s *server) readSchema(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	const prefix = "rayweave://schema/"
+	if !strings.HasPrefix(req.Params.URI, prefix) {
+		return nil, fmt.Errorf("not a schema URI: %s", req.Params.URI)
+	}
+	cmd, kind, err := docschema.LookupPath(strings.TrimPrefix(req.Params.URI, prefix))
+	if err != nil {
+		return nil, err
+	}
+	data, err := docschema.MarshalCommand(cmd, kind)
+	if err != nil {
+		return nil, err
+	}
+	return textResource(req.Params.URI, "application/schema+json", string(data)), nil
 }
 
 func (s *server) readDocumentsIndex(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {

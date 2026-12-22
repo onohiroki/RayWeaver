@@ -95,6 +95,7 @@ Subcommands are grouped by their role in the data flow
 | Presentation | `plot` | Render an SVG or PNG cross-section diagram, or show it in a native window. Flags: `-o file.svg|.png`, `--window`, `--lens-width`, `--ray-width`, `--scale`, `--right-margin`, `--config`. | system + rays → diagram |
 | Presentation | `spot` | Compute the per-field, per-wavelength pupil-grid spot data (`spot_result`) used by `graph spot`. Flags: `--config`, `--fields`, `--wavelengths`, `--wavelength-set`, `--num-rays`, `--glass-dir`. See `docs/spot.md`. | lens + `chief` fields → `spot_result` |
 | Presentation | `graph` | Draw `spot`, `transverse` (ray fan), `longitudinal`, `mtf`, `psf`, `opd`, `opd-map`, `element-powers` or an A4-landscape `sheet` through the gogpu/gg pipeline. Missing data is computed when possible: `spot_result` with `spot`, `ray_fan` with `chief --ray-fan`, MTF/PSF with `psf`, OPD with `wavefront`; `graph element-powers` uses existing escape/pso/seed results. Without `-o`, stdout is a document-embedded SVG; with `-o`, stdout is the pipeline YAML. Flags: `-o file.svg|.png`, `--window`, `--config`, `--fields`, `--field-samples`, `--y-axis`, `--mtf-file`, `--psf-file`, `--psf-profile`, `--wavefront-file`, `--powers-limit`, `--mtf-x-axis`, `--mtf-field-axis`, `--frequencies`, `--width`, `--scale`, `--embed-document`. See `docs/graph.md`. | system + `chief_rays` / psf / wavefront YAML → graph |
+| Tooling | `schema` | Print the JSON Schema (draft 2020-12) for the pipeline YAML sections a subcommand reads (`input`, default) or writes (`output`): `rayweave schema <topic> [<subtopic>] [input\|output]`. Partial schemas (the command's sections are strict inside, other top-level sections are allowed); no stdin. See `docs/schema.md`. | schema request → JSON Schema |
 | Tooling | `query` | YAML/JSONL selector with in-memory edits: extract values, iterate arrays, aggregate, evaluate expressions, pass-gates and yq-style `--edit` mutations (`.`, `.key`, `PATH = VALUE`, `PATH \|= EXPR`, `del`, `+=`/`-=`) from a shell pipeline. Replaces `python3 + PyYAML` / `yq` in the sample demos. See `docs/query.md`. | YAML/JSONL → plain text / YAML / JSON / CSV |
 
 ## Documentation
@@ -111,6 +112,7 @@ Per-subcommand usage manuals live in [`docs/`](docs/):
 | [docs/chief.md](docs/chief.md) | chief rays, pupil grids, spot stats, ray fans, clear aperture |
 | [docs/paraxial.md](docs/paraxial.md) | first-order / cardinal analysis |
 | [docs/tmm.md](docs/tmm.md) | thin-film coating analysis |
+| [docs/schema.md](docs/schema.md) | per-subcommand JSON Schema for pipeline YAML sections (`rayweave schema`, MCP resources) |
 | [docs/vignette.md](docs/vignette.md) | vignetting and clear-diameter fitting |
 | [docs/plot.md](docs/plot.md) | SVG / PNG cross-section diagrams |
 | [docs/graph.md](docs/graph.md) | spot, ray-fan, longitudinal, MTF, PSF, OPD, element-powers and sheet graphs through gogpu/gg |
