@@ -941,9 +941,7 @@ func summarizeSurfaceSetList(ss []string) string {
 		if inner == "" {
 			continue
 		}
-		for _, f := range strings.Fields(inner) {
-			all = append(all, f)
-		}
+		all = append(all, strings.Fields(inner)...)
 	}
 	if len(all) == 0 {
 		return "-"
