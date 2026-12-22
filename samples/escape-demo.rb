@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of escape-demo.rb (design example).
 # The long escape run is a normal synchronous command method; stderr progress
 # stays live. `list global --format yaml` is parsed into a Document instead of

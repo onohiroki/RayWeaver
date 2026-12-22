@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of simple-zoom-demo.rb (design example).
 # Illustrates per-config command options, multi-config layouts, and collecting
 # gate results in Ruby instead of query --gate exit statuses.

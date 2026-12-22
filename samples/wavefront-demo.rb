@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of wavefront-demo.rb (design example).
 # Replaces the yq --defocus edit with in-memory Document editing and uses
 # Ruby sorting/formatting instead of awk/sort/query pipelines.

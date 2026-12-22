@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of glass-optimize-demo.rb (design example).
 # Uses JSONL parsing instead of grep, Ruby gates collected before diagrams, and
 # raw doc.run for stderr merit extraction.

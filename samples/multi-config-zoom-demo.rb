@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of multi-config-zoom-demo.rb (design example).
 # Per-config results, vignetting-factor calculation, and gates are all
 # expressed in Ruby instead of query pipelines.

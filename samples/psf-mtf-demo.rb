@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of psf-mtf-demo.rb (design example).
 # Shows psf --yaml/--csv side outputs returning a pipeline Document, Ruby
 # table assembly from psf_results, and graph terminal commands.

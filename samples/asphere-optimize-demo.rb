@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of asphere-optimize-demo.rb (design example).
 
 Rayweave.suppress_document_output!

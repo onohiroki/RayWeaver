@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of vignette-demo.rb (design example).
 # Demonstrates reusing the vignetted Document for both the report and the final
 # chain instead of running vignette twice.

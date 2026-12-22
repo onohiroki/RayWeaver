@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of glass-attraction-demo.rb (design example).
 # Replaces the sed-generated base YAML with in-memory Document editing and uses
 # raw doc.run where stderr capture is needed.
