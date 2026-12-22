@@ -239,6 +239,26 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
+		// Unify spot/transverse um scale so the sheet's shared box height also
+		// means the same um-per-pixel (B: data range unified).
+		commonLimit := 0.0
+		if len(spotG.Panels) > 0 {
+			commonLimit = math.Max(commonLimit, spotG.Panels[0].XAxis.Max)
+		}
+		if len(transG.Panels) > 0 {
+			commonLimit = math.Max(commonLimit, transG.Panels[0].YAxis.Max)
+		}
+		if commonLimit > 0 {
+			gopts.AberrationYLimitUM = commonLimit
+			spotG, err = graph.SpotFromResult(spotResult, gopts)
+			if err != nil {
+				errExitf("Error: %v", err)
+			}
+			transG, err = graph.Transverse(fields, gopts)
+			if err != nil {
+				errExitf("Error: %v", err)
+			}
+		}
 		longG, err := graph.Longitudinal(longFields, output.ParaxialResult, gopts)
 		if err != nil {
 			errExitf("Error: %v", err)

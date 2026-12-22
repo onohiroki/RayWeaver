@@ -524,46 +524,54 @@ func drawSheetSplit(p *painter, sheet *graph.Sheet) {
 	if n := p.legendLineCount(spotSec.Legend, spotW); n > 1 {
 		spotHeaderH += float64(n-1) * 15
 	}
-	spotSize := (avail - spotHeaderH - float64(spotRows-1)*panelGap) / float64(spotRows)
-	if spotSize > spotW {
-		spotSize = spotW
-	}
-	drawSectionHeaderMax(p, spotX+spotW/2, top, spotSec, spotW)
-	spotTop := top + spotHeaderH
-	spotPad := (spotW - spotSize) / 2
-	for i, panel := range spotSec.Panels {
-		p.panel(panelRect{
-			x: spotX + spotPad,
-			y: spotTop + float64(i)*(spotSize+panelGap),
-			w: spotSize, h: spotSize,
-		}, panel)
-	}
 
-	// Middle: transverse ray fans in two columns over the full height.
 	transSec := sheet.Sections[1]
 	transHeaderH := headerH
 	if n := p.legendLineCount(transSec.Legend, transW); n > 1 {
 		transHeaderH += float64(n-1) * 15
 	}
-	drawSectionHeaderMax(p, transX+transW/2, top, transSec, transW)
 	cols := sectionColumns(transSec, 3)
-	rows := (len(transSec.Panels) + cols - 1) / cols
-	if rows < 1 {
-		rows = 1
+	transRows := (len(transSec.Panels) + cols - 1) / cols
+	if transRows < 1 {
+		transRows = 1
 	}
+
+	// Spot and transverse share the same panel height and row baseline so the
+	// um-per-pixel scale matches when their data ranges are unified.
+	commonHeaderH := math.Max(spotHeaderH, transHeaderH)
+	rows := spotRows
+	if transRows > rows {
+		rows = transRows
+	}
+	panelH := (avail - commonHeaderH - float64(rows-1)*panelGap) / float64(rows)
+	if panelH > spotW {
+		panelH = spotW
+	}
+	if panelH < 70 {
+		panelH = 70
+	}
+	panelTop := top + commonHeaderH
+
+	drawSectionHeaderMax(p, spotX+spotW/2, top, spotSec, spotW)
+	spotPad := (spotW - panelH) / 2
+	for i, panel := range spotSec.Panels {
+		p.panel(panelRect{
+			x: spotX + spotPad,
+			y: panelTop + float64(i)*(panelH+panelGap),
+			w: panelH, h: panelH,
+		}, panel)
+	}
+
+	// Middle: transverse ray fans in two columns over the full height.
+	drawSectionHeaderMax(p, transX+transW/2, top, transSec, transW)
 	pw := (transW - float64(cols-1)*panelGap) / float64(cols)
-	ph := (avail - transHeaderH - float64(rows-1)*panelGap) / float64(rows)
-	if ph > 320 {
-		ph = 320
-	}
-	transTop := top + transHeaderH
 	for i, panel := range transSec.Panels {
 		col := i % cols
 		row := i / cols
 		p.panel(panelRect{
 			x: transX + float64(col)*(pw+panelGap),
-			y: transTop + float64(row)*(ph+panelGap),
-			w: pw, h: ph,
+			y: panelTop + float64(row)*(panelH+panelGap),
+			w: pw, h: panelH,
 		}, panel)
 	}
 
@@ -761,9 +769,10 @@ func (p *painter) squarePanel(r panelRect, panel graph.Panel, noteBelow bool) {
 	if noteBelow {
 		extraTop = 13
 	}
-	side := math.Min(r.w-74, r.h-86-extraTop)
+	ph := r.h - 78 - extraTop
+	side := math.Min(r.w-74, ph)
 	left := r.x + (r.w-side)/2
-	top := r.y + 32 + extraTop
+	top := r.y + 30 + extraTop
 	right := left + side
 	bottom := top + side
 
