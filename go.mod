@@ -9,6 +9,7 @@ require (
 	github.com/gogpu/gpucontext v0.32.1
 	github.com/gogpu/gputypes v0.9.2
 	github.com/gogpu/wgpu v0.35.6
+	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/onohiroki/go-mrbc v0.3.4
 	github.com/onohiroki/go-mrbvm v0.3.4
@@ -22,7 +23,6 @@ require (
 	github.com/go-webgpu/goffi v0.6.8 // indirect
 	github.com/go-webgpu/webgpu v0.5.5 // indirect
 	github.com/gogpu/naga v0.22.7 // indirect
-	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/tetratelabs/wazero v1.9.0 // indirect

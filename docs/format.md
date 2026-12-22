@@ -160,3 +160,11 @@ that position, not to the document as a whole; the top-level `chief_rays[]` /
 per-config `chief_rays` and `results` are computed output and are removed by
 `clean`; `configs[].rays` is a ray definition and is preserved, like the
 top-level `rays` section.
+
+## Machine-readable schema
+
+`rayweave schema <topic> [<subtopic>] [input|output]` prints a JSON Schema
+(draft 2020-12) describing the pipeline YAML sections a subcommand reads or
+writes. The schemas are partial and generated from the same Go types as this
+parser; see [schema.md](schema.md). The MCP server serves the same schemas as
+`rayweave://schema/<path>` resources ([mcp.md](mcp.md)).

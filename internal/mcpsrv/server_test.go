@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	docschema "github.com/hiroki/rayweaver/internal/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -293,6 +294,44 @@ func TestDocumentsAndDocsResources(t *testing.T) {
 	}
 	if docs < 10 {
 		t.Errorf("only %d manuals are registered", docs)
+	}
+}
+
+func TestSchemaResources(t *testing.T) {
+	session := testSession(t)
+	ctx := context.Background()
+
+	rr, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "rayweave://schema/chief/input"})
+	if err != nil {
+		t.Fatalf("read chief input schema: %v", err)
+	}
+	if len(rr.Contents) != 1 || rr.Contents[0].MIMEType != "application/schema+json" {
+		t.Fatalf("unexpected schema resource contents: %+v", rr.Contents)
+	}
+	cmd, kind, err := docschema.LookupPath("chief/input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := docschema.MarshalCommand(cmd, kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rr.Contents[0].Text != string(want) {
+		t.Error("MCP schema resource differs from the CLI schema bytes")
+	}
+
+	if _, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "rayweave://schema/seed/sweep/input"}); err != nil {
+		t.Errorf("read seed sweep input schema: %v", err)
+	}
+	if _, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "rayweave://schema/plot/output"}); err == nil {
+		t.Error("an absent output schema must be an error")
+	}
+	idx, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "rayweave://schemas"})
+	if err != nil {
+		t.Fatalf("read schema index: %v", err)
+	}
+	if !strings.Contains(idx.Contents[0].Text, "rayweave://schema/chief/input") {
+		t.Error("schema index does not link chief/input")
 	}
 }
 

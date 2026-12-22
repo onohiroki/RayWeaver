@@ -2367,6 +2367,44 @@ A plain ` + "`go build`" + ` records the VCS revision automatically; a dirty wor
 tree is marked with .dirty. Override the version or revision with
 -ldflags "-X main.Version=... -X main.Commit=...".
 `)
+	case "schema":
+		fmt.Print(`Usage: rayweave schema [<topic> [<subtopic>] [input|output]]
+
+Prints the JSON Schema (draft 2020-12) for the pipeline YAML sections a
+subcommand reads (input, the default) or writes (output).
+
+The schemas are partial: the sections listed for the command are strict
+inside, while other top-level sections are allowed. Semantic rules
+(reference integrity, units, mutually exclusive settings) are enforced by
+the parser and the subcommand, not by the schema. Schema version 1 describes
+the pipeline document format at metadata.tool.schema_version: 1.
+
+With no arguments, lists the available topics and kinds.
+
+  rayweave schema                         list the topics
+  rayweave schema chief                   input schema of chief
+  rayweave schema chief output            output schema of chief
+  rayweave schema seed sweep input        input schema of seed sweep
+  rayweave schema stop insert output      output schema of stop insert
+  rayweave schema graph spot              input schema of graph spot
+  rayweave schema focus mtf               input schema of focus (shared by mtf|psf|spot)
+
+Subtopics follow the CLI spelling: trace single, optimize snap, escape
+extract, pso extract, cam prune, focus mtf|psf|spot (shared), seed
+run|sweep|select|merge, glass rank|sweep|select|assign|merge, stop
+insert|remove, and the graph kinds (spot, transverse, longitudinal, mtf,
+psf, opd, opd-map, element-powers, sheet; graph's schema is shared by every
+kind).
+
+A command that does not produce a pipeline document (plot and graph write
+SVG/PNG, export writes a foreign lens format, list and query write views)
+has no output schema; import has no input schema and tmm is not a pipeline
+document. Asking for an absent schema is an error naming the reason.
+
+The same schemas are available over MCP as resources under
+rayweave://schema/<path>, e.g. rayweave://schema/chief/input and
+rayweave://schema/seed/sweep/input (see docs/schema.md and docs/mcp.md).
+`)
 	case "clean":
 		fmt.Print(`Usage: rayweave clean [--verbose] < pipeline.yaml
 Strips calculation results from a pipeline document, keeping only
@@ -2422,6 +2460,7 @@ Subcommands:
   query      YAML/JSONL selector with in-memory edits
   clean      Strip calculation results, keeping only configuration
   list       Read-only listing of system data (surfaces, glass, rays)
+  schema     Print the JSON Schema of a subcommand's YAML input or output
   version    Print the build version and embedded commit hash
 
 Use "rayweave help <subcommand>" or "rayweave <subcommand> --help"
