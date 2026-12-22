@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of optimize-demo.rb (design example).
 # Replaces query --expr/grep/bc breakdown extraction with JSONL + Ruby math.
 

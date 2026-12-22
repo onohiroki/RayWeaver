@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of glass-color-demo.rb (design example).
 # Uses optimize's glass-variable / power-solve flags and Ruby result access
 # instead of query pipelines.

@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of run-demo.rb (design example).
 # Shows chained Documents, Result#document from file-output commands, YAML
 # default module, and in-memory result tables replacing query --each.

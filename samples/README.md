@@ -10,9 +10,12 @@ that builds the same lens document with the macro builders; on normal exit the
 default document is written to stdout, so `rayweave macro
 samples/<name>-input.rb` prints the YAML without an explicit `puts`. Demo
 macros are `samples/*-demo.rb`; they call
-`Rayweave.suppress_document_output!` so their reports use stdout. All demos are
-Ruby macros; `asphere-demo.rb --chart` uses the built-in Go plot renderer and
-needs no gnuplot.
+`Rayweave.suppress_document_output!` so their reports use stdout. They carry
+`#!/usr/bin/env rayweave` and are executable, so with `rayweave` on `PATH` they
+run directly (`./samples/<name>-demo.rb --clean`); `rayweave macro
+samples/<name>-demo.rb` and `rayweave samples/<name>-demo.rb` are equivalent.
+All demos are Ruby macros; `asphere-demo.rb --chart` uses the built-in Go plot
+renderer and needs no gnuplot.
 
 | File | Description |
 |---|---|
@@ -62,8 +65,9 @@ needs no gnuplot.
 ## External dependencies
 
 The Ruby macro demo scripts (`*-demo.rb`) run with `rayweave macro SCRIPT`
-(each suppresses automatic default-document output so its report uses stdout)
-and depend only on the `rayweave` binary itself (built with `go build -o rayweave
+or directly via their shebang when `rayweave` is on `PATH` (each suppresses
+automatic default-document output so its report uses stdout) and depend only
+on the `rayweave` binary itself (built with `go build -o rayweave
 ./cmd/rayweave` from the repository root). No external plotting or YAML
 editing tool is required: spot diagrams, aberration graphs, PSF maps, MTF
 curves, OPD graphs (line and pseudo-colour maps), raytrace diagrams and the

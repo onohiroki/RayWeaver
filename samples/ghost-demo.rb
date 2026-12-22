@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of ghost-demo.rb (design example).
 # Shows Ruby aggregation of per-surface Fresnel intensities replacing
 # query --product/--each, and a trace diagram without temporary files.

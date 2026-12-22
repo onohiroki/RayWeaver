@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of schmidt-demo.rb (design example).
 # The mktemp fan stage disappears because Documents stay in memory.
 

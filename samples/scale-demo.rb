@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of scale-demo.rb (design example).
 # Shows the ensure/append report pattern replacing `trap ... EXIT`.
 
