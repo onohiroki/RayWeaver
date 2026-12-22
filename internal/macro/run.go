@@ -41,6 +41,16 @@ func isBytecode(path string, data []byte) bool {
 	return filepath.Ext(path) == ".mrb" || bytes.HasPrefix(data, []byte("RITE"))
 }
 
+func stripShebang(data []byte) []byte {
+	if len(data) >= 2 && data[0] == '#' && data[1] == '!' {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			return data[i:]
+		}
+		return []byte{}
+	}
+	return data
+}
+
 func runProgram(ctx context.Context, state *mrbvm.State, path string, data []byte) error {
 	if isBytecode(path, data) {
 		irep, err := state.LoadBytecode(data)
@@ -50,7 +60,7 @@ func runProgram(ctx context.Context, state *mrbvm.State, path string, data []byt
 		_, err = state.Execute(ctx, irep)
 		return err
 	}
-	irep, err := compileRuby(ctx, data, mrbvm.CompileOptions{FilePath: path})
+	irep, err := compileRuby(ctx, stripShebang(data), mrbvm.CompileOptions{FilePath: path})
 	if err != nil {
 		return err
 	}

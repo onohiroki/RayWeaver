@@ -286,3 +286,34 @@ func TestMacroCLIExitAndErrors(t *testing.T) {
 		t.Errorf("bad bytecode: exit=%d out=%q stderr=%q", exit, out, stderr)
 	}
 }
+
+func TestMacroCLIExtensionShorthand(t *testing.T) {
+	dir := t.TempDir()
+	writeMacroFile(t, dir, "script.rb", `
+puts "argv=" + ARGV.inspect
+puts "zero=" + $0
+`)
+	out, stderr, exit := runMacroCLI(t, dir, []string{"script.rb", "--flag", "x"}, nil)
+	if exit != 0 {
+		t.Fatalf("macro failed exit=%d stderr=%s out=%s", exit, stderr, out)
+	}
+	for _, want := range []string{`argv=["--flag", "x"]`, "zero=script.rb"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+
+	// Shebang line is accepted (extension dispatch + source shebang stripping).
+	shebang := filepath.Join(dir, "tool.rb")
+	content := "#!/usr/bin/env rayweave\nRayweave.suppress_document_output!\nputs \"shebang argv=\" + ARGV.inspect\n"
+	if err := os.WriteFile(shebang, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, exit = runMacroCLI(t, dir, []string{shebang, "a", "b"}, nil)
+	if exit != 0 {
+		t.Fatalf("shebang macro failed exit=%d stderr=%s out=%s", exit, stderr, out)
+	}
+	if !strings.Contains(out, `shebang argv=["a", "b"]`) {
+		t.Errorf("output missing shebang argv:\n%s", out)
+	}
+}

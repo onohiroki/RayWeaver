@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/macro"
@@ -24,10 +25,24 @@ With no SCRIPT (or SCRIPT = -), the program is read from stdin. Stdin may be
 Ruby source or RITE 04.00 bytecode (detected by the RITE magic). Tokens after
 SCRIPT (or after '-' for stdin) are passed verbatim to Ruby ARGV.
 
+A first argument ending in .rb or .mrb is also accepted without the "macro"
+subcommand (useful for shebangs: #!/usr/bin/env rayweave).
+
 Normally stdout carries only the default Document YAML emitted at normal exit;
 Ruby puts/print go to stderr until Rayweave.suppress_document_output! opens
 stdout for report scripts.
 `
+
+// isMacroScriptArg reports whether arg should be treated as a macro script by
+// extension alone (shebang-friendly shorthand: `rayweave script.rb ...`).
+func isMacroScriptArg(arg string) bool {
+	switch strings.ToLower(filepath.Ext(arg)) {
+	case ".rb", ".mrb":
+		return true
+	default:
+		return false
+	}
+}
 
 func runMacro(args []string) int {
 	var preloads []string
