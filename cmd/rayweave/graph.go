@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/gogpu/gg"
 	"gopkg.in/yaml.v3"
 
 	"github.com/hiroki/rayweaver/internal/chief"
@@ -436,30 +437,43 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error writing PNG: %v", err)
 		}
 		os.Stdout.Write(outYAML)
-		return
+	} else {
+		var svg string
+		if sheet != nil {
+			svg, err = ggrender.SheetSVG(ggrender.SheetInput{
+				Sheet: sheet, Source: source, Comments: svgComments, Meta: meta, Embed: embed,
+			})
+		} else {
+			svg, err = ggrender.SVG(ggrender.Input{
+				Graph: g, Source: source, Comments: svgComments, Meta: meta, Embed: embed,
+			})
+		}
+		if err != nil {
+			errExitf("Error rendering SVG: %v", err)
+		}
+		if outPath != "" {
+			if err := os.WriteFile(outPath, []byte(svg), 0644); err != nil {
+				errExitf("Error writing SVG: %v", err)
+			}
+			os.Stdout.Write(outYAML)
+		} else {
+			os.Stdout.Write([]byte(svg))
+		}
 	}
 
-	var svg string
-	if sheet != nil {
-		svg, err = ggrender.SheetSVG(ggrender.SheetInput{
-			Sheet: sheet, Source: source, Comments: svgComments, Meta: meta, Embed: embed,
-		})
-	} else {
-		svg, err = ggrender.SVG(ggrender.Input{
-			Graph: g, Source: source, Comments: svgComments, Meta: meta, Embed: embed,
-		})
-	}
-	if err != nil {
-		errExitf("Error rendering SVG: %v", err)
-	}
-	if outPath != "" {
-		if err := os.WriteFile(outPath, []byte(svg), 0644); err != nil {
-			errExitf("Error writing SVG: %v", err)
+	if opts.Bool("window") {
+		if sheet != nil {
+			width, height := ggrender.SheetSize(sheet)
+			showDrawingWindow("RayWeaver graph "+string(kind), width, height, func(dc *gg.Context) error {
+				return ggrender.DrawSheetContext(dc, sheet)
+			})
+		} else {
+			width, height := ggrender.GraphSize(g)
+			showDrawingWindow("RayWeaver graph "+string(kind), width, height, func(dc *gg.Context) error {
+				return ggrender.DrawContext(dc, g)
+			})
 		}
-		os.Stdout.Write(outYAML)
-		return
 	}
-	os.Stdout.Write([]byte(svg))
 }
 
 // graphDistortionScale returns the paraxial image-plane height per unit tanθ of

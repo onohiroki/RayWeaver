@@ -16,6 +16,8 @@ build from source with the Go toolchain.
   `go build`.
 - The CLI and all Ruby macro demos run from any shell (PowerShell or cmd
   included); Git Bash / MSYS2 / WSL are not required.
+- `plot --window` and `graph --window` use the pure-Go gogpu windowing stack
+  (no extra DLLs or packaging step).
 
 ## Installing Go on Windows
 

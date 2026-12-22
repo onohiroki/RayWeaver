@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/gogpu/gg"
 	"gopkg.in/yaml.v3"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
@@ -47,6 +48,7 @@ Options:
   --show-invalid-rays          draw rays with error codes in full (boolean)
   --clip-invalid-rays          draw error-coded rays up to first error (boolean)
   --embed-document             embed input document in SVG metadata (default: on for stdout SVG, off for -o)
+  --window                     open a native window showing the drawing (stdout sends EOF first)
   --glass-dir DIR              AGF glass catalog directory
   --element-color "1=#ff0000"  element fill colors by 1-based index (repeatable;
 	1 = first glass element; ignored if index out of range)
@@ -395,23 +397,29 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 			errExitf("Error writing PNG: %v", err)
 		}
 		os.Stdout.Write(outYAML)
-		return
-	}
-
-	svg := ""
-	if multiMode {
-		svg = render.MultiLensSVG(panels, data, svgComments, meta, embed)
 	} else {
-		svg = render.LensSVG(panels[0].Config, data, svgComments, meta, embed)
-	}
-
-	if outPath != "" {
-		if err := os.WriteFile(outPath, []byte(svg), 0644); err != nil {
-			errExitf("Error writing SVG: %v", err)
+		svg := ""
+		if multiMode {
+			svg = render.MultiLensSVG(panels, data, svgComments, meta, embed)
+		} else {
+			svg = render.LensSVG(panels[0].Config, data, svgComments, meta, embed)
 		}
-		os.Stdout.Write(outYAML)
-	} else {
-		os.Stdout.Write([]byte(svg))
+
+		if outPath != "" {
+			if err := os.WriteFile(outPath, []byte(svg), 0644); err != nil {
+				errExitf("Error writing SVG: %v", err)
+			}
+			os.Stdout.Write(outYAML)
+		} else {
+			os.Stdout.Write([]byte(svg))
+		}
+	}
+
+	if opts.Bool("window") {
+		width, height := render.LensPanelsSize(panels)
+		showDrawingWindow("RayWeaver plot", width, height, func(dc *gg.Context) error {
+			return render.DrawLensPanelsContext(dc, panels)
+		})
 	}
 }
 

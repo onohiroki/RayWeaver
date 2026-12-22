@@ -521,6 +521,7 @@ Options:
   --show-invalid-rays          draw rays with error codes in full (boolean)
   --clip-invalid-rays          draw error-coded rays up to first error (boolean)
   --embed-document             embed input document in SVG metadata (default: on for stdout SVG, off for -o)
+  --window                     open a native window showing the drawing (stdout sends EOF first)
   --glass-dir DIR              AGF glass catalog directory
   --glass-file FILE            AGF glass catalog file (repeatable)
   --element-color "1=#ff0000"  element fill colors by 1-based index (repeatable;
@@ -2664,6 +2665,8 @@ const graphCommonHelp = `Options:
   --scale 1                    PNG pixel scale (2 = retina; SVG ignores it)
   --embed-document             embed the input document in a file SVG
                                (stdout SVG always embeds it)
+  --window                     open a native window showing the drawing
+                               (stdout sends EOF first)
 
 Output: without -o, stdout is an SVG with the input document in its <metadata>
 block, so it can be fed back into the pipeline like a plot SVG. With -o, the

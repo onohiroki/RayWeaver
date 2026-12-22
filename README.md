@@ -49,7 +49,7 @@ main.Commit=..."` overrides either part.
 The engine's dependencies are listed in `go.mod` and fetched through the
 module cache: `gopkg.in/yaml.v3` (the YAML pipeline format),
 `golang.org/x/image` (fonts/PNG), the gogpu renderer/WebGPU stack
-(`github.com/gogpu/gg`, `gg-svg`, `wgpu`, `gputypes`), and the official
+(`github.com/gogpu/gg`, `gg-svg`, `wgpu`, `gputypes`, `gogpu`), and the official
 `github.com/modelcontextprotocol/go-sdk` for the MCP companion. See
 [Dependencies](#dependencies).
 
@@ -92,9 +92,9 @@ Subcommands are grouped by their role in the data flow
 | Synthesis | `asphere` | Rank candidate surfaces for aspheric introduction and fit safe initial even-order asphere coefficients (conic + A4..A12) from the per-field OPD residuals. `--validate` runs a short DLS against the spot RMS per fitted surface (`validation:` block with the DLS-solved coefficients); `--apply` inserts the top-ranked validated asphere (implies `--validate`) so `asphere --validate --apply \| chief \| trace \| plot` shows all-spherical vs aspherized. See `docs/asphere.md` and `docs/methods/asphere-candidates.md`. | system + `chief` fields → `asphere_candidate_result` (+ modified system with `--apply`) |
 | Analysis | `psf` | Point-spread function on the flat image plane via per-field polarized ray tracing, non-uniform wavefront sampling (Delaunay-triangulated reference surface) and a direct vector Huygens integral (no FFT; fisheye-safe). Flags: `--ref-surface`, `--psf-grid`, `--psf-width`, `--num-rays`, `--fields`, `--wavelengths`, `--polarization RCP\|LCP\|X\|Y\|RCP+LCP`, `--yaml FILE` (full structured data), `--csv FILE` (CSV intensity map). See `docs/psf.md` and `docs/methods/psf.md`. | system + `chief` fields → `psf_results` summary (+ `--yaml`/`--csv` files) |
 | Analysis | `focus` | Image-plane comparison of the same system across focus conventions (`file`, single all-field `all`, per-field `best`). Sub-subcommands `focus mtf` (MTF at requested frequencies + Strehl), `focus psf` (Strehl/FWHM/EE50/centroid) and `focus spot` (geometric spot RMS + tangential/sagittal and x/y decompositions; no Huygens). Flags: `--wavelengths`, `--frequencies` (mtf), `--fields`, `--planes`, `--through-focus FROM,STEP,COUNT` (scan around base planes `file`/`all`/`on_axis`), `--num-rays`, `--psf-grid`, `--polarization`, `--ref-surface`, `--converge-check`, `--config`, `--glass-dir`. See `docs/focus.md`. | system + `chief` fields → `focus_comparison` |
-| Presentation | `plot` | Render an SVG or PNG cross-section diagram. Flags: `-o file.svg|.png`, `--lens-width`, `--ray-width`, `--scale`, `--right-margin`, `--config`. | system + rays → diagram |
+| Presentation | `plot` | Render an SVG or PNG cross-section diagram, or show it in a native window. Flags: `-o file.svg|.png`, `--window`, `--lens-width`, `--ray-width`, `--scale`, `--right-margin`, `--config`. | system + rays → diagram |
 | Presentation | `spot` | Compute the per-field, per-wavelength pupil-grid spot data (`spot_result`) used by `graph spot`. Flags: `--config`, `--fields`, `--wavelengths`, `--wavelength-set`, `--num-rays`, `--glass-dir`. See `docs/spot.md`. | lens + `chief` fields → `spot_result` |
-| Presentation | `graph` | Draw `spot`, `transverse` (ray fan), `longitudinal`, `mtf`, `psf`, `opd`, `opd-map`, `element-powers` or an A4-landscape `sheet` through the gogpu/gg pipeline. Missing data is computed when possible: `spot_result` with `spot`, `ray_fan` with `chief --ray-fan`, MTF/PSF with `psf`, OPD with `wavefront`; `graph element-powers` uses existing escape/pso/seed results. Without `-o`, stdout is a document-embedded SVG; with `-o`, stdout is the pipeline YAML. Flags: `-o file.svg|.png`, `--config`, `--fields`, `--field-samples`, `--y-axis`, `--mtf-file`, `--psf-file`, `--psf-profile`, `--wavefront-file`, `--powers-limit`, `--mtf-x-axis`, `--mtf-field-axis`, `--frequencies`, `--width`, `--scale`, `--embed-document`. See `docs/graph.md`. | system + `chief_rays` / psf / wavefront YAML → graph |
+| Presentation | `graph` | Draw `spot`, `transverse` (ray fan), `longitudinal`, `mtf`, `psf`, `opd`, `opd-map`, `element-powers` or an A4-landscape `sheet` through the gogpu/gg pipeline. Missing data is computed when possible: `spot_result` with `spot`, `ray_fan` with `chief --ray-fan`, MTF/PSF with `psf`, OPD with `wavefront`; `graph element-powers` uses existing escape/pso/seed results. Without `-o`, stdout is a document-embedded SVG; with `-o`, stdout is the pipeline YAML. Flags: `-o file.svg|.png`, `--window`, `--config`, `--fields`, `--field-samples`, `--y-axis`, `--mtf-file`, `--psf-file`, `--psf-profile`, `--wavefront-file`, `--powers-limit`, `--mtf-x-axis`, `--mtf-field-axis`, `--frequencies`, `--width`, `--scale`, `--embed-document`. See `docs/graph.md`. | system + `chief_rays` / psf / wavefront YAML → graph |
 | Tooling | `query` | YAML/JSONL selector with in-memory edits: extract values, iterate arrays, aggregate, evaluate expressions, pass-gates and yq-style `--edit` mutations (`.`, `.key`, `PATH = VALUE`, `PATH \|= EXPR`, `del`, `+=`/`-=`) from a shell pipeline. Replaces `python3 + PyYAML` / `yq` in the sample demos. See `docs/query.md`. | YAML/JSONL → plain text / YAML / JSON / CSV |
 
 ## Documentation
@@ -332,6 +332,8 @@ All units are millimetres (wavelengths, thicknesses, radii, coordinates). Coatin
 |:---:|:---:|
 | [gopkg.in/yaml.v3](https://github.com/go-yaml/yaml) | MIT |
 | [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) | BSD |
+| [github.com/gogpu/gogpu](https://github.com/gogpu/gogpu) | MIT |
+| [github.com/gogpu/gpucontext](https://github.com/gogpu/gpucontext) | MIT |
 | [github.com/gogpu/gg](https://github.com/gogpu/gg) | MIT |
 | [github.com/gogpu/gg-svg](https://github.com/gogpu/gg-svg) | MIT |
 | [github.com/gogpu/wgpu](https://github.com/gogpu/wgpu) | MIT |

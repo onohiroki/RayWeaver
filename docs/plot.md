@@ -32,6 +32,7 @@ rayweave plot [-o file.svg|.png] [flags] < input.yaml
 | `--element-color "1=#ff0000,3=#00ff00"` | element fill colors by 1-based index (repeatable; hex, rgb(), or CSS named colors) |
 | `--asphere-color "#ff0000"` / `--asphere-color "3=#ff0000,7=#0000ff"` | aspheric **surface edge** colors (the sag curve line, not the element fill): single color for all aspheres, or per-surface-ID map (repeatable) |
 | `--embed-document` | boolean toggle (default: on when SVG is written to stdout, off when `-o` writes a file). Embeds the input document in the SVG `<metadata>` block (see below). For file output, pass `--embed-document` explicitly. Ignored for PNG output. |
+| `--window` | open a native GoGPU window showing the same vector drawing as the SVG output, then wait until the window is closed (or `Esc` is pressed). The normal `-o`/stdout output is still written first; stdout is closed immediately afterwards so pipelines receive EOF without waiting for the window. Not written back to YAML and not exposed to MCP. |
 
 ## Input
 
@@ -118,6 +119,25 @@ cat samples/simple-zoom-input.yaml \
 
 # one config with rays (the usual raytrace diagram)
 cat result.yaml | rayweave plot --config config0 -o wide.png
+```
+
+## Window preview
+
+`--window` opens a native window through the gogpu/gg stack (same vector scene
+as the SVG output; nothing is rasterized to a fixed bitmap). The window redraws
+at the current window size and DPI when resized, keeps the drawing's aspect
+ratio with white margins, and closes with the window close button or `Esc`.
+
+The pipeline output is still produced exactly as usual. With `-o`, the file and
+stdout YAML are written; without `-o`, the SVG is written to stdout. In both
+cases stdout is then closed immediately (sending EOF) before the window opens,
+so downstream readers are not held open by the viewer. The process itself stays
+alive until the window is closed. Window creation requires a graphical session;
+on a headless host `--window` exits with an error.
+
+```sh
+rayweave plot --window < lens.yaml
+rayweave plot --window -o lens.svg < lens.yaml | next-command
 ```
 
 ## Styling
