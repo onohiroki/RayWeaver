@@ -1,7 +1,7 @@
 // Package exporter writes RayWeaver pipeline YAML back out as native lens
 // files for other optical design tools: ZEMAX ZMX text, CODE V SEQ, OSLO
-// LEN (NXT), Optiland JSON and RayOptics .roa. It is the inverse of
-// internal/importer.
+// LEN (NXT), Optiland JSON, RayOptics .roa, and a Ruby macro script. It is
+// the inverse of internal/importer.
 //
 // Supported surface features: spheres, conics, even-order polynomial
 // aspheres, catalog/model glasses, fields, wavelengths, aperture stops,
@@ -244,7 +244,7 @@ func semiDiameter(d float64) float64 {
 
 // FormatFromExt maps an output file extension to the export format it selects
 // (.zmx -> zemax, .seq -> codev, .len -> oslo, .opt -> optiland, .roa ->
-// rayoptics), or "" when the extension names no format. The CLI's -o inference
+// rayoptics, .rb -> ruby), or "" when the extension names no format. The CLI's -o inference
 // and the MCP export tool share it, so the mapping has one definition.
 // Optiland's native file is plain JSON; .json is deliberately not inferred
 // because it is too generic, so a .json Optiland file needs --format optiland.
@@ -260,6 +260,8 @@ func FormatFromExt(path string) string {
 		return "optiland"
 	case ".roa":
 		return "rayoptics"
+	case ".rb":
+		return "ruby"
 	}
 	return ""
 }

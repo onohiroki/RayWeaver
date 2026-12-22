@@ -325,7 +325,7 @@ func (s *server) addImport() {
 type exportIn struct {
 	DocInput
 	settings
-	Format string `json:"format,omitempty" jsonschema:"output format: zemax, codev, oslo, optiland or rayoptics (inferred from .zmx/.seq/.len/.opt/.roa output when omitted)"`
+	Format string `json:"format,omitempty" jsonschema:"output format: zemax, codev, oslo, optiland, rayoptics or ruby (inferred from .zmx/.seq/.len/.opt/.roa/.rb output when omitted)"`
 	NDVD   bool   `json:"nd_vd,omitempty" jsonschema:"CODE V: write every glass as its inline nd:vd model form"`
 	Output string `json:"output,omitempty" jsonschema:"workspace-relative file to write (e.g. out.zmx); without it the text is returned inline"`
 }
@@ -334,7 +334,7 @@ func (s *server) addExport() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "export",
 		Title:       "Export to a foreign lens format",
-		Description: "Write the document out as ZEMAX, CODE V, OSLO, Optiland JSON or RayOptics .roa. Returns the text inline, or writes it to a workspace file and returns a resource link. See the export manual for the documented limitations.",
+		Description: "Write the document out as ZEMAX, CODE V, OSLO, Optiland JSON, RayOptics .roa or a Ruby macro script. Returns the text inline, or writes it to a workspace file and returns a resource link. See the export manual for the documented limitations.",
 		Annotations: toolAnnotations(false),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in exportIn) (*mcp.CallToolResult, ViewOut, error) {
 		doc, _, err := s.store.Resolve(in.DocInput)
@@ -348,7 +348,7 @@ func (s *server) addExport() {
 			format = exportFormatName("", in.Output)
 		}
 		if format == "" {
-			return nil, ViewOut{}, fmt.Errorf("give format (zemax, codev, oslo, optiland, rayoptics) or an output path whose extension names the format")
+			return nil, ViewOut{}, fmt.Errorf("give format (zemax, codev, oslo, optiland, rayoptics, ruby) or an output path whose extension names the format")
 		}
 		args := append(s.commonArgs(), "--format", format)
 		args = append(args, clispec.Args(clispec.Export, in, nil)...)
@@ -415,6 +415,8 @@ func exportExt(format string) string {
 		return ".opt"
 	case "rayoptics":
 		return ".roa"
+	case "ruby":
+		return ".rb"
 	}
 	return ".txt"
 }
