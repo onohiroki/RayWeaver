@@ -189,6 +189,14 @@ func main() {
 		}
 		return
 	}
+	// Shebang/shorthand: `rayweave script.rb [ARGV...]` (extension-only) runs
+	// as macro so `#!/usr/bin/env rayweave` works without -S.
+	if isMacroScriptArg(args[0]) {
+		if code := runMacro(args); code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
 
 	// Subcommand help (no stdin required) — check before any flag parsing.
 	// The words before --help name the topic, so "seed sweep --help" reaches
@@ -211,6 +219,13 @@ func main() {
 	}
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "-version") {
 		printVersion()
+		return
+	}
+
+	// schema needs no stdin: it prints the JSON Schema of a subcommand's
+	// pipeline YAML sections. Handle it before any stdin reading.
+	if args[0] == "schema" {
+		runSchema(args[1:])
 		return
 	}
 

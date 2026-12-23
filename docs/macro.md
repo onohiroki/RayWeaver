@@ -28,6 +28,11 @@ Macro options (recognized only before `SCRIPT`):
 
 Selection and argument rules:
 
+- **Shebang shorthand**: when the first argument ends in `.rb` or `.mrb`,
+  `rayweave` dispatches to the macro runtime without the `macro` subcommand
+  (`rayweave script.rb [ARGV...]`). A leading `#!...` line is stripped before
+  Ruby source compilation, so scripts with `#!/usr/bin/env rayweave` run
+  directly when `rayweave` is on `PATH`.
 - **No positional `SCRIPT`**: read the program from stdin, mirroring
   `gomruby`. Stdin may contain Ruby source or RITE 04.00 bytecode (bytecode is
   detected by the `RITE` magic). `ARGV` is empty in this form.
@@ -388,6 +393,11 @@ doc = Rayweave.import("lens.zmx", format: :zemax)   # CLI import -> Document
   `rayweave import` with `--format` and the remaining keyword options; it returns
   the generated pipeline document. `format` is required, matching the CLI; an
   omitted/nil `format` raises `ArgumentError` before reading or spawning.
+- The reverse generator is `rayweave export --format ruby < system.yaml > system.rb`,
+  which writes a macro script using this DSL (glass/config/surface/field/wavelength
+  shorthand and `document[...]` for complex sections). Run it with
+  `rayweave macro system.rb` to print the pipeline YAML; see
+  [`docs/export.md`](export.md#ruby-macro---format-ruby).
 
 ### 3.2 Document model
 

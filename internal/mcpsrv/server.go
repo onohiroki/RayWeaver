@@ -168,7 +168,11 @@ Working rules:
 - ` + "`list`" + ` and ` + "`query`" + ` are read-only views; ` + "`validate`" + ` checks a document
   parses before a longer run.
 - Manuals are resources under ` + "`rayweave://docs/`" + ` and demo inputs under
-  ` + "`rayweave://samples/`" + `.`
+  ` + "`rayweave://samples/`" + `.
+- Pipeline YAML schemas for each subcommand (the sections it reads and writes)
+  are JSON Schema resources under ` + "`rayweave://schema/`" + ` (index:
+  ` + "`rayweave://schemas`" + `), e.g. ` + "`rayweave://schema/chief/input`" + ` and
+  ` + "`rayweave://schema/seed/sweep/input`" + `.`
 
 // ResultOut is the structured result of every document-producing tool.
 type ResultOut struct {

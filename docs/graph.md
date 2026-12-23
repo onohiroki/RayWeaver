@@ -57,13 +57,37 @@ Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `psf-map` /
   output document. Run `psf --yaml` or `wavefront --yaml` if you need the full
   curves / grids stored as files.
 
+## Window preview
+
+`--window` opens a native GoGPU window showing the same graph or A4 sheet as
+the SVG output. The graph is drawn directly from the `internal/graph` model
+(shared painter with the SVG/PNG exporters) onto the live gg vector context,
+so resizing the window redraws text and lines at the new window/DPI resolution
+instead of stretching a bitmap. The window preserves the aspect ratio, closes
+with the window button or `Esc`, and is unavailable on headless hosts (error).
+
+The normal pipeline output is unchanged: `-o` writes the file and stdout YAML,
+without `-o` stdout carries the SVG. Stdout is then closed immediately (EOF)
+before the window opens, so downstream stages do not wait for the window; the
+process stays alive until the window is closed. A warning is written to stderr
+with the normal command prefix (`rayweave[graph <kind>]:`), so in a pipeline
+with several `--window` commands the prefix identifies which command owns the
+window.
+
+```sh
+rayweave graph spot --window < result.yaml
+rayweave graph transverse --window -o fan.svg < result.yaml | next-command
+```
+
 ## Data and rendering
 
 The graph data is built in `internal/graph` as a resolution-independent model
 (panels, axes, series, points, references). Drawing is separate:
 `internal/graph/ggrender` replays the model through the **gogpu/gg** recording
 system. SVG is written by `gg-svg`; PNG is rasterized by gg's software raster
-backend. The two outputs share the same scene, so they cannot drift apart.
+backend; `--window` draws the same painter directly onto a live gg vector
+context (with a fit transform and HiDPI resize redraws). All three outputs
+share the same scene and painter, so they cannot drift apart.
 
 Every stdout SVG carries the input document in a `<metadata>` block; a file SVG
 carries it when `--embed-document` is given, exactly like `plot`, so a graph can
@@ -98,6 +122,7 @@ SVG like the source document when sharing it.
 | `--width 1100` | canvas width in pixels (minimum 480); `graph sheet` defaults to 1400 and follows the A4 landscape ratio |
 | `--scale 1` | PNG pixel scale (2 = retina; ignored for SVG) |
 | `--embed-document` | embed the input document in a file SVG (stdout SVG always embeds it) |
+| `--window` | open a native GoGPU window showing the same vector drawing as the SVG output, then wait until the window is closed (or `Esc` is pressed). The normal `-o`/stdout output is still written first; stdout is closed immediately afterwards so pipelines receive EOF without waiting for the window. Not written back to YAML and not exposed to MCP. |
 
 ## Spot diagrams
 

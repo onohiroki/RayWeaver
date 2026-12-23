@@ -68,6 +68,10 @@ type Options struct {
 	// polychromatic focus solve). Nil or a different length means equal
 	// weights, preserving the legacy behaviour.
 	WavelengthWeights []float64
+	// IntensityOnly skips allocating and populating the complex Ex/Ey/Ez
+	// planes of the result grids when the caller only reads Intensity and the
+	// summary metrics (for example the focus comparison and optimizer merit).
+	IntensityOnly bool
 }
 
 // Result is one computed PSF with its analysis summary.
@@ -274,7 +278,11 @@ func computeOne(engine *ray.Engine, gc *glass.Catalog, system types.System, pg *
 	spec := DefaultImageGrid(samples, center, nImage, wl, evaluateZ, cx, cy, opts.HalfWidth, opts.GridSize)
 
 	// Evaluate actual + ideal in one shared pass (geometry computed once).
-	pair := fieldPair{samples: samples, center: center, actual: NewFieldGrid(spec), ideal: NewFieldGrid(spec)}
+	actualGrid := NewFieldGrid(spec)
+	if opts.IntensityOnly {
+		actualGrid = newIntensityGrid(spec)
+	}
+	pair := fieldPair{samples: samples, center: center, actual: actualGrid, ideal: newIntensityGrid(spec)}
 	computePairs([]fieldPair{pair}, evaluateZ, nImage, wl, spec, opts.Workers)
 	rawIntensity := make([]float64, len(pair.actual.Intensity))
 	copy(rawIntensity, pair.actual.Intensity)
@@ -319,14 +327,17 @@ func computeCombined(engine *ray.Engine, gc *glass.Catalog, system types.System,
 	spec := DefaultImageGrid(r1.samples, center, nImage, wl, evaluateZ, cx, cy, opts.HalfWidth, opts.GridSize)
 
 	pairs := []fieldPair{
-		{samples: r1.samples, center: center, actual: NewFieldGrid(spec), ideal: NewFieldGrid(spec)},
-		{samples: r2.samples, center: center, actual: NewFieldGrid(spec), ideal: NewFieldGrid(spec)},
+		{samples: r1.samples, center: center, actual: newIntensityGrid(spec), ideal: newIntensityGrid(spec)},
+		{samples: r2.samples, center: center, actual: newIntensityGrid(spec), ideal: newIntensityGrid(spec)},
 	}
 	computePairs(pairs, evaluateZ, nImage, wl, spec, opts.Workers)
 
 	// Incoherent sum of intensities.
 	comb := NewFieldGrid(spec)
-	idealComb := NewFieldGrid(spec)
+	if opts.IntensityOnly {
+		comb = newIntensityGrid(spec)
+	}
+	idealComb := newIntensityGrid(spec)
 	for i := range comb.Intensity {
 		comb.Intensity[i] = pairs[0].actual.Intensity[i] + pairs[1].actual.Intensity[i]
 		idealComb.Intensity[i] = pairs[0].ideal.Intensity[i] + pairs[1].ideal.Intensity[i]
@@ -575,7 +586,10 @@ func whiteGroup(engine *ray.Engine, gc *glass.Catalog, system types.System, fd t
 	}
 
 	whiteGrid := NewFieldGrid(spec)
-	idealWhite := NewFieldGrid(spec)
+	if opts.IntensityOnly {
+		whiteGrid = newIntensityGrid(spec)
+	}
+	idealWhite := newIntensityGrid(spec)
 	var contributions []WavelengthContribution
 	stats := WavefrontStats{}
 	var refPowerTotal, windowPowerTotal, whiteRawSum float64
@@ -585,17 +599,35 @@ func whiteGroup(engine *ray.Engine, gc *glass.Catalog, system types.System, fd t
 	var mtfIntensities [][]float64
 	var mtfTransmittances []float64
 
+	// The pair grids in polychromatic mode only feed intensity accumulation
+	// and summaries; their complex field planes are never read, so they are
+	// allocated intensity-only.
 	for _, td := range tds {
 		// Evaluate each polarization on the shared grid, then combine
-		// incoherently (group of 1 or 2).
-		act := NewFieldGrid(spec)
-		ide := NewFieldGrid(spec)
+		// incoherently (group of 1 or 2). Passing both polarizations to one
+		// computePairs call lets them share the wavefront geometry and phase
+		// factors (the two traced bundles differ only in Field). The first
+		// pair's grids double as the combined act/ide grids, avoiding two
+		// extra full-size grid allocations and a full-grid copy per
+		// wavelength.
+		polPairs := make([]fieldPair, 0, len(group))
 		for p := range group {
 			if len(td.samples[p]) < 3 {
 				continue
 			}
-			pair := fieldPair{samples: td.samples[p], center: center, actual: NewFieldGrid(spec), ideal: NewFieldGrid(spec)}
-			computePairs([]fieldPair{pair}, evaluateZ, td.nImage, td.wl, spec, opts.Workers)
+			polPairs = append(polPairs, fieldPair{
+				samples: td.samples[p], center: center,
+				actual: newIntensityGrid(spec), ideal: newIntensityGrid(spec),
+			})
+		}
+		computePairs(polPairs, evaluateZ, td.nImage, td.wl, spec, opts.Workers)
+		if len(polPairs) == 0 {
+			continue
+		}
+		act := polPairs[0].actual
+		ide := polPairs[0].ideal
+		for pi := 1; pi < len(polPairs); pi++ {
+			pair := &polPairs[pi]
 			for idx := range act.Intensity {
 				act.Intensity[idx] += pair.actual.Intensity[idx]
 				ide.Intensity[idx] += pair.ideal.Intensity[idx]
@@ -636,6 +668,16 @@ func whiteGroup(engine *ray.Engine, gc *glass.Catalog, system types.System, fd t
 		mtfIntensities = append(mtfIntensities, act.Intensity)
 		mtfTransmittances = append(mtfTransmittances, tau)
 
+		// The per-wavelength contribution keeps zero field planes (only its
+		// intensity is combined) in independent backing arrays, preserving the
+		// public WavelengthContribution.Grid shape unless the caller opted
+		// into intensity-only grids.
+		contribGrid := &FieldGrid{Spec: spec, Intensity: act.Intensity}
+		if !opts.IntensityOnly {
+			contribGrid.Ex = make([]complex128, len(act.Intensity))
+			contribGrid.Ey = make([]complex128, len(act.Intensity))
+			contribGrid.Ez = make([]complex128, len(act.Intensity))
+		}
 		contributions = append(contributions, WavelengthContribution{
 			Wavelength:     td.wl,
 			SpectralWeight: w,
@@ -643,7 +685,7 @@ func whiteGroup(engine *ray.Engine, gc *glass.Catalog, system types.System, fd t
 			PSFEnergy:      weight * wp,
 			CentroidX:      cxw,
 			CentroidY:      cyw,
-			Grid:           act,
+			Grid:           contribGrid,
 			MTF:            ComputeMTF(act.Intensity, spec, opts.MTFCfg),
 		})
 	}

@@ -23,6 +23,10 @@ rays) and a `vignetting_result:` report:
 rayweave vignette < lens.yaml | rayweave trace | rayweave plot -o out.png
 ```
 
+`vignette` emits ray definitions (not traced `results[]`), so `trace` is needed
+before `plot` here (unlike `chief | plot`, where `chief` already emits traced
+results).
+
 ## Options
 
 | Flag | Description |

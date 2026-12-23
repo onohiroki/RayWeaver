@@ -796,7 +796,7 @@ clearance the seed's shape needs at every position.
 ```sh
 # Run the global optimization, keep the result, and draw the best solution
 rayweave escape < samples/escape-demo-input.yaml | tee escape-result.yaml \
-  | rayweave trace | rayweave plot -o best.svg
+  | rayweave chief | rayweave plot -o best.svg
 
 # Save every discovered minimum as embedded-document SVG (result0.svg, ...)
 rayweave escape --save result.svg < samples/escape-demo-input.yaml > escape-result.yaml
@@ -804,7 +804,7 @@ rayweave escape --save result.svg < samples/escape-demo-input.yaml > escape-resu
 # Extract a specific local minimum as a clean lens
 rayweave escape extract --index 1 < escape-result.yaml > min1.yaml
 rayweave escape extract --index 1 < escape-result.yaml \
-  | rayweave trace | rayweave plot -o min1.svg
+  | rayweave chief | rayweave plot -o min1.svg
 
 # List the discovered minima
 rayweave query --each 'global_result.minima[]:index,merit' \

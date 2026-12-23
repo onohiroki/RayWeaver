@@ -2,6 +2,8 @@ package psf
 
 import (
 	"math"
+	"math/rand"
+	"sort"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/mesh"
@@ -244,5 +246,50 @@ func TestRadiusForEnergy(t *testing.T) {
 	}
 	if math.Abs(r100-ringR) > 0.15 {
 		t.Errorf("100%% energy radius = %.3f, want ~%.3f", r100, ringR)
+	}
+}
+
+// TestRadiusForEnergySelection checks the weighted-selection RadiusForEnergy
+// against the sorted reference on a continuous distribution with zeros.
+func TestRadiusForEnergySelection(t *testing.T) {
+	const n = 37
+	spec := ImageGridSpec{NX: n, NY: n, X0: -3, Y0: -4, DX: 6.0 / n, DY: 8.0 / n}
+	grid := NewFieldGrid(spec)
+	rng := rand.New(rand.NewSource(7))
+	for i := range grid.Intensity {
+		if i%5 != 0 {
+			grid.Intensity[i] = rng.Float64()
+		}
+	}
+	for _, frac := range []float64{0.1, 0.5, 0.9} {
+		got := grid.RadiusForEnergy(0.2, -0.3, frac)
+		type pw struct{ r2, w float64 }
+		var pts []pw
+		total := 0.0
+		for j := 0; j < n; j++ {
+			for i := 0; i < n; i++ {
+				w := grid.Intensity[j*n+i]
+				total += w
+				if w <= 0 {
+					continue
+				}
+				x := spec.X0 + (float64(i)+0.5)*spec.DX - 0.2
+				y := spec.Y0 + (float64(j)+0.5)*spec.DY + 0.3
+				pts = append(pts, pw{x*x + y*y, w})
+			}
+		}
+		sort.Slice(pts, func(i, j int) bool { return pts[i].r2 < pts[j].r2 })
+		want := 0.0
+		acc := 0.0
+		for _, p := range pts {
+			acc += p.w
+			if acc/total >= frac {
+				want = math.Sqrt(p.r2)
+				break
+			}
+		}
+		if math.Abs(got-want) > 1e-12 {
+			t.Errorf("RadiusForEnergy(%.1f) = %.12g, want %.12g", frac, got, want)
+		}
 	}
 }

@@ -264,24 +264,28 @@ type MeritTermRow struct {
 
 // MeritModeRow is one row of the `list merit` modes table.
 type MeritModeRow struct {
-	Config   string `json:"config" yaml:"config"`
-	Name     string `json:"name" yaml:"name"`
-	NumTerms int    `json:"num_terms" yaml:"num_terms"`
+	Config   string         `json:"config" yaml:"config"`
+	Name     string         `json:"name" yaml:"name"`
+	NumTerms int            `json:"num_terms" yaml:"num_terms"`
+	Terms    []MeritTermRow `json:"terms,omitempty" yaml:"terms,omitempty"`
 }
 
 // MeritConstraintRow is one row of the `list merit` constraints table.
 type MeritConstraintRow struct {
-	Config    string  `json:"config" yaml:"config"`
-	ID        string  `json:"id" yaml:"id"`
-	Kind      string  `json:"kind" yaml:"kind"`
-	Measure   string  `json:"measure" yaml:"measure"`
-	Field     int     `json:"field,omitempty" yaml:"field,omitempty"`
-	Target    float64 `json:"target,omitempty" yaml:"target,omitempty"`
-	Lower     float64 `json:"lower,omitempty" yaml:"lower,omitempty"`
-	Upper     float64 `json:"upper,omitempty" yaml:"upper,omitempty"`
-	BandWidth float64 `json:"band_width,omitempty" yaml:"band_width,omitempty"`
-	Weight    float64 `json:"weight" yaml:"weight"`
-	Active    bool    `json:"active" yaml:"active"`
+	Config      string  `json:"config" yaml:"config"`
+	ID          string  `json:"id" yaml:"id"`
+	Kind        string  `json:"kind" yaml:"kind"`
+	Measure     string  `json:"measure" yaml:"measure"`
+	Field       int     `json:"field,omitempty" yaml:"field,omitempty"`
+	Surface     int     `json:"surface,omitempty" yaml:"surface,omitempty"`
+	BackSurface int     `json:"back_surface,omitempty" yaml:"back_surface,omitempty"`
+	Target      float64 `json:"target,omitempty" yaml:"target,omitempty"`
+	Lower       float64 `json:"lower,omitempty" yaml:"lower,omitempty"`
+	Upper       float64 `json:"upper,omitempty" yaml:"upper,omitempty"`
+	BandWidth   float64 `json:"band_width,omitempty" yaml:"band_width,omitempty"`
+	Softness    float64 `json:"softness,omitempty" yaml:"softness,omitempty"`
+	Weight      float64 `json:"weight" yaml:"weight"`
+	Active      bool    `json:"active" yaml:"active"`
 	// Inherited marks constraints resolved from optimization.constraints
 	// because the config defines none of its own (matching the optimizer's
 	// per-config constraint fallback).

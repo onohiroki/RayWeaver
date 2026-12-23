@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Asphere demo: add one asphere to an optimised all-spherical double-Gauss.
 # Rank -> validate -> apply -> spot comparison -> diagrams -> gate.
 # --epd/--fno variants edit the surface-7 diameter via Document.

@@ -43,6 +43,11 @@ type Options struct {
 	// chief ray through the current stop centre (mm). Longitudinal uses it as
 	// the distortion reference; 0 falls back to EFL/field-height reference.
 	ParaxialChiefHeight float64
+	// AberrationYLimitUM, when > 0, overrides the automatic symmetric um range
+	// used by the spot and transverse aberration graphs (shared Y for
+	// transverse, shared X/Y for spot). The sheet uses it to give both graphs
+	// the same um-per-pixel scale.
+	AberrationYLimitUM float64
 }
 
 func (o Options) width() int {
@@ -284,6 +289,9 @@ func SpotFromResult(result *types.SpotResult, opts Options) (*Graph, error) {
 		}
 		sharedLimit = math.Max(sharedLimit, limit)
 		pdata = append(pdata, spotPanelData{f: f, paraxial: paraxial, stopChief: stopChief, series: series, limit: limit})
+	}
+	if opts.AberrationYLimitUM > 0 {
+		sharedLimit = opts.AberrationYLimitUM
 	}
 
 	// One shared x/y range for every field panel so their spatial scales match.
@@ -640,6 +648,9 @@ func Transverse(fields []Field, opts Options) (*Graph, error) {
 		for _, cs := range tp.curves {
 			sharedLimit = math.Max(sharedLimit, seriesMaxAbs(cs))
 		}
+	}
+	if opts.AberrationYLimitUM > 0 {
+		sharedLimit = opts.AberrationYLimitUM
 	}
 	sharedY := symmetricAxis(sharedLimit, "", unit)
 	for _, tp := range tpanels {

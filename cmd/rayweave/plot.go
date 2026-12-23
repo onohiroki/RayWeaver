@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/gogpu/gg"
 	"gopkg.in/yaml.v3"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
@@ -47,6 +48,7 @@ Options:
   --show-invalid-rays          draw rays with error codes in full (boolean)
   --clip-invalid-rays          draw error-coded rays up to first error (boolean)
   --embed-document             embed input document in SVG metadata (default: on for stdout SVG, off for -o)
+  --window                     open a native window showing the drawing (stdout sends EOF first)
   --glass-dir DIR              AGF glass catalog directory
   --element-color "1=#ff0000"  element fill colors by 1-based index (repeatable;
 	1 = first glass element; ignored if index out of range)
@@ -67,9 +69,10 @@ Invalid rays: a ray whose path records an error code on any surface
   spellings --show-invalid-ray-fan / --clip-invalid-ray-fan remain aliases.
 
 Input: YAML with system surfaces + optional results[] and chief_rays[].
-Pipe after "rayweave trace" for ray paths:
-  cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.svg
-  cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.png
+Pipe after "rayweave chief" for ray paths (chief emits traced results; trace is
+still available as a separate step when needed):
+  cat system.yaml | rayweave chief | rayweave plot -o lens.svg
+  cat system.yaml | rayweave chief | rayweave plot -o lens.png
 
 Single config: use --config to select which config to draw:
   cat result.yaml | rayweave plot --config wide -o wide.svg
@@ -85,7 +88,7 @@ falling back to every config when none is active) as stacked cross-sections;
   line (chief.reference_surface, else the last surface), and the panels are
   stacked so they never overlap. Each panel draws its own rays from
   configs[].results / configs[].chief_rays; produce them with
-  "chief --all-configs ... | trace". Without per-config rays the
+  "chief --all-configs ..." (trace is optional). Without per-config rays the
   panels are drawn as cross-sections (and a warning says so).
 
 Glass types are colour-coded using the nd/vd values from the
@@ -395,23 +398,29 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 			errExitf("Error writing PNG: %v", err)
 		}
 		os.Stdout.Write(outYAML)
-		return
-	}
-
-	svg := ""
-	if multiMode {
-		svg = render.MultiLensSVG(panels, data, svgComments, meta, embed)
 	} else {
-		svg = render.LensSVG(panels[0].Config, data, svgComments, meta, embed)
-	}
-
-	if outPath != "" {
-		if err := os.WriteFile(outPath, []byte(svg), 0644); err != nil {
-			errExitf("Error writing SVG: %v", err)
+		svg := ""
+		if multiMode {
+			svg = render.MultiLensSVG(panels, data, svgComments, meta, embed)
+		} else {
+			svg = render.LensSVG(panels[0].Config, data, svgComments, meta, embed)
 		}
-		os.Stdout.Write(outYAML)
-	} else {
-		os.Stdout.Write([]byte(svg))
+
+		if outPath != "" {
+			if err := os.WriteFile(outPath, []byte(svg), 0644); err != nil {
+				errExitf("Error writing SVG: %v", err)
+			}
+			os.Stdout.Write(outYAML)
+		} else {
+			os.Stdout.Write([]byte(svg))
+		}
+	}
+
+	if opts.Bool("window") {
+		width, height := render.LensPanelsSize(panels)
+		showDrawingWindow("RayWeaver plot", width, height, func(dc *gg.Context) error {
+			return render.DrawLensPanelsContext(dc, panels)
+		})
 	}
 }
 

@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of 6elements-optimization-demo.rb (design example).
 # Distortion and logarithmic merit summaries are computed in Ruby from the
 # in-memory Documents and JSONL log.

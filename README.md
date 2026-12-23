@@ -49,7 +49,7 @@ main.Commit=..."` overrides either part.
 The engine's dependencies are listed in `go.mod` and fetched through the
 module cache: `gopkg.in/yaml.v3` (the YAML pipeline format),
 `golang.org/x/image` (fonts/PNG), the gogpu renderer/WebGPU stack
-(`github.com/gogpu/gg`, `gg-svg`, `wgpu`, `gputypes`), and the official
+(`github.com/gogpu/gg`, `gg-svg`, `wgpu`, `gputypes`, `gogpu`), and the official
 `github.com/modelcontextprotocol/go-sdk` for the MCP companion. See
 [Dependencies](#dependencies).
 
@@ -75,7 +75,7 @@ Subcommands are grouped by their role in the data flow
 | Category | Subcommand | Role | Input → Output |
 |---|---|---|---|
 | Data | `import` | Convert an external lens file into the internal YAML format. | ZMX / SEQ / LEN / Optiland JSON / RayOptics `.roa` → YAML system |
-| Data | `export` | Write the internal YAML format back out as a native lens file. `--format zemax\|codev\|oslo\|optiland\|rayoptics`; every config by default (ZEMAX multi-config / CODE V zoom positions) or `--config` for one. | YAML system → ZMX / SEQ / LEN / Optiland JSON / RayOptics `.roa` |
+| Data | `export` | Write the internal YAML format back out as a native lens file. `--format zemax\|codev\|oslo\|optiland\|rayoptics\|ruby`; every config by default (ZEMAX multi-config / CODE V zoom positions / Optiland MultiConfiguration / Ruby macro) or `--config` for one. | YAML system → ZMX / SEQ / LEN / Optiland JSON / RayOptics `.roa` / Ruby macro script |
 | Data | `list` | Read-only listing of system definition data: surfaces, asphere coefficients, thickness differences, the glass catalog/candidates/results, plus paraxial properties and ray trace results. Flags: `--format table\|yaml\|json\|csv`, `--config`, `--glass-dir`, `--curvature`, `--all-glasses`, `--roles`, `--summary`. See `docs/list.md`. | YAML system → formatted table / yaml / json / csv |
 | Propagation | `trace` | Trace individual rays and report per-surface intersection data (low-level). `trace single` traces one ray from CLI flags (`--origin`, `--direction`, `--aim`, `--angle-yz`, `--pass-through`, `--path`, `--details`, `--verbose`), needs no `rays` section, and pipes into `plot`/`list rays`. | rays → per-surface results |
 | Propagation | `chief` | Sample the beam for each field: chief ray, the prepared entrance pupil (the stop's paraxial image, a declared plane, or the derived one), pupil grid, marginal rays, spot statistics and OPL. Flags: `--clear-aperture` (fit `computed_diameter` on surfaces without a fixed `diameter`, clearance `--clearance-mm`, `--freeze` to make the result hardware; `--clear-aperture-rays`), `--preserve-rays` (keep the existing rays section during aperture adjustment), `--marginal-rays`, `--pass-through N`, `--config ID`, `--wl`, `--ray-fan`/`--fan-plane`/`--fan-rotation`, entrance pupil (`--epz Z`, `--epd D`, `--fnum N`, or the YAML `chief.pupil` + `chief.aperture`). | system + fields → chief_rays / grid |
@@ -92,9 +92,10 @@ Subcommands are grouped by their role in the data flow
 | Synthesis | `asphere` | Rank candidate surfaces for aspheric introduction and fit safe initial even-order asphere coefficients (conic + A4..A12) from the per-field OPD residuals. `--validate` runs a short DLS against the spot RMS per fitted surface (`validation:` block with the DLS-solved coefficients); `--apply` inserts the top-ranked validated asphere (implies `--validate`) so `asphere --validate --apply \| chief \| trace \| plot` shows all-spherical vs aspherized. See `docs/asphere.md` and `docs/methods/asphere-candidates.md`. | system + `chief` fields → `asphere_candidate_result` (+ modified system with `--apply`) |
 | Analysis | `psf` | Point-spread function on the flat image plane via per-field polarized ray tracing, non-uniform wavefront sampling (Delaunay-triangulated reference surface) and a direct vector Huygens integral (no FFT; fisheye-safe). Flags: `--ref-surface`, `--psf-grid`, `--psf-width`, `--num-rays`, `--fields`, `--wavelengths`, `--polarization RCP\|LCP\|X\|Y\|RCP+LCP`, `--yaml FILE` (full structured data), `--csv FILE` (CSV intensity map). See `docs/psf.md` and `docs/methods/psf.md`. | system + `chief` fields → `psf_results` summary (+ `--yaml`/`--csv` files) |
 | Analysis | `focus` | Image-plane comparison of the same system across focus conventions (`file`, single all-field `all`, per-field `best`). Sub-subcommands `focus mtf` (MTF at requested frequencies + Strehl), `focus psf` (Strehl/FWHM/EE50/centroid) and `focus spot` (geometric spot RMS + tangential/sagittal and x/y decompositions; no Huygens). Flags: `--wavelengths`, `--frequencies` (mtf), `--fields`, `--planes`, `--through-focus FROM,STEP,COUNT` (scan around base planes `file`/`all`/`on_axis`), `--num-rays`, `--psf-grid`, `--polarization`, `--ref-surface`, `--converge-check`, `--config`, `--glass-dir`. See `docs/focus.md`. | system + `chief` fields → `focus_comparison` |
-| Presentation | `plot` | Render an SVG or PNG cross-section diagram. Flags: `-o file.svg|.png`, `--lens-width`, `--ray-width`, `--scale`, `--right-margin`, `--config`. | system + rays → diagram |
+| Presentation | `plot` | Render an SVG or PNG cross-section diagram, or show it in a native window. Flags: `-o file.svg|.png`, `--window`, `--lens-width`, `--ray-width`, `--scale`, `--right-margin`, `--config`. | system + rays → diagram |
 | Presentation | `spot` | Compute the per-field, per-wavelength pupil-grid spot data (`spot_result`) used by `graph spot`. Flags: `--config`, `--fields`, `--wavelengths`, `--wavelength-set`, `--num-rays`, `--glass-dir`. See `docs/spot.md`. | lens + `chief` fields → `spot_result` |
-| Presentation | `graph` | Draw `spot`, `transverse` (ray fan), `longitudinal`, `mtf`, `psf`, `opd`, `opd-map`, `element-powers` or an A4-landscape `sheet` through the gogpu/gg pipeline. Missing data is computed when possible: `spot_result` with `spot`, `ray_fan` with `chief --ray-fan`, MTF/PSF with `psf`, OPD with `wavefront`; `graph element-powers` uses existing escape/pso/seed results. Without `-o`, stdout is a document-embedded SVG; with `-o`, stdout is the pipeline YAML. Flags: `-o file.svg|.png`, `--config`, `--fields`, `--field-samples`, `--y-axis`, `--mtf-file`, `--psf-file`, `--psf-profile`, `--wavefront-file`, `--powers-limit`, `--mtf-x-axis`, `--mtf-field-axis`, `--frequencies`, `--width`, `--scale`, `--embed-document`. See `docs/graph.md`. | system + `chief_rays` / psf / wavefront YAML → graph |
+| Presentation | `graph` | Draw `spot`, `transverse` (ray fan), `longitudinal`, `mtf`, `psf`, `opd`, `opd-map`, `element-powers` or an A4-landscape `sheet` through the gogpu/gg pipeline. Missing data is computed when possible: `spot_result` with `spot`, `ray_fan` with `chief --ray-fan`, MTF/PSF with `psf`, OPD with `wavefront`; `graph element-powers` uses existing escape/pso/seed results. Without `-o`, stdout is a document-embedded SVG; with `-o`, stdout is the pipeline YAML. Flags: `-o file.svg|.png`, `--window`, `--config`, `--fields`, `--field-samples`, `--y-axis`, `--mtf-file`, `--psf-file`, `--psf-profile`, `--wavefront-file`, `--powers-limit`, `--mtf-x-axis`, `--mtf-field-axis`, `--frequencies`, `--width`, `--scale`, `--embed-document`. See `docs/graph.md`. | system + `chief_rays` / psf / wavefront YAML → graph |
+| Tooling | `schema` | Print the JSON Schema (draft 2020-12) for the pipeline YAML sections a subcommand reads (`input`, default) or writes (`output`): `rayweave schema <topic> [<subtopic>] [input\|output]`. Partial schemas (the command's sections are strict inside, other top-level sections are allowed); no stdin. See `docs/schema.md`. | schema request → JSON Schema |
 | Tooling | `query` | YAML/JSONL selector with in-memory edits: extract values, iterate arrays, aggregate, evaluate expressions, pass-gates and yq-style `--edit` mutations (`.`, `.key`, `PATH = VALUE`, `PATH \|= EXPR`, `del`, `+=`/`-=`) from a shell pipeline. Replaces `python3 + PyYAML` / `yq` in the sample demos. See `docs/query.md`. | YAML/JSONL → plain text / YAML / JSON / CSV |
 
 ## Documentation
@@ -104,13 +105,14 @@ Per-subcommand usage manuals live in [`docs/`](docs/):
 | Document | Covers |
 |---|---|
 | [docs/import.md](docs/import.md) | ZEMAX / OSLO / CODE V / Optiland JSON / RayOptics `.roa` import |
-| [docs/export.md](docs/export.md) | ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics `.roa` export |
+| [docs/export.md](docs/export.md) | ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics `.roa` / Ruby macro export |
 | [docs/list.md](docs/list.md) | surfaces, glass catalog/candidates/results, asphere coefficients, thickness differences, paraxial properties, ray trace results |
 | [docs/glass.md](docs/glass.md) | real-glass replacement: rank, sweep, select, assign, merge, EFL repair, fixed fields and GPU parity |
 | [docs/trace.md](docs/trace.md) | low-level ray tracing, `trace single` for a single ray from CLI flags |
 | [docs/chief.md](docs/chief.md) | chief rays, pupil grids, spot stats, ray fans, clear aperture |
 | [docs/paraxial.md](docs/paraxial.md) | first-order / cardinal analysis |
 | [docs/tmm.md](docs/tmm.md) | thin-film coating analysis |
+| [docs/schema.md](docs/schema.md) | per-subcommand JSON Schema for pipeline YAML sections (`rayweave schema`, MCP resources) |
 | [docs/vignette.md](docs/vignette.md) | vignetting and clear-diameter fitting |
 | [docs/plot.md](docs/plot.md) | SVG / PNG cross-section diagrams |
 | [docs/graph.md](docs/graph.md) | spot, ray-fan, longitudinal, MTF, PSF, OPD, element-powers and sheet graphs through gogpu/gg |
@@ -211,8 +213,6 @@ cat samples/us2645157-input.yaml \
 # SVG raytrace diagram (stop-centre chief rays via --pass-through)
 cat samples/us2645157-input.yaml \
   | ./rayweave chief --pass-through 5 --clear-aperture \
-  | ./rayweave chief --marginal-rays \
-  | ./rayweave trace \
   | ./rayweave plot -o diagram-stop.svg
 
 # DLS optimization
@@ -230,7 +230,7 @@ cat samples/us2645157-input.yaml \
 
 # Extract local minimum N as a clean lens YAML
 ./rayweave escape extract --index 1 < escape-result.yaml > min1.yaml
-./rayweave escape extract --index 1 < escape-result.yaml | rayweave trace | rayweave plot -o min1.svg
+./rayweave escape extract --index 1 < escape-result.yaml | rayweave chief | rayweave plot -o min1.svg
 
 # Scale a reference design to a target focal length, then optimize it
 cat reference25mm.yaml | ./rayweave scale --efl 50 | ./rayweave optimize > optimized.yaml
@@ -332,6 +332,8 @@ All units are millimetres (wavelengths, thicknesses, radii, coordinates). Coatin
 |:---:|:---:|
 | [gopkg.in/yaml.v3](https://github.com/go-yaml/yaml) | MIT |
 | [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) | BSD |
+| [github.com/gogpu/gogpu](https://github.com/gogpu/gogpu) | MIT |
+| [github.com/gogpu/gpucontext](https://github.com/gogpu/gpucontext) | MIT |
 | [github.com/gogpu/gg](https://github.com/gogpu/gg) | MIT |
 | [github.com/gogpu/gg-svg](https://github.com/gogpu/gg-svg) | MIT |
 | [github.com/gogpu/wgpu](https://github.com/gogpu/wgpu) | MIT |
@@ -340,9 +342,9 @@ All units are millimetres (wavelengths, thicknesses, radii, coordinates). Coatin
 
 ## Credits
 
-The CODE V / ZEMAX importers and the RayOptics `.roa` mapping draw on [ray-optics](https://github.com/rayoptics/rayoptics)
-for command semantics and model transforms (e.g. TLA dispatch, decenter/return transforms). Thanks to
-the ray-optics authors for open-sourcing it.
+The CODE V / ZEMAX importers and the RayOptics `.roa` mapping draw on [ray-optics](https://github.com/mjhoptics/ray-optics)
+by Michael J. Hayford (mjhoptics) for command semantics and model transforms (e.g. TLA dispatch, decenter/return transforms). Thanks to
+him for open-sourcing it.
 
 ## License
 

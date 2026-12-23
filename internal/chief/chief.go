@@ -2421,6 +2421,13 @@ func tracePupilGridHeights(
 	surfacePrecomputed := len(system.Surfaces) > 0 &&
 		system.Surfaces[0].GlobalToLocal != (types.Mat4{})
 
+	// One backing slice for every image point keeps the GridPoint's *float64
+	// fields from allocating two tiny objects per ray; the pointers stay valid
+	// because this slice is never resized.
+	grid = make([]types.GridPoint, 0, len(samples))
+	coords := make([]float64, 2*len(samples))
+	coordNext := 0
+
 	for _, s := range samples {
 		px := pupilCenterX + s.PupilX
 		py := pupilCenterY + s.PupilY
@@ -2461,10 +2468,20 @@ func tracePupilGridHeights(
 				totalWeight += weight
 				weightedX += sr.Position.X * weight
 				weightedY += sr.Position.Y * weight
-				ix, iy := sr.Position.X, sr.Position.Y
+				var imageX, imageY *float64
+				if coordNext+2 <= len(coords) {
+					coords[coordNext] = sr.Position.X
+					coords[coordNext+1] = sr.Position.Y
+					imageX = &coords[coordNext]
+					imageY = &coords[coordNext+1]
+					coordNext += 2
+				} else {
+					fx, fy := sr.Position.X, sr.Position.Y
+					imageX, imageY = &fx, &fy
+				}
 				grid = append(grid, types.GridPoint{
 					PupilX: px, PupilY: py,
-					ImageX: &ix, ImageY: &iy, Intensity: weight,
+					ImageX: imageX, ImageY: imageY, Intensity: weight,
 					OPL:    s.OPL,
 					Origin: s.Origin, Direction: s.Dir,
 				})
@@ -2488,55 +2505,56 @@ func computeSpotStats(grid []types.GridPoint) *types.SpotStats {
 		MaxY: -1e18,
 	}
 
-	// Collect the surviving samples; the RMS is measured about the grid's own
-	// equal-weight centroid — the same reference the DLS merit's spot_rms uses
-	// — so chief-reported spot statistics and optimizer-internal spot values
-	// stay comparable even for vignetted off-axis fields where the meridian
-	// chief ray lands away from the bundle centroid.
-	type sample struct{ x, y float64 }
-	var samples []sample
-	for _, gp := range grid {
+	// Measure the RMS about the grid's own equal-weight centroid — the same
+	// reference the DLS merit's spot_rms uses — so chief-reported spot
+	// statistics and optimizer-internal spot values stay comparable even for
+	// vignetted off-axis fields where the meridian chief ray lands away from
+	// the bundle centroid. Two passes over the grid avoid allocating a
+	// temporary coordinate slice per field/wavelength.
+	var sumX, sumY float64
+	for i := range grid {
+		gp := &grid[i]
 		s.TotalRays++
 		if gp.ImageX == nil || gp.ImageY == nil {
 			s.MissedRays++
 			continue
 		}
 		s.TracedRays++
-		samples = append(samples, sample{x: *gp.ImageX, y: *gp.ImageY})
-		if *gp.ImageX < s.MinX {
-			s.MinX = *gp.ImageX
+		x, y := *gp.ImageX, *gp.ImageY
+		sumX += x
+		sumY += y
+		if x < s.MinX {
+			s.MinX = x
 		}
-		if *gp.ImageX > s.MaxX {
-			s.MaxX = *gp.ImageX
+		if x > s.MaxX {
+			s.MaxX = x
 		}
-		if *gp.ImageY < s.MinY {
-			s.MinY = *gp.ImageY
+		if y < s.MinY {
+			s.MinY = y
 		}
-		if *gp.ImageY > s.MaxY {
-			s.MaxY = *gp.ImageY
+		if y > s.MaxY {
+			s.MaxY = y
 		}
 	}
 	if s.TracedRays == 0 {
 		return s
 	}
-	cx := 0.0
-	cy := 0.0
-	for _, sp := range samples {
-		cx += sp.x
-		cy += sp.y
-	}
-	cx /= float64(len(samples))
-	cy /= float64(len(samples))
+	n := float64(s.TracedRays)
+	cx := sumX / n
+	cy := sumY / n
 	s.Centroid = types.Vec3{X: cx, Y: cy}
 
 	var sumSqX, sumSqY float64
-	for _, sp := range samples {
-		dx := sp.x - cx
-		dy := sp.y - cy
+	for i := range grid {
+		gp := &grid[i]
+		if gp.ImageX == nil || gp.ImageY == nil {
+			continue
+		}
+		dx := *gp.ImageX - cx
+		dy := *gp.ImageY - cy
 		sumSqX += dx * dx
 		sumSqY += dy * dy
 	}
-	n := float64(len(samples))
 	s.RMS_X = math.Sqrt(sumSqX / n)
 	s.RMS_Y = math.Sqrt(sumSqY / n)
 	s.RMS_R = math.Sqrt((sumSqX + sumSqY) / n)
@@ -2564,7 +2582,9 @@ func computeWavelengthStats(
 		wg.Add(1)
 		go func(i int, wl float64) {
 			defer wg.Done()
-			var traced []types.GridPoint
+			traced := make([]types.GridPoint, 0, len(grid))
+			coords := make([]float64, 2*len(grid))
+			coordNext := 0
 			idx := pupil.IndexByMaterial(engine, system.Surfaces, wl)
 			// Reuse one surface slab for every grid ray of this wavelength: the
 			// grid is the hot path of a spot-statistics run, and a fresh slice
@@ -2591,10 +2611,20 @@ func computeWavelengthStats(
 				for _, sr := range surfaces {
 					if sr.SurfaceID == refSurfaceID {
 						weight := (sr.IntensityS + sr.IntensityP) / 2.0
-						ix, iy := sr.Position.X, sr.Position.Y
+						var imageX, imageY *float64
+						if coordNext+2 <= len(coords) {
+							coords[coordNext] = sr.Position.X
+							coords[coordNext+1] = sr.Position.Y
+							imageX = &coords[coordNext]
+							imageY = &coords[coordNext+1]
+							coordNext += 2
+						} else {
+							fx, fy := sr.Position.X, sr.Position.Y
+							imageX, imageY = &fx, &fy
+						}
 						traced = append(traced, types.GridPoint{
 							PupilX: gp.PupilX, PupilY: gp.PupilY,
-							ImageX: &ix, ImageY: &iy, Intensity: weight,
+							ImageX: imageX, ImageY: imageY, Intensity: weight,
 						})
 						break
 					}

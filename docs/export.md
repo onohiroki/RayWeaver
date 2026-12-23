@@ -1,8 +1,8 @@
 # `rayweave export` — export to external lens files
 
 Exports a RayWeaver system back out as a native lens file for another optical
-design tool — the inverse of `rayweave import`. The output is plain text
-written to stdout.
+design tool — the inverse of `rayweave import` — or as a Ruby macro script.
+The output is plain text written to stdout.
 
 ```
 rayweave export --format zemax < system.yaml > out.zmx
@@ -10,6 +10,8 @@ rayweave export --format codev < system.yaml > out.seq
 rayweave export --format oslo  < system.yaml > out.len
 rayweave export --format optiland < system.yaml > out.json
 rayweave export --format rayoptics < system.yaml > out.roa
+rayweave export --format ruby < system.yaml > out.rb
+rayweave macro out.rb > system.yaml        # rebuild the same document
 ```
 
 Foreign-format output is exempt from the CLI/YAML precedence rules (like
@@ -20,9 +22,9 @@ the text output.
 
 | Flag | Description |
 |---|---|
-| `--format zemax\|codev\|oslo\|optiland\|rayoptics` | output format; required unless `-o` is given — then the format is inferred from the file extension (`.zmx` / `.seq` / `.len` / `.opt` / `.roa`). `.json` is deliberately not inferred (too generic), so `-o out.json` needs `--format optiland` |
+| `--format zemax\|codev\|oslo\|optiland\|rayoptics\|ruby` | output format; required unless `-o` is given — then the format is inferred from the file extension (`.zmx` / `.seq` / `.len` / `.opt` / `.roa` / `.rb`). `.json` is deliberately not inferred (too generic), so `-o out.json` needs `--format optiland` |
 | `-o, --output FILE` | write the foreign format to FILE and pass the input YAML through to stdout unchanged (like `plot -o`); without it the foreign format goes to stdout |
-| `--config ID` | export a single config; otherwise ZEMAX, CODE V and Optiland export every config, OSLO and RayOptics export config 0 |
+| `--config ID` | export a single config; otherwise ZEMAX, CODE V, Optiland and Ruby export every config, OSLO and RayOptics export config 0 |
 | `--nd-vd` | CODE V: write every glass as its inline `nd:vd` model form instead of the catalog name |
 | `--glass-dir dir` | load an AGF glass catalog from a directory (resolves glass names / OSLO model-glass indices) |
 | `--glass-file FILE` | load an extra AGF glass catalog file (repeatable) |
@@ -33,6 +35,7 @@ the extension determines it:
 ```
 rayweave export -o out.zmx < system.yaml | rayweave plot -o lens.svg
 rayweave export -o out.seq < system.yaml | rayweave import --format codev
+rayweave export -o out.rb < system.yaml | rayweave macro out.rb
 ```
 
 ## Config mapping
@@ -44,10 +47,54 @@ rayweave export -o out.seq < system.yaml | rayweave import --format codev
 | OSLO | config 0 (other configs dropped with a warning) | the selected config only |
 | Optiland | every config as MultiConfiguration | the selected config as a single Optic |
 | RayOptics | config 0 (other configs dropped with a warning) | the selected config only |
+| Ruby | every config, plus every other top-level section | the selected config only (other configs omitted) |
 
 The base (first) config always maps to ZEMAX config 1 / CODE V zoom position 1.
 Per-config curvature/conic/asphere differences cannot be expressed in ZEMAX
 `THIC`/`SDIA` (thickness and diameter only) and are reported on stderr.
+
+## Ruby macro (`--format ruby`)
+
+Ruby export writes a `rayweave macro` script that rebuilds the input pipeline
+document with the Ruby DSL and lets the macro prelude emit its YAML on normal
+exit. It is read from the raw YAML tree, not the typed `types.Input`, so every
+top-level section is kept: `metadata`, `glass_catalog`, `configs`, `chief`,
+`optimization`, `coating_catalog`, result sections and unknown keys alike.
+
+```sh
+rayweave export --format ruby < system.yaml > system.rb
+rayweave macro system.rb > roundtrip.yaml
+rayweave macro -r system.rb report.rb      # or use it as a preload
+```
+
+The script uses the same shorthand as the hand-written `samples/*-input.rb`
+files:
+
+- `glass` entries: `glass "SK18", nd: 1.63854, vd: 55.42` (an inferred
+  `type: model` is omitted; catalog/table entries keep their keys).
+- config blocks: `config id: "cfg1", name: "Wide", active: true do |cfg| ... end`
+  with scalar settings in the header and complex sections assigned as
+  `cfg[:merit] = {...}`.
+- fields and wavelengths: `field angle_deg: 10.0, weight: 1.0`,
+  `wavelength value: 0.0005876, label: :F, weight: 1.0`; an `id` is omitted when
+  the builder would auto-assign the same id.
+- sphere surfaces: `surface 1, 10.0, 2.0, :SK18, 8.0` (positional
+  id/radius/thickness/material/diameter; `type: sphere`, an AIR material and an
+  absent diameter are omitted). Surfaces using `curvature` or non-sphere types
+  use keyword form (`surface curvature: 0.05, thickness: 4.0, material: :SK18`),
+  with extra attributes as trailing keywords (`conic:`, `decenter:`, ...).
+- model glass materials use `{ nd: ..., vd: ... }`; catalog references use a
+  symbol (`:SK18`) when the key is an identifier and a string (`"N-BK7"`)
+  otherwise. Labels use symbols when possible (`:F`, `:d`).
+
+Complex sections are written as Ruby literals (`document[:chief] = {...}`),
+with shortest round-trip floats and Ruby string escaping. YAML comments and
+formatting are not kept. DSL defaults are normalized by the builders: an
+omitted `type: sphere` / `material: AIR` and a glass `type: model` come back
+as their defaults, and a `{key: NAME}` material reference may appear as the
+equivalent bare `NAME` string; the semantic content matches the input YAML.
+The emitted script can also rebuild a config-less document (coating/mirror
+demos), and accepts `--config ID` to restrict the `configs` array.
 
 ## Supported surface features
 
@@ -289,6 +336,7 @@ multi-configuration sequential document; only the selected config is written
   carries one block per surface; consecutive ZEMAX `COORDBRK` surfaces would
   otherwise be dropped on re-import).
 - Per-config fields/wavelengths differences use the first config's values in ZEMAX/CODE V/OSLO (Optiland preserves them per configuration).
+- Ruby export preserves all document sections, but comments and YAML formatting are not carried; DSL-builder defaults (`type: sphere`, `material: AIR`, glass `type: model`) and `{key: NAME}` material spellings normalize to equivalent forms when the script runs.
 - ZEMAX writes `configs[0].wavelengths[].value` as `WAVL` in micrometres and
   `configs[0].wavelengths[].weight` as `WWGT`; `PWAV` is the 1-based position
   of `chief.reference_wavelength` in that table. CODE V writes the same data
@@ -303,6 +351,8 @@ rayweave export -o out.zmx < system.yaml | rayweave plot -o lens.svg
 rayweave export --format oslo --config config1 < system.yaml > out.len
 rayweave export --format optiland < system.yaml > out.json
 rayweave export --format rayoptics < system.yaml > out.roa
+rayweave export --format ruby < system.yaml > out.rb
+rayweave macro out.rb > roundtrip.yaml
 rayweave export -o out.roa < system.yaml | rayweave plot -o lens.svg
 ```
 

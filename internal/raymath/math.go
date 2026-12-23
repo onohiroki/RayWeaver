@@ -135,7 +135,7 @@ func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType
 		// left the +x rim unsampled (measured on a 3.448 mm pupil at 32 rays:
 		// x ∈ [-2.95, +2.52]).
 		nx := int(math.Ceil(2*apertureRadius/dx)) + 1
-		var out []GridPoint
+		out := make([]GridPoint, 0, numRays)
 		for i := 0; i < n; i++ {
 			y := -apertureRadius + (float64(i)+0.5)*dy
 			// Stagger alternate rows by ±dx/4 about the axis: the half-cell
@@ -162,6 +162,10 @@ func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType
 		}
 		if explicitRings {
 			var out []GridPoint
+			capHint := 1 + rings*spokes
+			if capHint > 0 {
+				out = make([]GridPoint, 0, capHint)
+			}
 			out = append(out, GridPoint{X: 0, Y: 0, Area: 0}) // centre (chief ray)
 			for i := 0; i < rings; i++ {
 				r := (float64(i) + 1) / float64(rings+1) * apertureRadius

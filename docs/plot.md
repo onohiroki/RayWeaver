@@ -32,16 +32,22 @@ rayweave plot [-o file.svg|.png] [flags] < input.yaml
 | `--element-color "1=#ff0000,3=#00ff00"` | element fill colors by 1-based index (repeatable; hex, rgb(), or CSS named colors) |
 | `--asphere-color "#ff0000"` / `--asphere-color "3=#ff0000,7=#0000ff"` | aspheric **surface edge** colors (the sag curve line, not the element fill): single color for all aspheres, or per-surface-ID map (repeatable) |
 | `--embed-document` | boolean toggle (default: on when SVG is written to stdout, off when `-o` writes a file). Embeds the input document in the SVG `<metadata>` block (see below). For file output, pass `--embed-document` explicitly. Ignored for PNG output. |
+| `--window` | open a native GoGPU window showing the same vector drawing as the SVG output, then wait until the window is closed (or `Esc` is pressed). The normal `-o`/stdout output is still written first; stdout is closed immediately afterwards so pipelines receive EOF without waiting for the window. Not written back to YAML and not exposed to MCP. |
 
 ## Input
 
-YAML with `configs[].surfaces` plus optional `results[]` (from `trace`) and
-`chief_rays[]`. Pipe after `chief`/`trace` for ray paths:
+YAML with `configs[].surfaces` plus optional `results[]` and `chief_rays[]`.
+For ray paths, piping after `chief` is enough (`chief` emits marginal rays and
+traced `results` by default):
 
 ```sh
-cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.svg
-cat system.yaml | rayweave chief | rayweave trace | rayweave plot -o lens.png
+cat system.yaml | rayweave chief | rayweave plot -o lens.svg
+cat system.yaml | rayweave chief | rayweave plot -o lens.png
 ```
+
+`trace` is still available when you want to trace separately (for example with
+`--details`, `--verbose`, or `--lenient`) or to materialize `results[]` as a
+standalone step: `chief | trace | plot` continues to work.
 
 In single-config mode, use `--config` to choose which config to draw:
 
@@ -91,20 +97,20 @@ Layout rules:
 - panel order is the selection order, and no config labels are drawn.
 
 Rays are drawn from each panel's **own** rays: `configs[].results` and
-`configs[].chief_rays`, written by `chief --all-configs` / `trace`:
+`configs[].chief_rays`. `chief --all-configs` writes both (including traced
+results), so it can be piped directly to `plot`:
 
 ```sh
 rayweave chief --all-configs --clear-aperture --marginal-rays --ray-fan < zoom.yaml \
-  | rayweave trace \
   | rayweave plot --multi-config -o zoom.png
 ```
 
 A panel whose config has no per-config rays is drawn as a cross-section and a
 warning says so. When the document only carries the top-level `results[]` /
-`chief_rays[]` (one config, from a plain `chief | trace`), a multi-config plot
-draws the lens cross-sections without rays and warns, because those rays belong
-to one position only; run `chief` with `--all-configs` (plain `trace` then
-consumes the per-config rays) to overlay them.
+`chief_rays[]` (one config, from a plain single-config `chief`), a multi-config
+plot draws the lens cross-sections without rays and warns, because those rays
+belong to one position only; run `chief` with `--all-configs` to overlay them.
+`trace` is still available as a separate step if you want to trace explicitly.
 
 In single-config mode the drawn rays are `configs[<selected>].results` when the
 document has them, else the top-level sections.
@@ -113,11 +119,32 @@ document has them, else the top-level sections.
 # zoom positions, aligned and to scale, each with its own rays
 cat samples/simple-zoom-input.yaml \
   | rayweave chief --all-configs --marginal-rays \
-  | rayweave trace \
   | rayweave plot --multi-config -o zoom.png
 
 # one config with rays (the usual raytrace diagram)
 cat result.yaml | rayweave plot --config config0 -o wide.png
+```
+
+## Window preview
+
+`--window` opens a native window through the gogpu/gg stack (same vector scene
+as the SVG output; nothing is rasterized to a fixed bitmap). The window redraws
+at the current window size and DPI when resized, keeps the drawing's aspect
+ratio with white margins, and closes with the window close button or `Esc`.
+
+The pipeline output is still produced exactly as usual. With `-o`, the file and
+stdout YAML are written; without `-o`, the SVG is written to stdout. In both
+cases stdout is then closed immediately (sending EOF) before the window opens,
+so downstream readers are not held open by the viewer. The process itself stays
+alive until the window is closed; a warning with the normal
+`rayweave[plot]:` prefix is written to stderr to make this clear (in a pipeline
+with several `--window` commands, the prefix identifies which command owns the
+window). Window creation requires a graphical session; on a headless host
+`--window` exits with an error.
+
+```sh
+rayweave plot --window < lens.yaml
+rayweave plot --window -o lens.svg < lens.yaml | next-command
 ```
 
 ## Styling
@@ -185,7 +212,7 @@ RayWeaver reads an SVG with an embedded document automatically (except
 `import`, which expects a foreign lens format):
 
 ```sh
-cat lens.yaml | rayweave chief | rayweave trace | rayweave plot > diagram.svg
+cat lens.yaml | rayweave chief | rayweave plot > diagram.svg
 rayweave paraxial < diagram.svg        # auto-detected
 rayweave plot < diagram.svg > out.svg  # re-renders; comments are preserved
 ```

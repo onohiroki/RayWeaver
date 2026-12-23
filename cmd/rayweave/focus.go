@@ -313,6 +313,7 @@ func buildFocusRun(input *types.Input, fl *clispec.Options, y focusYAML, planeFn
 		Polarizations:    polLabels,
 		Pupil:            preparedPupil,
 		RayDefinition:    chiefRayDefinition(*input),
+		IntensityOnly:    true,
 	}
 
 	// The focus commands default the convergence labelling OFF (the comparison

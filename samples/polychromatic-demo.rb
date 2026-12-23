@@ -1,3 +1,4 @@
+#!/usr/bin/env rayweave
 # Macro draft of polychromatic-demo.rb (not yet runnable until the macro
 # runtime is implemented). Demonstrates paraxial/chief/psf/focus/optimize on
 # the four-wavelength design set without shell piping or query processes.

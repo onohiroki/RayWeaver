@@ -420,6 +420,41 @@ func TestTransverseOrdersLargestFieldFirst(t *testing.T) {
 	}
 }
 
+func TestTransverseAberrationYLimitOverride(t *testing.T) {
+	fields := []Field{{Index: 0, Chief: fanChief(16)}}
+	g, err := Transverse(fields, Options{AberrationYLimitUM: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range g.Panels {
+		if p.YAxis.Max != 500 || p.YAxis.Min != -500 {
+			t.Errorf("panel %d Y axis = %v..%v, want -500..500", i, p.YAxis.Min, p.YAxis.Max)
+		}
+	}
+}
+
+func TestSpotAberrationYLimitOverride(t *testing.T) {
+	result := &types.SpotResult{
+		ReferenceWavelength: 0.0005876,
+		Fields: []types.SpotFieldResult{{
+			FieldIndex: 0, FieldAngle: 10,
+			Wavelengths: []types.SpotWavelengthResult{{
+				Value:  0.0005876,
+				Points: []types.SpotPoint{{X: 0.001, Y: 0.002}},
+			}},
+		}},
+	}
+	g, err := SpotFromResult(result, Options{AberrationYLimitUM: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range g.Panels {
+		if p.XAxis.Max != 200 || p.XAxis.Min != -200 || p.YAxis.Max != 200 || p.YAxis.Min != -200 {
+			t.Errorf("panel %d axis = x:%v..%v y:%v..%v, want +/-200", i, p.XAxis.Min, p.XAxis.Max, p.YAxis.Min, p.YAxis.Max)
+		}
+	}
+}
+
 func TestLongitudinalGraph(t *testing.T) {
 	fields := []Field{
 		{Index: 0, Chief: fanChiefAt(0, 0)},

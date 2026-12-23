@@ -35,40 +35,8 @@ func ComputeMTF(intensity []float64, spec ImageGridSpec, cfg *types.PSFMTFConfig
 	nyquist := 1.0 / (2 * dx)
 
 	cx, cy := gridCentroid(intensity, spec)
-
-	// Zero-pad + forward FFT of the PSF (DC lands at index (0,0)).
-	grid := make([]complex128, m*m)
-	for j := 0; j < n; j++ {
-		for i := 0; i < n; i++ {
-			grid[j*m+i] = complex(intensity[j*n+i], 0)
-		}
-	}
-	fft.FFT2D(grid, m, -1)
-	// fftshift the spectrum so DC (index (0,0)) lands at the array centre:
-	// after the shift, index (k, l) carries the frequency (Δf·(k-M/2),
-	// Δf·(l-M/2)) with Δf = 1/(M·DX).
-	fft.FFTShift2D(grid, m)
 	df := 1.0 / (float64(m) * dx)
-	shift := m / 2
-
-	// Positive-frequency OTF along each axis (frequency origin at the centre
-	// index k = shift). Sagittal = centre row (fy = 0, fx varies); tangential
-	// = centre column (fx = 0, fy varies). The phase is referenced to the
-	// grid centroid: the fftshifted FFT value F[k] equals the physical OTF up
-	// to a linear phase from the pixel placement, corrected below.
-	samples := m - shift
-	sagOTF := make([]complex128, samples)
-	tanOTF := make([]complex128, samples)
-	for s := 0; s < samples; s++ {
-		k := shift + s
-		f := df * float64(k-shift)
-		sag := grid[shift*m+k]
-		tan := grid[k*m+shift]
-		// OTF_c(f) = F[k]·exp(-2πi·f·(origin - c)), where the FFT "origin"
-		// is the first pixel's centre (X0 + 0.5·DX) and c is the centroid.
-		sagOTF[s] = sag * exp2pi(f*(spec.X0+0.5*spec.DX-cx))
-		tanOTF[s] = tan * exp2pi(f*(spec.Y0+0.5*spec.DY-cy))
-	}
+	sagOTF, tanOTF := projectedAxisOTFs(intensity, spec, m, df, cx, cy)
 
 	dcSag := cmag(sagOTF[0])
 	dcTan := cmag(tanOTF[0])
@@ -76,6 +44,39 @@ func ComputeMTF(intensity []float64, spec ImageGridSpec, cfg *types.PSFMTFConfig
 		Sagittal:   axisFromOTF(sagOTF, df, nyquist, dcSag, cfg),
 		Tangential: axisFromOTF(tanOTF, df, nyquist, dcTan, cfg),
 	}
+}
+
+// projectedAxisOTFs returns the positive-frequency sagittal (X) and
+// tangential (Y) OTF samples. Only the two frequency axes are needed, and those
+// lines of the 2D OTF are the 1D DFTs of the x/y projections of the PSF, so two
+// 1D FFTs replace the full M×M 2D FFT — a large saving once an auto-enlarged
+// grid pushes M to 1024 or 2048.
+func projectedAxisOTFs(intensity []float64, spec ImageGridSpec, m int, df, cx, cy float64) (sagOTF, tanOTF []complex128) {
+	n := spec.NX
+	sagProj := make([]complex128, m)
+	tanProj := make([]complex128, m)
+	for j := 0; j < n; j++ {
+		row := intensity[j*n : (j+1)*n]
+		var rowSum float64
+		for i, v := range row {
+			sagProj[i] += complex(v, 0)
+			rowSum += v
+		}
+		tanProj[j] = complex(rowSum, 0)
+	}
+	fft.FFT1D(sagProj, -1)
+	fft.FFT1D(tanProj, -1)
+	samples := m - m/2
+	sagOTF = make([]complex128, samples)
+	tanOTF = make([]complex128, samples)
+	for s := 0; s < samples; s++ {
+		f := df * float64(s)
+		// OTF_c(f) = F[k]·exp(-2πi·f·(origin - c)), where the FFT "origin"
+		// is the first pixel's centre (X0 + 0.5·DX) and c is the centroid.
+		sagOTF[s] = sagProj[s] * exp2pi(f*(spec.X0+0.5*spec.DX-cx))
+		tanOTF[s] = tanProj[s] * exp2pi(f*(spec.Y0+0.5*spec.DY-cy))
+	}
+	return sagOTF, tanOTF
 }
 
 // gridCentroid returns the intensity-weighted centroid (global mm) of a
@@ -303,9 +304,8 @@ func ComputePolychromaticMTF(
 	}
 	dx := spec.DX
 	nyquist := 1.0 / (2 * dx)
-	shift := m / 2
 	df := 1.0 / (float64(m) * dx)
-	samples := m - shift
+	samples := m - m/2
 
 	// Compute OTF for each wavelength
 	numWl := len(wavelengths)
@@ -333,28 +333,7 @@ func ComputePolychromaticMTF(
 
 		// Compute centroid for phase correction
 		cx, cy := gridCentroid(intensity, spec)
-
-		// Zero-pad + forward FFT
-		grid := make([]complex128, m*m)
-		for j := 0; j < n; j++ {
-			for i := 0; i < n; i++ {
-				grid[j*m+i] = complex(intensity[j*n+i], 0)
-			}
-		}
-		fft.FFT2D(grid, m, -1)
-		fft.FFTShift2D(grid, m)
-
-		// Extract sagittal and tangential OTF with phase correction
-		sagOTF := make([]complex128, samples)
-		tanOTF := make([]complex128, samples)
-		for s := 0; s < samples; s++ {
-			k := shift + s
-			f := df * float64(k-shift)
-			sag := grid[shift*m+k]
-			tan := grid[k*m+shift]
-			sagOTF[s] = sag * exp2pi(f*(spec.X0+0.5*spec.DX-cx))
-			tanOTF[s] = tan * exp2pi(f*(spec.Y0+0.5*spec.DY-cy))
-		}
+		sagOTF, tanOTF := projectedAxisOTFs(intensity, spec, m, df, cx, cy)
 
 		dcSags[wi] = cmag(sagOTF[0])
 		dcTans[wi] = cmag(tanOTF[0])

@@ -2,8 +2,8 @@
 
 `clean` reads a pipeline YAML document from stdin, removes every *calculation
 result* section and writes the remaining configuration back to stdout. It is the
-inverse of the analysis commands: `chief | trace | plot` accumulates results,
-`clean` turns the result document back into a loadable input.
+inverse of the analysis commands: `chief` (and optionally `trace`) accumulates
+results, `clean` turns the result document back into a loadable input.
 
 No rays are traced; the command only edits the document.
 

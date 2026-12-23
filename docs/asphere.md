@@ -240,7 +240,7 @@ rayweave asphere --validate < lens.yaml | rayweave optimize > optimized.yaml
 
 # Insert the top-ranked validated asphere, then evaluate and plot it
 rayweave asphere --validate --apply < lens.yaml \
-  | rayweave chief | rayweave trace | rayweave plot -o aspherized.svg
+  | rayweave chief | rayweave plot -o aspherized.svg
 ```
 
 The `--apply` output replaces the chosen surface's `type` with

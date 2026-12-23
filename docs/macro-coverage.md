@@ -33,7 +33,7 @@ decisions), [`macro.md`](macro.md) (DSL specification).
 | Default standard libraries (`JSON`, `YAML`, `CSV`) | Done | registered before prelude/user scripts; embedded require shims; CSV contract and option/error tests in `internal/macro` |
 | `.mrb` bytecode script input | Done | direct RITE 04.00 load via go-mrbvm; same host setup as `.rb`; CLI tests for `.mrb`, RITE magic, stdin bytecode |
 | Python `.py` / `.mrb` macro input | Done | `.py` compiled with external `py2mrb` from `RAYWEAVER_PY2MRB`/PATH; Python `.mrb` detected by RITE `META`; embedded pylib + precompiled `rayweave` module; lazy host YAML subtree access and native tagged conversion for large documents; unit/CLI tests for Python report/default document/exit/IO |
-| Embedding spike (`go-mrbc` + `go-mrbvm`) | Done | go-mrbc v0.3.4 + go-mrbvm v0.3.4 embedded; `.rb`/`.mrb`/stdin, require shims, Windows build and staticcheck checked |
+| Embedding spike (`go-mrbc` + `go-mrbvm`) | Done | go-mrbc v0.3.5 + go-mrbvm v0.3.5 embedded; `.rb`/`.mrb`/stdin, require shims, Windows build and staticcheck checked |
 | `internal/macro` host runtime and `rayweave macro` | Done (core) | child runner, YAML/JSON/CSV host bridge, SourceFS, require shims, signal forwarding and child signal status tested; macro CLI/ARGV/stdin/preload and `--` parsing tested |
 | Ruby prelude DSL v1 | Done (core) | `Document`/`Config`/`Surface`, builders/default metadata, command dispatch/Result/stderr, YAML/CSV/ENV, glob/clean, `import`, `clispec` keyword validation/rendering, contract and drift tests implemented |
 | `clispec` drift test | Done | proves every clispec flag/alias/short/kind renders and unknown keywords fail before spawn |
