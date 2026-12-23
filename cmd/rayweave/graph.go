@@ -194,18 +194,15 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	case graph.KindSpot:
 		spotResult := canonSpot
 		if spotResult == nil {
-			spotResult = output.SpotResult
-		}
-		if spotResult == nil {
 			if !computeAllowed {
 				errExitf("Error: graph spot needs a spot analysis; run 'rayweave analysis spot' (or 'spot') first or pass --compute")
 			}
-			errOut("Warning: spot_result missing; computing per-wavelength spot grids with spot")
-			output.SpotResult, err = computeSpotResult(&output, idx, opts)
+			errOut("Warning: spot analysis missing; computing per-wavelength spot grids")
+			spotResult, err = computeSpotResult(&output, idx, opts)
 			if err != nil {
 				errExitf("Error: automatic spot: %v", err)
 			}
-			spotResult = output.SpotResult
+			putAnalysisResult(&output, spotAnalysisResult(&output, idx, spotResult, "spot"))
 			autoComputed = true
 		}
 		if opts.Set("fields") {
@@ -243,9 +240,6 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 	case graph.KindSheet:
 		existingSpot := canonSpot
-		if existingSpot == nil {
-			existingSpot = output.SpotResult
-		}
 		haveRayFan := useCanonRay || hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields"))
 		if !computeAllowed && (existingSpot == nil || !haveRayFan) {
 			errExitf("Error: graph sheet needs spot and ray-fan analyses; run 'rayweave analysis spot' and 'rayweave analysis ray-fan' first, or pass --compute")
@@ -280,8 +274,8 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if err != nil {
 			errExitf("Error: automatic spot: %v", err)
 		}
-		if output.SpotResult == nil && canonSpot == nil {
-			output.SpotResult = spotResult
+		if computeAllowed {
+			putAnalysisResult(&output, spotAnalysisResult(&output, idx, spotResult, "spot"))
 			autoComputed = true
 		}
 		longFields, err := longitudinalFieldsForGraph(fields, output, idx, opts, &gopts, computeAllowed)

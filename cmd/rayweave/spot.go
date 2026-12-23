@@ -36,7 +36,7 @@ func runSpot(data []byte) {
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
-	output.SpotResult = result
+	putAnalysisResult(&output, spotAnalysisResult(&output, indices[0], result, "spot"))
 	withOutputMetadata(&output.Input, "spot", subcmdArgs())
 	writeYAML(&output)
 }

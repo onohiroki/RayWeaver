@@ -101,23 +101,29 @@ func TestRunSpot(t *testing.T) {
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("output YAML: %v", err)
 	}
-	if doc.SpotResult == nil || len(doc.SpotResult.Fields) != 1 {
-		t.Fatalf("spot_result = %+v", doc.SpotResult)
+	var spot *types.SpotResult
+	for i := range doc.AnalysisResults {
+		if doc.AnalysisResults[i].Kind == "spot" {
+			spot = doc.AnalysisResults[i].Spot
+		}
 	}
-	f := doc.SpotResult.Fields[0]
+	if spot == nil || len(spot.Fields) != 1 {
+		t.Fatalf("analysis_results spot = %+v", doc.AnalysisResults)
+	}
+	f := spot.Fields[0]
 	if len(f.Wavelengths) != 4 {
 		t.Errorf("wavelengths = %d, want 4", len(f.Wavelengths))
 	}
 	if len(f.Wavelengths[0].Points) == 0 {
 		t.Error("spot points are empty")
 	}
-	if !doc.SpotResult.WeightsSpecified {
+	if !spot.WeightsSpecified {
 		t.Error("design weights were not reported")
 	}
 	if f.StopChiefImage == nil {
 		t.Error("stop_chief_image was not stored")
 	}
-	if !bytes.Contains(out, []byte("spot_result:")) {
-		t.Error("stdout has no spot_result section")
+	if !bytes.Contains(out, []byte("analysis_results:")) || !bytes.Contains(out, []byte("kind: spot")) {
+		t.Error("stdout has no canonical spot result")
 	}
 }

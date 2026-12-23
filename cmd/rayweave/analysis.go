@@ -176,17 +176,7 @@ func runAnalysis(data []byte) {
 		}
 		res.ChiefRays = rays
 	}
-	replaced := false
-	for i := range output.AnalysisResults {
-		if output.AnalysisResults[i].ID == res.ID && output.AnalysisResults[i].Config == res.Config {
-			output.AnalysisResults[i] = *res
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		output.AnalysisResults = append(output.AnalysisResults, *res)
-	}
+	putAnalysisResult(&output, *res)
 	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
 	writeYAML(&output)
 }
@@ -309,6 +299,35 @@ func sampleFieldAngles(fields []types.FieldDef, n int) []types.FieldDef {
 		out[i] = types.FieldDef{Angle: maxAngle * float64(i) / float64(n-1), Direction: dir}
 	}
 	return out
+}
+
+// putAnalysisResult replaces the entry with the same id and config, or
+// appends a new one.
+func putAnalysisResult(output *types.Output, res types.AnalysisResult) {
+	for i := range output.AnalysisResults {
+		if output.AnalysisResults[i].ID == res.ID && output.AnalysisResults[i].Config == res.Config {
+			output.AnalysisResults[i] = res
+			return
+		}
+	}
+	output.AnalysisResults = append(output.AnalysisResults, res)
+}
+
+// spotAnalysisResult wraps a computed spot payload in the canonical result
+// envelope for the selected config.
+func spotAnalysisResult(output *types.Output, idx int, result *types.SpotResult, id string) types.AnalysisResult {
+	cfg := &output.Configs[idx]
+	if id == "" {
+		id = "spot"
+	}
+	ref := result.ReferenceWavelength
+	if ref == 0 {
+		ref = effectiveReferenceWavelength(output.Chief)
+	}
+	return types.AnalysisResult{
+		ID: id, Kind: "spot", Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(&output.Input, cfg), Spot: result,
+	}
 }
 
 // findAnalysisResult returns the latest stored result of kind (and optional

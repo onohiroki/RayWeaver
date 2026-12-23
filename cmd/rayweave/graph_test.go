@@ -97,7 +97,7 @@ func TestRunGraphAutoSpot(t *testing.T) {
 	defer func() { os.Args = oldArgs }()
 
 	yamlOut := captureStdout(t, func() { runGraph(data, "spot", nil) })
-	for _, want := range []string{"spot_result:", "points:"} {
+	for _, want := range []string{"analysis_results:", "kind: spot", "points:"} {
 		if !bytes.Contains(yamlOut, []byte(want)) {
 			t.Errorf("auto-spot stdout YAML missing %q", want)
 		}
@@ -329,7 +329,7 @@ func TestRunGraphSheet(t *testing.T) {
 	defer func() { os.Args = oldArgs }()
 
 	yamlOut := captureStdout(t, func() { runGraph(data, "sheet", nil) })
-	for _, want := range []string{"spot_result:", "chief_rays:", "ray_fan:"} {
+	for _, want := range []string{"analysis_results:", "kind: spot", "chief_rays:", "ray_fan:"} {
 		if !bytes.Contains(yamlOut, []byte(want)) {
 			t.Errorf("sheet stdout YAML missing %q", want)
 		}

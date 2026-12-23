@@ -1,7 +1,7 @@
 # `rayweave spot` — per-field, per-wavelength spot data
 
 Computes the pupil-grid spot diagram of every selected field at every requested
-wavelength and appends a `spot_result` section to the document. It is the data
+wavelength and appends a canonical `spot` entry to `analysis_results`. It is the data
 stage behind [`graph spot`](graph.md); `graph spot` also computes the section
 itself when it is missing, but this command is useful when the points must be
 stored, queried or reused.
@@ -27,7 +27,10 @@ document spectrum; `custom` uses `chief.wavelengths`.
 ## Output
 
 ```yaml
-spot_result:
+analysis_results:
+  - id: spot
+    kind: spot
+    spot:
   reference_wavelength: 0.00058756
   weights_specified: true
   fields:
@@ -98,4 +101,4 @@ rayweave spot --fields 1 --wavelengths 0.00058756,0.00048613,0.00065627,0.000435
 rayweave graph spot -o spot.png < lens.yaml
 ```
 
-`clean` removes `spot_result` with the other computed sections.
+`clean` removes the spot entry with the other computed sections.

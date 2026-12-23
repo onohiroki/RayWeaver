@@ -17,7 +17,7 @@ rayweave graph <kind> [options] < input.yaml
 
 | Kind | Data source | Picture |
 |---|---|---|
-| `spot` | `spot_result` (or computed automatically) | one square panel per field; every wavelength overlaid around a common centroid, with the Gaussian paraxial image point marked |
+| `spot` | `analysis_results` (kind `spot`) | one square panel per field; every wavelength overlaid around a common centroid, with the Gaussian paraxial image point marked |
 | `transverse` | `chief_rays[].ray_fan` | meridional `EY` and sagittal `EX` against the normalized pupil, in µm |
 | `longitudinal` | `chief_rays[].ray_fan` | three-panel sheet: spherical aberration (y = pupil height, x = focus), astigmatic field curves (y = image height/angle, x = focus) and distortion (x = %) |
 | `mtf` | PSF grid files named by the latest `analysis_results` kind `psf` (or legacy `psf_results`, or `--mtf-file`) | sagittal solid, tangential dashed; frequency or field-angle axis |
@@ -31,9 +31,9 @@ rayweave graph <kind> [options] < input.yaml
 | `relative-illumination` | `analysis_results` (kind `relative-illumination`) | relative illumination vs field per wavelength |
 | `encircled-energy` | `analysis_results` (kind `encircled-energy`) | EE50/EE80/EE90 radii vs field |
 | `seidel` | `analysis_results` (kind `seidel`) | per-surface Seidel contributions |
-| `spot` | `analysis_results` (kind `spot`), else `spot_result` | spot panels |
+| `spot` | `analysis_results` (kind `spot`) | spot panels |
 | `transverse` / `longitudinal` | `analysis_results` (kind `ray-fan`), else `chief_rays[].ray_fan` | ray fan / aberration sheet |
-| `sheet` | canonical `spot` + `ray-fan` results, else legacy `spot_result` + `chief_rays` | A4 layout of the three sections |
+| `sheet` | canonical `spot` + `ray-fan` results (preferred) | A4 layout of the three sections |
 
 
 ## Output and automatic computation
@@ -49,7 +49,7 @@ rayweave graph <kind> [options] < input.yaml
   when no usable `--mtf-file` / `--psf-file` / `psf_results[].output_file`
   exists, or `wavefront` for `opd` / `opd-map` when no usable
   `--wavefront-file` / `wavefront_result.fields[].output_file` exists. The
-  computed `spot_result` is kept in the output document.
+  computed canonical spot result is kept in the output document.
 - When `graph` computes chief or spot data, the computed document is what
   stdout carries with `-o` and what the stdout SVG embeds, so a later stage
   (or a re-read of the SVG) sees the chief rays / fan / grid / spot points the
@@ -134,14 +134,14 @@ SVG like the source document when sharing it.
 
 ## Spot diagrams
 
-Uses the `spot_result` section written by [`spot`](spot.md). If it is missing,
+Uses the `spot` result in `analysis_results` written by [`spot`](spot.md). If it is missing,
 `graph spot` computes the per-field, per-wavelength grids itself (the result is
 added to the output document). All wavelengths are overlaid in distinct
 colours; the legend names each wavelength.
 
 The panel origin is one common centroid:
 
-1. if `spot_result.weights_specified` is true, the weight-mean of the
+1. if `weights_specified` is true, the weight-mean of the
    per-wavelength centroids;
 2. otherwise the reference wavelength's centroid;
 3. otherwise the d-line centroid (587.56 nm or label `d` / `d-line`);
@@ -172,7 +172,7 @@ across fields.
 ```sh
 rayweave spot < lens.yaml | rayweave graph spot -o spot.svg
 rayweave spot --wavelength-set design --fields 1 < lens.yaml | rayweave graph spot -o field1.png
-rayweave graph spot < lens.yaml > spot.svg   # computes spot_result when absent
+rayweave graph spot --compute < lens.yaml > spot.svg   # computes the spot result when absent
 ```
 
 ## PSF maps
@@ -368,7 +368,7 @@ rayweave seed   < lens.yaml | rayweave graph element-powers -o seed-powers.png
 
 `graph sheet` (aliases `all`, `overview`, `a4`) composes the spot, transverse
 and longitudinal sections on one page with the A4 landscape aspect ratio. It
-uses `spot_result` for the spot section and `chief --ray-fan` data for the two
+uses the canonical `spot` result for the spot section and `ray-fan` data for the two
 aberration sections; missing sections are computed automatically.
 
 - default page: 1400 × 990 px (A4 landscape aspect);
