@@ -24,6 +24,7 @@ func (s *server) registerExtendedTools() {
 	s.addStop()
 	s.addPSF()
 	s.addFocus()
+	s.addAnalysis()
 	s.addWavefront()
 	s.addClean()
 	s.addImport()
@@ -218,6 +219,30 @@ func (s *server) addFocus() {
 				spec = clispec.FocusMTF
 			}
 			return append([]string{mode}, clispec.Args(spec, in, nil)...)
+		})
+}
+
+type analysisIn struct {
+	DocInput
+	settings
+	Kind          string    `json:"kind" jsonschema:"analysis kind: distortion, color, field-curvature, relative-illumination, encircled-energy or seidel"`
+	Fields        []int     `json:"fields,omitempty" jsonschema:"field indices to analyse (default all)"`
+	Wavelengths   []float64 `json:"wavelengths,omitempty" jsonschema:"wavelengths in mm"`
+	WavelengthSet string    `json:"wavelength_set,omitempty" jsonschema:"wavelength set: design, spectral or custom"`
+	Wavelength    float64   `json:"wl,omitempty" jsonschema:"reference wavelength in mm"`
+	NumRays       int       `json:"num_rays,omitempty" jsonschema:"pupil grid rays"`
+	Rings         int       `json:"rings,omitempty" jsonschema:"polar pupil rings (relative illumination and encircled energy)"`
+	Spokes        int       `json:"spokes,omitempty" jsonschema:"polar pupil spokes (relative illumination and encircled energy)"`
+	Aspect        string    `json:"aspect,omitempty" jsonschema:"TV distortion field aspect ratio (default 3:2)"`
+	Projection    string    `json:"projection,omitempty" jsonschema:"distortion reference: f-tan (default) or f-theta"`
+	FieldAngle    float64   `json:"field_angle,omitempty" jsonschema:"field angle in degrees for Seidel evaluation"`
+}
+
+func (s *server) addAnalysis() {
+	addStage(s, "analysis", "Numeric optical analysis",
+		"Compute distortion (including TV distortion), axial/lateral colour, field curvature and astigmatism, relative illumination, encircled energy, or per-surface Seidel coefficients. The result is appended as analysis_result and can be passed to the graph tools.",
+		"analysis", func(in analysisIn) []string {
+			return append([]string{in.Kind}, clispec.Args(clispec.Analysis, in, nil)...)
 		})
 }
 

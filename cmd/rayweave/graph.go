@@ -391,6 +391,10 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if output.AnalysisResult.Kind != string(kind) {
 			errExitf("Error: analysis_result is %q, not %q; run 'rayweave analysis %s' first", output.AnalysisResult.Kind, string(kind), string(kind))
 		}
+		if fp := output.AnalysisResult.SystemFingerprint; fp != "" && idx >= 0 && idx < len(output.Configs) &&
+			fp != analysisSystemFingerprint(&output.Input, &output.Configs[idx]) {
+			errExitf("Error: analysis_result is stale for this system; rerun 'rayweave analysis %s'", output.AnalysisResult.Kind)
+		}
 		g, err = graph.AnalysisFromResult(output.AnalysisResult, int(gopts.Width))
 		if err != nil {
 			errExitf("Error: %v", err)

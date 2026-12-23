@@ -21,6 +21,9 @@ func FieldCurvature(c Context) (*types.FieldCurvatureAnalysis, error) {
 			s := types.FieldCurvatureSample{FieldAngle: fd.Angle, Wavelength: wl}
 			if i < len(rows) {
 				s.FieldAngle = rows[i].FieldAngle
+				if x, y := chiefLocal(c, rows[i]); math.Hypot(x, y) > 0 {
+					s.ImageHeight = math.Hypot(x, y)
+				}
 				if rows[i].RayFan != nil {
 					if t, ok := fanFocus(rows[i].RayFan, true); ok {
 						s.TangentialFocus = t

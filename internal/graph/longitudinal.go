@@ -164,15 +164,56 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 			fieldFocusRef = (refMer + refSag) / 2
 		}
 
+		var altTan, altSag []Point
+		if opts.Analysis != nil && opts.Analysis.FieldCurvature != nil {
+			for _, fc := range opts.Analysis.FieldCurvature.Fields {
+				if !fc.Available || math.Abs(fc.Wavelength-w.value) > 1e-12 {
+					continue
+				}
+				y := fc.FieldAngle
+				if useImageHeight {
+					y = fc.ImageHeight
+				}
+				altTan = append(altTan, Point{X: fc.TangentialFocus, Y: y})
+				altSag = append(altSag, Point{X: fc.SagittalFocus, Y: y})
+			}
+			if len(altTan) > 0 {
+				// The longitudinal sheet is relative to the axial focus; the
+				// analysis stores absolute offsets from the image plane.
+				axIdx := 0
+				for i := range altTan {
+					if math.Abs(altTan[i].Y) < math.Abs(altTan[axIdx].Y) {
+						axIdx = i
+					}
+				}
+				refT := altTan[axIdx].X
+				refS := altSag[axIdx].X
+				for i := range altTan {
+					altTan[i].X -= refT
+					altSag[i].X -= refS
+				}
+				sort.SliceStable(altTan, func(i, j int) bool { return altTan[i].Y < altTan[j].Y })
+				sort.SliceStable(altSag, func(i, j int) bool { return altSag[i].Y < altSag[j].Y })
+				for _, p := range append(append([]Point(nil), altTan...), altSag...) {
+					fieldXMax = math.Max(fieldXMax, math.Abs(p.X))
+				}
+			}
+		}
+
 		if !singleField {
 			tangential := make([]Point, 0, len(focuses))
 			sagittal := make([]Point, 0, len(focuses))
-			for _, ff := range focuses {
-				tangential = append(tangential, Point{X: ff.mer - fieldFocusRef, Y: ff.y})
-				sagittal = append(sagittal, Point{X: ff.sag - fieldFocusRef, Y: ff.y})
-			}
-			for _, p := range append(append([]Point(nil), tangential...), sagittal...) {
-				fieldXMax = math.Max(fieldXMax, math.Abs(p.X))
+			if len(altTan) > 0 {
+				tangential = altTan
+				sagittal = altSag
+			} else {
+				for _, ff := range focuses {
+					tangential = append(tangential, Point{X: ff.mer - fieldFocusRef, Y: ff.y})
+					sagittal = append(sagittal, Point{X: ff.sag - fieldFocusRef, Y: ff.y})
+				}
+				for _, p := range append(append([]Point(nil), tangential...), sagittal...) {
+					fieldXMax = math.Max(fieldXMax, math.Abs(p.X))
+				}
 			}
 			tangLabel, sagLabel := "tangential", "sagittal"
 			if multi {

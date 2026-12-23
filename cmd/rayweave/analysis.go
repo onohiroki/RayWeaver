@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"os"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
+	"gopkg.in/yaml.v3"
 )
 
 // runAnalysis implements `analysis <distortion|color|field-curvature|
@@ -92,7 +95,8 @@ func runAnalysis(data []byte) {
 		ctx.ObjectHeight = input.Paraxial.ObjectHeight
 	}
 
-	res := &types.AnalysisResult{Kind: kind, Config: cfg.ID, ReferenceWavelength: ref}
+	res := &types.AnalysisResult{Kind: kind, Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(input, cfg)}
 	riOpts := analysis.RIOptions{Rings: opts.Int("rings"), Spokes: opts.Int("spokes")}
 	switch kind {
 	case "distortion":
@@ -145,4 +149,24 @@ func runAnalysis(data []byte) {
 	output.AnalysisResult = res
 	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
 	writeYAML(&output)
+}
+
+// analysisSystemFingerprint hashes the selected system definition (surfaces,
+// fields and wavelengths). A graph compares it with the current document so a
+// result computed before a lens or field edit is never silently plotted.
+func analysisSystemFingerprint(input *types.Input, cfg *types.Config) string {
+	payload := struct {
+		Surfaces     []types.Surface        `yaml:"surfaces"`
+		ChiefFields  []types.FieldDef       `yaml:"chief_fields,omitempty"`
+		ConfigFields []types.FieldItem      `yaml:"config_fields,omitempty"`
+		Wavelengths  []types.WavelengthItem `yaml:"wavelengths,omitempty"`
+	}{
+		Surfaces: cfg.Surfaces, ConfigFields: cfg.Fields, Wavelengths: cfg.Wavelengths,
+	}
+	if input != nil && input.Chief != nil {
+		payload.ChiefFields = input.Chief.Fields
+	}
+	b, _ := yaml.Marshal(payload)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }

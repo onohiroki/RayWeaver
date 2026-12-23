@@ -4,9 +4,13 @@ package types
 // command appends it to the pipeline document; graphs and reports are expected
 // to consume this section rather than recomputing the optical quantity.
 type AnalysisResult struct {
-	Kind                 string                        `yaml:"kind"`
-	Config               string                        `yaml:"config,omitempty"`
-	ReferenceWavelength  float64                       `yaml:"reference_wavelength,omitempty"`
+	Kind                string  `yaml:"kind"`
+	Config              string  `yaml:"config,omitempty"`
+	ReferenceWavelength float64 `yaml:"reference_wavelength,omitempty"`
+	// SystemFingerprint identifies the selected config, surfaces, fields and
+	// wavelengths that produced this result. A graph refuses to draw a result
+	// whose fingerprint no longer matches the document.
+	SystemFingerprint    string                        `yaml:"system_fingerprint,omitempty"`
 	Distortion           *DistortionAnalysis           `yaml:"distortion,omitempty"`
 	Color                *ColorAnalysis                `yaml:"color,omitempty"`
 	FieldCurvature       *FieldCurvatureAnalysis       `yaml:"field_curvature,omitempty"`
@@ -66,6 +70,7 @@ type FieldCurvatureAnalysis struct {
 
 type FieldCurvatureSample struct {
 	FieldAngle      float64 `yaml:"field_angle"`
+	ImageHeight     float64 `yaml:"image_height,omitempty"`
 	Wavelength      float64 `yaml:"wavelength"`
 	TangentialFocus float64 `yaml:"tangential_focus_mm"`
 	SagittalFocus   float64 `yaml:"sagittal_focus_mm"`
