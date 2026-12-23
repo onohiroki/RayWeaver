@@ -10,6 +10,8 @@ var Analysis = Spec{Command: "analysis", Flags: []Flag{
 	GlassFileFlag,
 	{Name: "fields", Kind: IntList, Role: RoleSelector, Repeat: true,
 		Help: "comma-separated field indices to analyse (default: all)"},
+	{Name: "field-samples", Kind: Int, Role: RoleSetting,
+		Help: "sample N equally spaced field angles from 0 to the maximum selected angle (0 = declared fields)"},
 	{Name: "id", Kind: String, Role: RoleSelector,
 		Help: "analysis result id (default: the kind name)"},
 	{Name: "wavelengths", Kind: FloatList, Role: RoleSetting, Repeat: true,

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"flag"
+	"math"
 	"os"
 	"strings"
 
@@ -57,6 +58,10 @@ func runAnalysis(data []byte) {
 	fields, _, err := selectSpotFields(allFields, opts.Ints("fields"))
 	if err != nil {
 		errExitf("Error: %v", err)
+	}
+
+	if n := opts.Int("field-samples"); n > 1 {
+		fields = sampleFieldAngles(fields, n)
 	}
 
 	ref := effectiveReferenceWavelength(input.Chief)
@@ -164,6 +169,38 @@ func runAnalysis(data []byte) {
 	}
 	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
 	writeYAML(&output)
+}
+
+// sampleFieldAngles produces n equally spaced angles from 0 to the largest
+// selected angle, preserving that field's azimuth. It is only applied when the
+// caller explicitly asks for --field-samples; image-height fields must be
+// resolved to angle fields first and are not silently replaced here.
+func sampleFieldAngles(fields []types.FieldDef, n int) []types.FieldDef {
+	maxIdx := -1
+	maxAngle := 0.0
+	for i := range fields {
+		if fields[i].ImageHeight != 0 {
+			return fields
+		}
+	}
+	for i, f := range fields {
+		if math.Abs(f.Angle) > maxAngle {
+			maxAngle = math.Abs(f.Angle)
+			maxIdx = i
+		}
+	}
+	if maxIdx < 0 || maxAngle <= 0 {
+		return fields
+	}
+	dir := fields[maxIdx].Direction
+	if len(dir) < 2 {
+		dir = []float64{0, 1}
+	}
+	out := make([]types.FieldDef, n)
+	for i := 0; i < n; i++ {
+		out[i] = types.FieldDef{Angle: maxAngle * float64(i) / float64(n-1), Direction: dir}
+	}
+	return out
 }
 
 // findAnalysisResult returns the latest stored result of kind (and optional

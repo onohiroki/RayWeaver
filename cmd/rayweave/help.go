@@ -465,6 +465,7 @@ Kinds: distortion | color | field-curvature | relative-illumination |
 Options:
   --config ID        select config by id
   --fields "0,1"     field indices to analyse (default: all)
+  --field-samples N  sample N equally spaced field angles from 0 to the maximum
   --id NAME          analysis result id (default: the kind name)
   --wavelengths W1,... explicit wavelengths in mm
   --wavelength-set S design | spectral | custom

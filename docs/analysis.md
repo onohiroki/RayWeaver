@@ -29,6 +29,7 @@ does not recompute the optical quantity.
 --id NAME                   result id (default: the kind name)
 --config ID
 --fields "0,1"
+--field-samples N           N equally spaced angles from 0 to the maximum selected angle (angle fields only)
 --wavelengths W1,...        (mm)
 --wavelength-set design|spectral|custom
 --wl MM                     reference wavelength
