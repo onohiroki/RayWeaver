@@ -95,6 +95,10 @@ func removeComputedResults(output *types.Output) []removedField {
 		removed = append(removed, removedField{Field: "wavefront_result", Count: 1})
 		output.WavefrontResults = nil
 	}
+	if n := len(output.AnalysisResults); n > 0 {
+		removed = append(removed, removedField{Field: "analysis_results", Count: n})
+		output.AnalysisResults = nil
+	}
 	if output.StopInsertResult != nil {
 		removed = append(removed, removedField{Field: "stop_insert_result", Count: 1})
 		output.StopInsertResult = nil

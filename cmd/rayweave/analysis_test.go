@@ -7,6 +7,23 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
+func TestRemoveComputedResultsStripsAnalysisResults(t *testing.T) {
+	out := types.Output{AnalysisResults: []types.AnalysisResult{{ID: "distortion", Kind: "distortion"}}}
+	removed := removeComputedResults(&out)
+	if len(out.AnalysisResults) != 0 {
+		t.Fatalf("analysis_results survived clean: %+v", out.AnalysisResults)
+	}
+	found := false
+	for _, r := range removed {
+		if r.Field == "analysis_results" && r.Count == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("removed report = %+v, want analysis_results", removed)
+	}
+}
+
 func TestSampleFieldAngles(t *testing.T) {
 	fields := []types.FieldDef{{Angle: 0}, {Angle: 16}, {Angle: 24, Direction: []float64{1, 0}}}
 	got := sampleFieldAngles(fields, 4)
