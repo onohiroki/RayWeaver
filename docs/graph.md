@@ -46,9 +46,9 @@ rayweave graph <kind> [options] < input.yaml
   missing analysis. With `--compute`, it runs the canonical analysis with the
   document's settings and keeps the computed result in the output document.
 - Explicit data always wins: existing canonical analysis results are reused.
-- `--compute` for MTF/PSF/OPD may compute curves or maps in memory; run
-  `analysis psf --yaml` or `analysis wavefront --yaml` to persist the files
-  named by the result.`
+- `--compute` for MTF/PSF/OPD runs the canonical analysis and persists the
+  map/curve artefacts under `--artifacts` (default `.rayweave/artifacts`); the
+  resulting `analysis_results` entry points at those files.`
 
 ## Window preview
 
@@ -103,7 +103,8 @@ SVG like the source document when sharing it.
 | `--config ID` | select a config by id |
 | `--fields "0,1"` | field indexes to draw (default: all; duplicates dropped, original numbering kept) |
 | `--result ID` | `analysis_results` id to draw for result-backed graphs (default: latest matching kind and config) |
-| `--compute` | compute missing legacy chief/spot/PSF/wavefront data when the graph needs it (default: error instead) |
+| `--compute` | compute missing data when the graph needs it and store canonical results (default: error instead) |
+| `--artifacts DIR` | directory for PSF/wavefront map artefacts written by `--compute` (default `.rayweave/artifacts`) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--psf-profile` | with `graph psf`, draw 1D peak-row intensity profiles instead of the 2D pseudo-colour maps |
 | `--powers-limit N` | maximum element-powers series to plot for `graph element-powers` (default 20; `0` = all; best N by merit/score are kept) |

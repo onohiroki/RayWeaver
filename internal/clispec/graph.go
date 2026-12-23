@@ -13,6 +13,8 @@ var Graph = Spec{Command: "graph", Flags: []Flag{
 		Help: "analysis_results id to draw (default: latest matching kind/config)"},
 	{Name: "compute", Kind: Bool, Role: RoleAction,
 		Help: "compute missing legacy chief/spot/PSF/wavefront data when the graph needs it (default: error instead)"},
+	{Name: "artifacts", Kind: String, Default: ".rayweave/artifacts", Role: RoleOutput,
+		Help: "directory for PSF/wavefront map artefacts written by --compute"},
 	{Name: "y-axis", Kind: String, Default: "auto", Role: RoleOutput,
 		Help: "longitudinal vertical axis: auto | image-height | field-angle"},
 	{Name: "psf-profile", Kind: Bool, Role: RoleOutput,

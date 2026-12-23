@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -324,8 +325,19 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			if !computeAllowed {
 				errExitf("Error: graph mtf needs a psf analysis with readable MTF map files; run 'rayweave analysis psf --yaml FILE' first or pass --compute")
 			}
-			errOut("Warning: no MTF files; computing MTF from the document with psf (curves stay in memory)")
-			mtf, err = autoComputeMTF(output, opts)
+			errOut("Warning: no MTF files; computing canonical PSF/MTF artefacts in %s", opts.String("artifacts"))
+			if err := computeCanonicalPSFArtifacts(&output, idx, opts); err != nil {
+				errExitf("Error: automatic psf: %v", err)
+			}
+			psfRows = nil
+			if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil {
+				psfRows = r.PSFResults
+			}
+			if paths, ok := existingMTFFiles(psfRows); ok {
+				mtf, err = loadMTFFields(psfRows, paths)
+			} else {
+				err = fmt.Errorf("computed PSF left no readable MTF artefacts")
+			}
 		}
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -363,8 +375,19 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			if !computeAllowed {
 				errExitf("Error: graph psf needs a psf analysis with readable grid files; run 'rayweave analysis psf --yaml FILE' first or pass --compute")
 			}
-			errOut("Warning: no PSF grid files; computing PSF from the document with psf (grids stay in memory)")
-			psfFields, err = autoComputePSF(output, opts)
+			errOut("Warning: no PSF grid files; computing canonical PSF artefacts in %s", opts.String("artifacts"))
+			if err := computeCanonicalPSFArtifacts(&output, idx, opts); err != nil {
+				errExitf("Error: automatic psf: %v", err)
+			}
+			psfRows = nil
+			if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil {
+				psfRows = r.PSFResults
+			}
+			if paths, ok := existingPSFFiles(psfRows); ok {
+				psfFields, err = loadPSFFields(psfRows, paths)
+			} else {
+				err = fmt.Errorf("computed PSF left no readable grid artefacts")
+			}
 		}
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -394,8 +417,19 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			if !computeAllowed {
 				errExitf("Error: graph %s needs a wavefront analysis with readable map files; run 'rayweave analysis wavefront --yaml FILE' first or pass --compute", string(kind))
 			}
-			errOut("Warning: no wavefront map files; computing the wavefront from the document (maps stay in memory)")
-			wf, err = autoComputeWavefront(output, opts)
+			errOut("Warning: no wavefront map files; computing canonical wavefront artefacts in %s", opts.String("artifacts"))
+			if err := computeCanonicalWavefrontArtifacts(&output, idx, opts); err != nil {
+				errExitf("Error: automatic wavefront: %v", err)
+			}
+			wfResult = nil
+			if r := findAnalysisResult(&output, idx, "wavefront", opts.String("result")); r != nil {
+				wfResult = r.Wavefront
+			}
+			if paths, ok := existingWavefrontFiles(wfResult); ok {
+				wf, err = loadWavefrontFields(wfResult, paths)
+			} else {
+				err = fmt.Errorf("computed wavefront left no readable map artefacts")
+			}
 		}
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -1040,6 +1074,57 @@ func existingMTFFiles(rows []types.PSFResult) ([]string, bool) {
 // autoComputeMTF runs psf for the selected fields and returns its MTF curves.
 // The curves stay in memory: unlike psf --yaml, graph mtf does not write
 // per-result files, so the pipeline document keeps its original sections.
+// computeCanonicalPSFArtifacts runs the canonical PSF/MTF analysis and writes
+// the grid/MTF artefacts under --artifacts, storing the result in the document.
+func computeCanonicalPSFArtifacts(output *types.Output, idx int, opts *clispec.Options) error {
+	dir := opts.String("artifacts")
+	if dir == "" {
+		dir = ".rayweave/artifacts"
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	cfg := &output.Configs[idx]
+	prefix := filepath.Join(dir, "psf_"+analysisSystemFingerprint(&output.Input, cfg)+".yaml")
+	data, err := yaml.Marshal(output)
+	if err != nil {
+		return err
+	}
+	args := []string{"--yaml", prefix}
+	if cfg.ID != "" {
+		args = append([]string{"--config", cfg.ID}, args...)
+	}
+	built, rows := buildPSFOutput(data, args)
+	*output = built
+	putPSFResult(output, rows, args)
+	return nil
+}
+
+// computeCanonicalWavefrontArtifacts is the wavefront counterpart.
+func computeCanonicalWavefrontArtifacts(output *types.Output, idx int, opts *clispec.Options) error {
+	dir := opts.String("artifacts")
+	if dir == "" {
+		dir = ".rayweave/artifacts"
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	cfg := &output.Configs[idx]
+	prefix := filepath.Join(dir, "wavefront_"+analysisSystemFingerprint(&output.Input, cfg)+".yaml")
+	data, err := yaml.Marshal(output)
+	if err != nil {
+		return err
+	}
+	args := []string{"--yaml", prefix}
+	if cfg.ID != "" {
+		args = append([]string{"--config", cfg.ID}, args...)
+	}
+	built, wr := buildWavefrontOutput(data, args)
+	*output = built
+	putWavefrontResult(output, wr, args)
+	return nil
+}
+
 func autoComputeMTF(output types.Output, opts *clispec.Options) ([]graph.MTFField, error) {
 	input := output.Input
 	if input.Chief == nil {

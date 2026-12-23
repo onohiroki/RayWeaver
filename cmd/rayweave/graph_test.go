@@ -155,7 +155,7 @@ func TestRunGraphAutoMTF(t *testing.T) {
 	}
 	out := filepath.Join(t.TempDir(), "mtf.png")
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "graph", "mtf", "--compute", "--fields", "0", "-o", out}
+	os.Args = []string{"rayweave", "graph", "mtf", "--compute", "--fields", "0", "--artifacts", t.TempDir(), "-o", out}
 	defer func() { os.Args = oldArgs }()
 
 	captureStdout(t, func() { runGraph(data, "mtf", nil) })

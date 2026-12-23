@@ -2717,6 +2717,8 @@ const graphCommonHelp = `Options:
                                matching kind and config)
   --compute                    compute missing legacy chief/spot/PSF/wavefront
                                data when the graph needs it (default: error)
+  --artifacts DIR              directory for PSF/wavefront map artefacts written
+                               by --compute (default .rayweave/artifacts)
   --y-axis MODE                longitudinal vertical axis: auto (default),
                                image-height or field-angle
   --psf-profile                 graph psf: 1D peak-row profiles instead of maps
