@@ -228,7 +228,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 		// The sheet draws three field angles (min, middle, max), or the single
 		// field unchanged; missing angles such as the midpoint are computed.
-		sel, err := selectSheetFields(&output, idx, opts, baseFields)
+		sel, err := selectSheetFields(&output, idx, opts, baseFields, computeAllowed)
 		if err != nil {
 			errExitf("Error: sheet fields: %v", err)
 		}
@@ -236,7 +236,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if output.SpotResult == nil {
 			errOut("Warning: spot_result missing; computing per-wavelength spot grids for the sheet")
 		}
-		spotResult, err := selectSheetSpotResult(&output, idx, opts, output.SpotResult, sel)
+		spotResult, err := selectSheetSpotResult(&output, idx, opts, output.SpotResult, sel, computeAllowed)
 		if err != nil {
 			errExitf("Error: automatic spot: %v", err)
 		}
