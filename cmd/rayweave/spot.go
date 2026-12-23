@@ -139,7 +139,7 @@ func computeSpotResultForFields(output *types.Output, idx int, opts *clispec.Opt
 		results := chief.DetermineChiefRaysGridMode(
 			system, fields, input.Chief.ReferenceSurface, numRays,
 			gc, pol, sample.Value, true, input.Chief.GridType,
-			input.Chief.PassThrough, nil, []float64{sample.Value}, &pupil,
+			input.Chief.PassThrough, nil, nil, &pupil,
 			input.Chief.NumRings, input.Chief.NumSpokes,
 			input.Chief.ChiefRayDefinition,
 		)
@@ -194,11 +194,14 @@ func computeSpotResultForFields(output *types.Output, idx int, opts *clispec.Opt
 	// crosshair in the spot diagram.
 	if pupil.StopSurface > 0 {
 		stopTarget := &types.PassThroughTarget{Surface: pupil.StopSurface}
+		// Only the stop-centre chief ray's image point is read below; the
+		// full pupil grid this helper can build is not. A single sample keeps
+		// the grid trace tiny instead of re-tracing every field's full grid.
 		stopResults := chief.DetermineChiefRaysGridMode(
-			system, fields, input.Chief.ReferenceSurface, numRays,
+			system, fields, input.Chief.ReferenceSurface, 1,
 			gc, pol, wavelength, false, input.Chief.GridType,
 			stopTarget, nil, nil, &pupil,
-			input.Chief.NumRings, input.Chief.NumSpokes, "",
+			0, 0, "",
 		)
 		if len(stopResults) == len(result.Fields) {
 			for i := range result.Fields {

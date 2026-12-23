@@ -135,7 +135,10 @@ type Sample struct {
 // fresh nRays×nSurfaces slab for every field/wavelength/Jacobian point caused
 // the dominant allocation churn in escape profiles. Call Release after the
 // caller has copied the values it needs out of Samples.
-var surfaceResultSlabs sync.Pool
+var surfaceResultSlabs struct {
+	sync.Mutex
+	free [][]types.SurfaceResult
+}
 
 // GridCentre returns the grid centre on the zStart plane whose ray in the
 // given direction passes through the entrance-pupil centre (0, 0, pupilZ).
@@ -184,7 +187,7 @@ func Launch(spec LaunchSpec) []Sample {
 		det = (ra / spec.ApertureRadius) * (rb / spec.ApertureRadius)
 	}
 
-	var out []Sample
+	out := make([]Sample, 0, len(pts))
 	for _, p := range pts {
 		x, y, area := p.X, p.Y, p.Area
 		if remap {
@@ -388,23 +391,35 @@ func Release(samples []Sample) {
 	if len(slab) == 0 {
 		return
 	}
-	// SurfaceResult has optional pointer fields when detail tracing is enabled.
-	// Clear the entire capacity before pooling so a future detail trace or a
-	// shorter path cannot keep stale objects alive.
-	clear(slab[:cap(slab)])
-	pooled := slab[:0]
-	surfaceResultSlabs.Put(&pooled)
+	// The pupil tracer always traces with detail=false, so SurfaceResult's
+	// optional pointer fields are always nil in a pooled slab. Keep the
+	// backing arrays across GC cycles instead of relying on sync.Pool (which
+	// is drained at every collection) so repeated grids reuse one slab.
+	surfaceResultSlabs.Lock()
+	if len(surfaceResultSlabs.free) < 4 {
+		surfaceResultSlabs.free = append(surfaceResultSlabs.free, slab[:0])
+	}
+	surfaceResultSlabs.Unlock()
 }
 
 func acquireSurfaceResultSlab(n int) []types.SurfaceResult {
 	if n <= 0 {
 		return nil
 	}
-	if v := surfaceResultSlabs.Get(); v != nil {
-		slab := *v.(*[]types.SurfaceResult)
-		if cap(slab) >= n {
-			return slab[:n]
+	surfaceResultSlabs.Lock()
+	defer surfaceResultSlabs.Unlock()
+	free := surfaceResultSlabs.free
+	best := -1
+	for i, slab := range free {
+		if cap(slab) >= n && (best < 0 || cap(slab) < cap(free[best])) {
+			best = i
 		}
+	}
+	if best >= 0 {
+		slab := free[best][:n]
+		free[best] = free[len(free)-1]
+		surfaceResultSlabs.free = free[:len(free)-1]
+		return slab
 	}
 	return make([]types.SurfaceResult, n)
 }

@@ -229,7 +229,15 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 	// direction of the *surface sequence*, not by the numeric IDs: an inserted
 	// surface may carry any unused ID (e.g. 14 between 6 and 7) and the IDs are
 	// labels, while the list order is the physical order the fold walk builds.
-	ranks := make([]int, len(ray.Path))
+	// Most optical paths are shorter than 16 entries; keeping the rank map on
+	// the stack avoids a per-ray heap allocation on the hot pupil-trace path.
+	var rankBuf [16]int
+	var ranks []int
+	if len(ray.Path) <= len(rankBuf) {
+		ranks = rankBuf[:len(ray.Path)]
+	} else {
+		ranks = make([]int, len(ray.Path))
+	}
 	for i, id := range ray.Path {
 		ranks[i] = indexOfSurface(surfaces, id)
 	}
@@ -700,19 +708,21 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			sr.AngleOfIncidence = &aoi
 			sr.N1 = &n1
 			sr.N2 = &n2
-			sr.Rs = &rs
-			sr.Rp = &rp
-			sr.Ts = &ts
-			sr.Tp = &tp
+			rsd, rpd, tsd, tpd := rs, rp, ts, tp
+			sr.Rs = &rsd
+			sr.Rp = &rpd
+			sr.Ts = &tsd
+			sr.Tp = &tpd
 			irs := rs * rs
 			irp := rp * rp
 			sr.IntensityRs = &irs
 			sr.IntensityRp = &irp
 			if coatingApplied {
-				sr.CoatingRs = &coatingRs
-				sr.CoatingRp = &coatingRp
-				sr.CoatingTs = &coatingTs
-				sr.CoatingTp = &coatingTp
+				crs, crp, cts, ctp := coatingRs, coatingRp, coatingTs, coatingTp
+				sr.CoatingRs = &crs
+				sr.CoatingRp = &crp
+				sr.CoatingTs = &cts
+				sr.CoatingTp = &ctp
 			}
 		}
 		if tir {
