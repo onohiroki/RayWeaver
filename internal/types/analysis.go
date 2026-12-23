@@ -20,11 +20,23 @@ type AnalysisResult struct {
 }
 
 type DistortionAnalysis struct {
-	Projection    string             `yaml:"projection"`
-	Fields        []DistortionSample `yaml:"fields"`
-	MaxPercent    float64            `yaml:"max_percent"`
-	MaxFieldAngle float64            `yaml:"max_field_angle,omitempty"`
-	TV            *TVDistortion      `yaml:"tv,omitempty"`
+	Projection    string                `yaml:"projection"`
+	Aspect        string                `yaml:"aspect,omitempty"`
+	Fields        []DistortionSample    `yaml:"fields"`
+	MaxPercent    float64               `yaml:"max_percent"`
+	MaxFieldAngle float64               `yaml:"max_field_angle,omitempty"`
+	TV            *TVDistortion         `yaml:"tv,omitempty"`
+	Grid          []DistortionGridPoint `yaml:"grid,omitempty"`
+}
+
+// DistortionGridPoint is one point of the rectangular distortion grid, in the
+// image surface's local millimetres. Ideal is the distortion-free projection;
+// Real is the traced chief-ray landing point for the same field direction.
+type DistortionGridPoint struct {
+	IdealX float64 `yaml:"ideal_x"`
+	IdealY float64 `yaml:"ideal_y"`
+	RealX  float64 `yaml:"real_x"`
+	RealY  float64 `yaml:"real_y"`
 }
 
 type DistortionSample struct {

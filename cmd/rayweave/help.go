@@ -473,6 +473,8 @@ Options:
   --spokes N         polar pupil spokes (relative illumination / EE)
   --aspect W:H       TV distortion field aspect (default 3:2, 35mm film 36x24)
   --projection P     distortion reference: f-tan (default) | f-theta
+  --grid             include the rectangular distortion grid in distortion
+  --grid-n N         distortion grid divisions per axis (default 11)
   --field-angle DEG  Seidel evaluation field (default: maximum declared field)
   --glass-dir DIR    AGF glass catalog directory
   --glass-file FILE  AGF glass catalog file (repeatable)

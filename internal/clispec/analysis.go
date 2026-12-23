@@ -26,6 +26,10 @@ var Analysis = Spec{Command: "analysis", Flags: []Flag{
 		Help: "TV distortion field aspect ratio (default 3:2, 35mm film 36x24)"},
 	{Name: "projection", Kind: String, Role: RoleSetting,
 		Help: "distortion reference projection: f-tan (default) | f-theta"},
+	{Name: "grid", Kind: Bool, Role: RoleSetting,
+		Help: "include the rectangular distortion grid in the distortion result"},
+	{Name: "grid-n", Kind: Int, Role: RoleSetting,
+		Help: "distortion grid divisions per axis (default 11)"},
 	{Name: "field-angle", Kind: Float, Role: RoleSetting,
 		Help: "field angle in degrees for Seidel evaluation (default: maximum declared field)"},
 }}

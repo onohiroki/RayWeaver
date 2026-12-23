@@ -50,6 +50,13 @@ field. The result stores both SMIA-TV, `100*(A-B)/B` where A is the mean side
 height and B is the centre height, and traditional TV, half the SMIA value.
 The definition and aspect are written into the result.
 
+Add `--grid` to trace and store a rectangular distortion grid (`--grid-n N`
+divisions per axis, default 11). Each point stores the ideal projection and
+the real chief-ray landing point in image-plane millimetres. `graph distortion`
+draws the grid as dashed ideal and solid real lines beneath the distortion
+curve. TV distortion still comes from the six boundary points, not from the
+interior grid.
+
 ## Field curvature and astigmatism
 
 Tangential and sagittal focus come from symmetric fan pairs about the chief

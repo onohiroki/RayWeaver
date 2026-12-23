@@ -13,6 +13,8 @@ import (
 type DistortionOptions struct {
 	Projection string // "f-tan" (default) or "f-theta"
 	Aspect     string // TV field aspect, default "3:2"
+	Grid       bool   // include a rectangular distortion grid
+	GridN      int    // grid divisions per axis (default 11)
 }
 
 // Distortion computes optical distortion for every declared field and
@@ -24,7 +26,7 @@ func Distortion(c Context, opts DistortionOptions) (*types.DistortionAnalysis, e
 	if opts.Aspect == "" {
 		opts.Aspect = "3:2"
 	}
-	res := &types.DistortionAnalysis{Projection: opts.Projection}
+	res := &types.DistortionAnalysis{Projection: opts.Projection, Aspect: opts.Aspect}
 	scale, haveScale := paraxial.ChiefImageHeightSlope(c.System.Surfaces, c.System.StopSurface, c.ReferenceWavelength, c.Glass)
 	if !haveScale || math.Abs(scale) < 1e-15 {
 		scale = c.paraxialAt(c.ReferenceWavelength).FocalLength
@@ -76,8 +78,72 @@ func Distortion(c Context, opts DistortionOptions) (*types.DistortionAnalysis, e
 		if tv := c.tvDistortion(opts.Aspect, maxAngle, opts.Projection); tv != nil {
 			res.TV = tv
 		}
+		if opts.Grid {
+			n := opts.GridN
+			if n < 3 {
+				n = 11
+			}
+			res.Grid = c.distortionGrid(opts.Aspect, maxAngle, opts.Projection, scale, n)
+		}
 	}
 	return res, nil
+}
+
+func rectFieldDef(sx, sy, maxAngle float64, projection string) types.FieldDef {
+	theta := raymath.DegToRad(maxAngle)
+	var tx, ty float64
+	if projection == "f-theta" {
+		tx, ty = sx*theta, sy*theta
+	} else {
+		tx, ty = sx*math.Tan(theta), sy*math.Tan(theta)
+	}
+	mag := math.Hypot(tx, ty)
+	dir := []float64{0, 1}
+	if mag > 1e-15 {
+		dir = []float64{tx / mag, ty / mag}
+	}
+	return types.FieldDef{Angle: raymath.RadToDeg(math.Atan(mag)), Direction: dir}
+}
+
+func (c Context) distortionGrid(aspect string, maxAngle float64, projection string, scale float64, n int) []types.DistortionGridPoint {
+	w, h, ok := parseAspect(aspect)
+	if !ok {
+		return nil
+	}
+	diag := math.Hypot(w, h)
+	xn, yn := w/diag, h/diag
+	fields := make([]types.FieldDef, 0, n*n)
+	ideal := make([]types.DistortionGridPoint, 0, n*n)
+	for iy := 0; iy < n; iy++ {
+		sy := yn * (-1 + 2*float64(iy)/float64(n-1))
+		for ix := 0; ix < n; ix++ {
+			sx := xn * (-1 + 2*float64(ix)/float64(n-1))
+			fields = append(fields, rectFieldDef(sx, sy, maxAngle, projection))
+			var idealX, idealY float64
+			if projection == "f-theta" {
+				theta := raymath.DegToRad(maxAngle)
+				idealX, idealY = scale*sx*theta, scale*sy*theta
+			} else {
+				tan := math.Tan(raymath.DegToRad(maxAngle))
+				idealX, idealY = scale*sx*tan, scale*sy*tan
+			}
+			ideal = append(ideal, types.DistortionGridPoint{IdealX: idealX, IdealY: idealY})
+		}
+	}
+	rows := c.chiefs(fields, c.ReferenceWavelength, 1, false, types.GridPolar, nil, 0, 0)
+	if len(rows) != len(fields) {
+		return nil
+	}
+	for i, r := range rows {
+		if !r.ChiefRayReached {
+			ideal[i].RealX = math.NaN()
+			ideal[i].RealY = math.NaN()
+			continue
+		}
+		x, y := chiefLocal(c, r)
+		ideal[i].RealX, ideal[i].RealY = x, y
+	}
+	return ideal
 }
 
 func (c Context) tvDistortion(aspect string, maxAngle float64, projection string) *types.TVDistortion {

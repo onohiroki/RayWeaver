@@ -100,6 +100,52 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		p := linePanel("Distortion", "% distortion", "%", "field angle", "deg", []Series{s})
 		p.Note = note
 		g.Panels = []Panel{p}
+		if n := int(math.Round(math.Sqrt(float64(len(a.Grid))))); n >= 2 && n*n == len(a.Grid) {
+			var idealRows, realRows []Series
+			idealColor := color.NRGBA{150, 150, 150, 255}
+			realColor := analysisPalette[0]
+			addLine := func(pts []Point, real bool, label string) {
+				if len(pts) < 2 {
+					return
+				}
+				if real {
+					realRows = append(realRows, Series{Label: label, Color: realColor, Width: 1.6, Points: pts})
+				} else {
+					idealRows = append(idealRows, Series{Label: label, Color: idealColor, Width: 1.0, Dash: []float64{3, 3}, Points: pts})
+				}
+			}
+			for y := 0; y < n; y++ {
+				var ip, rp []Point
+				for x := 0; x < n; x++ {
+					q := a.Grid[y*n+x]
+					ip = append(ip, Point{X: q.IdealX, Y: q.IdealY})
+					if !math.IsNaN(q.RealX) && !math.IsNaN(q.RealY) {
+						rp = append(rp, Point{X: q.RealX, Y: q.RealY})
+					}
+				}
+				lbl := ""
+				if y == 0 {
+					lbl = "ideal / real grid"
+				}
+				addLine(ip, false, lbl)
+				addLine(rp, true, lbl)
+			}
+			for x := 0; x < n; x++ {
+				var ip, rp []Point
+				for y := 0; y < n; y++ {
+					q := a.Grid[y*n+x]
+					ip = append(ip, Point{X: q.IdealX, Y: q.IdealY})
+					if !math.IsNaN(q.RealX) && !math.IsNaN(q.RealY) {
+						rp = append(rp, Point{X: q.RealX, Y: q.RealY})
+					}
+				}
+				addLine(ip, false, "")
+				addLine(rp, true, "")
+			}
+			gp := linePanel("Grid distortion", "image x", "mm", "image y", "mm", append(idealRows, realRows...))
+			gp.Note = fmt.Sprintf("%d x %d field grid, aspect %s", n, n, a.Aspect)
+			g.Panels = append(g.Panels, gp)
+		}
 		g.Wide = true
 	case "color":
 		a := res.Color
@@ -251,8 +297,10 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 	}
 	for _, p := range g.Panels {
 		for _, s := range p.Series {
-			sym := LegendLine
-			g.Legend = append(g.Legend, LegendItem{Label: s.Label, Color: s.Color, Symbol: sym, Dash: s.Dash})
+			if s.Label == "" {
+				continue
+			}
+			g.Legend = append(g.Legend, LegendItem{Label: s.Label, Color: s.Color, Symbol: LegendLine, Dash: s.Dash})
 		}
 	}
 	return g, nil

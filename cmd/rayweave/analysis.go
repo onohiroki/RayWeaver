@@ -102,6 +102,7 @@ func runAnalysis(data []byte) {
 	case "distortion":
 		r, err := analysis.Distortion(ctx, analysis.DistortionOptions{
 			Projection: opts.String("projection"), Aspect: opts.String("aspect"),
+			Grid: opts.Bool("grid"), GridN: opts.Int("grid-n"),
 		})
 		if err != nil {
 			errExitf("Error: %v", err)
