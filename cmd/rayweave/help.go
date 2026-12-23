@@ -621,23 +621,23 @@ Warnings (stderr, exit 0, rendering continues):
 		printSpotHelp()
 	case "graph":
 		printGraphHelp("")
-	case "graph spot", "graph spot-diagram":
+	case "graph spot":
 		printGraphHelp("spot")
-	case "graph transverse", "graph ray-fan", "graph fan":
+	case "graph transverse":
 		printGraphHelp("transverse")
-	case "graph longitudinal", "graph long":
+	case "graph longitudinal":
 		printGraphHelp("longitudinal")
-	case "graph mtf", "graph mtf-curve":
+	case "graph mtf":
 		printGraphHelp("mtf")
-	case "graph psf", "graph psf-map", "graph psf-diagram":
+	case "graph psf":
 		printGraphHelp("psf")
-	case "graph opd", "graph opd-line", "graph wavefront-line":
+	case "graph opd":
 		printGraphHelp("opd")
-	case "graph opd-map", "graph opd-heatmap", "graph wavefront-map":
+	case "graph opd-map":
 		printGraphHelp("opd-map")
-	case "graph element-powers", "graph powers", "graph element-powers-chart":
+	case "graph element-powers":
 		printGraphHelp("element-powers")
-	case "graph sheet", "graph all", "graph overview", "graph a4":
+	case "graph sheet":
 		printGraphHelp("sheet")
 	case "vignette":
 		fmt.Print(`Usage: rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--clearance-mm 0.2] [--freeze] < system.yaml
@@ -2707,10 +2707,6 @@ Draws a graph sheet as SVG (default) or PNG. The kind is required:
   opd-map       vertically stacked pseudo-colour OPD maps (like psf)
   element-powers  element-power fingerprints from escape/pso/seed results
   sheet         spot + transverse + longitudinal on one A4-landscape page
-
-Aliases: spot-diagram, ray-fan / fan, long, mtf-curve, psf-map / psf-diagram,
-opd-line / wavefront-line, opd-heatmap / wavefront-map, powers /
-element-powers-chart, all / overview / a4.
 
   rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
   rayweave chief < lens.yaml | rayweave graph spot -o spot.png

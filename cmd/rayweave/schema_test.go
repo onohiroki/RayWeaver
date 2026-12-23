@@ -61,17 +61,6 @@ func TestSchemaCLISubsets(t *testing.T) {
 	}
 }
 
-func TestSchemaCLIGraphAliasesShareSchema(t *testing.T) {
-	a, _, exitA := runCLI(t, []string{"schema", "graph", "spot"}, "")
-	b, _, exitB := runCLI(t, []string{"schema", "graph", "spot-diagram"}, "")
-	if exitA != 0 || exitB != 0 {
-		t.Fatalf("graph schemas failed: exit %d / %d", exitA, exitB)
-	}
-	if a != b {
-		t.Error("graph spot and graph spot-diagram produced different schemas")
-	}
-}
-
 func TestSchemaCLIErrors(t *testing.T) {
 	cases := []struct {
 		args []string

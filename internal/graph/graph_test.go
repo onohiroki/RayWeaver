@@ -58,27 +58,21 @@ func spotChief(angle float64) types.ChiefRayResult {
 
 func TestParseKind(t *testing.T) {
 	cases := map[string]Kind{
-		"spot":                 KindSpot,
-		"spot-diagram":         KindSpot,
-		"transverse":           KindTransverse,
-		"ray-fan":              KindTransverse,
-		"fan":                  KindTransverse,
-		"longitudinal":         KindLongitudinal,
-		"long":                 KindLongitudinal,
-		"mtf":                  KindMTF,
-		"mtf-curve":            KindMTF,
-		"psf":                  KindPSF,
-		"psf-map":              KindPSF,
-		"psf-diagram":          KindPSF,
-		"opd":                  KindOPD,
-		"opd-line":             KindOPD,
-		"wavefront-line":       KindOPD,
-		"opd-map":              KindOPDMap,
-		"opd-heatmap":          KindOPDMap,
-		"wavefront-map":        KindOPDMap,
-		"element-powers":       KindElementPowers,
-		"powers":               KindElementPowers,
-		"element-powers-chart": KindElementPowers,
+		"spot":                  KindSpot,
+		"transverse":            KindTransverse,
+		"longitudinal":          KindLongitudinal,
+		"mtf":                   KindMTF,
+		"psf":                   KindPSF,
+		"opd":                   KindOPD,
+		"opd-map":               KindOPDMap,
+		"element-powers":        KindElementPowers,
+		"distortion":            KindDistortion,
+		"field-curvature":       KindFieldCurvature,
+		"color":                 KindColor,
+		"relative-illumination": KindRelativeIllumination,
+		"encircled-energy":      KindEncircledEnergy,
+		"seidel":                KindSeidel,
+		"sheet":                 KindSheet,
 	}
 	for in, want := range cases {
 		got, err := ParseKind(in)
@@ -90,8 +84,10 @@ func TestParseKind(t *testing.T) {
 			t.Errorf("ParseKind(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if _, err := ParseKind("lens"); err == nil {
-		t.Error("ParseKind accepted an unknown kind")
+	for _, old := range []string{"spot-diagram", "ray-fan", "fan", "long", "mtf-curve", "psf-map", "opd-line", "wavefront-map", "powers", "a4", "all", "overview", "lens"} {
+		if _, err := ParseKind(old); err == nil {
+			t.Errorf("ParseKind accepted retired alias %q", old)
+		}
 	}
 }
 

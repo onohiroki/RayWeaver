@@ -16,8 +16,8 @@ rayweave graph <kind> [options] < input.yaml
 | Kind | Data source | Picture |
 |---|---|---|
 | `spot` | `spot_result` (or computed automatically) | one square panel per field; every wavelength overlaid around a common centroid, with the Gaussian paraxial image point marked |
-| `transverse` | `chief_rays[].ray_fan` (alias `ray-fan`, `fan`) | meridional `EY` and sagittal `EX` against the normalized pupil, in µm |
-| `longitudinal` | `chief_rays[].ray_fan` (alias `long`) | three-panel sheet: spherical aberration (y = pupil height, x = focus), astigmatic field curves (y = image height/angle, x = focus) and distortion (x = %) |
+| `transverse` | `chief_rays[].ray_fan` | meridional `EY` and sagittal `EX` against the normalized pupil, in µm |
+| `longitudinal` | `chief_rays[].ray_fan` | three-panel sheet: spherical aberration (y = pupil height, x = focus), astigmatic field curves (y = image height/angle, x = focus) and distortion (x = %) |
 | `mtf` | `psf --yaml` files (`mtf.sagittal.curve` / `mtf.tangential.curve`) | sagittal solid, tangential dashed; frequency or field-angle axis |
 | `psf` | `psf --yaml` files (`grid` + `intensity`) | vertically stacked square pseudo-colour PSF maps with a colour bar |
 | `opd` | `wavefront --yaml` files (`map`) | residual OPD line graphs: meridional (Y slice) and sagittal (X slice) against normalized pupil, like transverse |
@@ -31,9 +31,6 @@ rayweave graph <kind> [options] < input.yaml
 | `seidel` | `analysis_results` (kind `seidel`) | per-surface Seidel contributions |
 | `sheet` | computed from `spot_result` + `chief_rays` | spot, transverse and longitudinal sections on one A4-landscape page |
 
-Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `psf-map` /
-`psf-diagram`, `opd-line` / `wavefront-line`, `opd-heatmap` / `wavefront-map`,
-`powers` / `element-powers-chart`, `all` / `overview` / `a4` (sheet).
 
 ## Output and automatic computation
 
@@ -176,7 +173,7 @@ rayweave graph spot < lens.yaml > spot.svg   # computes spot_result when absent
 
 ## PSF maps
 
-`graph psf` (aliases `psf-map`, `psf-diagram`) draws the point-spread functions
+`graph psf` draws the point-spread functions
 as a vertical stack of square panels, like spot diagrams:
 
 - one square panel per PSF result (field × wavelength/spectral curve ×
@@ -221,13 +218,13 @@ provides the residual OPD map on the reference surface (OPL minus the best-fit
 sphere; NaN outside the sampled pupil hull). The OPD graphs show that residual
 in **waves** of each field's wavelength (RESIDUAL / λ), in two styles:
 
-- **`graph opd`** (aliases `opd-line`, `wavefront-line`) — line graphs like
+- **`graph opd`** — line graphs like
   `graph transverse`: for each field, a meridional panel (vertical Y slice
   through the pupil centre) and a sagittal panel (horizontal X slice), against
   the normalized pupil coordinate (-1..1), two columns; fields are ordered
   largest field angle first. All line panels share one OPD Y scale (waves);
   panel notes give wavelength, Strehl, RMS, peak |OPD| in waves.
-- **`graph opd-map`** (aliases `opd-heatmap`, `wavefront-map`) — pseudo-colour
+- **`graph opd-map`** — pseudo-colour
   maps like `graph psf`: one square panel per wavefront result stacked
   vertically (largest image height or field angle at the top, field centre at
   the bottom). Uses a diverging blue-white-red palette centred on zero OPD,
@@ -333,7 +330,7 @@ rayweave chief --ray-fan < lens.yaml | rayweave graph longitudinal -o long.svg
 
 ## Element powers chart
 
-`graph element-powers` (aliases `powers`, `element-powers-chart`) draws the
+`graph element-powers` draws the
 thin-lens power fingerprint of each candidate as a line over the element index
 (`1..N`), offset from its merit baseline:
 

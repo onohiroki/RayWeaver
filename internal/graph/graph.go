@@ -38,24 +38,24 @@ const (
 	MarkerCross
 )
 
-// ParseKind accepts a sub-command word and its documented aliases.
+// ParseKind accepts one canonical graph sub-command word.
 func ParseKind(s string) (Kind, error) {
 	switch s {
-	case string(KindSpot), "spot-diagram":
+	case string(KindSpot):
 		return KindSpot, nil
-	case string(KindTransverse), "ray-fan", "fan":
+	case string(KindTransverse):
 		return KindTransverse, nil
-	case string(KindLongitudinal), "long":
+	case string(KindLongitudinal):
 		return KindLongitudinal, nil
-	case string(KindMTF), "mtf-curve":
+	case string(KindMTF):
 		return KindMTF, nil
-	case string(KindPSF), "psf-map", "psf-diagram":
+	case string(KindPSF):
 		return KindPSF, nil
-	case string(KindOPD), "opd-line", "wavefront-line":
+	case string(KindOPD):
 		return KindOPD, nil
-	case string(KindOPDMap), "opd-heatmap", "wavefront-map":
+	case string(KindOPDMap):
 		return KindOPDMap, nil
-	case string(KindElementPowers), "powers", "element-powers-chart":
+	case string(KindElementPowers):
 		return KindElementPowers, nil
 	case string(KindDistortion):
 		return KindDistortion, nil
@@ -69,7 +69,7 @@ func ParseKind(s string) (Kind, error) {
 		return KindEncircledEnergy, nil
 	case string(KindSeidel):
 		return KindSeidel, nil
-	case string(KindSheet), "all", "overview", "a4":
+	case string(KindSheet):
 		return KindSheet, nil
 	default:
 		return "", &UnknownKindError{Value: s}

@@ -42,7 +42,6 @@ func TestHelpTopic(t *testing.T) {
 		{[]string{"graph", "spot", "--width", "900"}, "graph spot"},
 		{[]string{"graph", "bogus"}, "graph"},
 		{[]string{"graph", "sheet"}, "graph sheet"},
-		{[]string{"graph", "a4"}, "graph a4"},
 	}
 	for _, c := range cases {
 		if got := helpTopic(c.words); got != c.want {

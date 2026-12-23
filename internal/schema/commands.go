@@ -88,24 +88,7 @@ func noOutput(reason string) SchemaSpec {
 	return SchemaSpec{Absent: reason}
 }
 
-var graphAliases = map[string]string{
-	"spot-diagram":         "spot",
-	"ray-fan":              "transverse",
-	"fan":                  "transverse",
-	"long":                 "longitudinal",
-	"mtf-curve":            "mtf",
-	"psf-map":              "psf",
-	"psf-diagram":          "psf",
-	"opd-line":             "opd",
-	"wavefront-line":       "opd",
-	"opd-heatmap":          "opd-map",
-	"wavefront-map":        "opd-map",
-	"powers":               "element-powers",
-	"element-powers-chart": "element-powers",
-	"all":                  "sheet",
-	"overview":             "sheet",
-	"a4":                   "sheet",
-}
+var graphAliases = map[string]string{}
 
 var topics = []Topic{
 	{Name: "chief", Summary: "Chief rays and pupil-grid spot stats for each field"},

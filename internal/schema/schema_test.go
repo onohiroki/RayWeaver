@@ -141,8 +141,6 @@ func TestResolve(t *testing.T) {
 		{[]string{"stop", "insert"}, "stop insert", false},
 		{[]string{"graph"}, "graph", false},
 		{[]string{"graph", "spot"}, "graph spot", false},
-		{[]string{"graph", "fan"}, "graph transverse", false},
-		{[]string{"graph", "a4"}, "graph sheet", false},
 		{[]string{"focus", "mtf"}, "focus", false},
 		{[]string{"focus"}, "focus", false},
 		{[]string{"trace", "single"}, "trace single", false},

@@ -128,17 +128,11 @@ var helpSubcommands = map[string]map[string]bool{
 	"stop": {"insert": true, "remove": true},
 	"cam":  {"prune": true},
 	"graph": {
-		"spot": true, "spot-diagram": true,
-		"transverse": true, "ray-fan": true, "fan": true,
-		"longitudinal": true, "long": true,
-		"mtf": true, "mtf-curve": true,
-		"psf": true, "psf-map": true, "psf-diagram": true,
-		"opd": true, "opd-line": true, "wavefront-line": true,
-		"opd-map": true, "opd-heatmap": true, "wavefront-map": true,
-		"element-powers": true, "powers": true, "element-powers-chart": true,
-		"distortion": true, "field-curvature": true, "color": true,
-		"relative-illumination": true, "encircled-energy": true, "seidel": true,
-		"sheet": true, "all": true, "overview": true, "a4": true,
+		"spot": true, "transverse": true, "longitudinal": true,
+		"mtf": true, "psf": true, "opd": true, "opd-map": true,
+		"element-powers": true, "distortion": true, "field-curvature": true,
+		"color": true, "relative-illumination": true, "encircled-energy": true,
+		"seidel": true, "sheet": true,
 	},
 }
 
