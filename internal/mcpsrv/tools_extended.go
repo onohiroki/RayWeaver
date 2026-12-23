@@ -225,7 +225,7 @@ func (s *server) addFocus() {
 type analysisIn struct {
 	DocInput
 	settings
-	Kind          string    `json:"kind" jsonschema:"analysis kind: distortion, color, field-curvature, relative-illumination, encircled-energy, seidel, spot, ray-fan or wavefront"`
+	Kind          string    `json:"kind" jsonschema:"analysis kind: distortion, color, field-curvature, relative-illumination, encircled-energy, seidel, spot, ray-fan, wavefront or psf"`
 	Fields        []int     `json:"fields,omitempty" jsonschema:"field indices to analyse (default all)"`
 	Wavelengths   []float64 `json:"wavelengths,omitempty" jsonschema:"wavelengths in mm"`
 	WavelengthSet string    `json:"wavelength_set,omitempty" jsonschema:"wavelength set: design, spectral or custom"`

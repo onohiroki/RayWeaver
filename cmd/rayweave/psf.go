@@ -33,9 +33,16 @@ import (
 // effective values are written back into the output's psf: section so the
 // pipeline reflects what was actually computed.
 func runPSF(data []byte) {
+	output, _ := buildPSFOutput(data, os.Args[2:])
+	writeYAML(&output)
+}
+
+// buildPSFOutput is the reusable PSF core. argv holds the psf flags without
+// the subcommand; the caller writes or stores the returned document.
+func buildPSFOutput(data []byte, argv []string) (types.Output, []types.PSFResult) {
 	fs := flag.NewFlagSet("psf", flag.ExitOnError)
 	flags := clispec.Bind(clispec.PSF, fs)
-	if err := flags.Parse(os.Args[2:]); err != nil {
+	if err := flags.Parse(argv); err != nil {
 		errExitf("Error: %v", err)
 	}
 	configFlag := flags.String("config")
@@ -414,7 +421,7 @@ func runPSF(data []byte) {
 			MTF:               psfMTFSummary(r.MTF),
 		})
 	}
-	writeYAML(&output)
+	return output, output.PsfResults
 }
 
 // selectedFieldIndices filters the chief fields by --fields (flag wins) or

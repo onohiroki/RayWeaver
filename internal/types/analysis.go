@@ -26,6 +26,9 @@ type AnalysisResult struct {
 	// Wavefront is the canonical OPD/wavefront result; its field entries name
 	// the optional map artefacts, so graphs never need a separate file flag.
 	Wavefront *WavefrontResult `yaml:"wavefront,omitempty"`
+	// PSFResults is the canonical PSF/MTF summary list; each row names its
+	// optional grid artefact.
+	PSFResults []PSFResult `yaml:"psf_results,omitempty"`
 }
 
 type DistortionAnalysis struct {

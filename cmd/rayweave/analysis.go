@@ -20,16 +20,20 @@ import (
 // result once and appends it as analysis_result; graph consumes that section.
 func runAnalysis(data []byte) {
 	if len(os.Args) < 3 {
-		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel | spot | ray-fan | wavefront")
+		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel | spot | ray-fan | wavefront | psf")
 	}
 	kind := strings.ToLower(os.Args[2])
 	switch kind {
-	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel", "spot", "ray-fan", "wavefront":
+	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel", "spot", "ray-fan", "wavefront", "psf":
 	default:
 		errExitf("Error: unknown analysis kind %q", os.Args[2])
 	}
 	if kind == "wavefront" {
 		runAnalysisWavefront(data)
+		return
+	}
+	if kind == "psf" {
+		runAnalysisPSF(data)
 		return
 	}
 
@@ -185,6 +189,44 @@ func runAnalysis(data []byte) {
 	}
 	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
 	writeYAML(&output)
+}
+
+// runAnalysisPSF wraps the PSF/MTF computation and stores its summary under
+// analysis_results (kind psf). Grids and MTF curves stay in the artefacts the
+// result rows name.
+func runAnalysisPSF(data []byte) {
+	out, rows := buildPSFOutput(data, os.Args[3:])
+	cfgIdx := 0
+	if id := flagValue(os.Args[3:], "--config"); id != "" {
+		for i := range out.Configs {
+			if out.Configs[i].ID == id {
+				cfgIdx = i
+				break
+			}
+		}
+	}
+	cfg := &out.Configs[cfgIdx]
+	ref := types.DefaultWavelength
+	if out.Chief != nil {
+		ref = effectiveReferenceWavelength(out.Chief)
+	}
+	res := types.AnalysisResult{
+		ID: "psf", Kind: "psf", Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(&out.Input, cfg), PSFResults: rows,
+	}
+	out.PsfResults = nil
+	replaced := false
+	for i := range out.AnalysisResults {
+		if out.AnalysisResults[i].ID == res.ID && out.AnalysisResults[i].Config == res.Config {
+			out.AnalysisResults[i] = res
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		out.AnalysisResults = append(out.AnalysisResults, res)
+	}
+	writeYAML(&out)
 }
 
 // runAnalysisWavefront wraps the existing wavefront computation and stores its

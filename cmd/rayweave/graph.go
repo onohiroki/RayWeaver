@@ -333,12 +333,16 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: no sections to draw")
 		}
 	case graph.KindMTF:
+		mtfOutput := output
+		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil && len(r.PSFResults) > 0 {
+			mtfOutput.PsfResults = r.PSFResults
+		}
 		explicit := opts.Strings("mtf-file")
 		var mtf []graph.MTFField
 		if len(explicit) > 0 {
-			mtf, err = loadMTFFields(output, explicit)
-		} else if paths, ok := existingMTFFiles(output); ok {
-			mtf, err = loadMTFFields(output, paths)
+			mtf, err = loadMTFFields(mtfOutput, explicit)
+		} else if paths, ok := existingMTFFiles(mtfOutput); ok {
+			mtf, err = loadMTFFields(mtfOutput, paths)
 		} else {
 			if !computeAllowed {
 				errExitf("Error: graph mtf needs psf --yaml MTF data; run psf --yaml first, pass --mtf-file, or pass --compute")
@@ -371,12 +375,16 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindPSF:
+		psfOutput := output
+		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil && len(r.PSFResults) > 0 {
+			psfOutput.PsfResults = r.PSFResults
+		}
 		explicit := opts.Strings("psf-file")
 		var psfFields []graph.PSFField
 		if len(explicit) > 0 {
-			psfFields, err = loadPSFFields(output, explicit)
-		} else if paths, ok := existingPSFFiles(output); ok {
-			psfFields, err = loadPSFFields(output, paths)
+			psfFields, err = loadPSFFields(psfOutput, explicit)
+		} else if paths, ok := existingPSFFiles(psfOutput); ok {
+			psfFields, err = loadPSFFields(psfOutput, paths)
 		} else {
 			if !computeAllowed {
 				errExitf("Error: graph psf needs psf --yaml grid files; run psf --yaml first, pass --psf-file, or pass --compute")

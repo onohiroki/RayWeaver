@@ -25,6 +25,7 @@ does not recompute the optical quantity.
 | `spot` | per-field, per-wavelength geometric spot grids (same payload as the legacy `spot_result`) |
 | `ray-fan` | chief rays and transverse ray fans per field, stored under the result's `chief_rays` (same payload as legacy `chief_rays`) |
 | `wavefront` | wavefront/OPD summary and per-field map artefact references; accepts the `wavefront` flags (`--yaml`, `--ref-surface`, `--best-focus`, etc.) |
+| `psf` | PSF/MTF summary rows and per-field grid artefact references; accepts the `psf` flags (`--yaml`, `--psf-grid`, `--num-rays`, etc.) |
 
 `graph spot`, `graph transverse`, `graph longitudinal` and `graph sheet` prefer
 the latest canonical `spot` / `ray-fan` result (or `--result ID`) and fall back
