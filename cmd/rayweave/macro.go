@@ -17,7 +17,7 @@ Run a Ruby macro script with the RayWeaver DSL.
 
 Options:
   -h, --help           show this help
-  -r, --require FILE   preload a Ruby source or RITE 04.00 bytecode library
+  -r, --require FILE   preload a source or RITE 04.00 bytecode library
                        (repeatable; paths are relative to the current directory)
   --                   stop parsing macro options
 
@@ -29,7 +29,7 @@ A first argument ending in .rb or .mrb is also accepted without the "macro"
 subcommand (useful for shebangs: #!/usr/bin/env rayweave).
 
 Normally stdout carries only the default Document YAML emitted at normal exit;
-Ruby puts/print go to stderr until Rayweave.suppress_document_output! opens
+script print/puts go to stderr until Rayweave.suppress_document_output! opens
 stdout for report scripts.
 `
 

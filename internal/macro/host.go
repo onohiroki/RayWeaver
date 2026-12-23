@@ -24,6 +24,7 @@ type Runtime struct {
 
 	outputMu          sync.Mutex
 	documentOutputOff bool
+	pythonBuffer      bytes.Buffer
 
 	activeMu sync.Mutex
 	active   *exec.Cmd
@@ -71,10 +72,54 @@ func (w scriptOutputWriter) Write(p []byte) (int, error) {
 	return w.rt.stderr.Write(p)
 }
 
+// pythonOutputWriter buffers Python print output until the end of a Python
+// macro. If a default Document was emitted, the buffer is moved to stderr so
+// stdout carries only YAML; otherwise the buffered report goes to stdout.
+// Suppressing document output switches to direct stdout immediately.
+type pythonOutputWriter struct{ rt *Runtime }
+
+func (w pythonOutputWriter) Write(p []byte) (int, error) {
+	if w.rt.documentOutputSuppressed() {
+		return w.rt.stdout.Write(p)
+	}
+	return w.rt.bufferPythonOutput(p)
+}
+
+func (rt *Runtime) bufferPythonOutput(p []byte) (int, error) {
+	rt.outputMu.Lock()
+	defer rt.outputMu.Unlock()
+	return rt.pythonBuffer.Write(p)
+}
+
+func (rt *Runtime) takePythonOutput() []byte {
+	rt.outputMu.Lock()
+	defer rt.outputMu.Unlock()
+	if rt.pythonBuffer.Len() == 0 {
+		return nil
+	}
+	data := append([]byte(nil), rt.pythonBuffer.Bytes()...)
+	rt.pythonBuffer.Reset()
+	return data
+}
+
+func (rt *Runtime) flushPythonOutput(w io.Writer) error {
+	data := rt.takePythonOutput()
+	if len(data) == 0 {
+		return nil
+	}
+	_, err := w.Write(data)
+	return err
+}
+
 func (rt *Runtime) suppressDocumentOutput() {
 	rt.outputMu.Lock()
 	rt.documentOutputOff = true
+	data := append([]byte(nil), rt.pythonBuffer.Bytes()...)
+	rt.pythonBuffer.Reset()
 	rt.outputMu.Unlock()
+	if len(data) > 0 {
+		_, _ = rt.stderr.Write(data)
+	}
 }
 
 func (rt *Runtime) documentOutputSuppressed() bool {
@@ -84,6 +129,9 @@ func (rt *Runtime) documentOutputSuppressed() bool {
 }
 
 func (rt *Runtime) writeDocument(text string) error {
+	if err := rt.flushPythonOutput(rt.stderr); err != nil {
+		return err
+	}
 	_, err := io.WriteString(rt.stdout, text)
 	return err
 }
@@ -130,6 +178,40 @@ func registerHost(state *mrbvm.State, rt *Runtime) {
 		out, err := yamlToTaggedJSON([]byte(src))
 		if err != nil {
 			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
+		}
+		return mrbvm.StringValue(out), nil
+	})
+
+	mod.DefineClassMethod("_yaml_validate", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		src, err := argString(s, args, 0, "yaml source")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		if err := validateYAML([]byte(src)); err != nil {
+			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
+		}
+		return mrbvm.True, nil
+	})
+
+	mod.DefineClassMethod("_yaml_get_tagged", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		src, err := argString(s, args, 0, "yaml source")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		pathJSON, err := argString(s, args, 1, "yaml path JSON")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		var path []string
+		if err := json.Unmarshal([]byte(pathJSON), &path); err != nil {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "invalid yaml path JSON: "+err.Error())
+		}
+		out, found, err := yamlGetTagged([]byte(src), path)
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
+		}
+		if !found {
+			return mrbvm.StringValue(""), nil
 		}
 		return mrbvm.StringValue(out), nil
 	})

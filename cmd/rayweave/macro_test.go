@@ -127,6 +127,9 @@ puts "dir=" + Rayweave.script_dir
 	if exit != 0 || !strings.Contains(out, "Usage: rayweave macro") || stderr != "" {
 		t.Errorf("macro --help: exit=%d out=%q stderr=%q", exit, out, stderr)
 	}
+	if strings.Contains(out, "Python") || strings.Contains(out, "py2mrb") {
+		t.Errorf("macro --help should not advertise hidden Python support:\n%s", out)
+	}
 
 	// -- ends macro options, so a script path beginning with '-' is accepted.
 	writeMacroFile(t, dir, "-dash.rb", `puts "dash=" + ARGV.inspect`)

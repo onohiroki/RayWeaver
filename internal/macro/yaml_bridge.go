@@ -303,3 +303,72 @@ func taggedValueToNode(v any) (*yaml.Node, error) {
 		return nil, fmt.Errorf("unknown tagged YAML kind %q", tag)
 	}
 }
+
+// validateYAML checks that data is a well-formed YAML document without
+// building the tagged JSON representation. It supports lazy Python Documents
+// that keep large pipeline outputs as text and parse subtrees on demand.
+func validateYAML(data []byte) error {
+	var doc yaml.Node
+	return yaml.Unmarshal(data, &doc)
+}
+
+// yamlGetTagged navigates a YAML document by a sequence of mapping keys and
+// sequence indices, then encodes only the selected subtree as tagged JSON.
+// It lets Python macros read small fields from huge documents without
+// materializing the whole YAML tree in the mruby VM.
+func yamlGetTagged(data []byte, path []string) (string, bool, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return "", false, err
+	}
+	current := &doc
+	if current.Kind == yaml.DocumentNode {
+		if len(current.Content) == 0 {
+			current = nil
+		} else {
+			current = current.Content[0]
+		}
+	}
+	for _, part := range path {
+		if current == nil {
+			return "", false, nil
+		}
+		for current.Kind == yaml.AliasNode {
+			current = current.Alias
+		}
+		switch current.Kind {
+		case yaml.MappingNode:
+			found := false
+			for i := 0; i+1 < len(current.Content); i += 2 {
+				key := current.Content[i]
+				for key != nil && key.Kind == yaml.AliasNode {
+					key = key.Alias
+				}
+				if key != nil && key.Value == part {
+					current = current.Content[i+1]
+					found = true
+					break
+				}
+			}
+			if !found {
+				return "", false, nil
+			}
+		case yaml.SequenceNode:
+			index, err := strconv.Atoi(part)
+			if err != nil || index < 0 || index >= len(current.Content) {
+				return "", false, nil
+			}
+			current = current.Content[index]
+		default:
+			return "", false, nil
+		}
+	}
+	if current == nil {
+		return "", false, nil
+	}
+	var buf bytes.Buffer
+	if err := writeNodeTaggedJSON(&buf, current); err != nil {
+		return "", false, err
+	}
+	return buf.String(), true, nil
+}
