@@ -2723,6 +2723,8 @@ const graphCommonHelp = `Options:
   --fields "0,1"               field indexes to draw (default: all fields)
   --result NAME                analysis_results id to draw (default: latest
                                matching kind and config)
+  --compute                    compute missing legacy chief/spot/PSF/wavefront
+                               data when the graph needs it (default: error)
   --field-samples N            field angles to sample for the longitudinal
                                section (default 11; minimum 11)
   --y-axis MODE                longitudinal vertical axis: auto (default),

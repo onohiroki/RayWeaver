@@ -11,6 +11,8 @@ var Graph = Spec{Command: "graph", Flags: []Flag{
 		Help: "field indexes to draw (default: all)"},
 	{Name: "result", Kind: String, Role: RoleSelector,
 		Help: "analysis_results id to draw (default: latest matching kind/config)"},
+	{Name: "compute", Kind: Bool, Role: RoleAction,
+		Help: "compute missing legacy chief/spot/PSF/wavefront data when the graph needs it (default: error instead)"},
 	{Name: "field-samples", Kind: Int, Default: 11, Role: RoleOutput,
 		Help: "field angles to sample for graph longitudinal when the vertical axis is field angle (default 11)"},
 	{Name: "y-axis", Kind: String, Default: "auto", Role: RoleOutput,

@@ -93,7 +93,7 @@ func TestRunGraphAutoSpot(t *testing.T) {
 	}
 	out := filepath.Join(t.TempDir(), "spot.svg")
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "graph", "spot", "-o", out}
+	os.Args = []string{"rayweave", "graph", "spot", "--compute", "-o", out}
 	defer func() { os.Args = oldArgs }()
 
 	yamlOut := captureStdout(t, func() { runGraph(data, "spot", nil) })
@@ -113,7 +113,7 @@ func TestRunGraphAutoFan(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "graph", "transverse"}
+	os.Args = []string{"rayweave", "graph", "transverse", "--compute"}
 	defer func() { os.Args = oldArgs }()
 
 	svg := captureStdout(t, func() { runGraph(data, "transverse", nil) })
@@ -132,7 +132,7 @@ func TestRunGraphAutoMTF(t *testing.T) {
 	}
 	out := filepath.Join(t.TempDir(), "mtf.png")
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "graph", "mtf", "--fields", "0", "-o", out}
+	os.Args = []string{"rayweave", "graph", "mtf", "--compute", "--fields", "0", "-o", out}
 	defer func() { os.Args = oldArgs }()
 
 	captureStdout(t, func() { runGraph(data, "mtf", nil) })
@@ -325,7 +325,7 @@ func TestRunGraphSheet(t *testing.T) {
 	}
 	out := filepath.Join(t.TempDir(), "sheet.png")
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "graph", "sheet", "-o", out}
+	os.Args = []string{"rayweave", "graph", "sheet", "--compute", "-o", out}
 	defer func() { os.Args = oldArgs }()
 
 	yamlOut := captureStdout(t, func() { runGraph(data, "sheet", nil) })

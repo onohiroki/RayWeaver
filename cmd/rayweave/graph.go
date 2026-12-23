@@ -38,6 +38,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
+	computeAllowed := opts.Bool("compute")
 	if w := opts.Float("width"); w != 0 && w < 480 {
 		errExitf("Error: --width must be at least 480 pixels (got %g)", w)
 	}
@@ -129,6 +130,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	wanted := opts.Ints("fields")
 	autoComputed := false
 	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindElementPowers && kind != graph.KindSpot && !graph.IsAnalysisKind(kind) && !hasChiefGraphData(output, idx, kind, wanted)
+	if needsChief && !computeAllowed {
+		errExitf("Error: graph %s needs chief/ray-fan data that the document lacks; run the analysis first or pass --compute", string(kind))
+	}
 	if needsChief {
 		errOut("Warning: %s data missing; computing it with chief from the document", kind)
 		if err := autoComputeChief(&output, kind, idx, opts); err != nil {
@@ -168,6 +172,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	switch kind {
 	case graph.KindSpot:
 		if output.SpotResult == nil {
+			if !computeAllowed {
+				errExitf("Error: graph spot needs spot_result; run 'rayweave spot' first or pass --compute")
+			}
 			errOut("Warning: spot_result missing; computing per-wavelength spot grids with spot")
 			output.SpotResult, err = computeSpotResult(&output, idx, opts)
 			if err != nil {
@@ -205,6 +212,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindSheet:
+		if !computeAllowed && (output.SpotResult == nil || !hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields"))) {
+			errExitf("Error: graph sheet needs spot_result and chief ray-fan data; run spot and chief --ray-fan first, or pass --compute")
+		}
 		if !hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields")) {
 			errOut("Warning: ray fan data missing; computing it with chief for the sheet")
 			if err := autoComputeChief(&output, graph.KindTransverse, idx, opts); err != nil {
@@ -290,6 +300,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		} else if paths, ok := existingMTFFiles(output); ok {
 			mtf, err = loadMTFFields(output, paths)
 		} else {
+			if !computeAllowed {
+				errExitf("Error: graph mtf needs psf --yaml MTF data; run psf --yaml first, pass --mtf-file, or pass --compute")
+			}
 			errOut("Warning: no MTF files; computing MTF from the document with psf (curves stay in memory)")
 			mtf, err = autoComputeMTF(output, opts)
 		}
@@ -325,6 +338,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		} else if paths, ok := existingPSFFiles(output); ok {
 			psfFields, err = loadPSFFields(output, paths)
 		} else {
+			if !computeAllowed {
+				errExitf("Error: graph psf needs psf --yaml grid files; run psf --yaml first, pass --psf-file, or pass --compute")
+			}
 			errOut("Warning: no PSF grid files; computing PSF from the document with psf (grids stay in memory)")
 			psfFields, err = autoComputePSF(output, opts)
 		}
@@ -352,6 +368,9 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		} else if paths, ok := existingWavefrontFiles(output); ok {
 			wf, err = loadWavefrontFields(output, paths)
 		} else {
+			if !computeAllowed {
+				errExitf("Error: graph %s needs wavefront --yaml map files; run wavefront --yaml first, pass --wavefront-file, or pass --compute", string(kind))
+			}
 			errOut("Warning: no wavefront map files; computing the wavefront from the document (maps stay in memory)")
 			wf, err = autoComputeWavefront(output, opts)
 		}

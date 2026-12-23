@@ -2,10 +2,12 @@
 
 Draws a graph sheet as SVG (default) or PNG from data in the document (spot
 diagrams, transverse ray fans, longitudinal aberration) or from the
-`psf --yaml` files its MTF / PSF panels name. When the required data is missing,
-`graph` runs the analysis that produces it (`chief`, optionally
-`chief --ray-fan`, or `psf`) and draws the result:
-the document is a renderer when it can be and a pipeline stage when it must be.
+`psf --yaml` files its MTF / PSF panels name. Missing legacy data is an error
+unless `--compute` is given; then `graph` runs the canonical analysis that
+produces it (`chief`, optionally `chief --ray-fan`, `spot`, `psf` or
+`wavefront`) and keeps the computed section in the output document. The
+explicit flag keeps rendering separate from optical computation while preserving
+a one-step convenience path.
 
 ```
 rayweave graph <kind> [options] < input.yaml
@@ -38,15 +40,14 @@ rayweave graph <kind> [options] < input.yaml
   `<metadata>` block.
 - **With `-o file.svg|.png`**: the file receives the drawing and stdout receives
   the pipeline YAML, so the command still works inside a pipe.
-- If the document lacks the data a graph needs, `graph` computes it at that
-  time when the document has the inputs the analysis needs (a `chief` section,
-  configs and fields): `spot` for `spot`, `chief --ray-fan` for
-  `transverse`/`longitudinal`, `psf` for `mtf` / `psf` when no usable
-  `--mtf-file` / `--psf-file` / `psf_results[].output_file` exists, or
-  `wavefront` for `opd` / `opd-map` when no usable `--wavefront-file` /
-  `wavefront_result.fields[].output_file` exists. Missing data is not an error
-  by itself.
-  The computed `spot_result` is kept in the output document.
+- If the document lacks legacy data a graph needs, the command exits 1 and
+  names the data source. With `--compute`, it computes it at that time when the
+  document has the inputs the analysis needs: `spot` for `spot`,
+  `chief --ray-fan` for `transverse`/`longitudinal`, `psf` for `mtf` / `psf`
+  when no usable `--mtf-file` / `--psf-file` / `psf_results[].output_file`
+  exists, or `wavefront` for `opd` / `opd-map` when no usable
+  `--wavefront-file` / `wavefront_result.fields[].output_file` exists. The
+  computed `spot_result` is kept in the output document.
 - When `graph` computes chief or spot data, the computed document is what
   stdout carries with `-o` and what the stdout SVG embeds, so a later stage
   (or a re-read of the SVG) sees the chief rays / fan / grid / spot points the
@@ -113,6 +114,7 @@ SVG like the source document when sharing it.
 | `--config ID` | select a config by id |
 | `--fields "0,1"` | field indexes to draw (default: all; duplicates dropped, original numbering kept) |
 | `--result ID` | `analysis_results` id to draw for result-backed graphs (default: latest matching kind and config) |
+| `--compute` | compute missing legacy chief/spot/PSF/wavefront data when the graph needs it (default: error instead) |
 | `--field-samples N` | field angles to sample for `graph longitudinal` (default 11; `N >= 11` forces N samples) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |
