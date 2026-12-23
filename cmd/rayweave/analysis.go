@@ -186,8 +186,16 @@ func runAnalysis(data []byte) {
 // result rows name.
 func runAnalysisPSF(data []byte) {
 	out, rows := buildPSFOutput(data, os.Args[3:])
+	out.PsfResults = nil
+	putPSFResult(&out, rows, os.Args[3:])
+	writeYAML(&out)
+}
+
+// putPSFResult stores computed PSF/MTF summary rows as the canonical
+// analysis_results entry for the selected config.
+func putPSFResult(out *types.Output, rows []types.PSFResult, args []string) {
 	cfgIdx := 0
-	if id := flagValue(os.Args[3:], "--config"); id != "" {
+	if id := flagValue(args, "--config"); id != "" {
 		for i := range out.Configs {
 			if out.Configs[i].ID == id {
 				cfgIdx = i
@@ -200,23 +208,10 @@ func runAnalysisPSF(data []byte) {
 	if out.Chief != nil {
 		ref = effectiveReferenceWavelength(out.Chief)
 	}
-	res := types.AnalysisResult{
+	putAnalysisResult(out, types.AnalysisResult{
 		ID: "psf", Kind: "psf", Config: cfg.ID, ReferenceWavelength: ref,
 		SystemFingerprint: analysisSystemFingerprint(&out.Input, cfg), PSFResults: rows,
-	}
-	out.PsfResults = nil
-	replaced := false
-	for i := range out.AnalysisResults {
-		if out.AnalysisResults[i].ID == res.ID && out.AnalysisResults[i].Config == res.Config {
-			out.AnalysisResults[i] = res
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		out.AnalysisResults = append(out.AnalysisResults, res)
-	}
-	writeYAML(&out)
+	})
 }
 
 // runAnalysisWavefront wraps the existing wavefront computation and stores its
@@ -224,8 +219,16 @@ func runAnalysisPSF(data []byte) {
 // named by the result's field entries, not graph-specific flags.
 func runAnalysisWavefront(data []byte) {
 	out, wr := buildWavefrontOutput(data, os.Args[3:])
+	out.WavefrontResults = nil
+	putWavefrontResult(&out, wr, os.Args[3:])
+	writeYAML(&out)
+}
+
+// putWavefrontResult stores a computed wavefront payload as the canonical
+// analysis_results entry for the selected config.
+func putWavefrontResult(out *types.Output, wr *types.WavefrontResult, args []string) {
 	cfgIdx := 0
-	if id := flagValue(os.Args[3:], "--config"); id != "" {
+	if id := flagValue(args, "--config"); id != "" {
 		for i := range out.Configs {
 			if out.Configs[i].ID == id {
 				cfgIdx = i
@@ -238,23 +241,10 @@ func runAnalysisWavefront(data []byte) {
 	if out.Chief != nil {
 		ref = effectiveReferenceWavelength(out.Chief)
 	}
-	res := types.AnalysisResult{
+	putAnalysisResult(out, types.AnalysisResult{
 		ID: "wavefront", Kind: "wavefront", Config: cfg.ID, ReferenceWavelength: ref,
 		SystemFingerprint: analysisSystemFingerprint(&out.Input, cfg), Wavefront: wr,
-	}
-	out.WavefrontResults = nil
-	replaced := false
-	for i := range out.AnalysisResults {
-		if out.AnalysisResults[i].ID == res.ID && out.AnalysisResults[i].Config == res.Config {
-			out.AnalysisResults[i] = res
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		out.AnalysisResults = append(out.AnalysisResults, res)
-	}
-	writeYAML(&out)
+	})
 }
 
 func flagValue(args []string, name string) string {

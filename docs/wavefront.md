@@ -30,7 +30,7 @@ rayweave wavefront [--ref-surface N] [--num-rays 400] [--fields I1,I2,...]
 ```
 
 It reads pipeline YAML (a `chief` section is required) and writes
-pipeline-compatible YAML with a lightweight `wavefront_result` appended
+pipeline-compatible YAML with a lightweight canonical `analysis_results` wavefront entry appended
 (coefficients only — the maps go to `--yaml`/`--csv` files).
 
 ## Pipeline
@@ -106,10 +106,13 @@ wavefront:
 
 ## Output
 
-The pipeline YAML carries `wavefront_result:` with per-field entries:
+The pipeline YAML carries an `analysis_results` entry (kind `wavefront`) with per-field entries:
 
 ```yaml
-wavefront_result:
+analysis_results:
+  - id: wavefront
+    kind: wavefront
+    wavefront:
   fields:
     - field_index: 0
       field_angle: 0

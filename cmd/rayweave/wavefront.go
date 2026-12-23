@@ -29,7 +29,9 @@ import (
 // Every CLI flag mirrors a wavefront: YAML field; a flag always wins, and the
 // effective values are written back into the output's wavefront: section.
 func runWavefront(data []byte) {
-	output, _ := buildWavefrontOutput(data, os.Args[2:])
+	output, wr := buildWavefrontOutput(data, os.Args[2:])
+	output.WavefrontResults = nil
+	putWavefrontResult(&output, wr, os.Args[2:])
 	writeYAML(&output)
 }
 

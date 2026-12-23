@@ -33,7 +33,9 @@ import (
 // effective values are written back into the output's psf: section so the
 // pipeline reflects what was actually computed.
 func runPSF(data []byte) {
-	output, _ := buildPSFOutput(data, os.Args[2:])
+	output, rows := buildPSFOutput(data, os.Args[2:])
+	output.PsfResults = nil
+	putPSFResult(&output, rows, os.Args[2:])
 	writeYAML(&output)
 }
 

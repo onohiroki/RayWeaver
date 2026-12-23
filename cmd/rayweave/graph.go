@@ -323,6 +323,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 	case graph.KindMTF:
 		mtfOutput := output
+		mtfOutput.PsfResults = nil
 		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil && len(r.PSFResults) > 0 {
 			mtfOutput.PsfResults = r.PSFResults
 		}
@@ -365,6 +366,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 	case graph.KindPSF:
 		psfOutput := output
+		psfOutput.PsfResults = nil
 		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil && len(r.PSFResults) > 0 {
 			psfOutput.PsfResults = r.PSFResults
 		}
@@ -399,6 +401,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 	case graph.KindOPD, graph.KindOPDMap:
 		wfOutput := output
+		wfOutput.WavefrontResults = nil
 		if r := findAnalysisResult(&output, idx, "wavefront", opts.String("result")); r != nil && r.Wavefront != nil {
 			wfOutput.WavefrontResults = r.Wavefront
 		}
