@@ -24,6 +24,49 @@ func TestRemoveComputedResultsStripsAnalysisResults(t *testing.T) {
 	}
 }
 
+func TestPutAnalysisResultReplacesSameIDAndConfig(t *testing.T) {
+	out := types.Output{Input: types.Input{Configs: []types.Config{{ID: "c0"}}}}
+	putAnalysisResult(&out, types.AnalysisResult{ID: "distortion", Kind: "distortion", Config: "c0", Distortion: &types.DistortionAnalysis{MaxPercent: 1}})
+	putAnalysisResult(&out, types.AnalysisResult{ID: "distortion", Kind: "distortion", Config: "c0", Distortion: &types.DistortionAnalysis{MaxPercent: 2}})
+	if len(out.AnalysisResults) != 1 {
+		t.Fatalf("results = %d, want 1", len(out.AnalysisResults))
+	}
+	if out.AnalysisResults[0].Distortion == nil {
+		t.Fatal("replacement lost payload")
+	}
+	if out.AnalysisResults[0].Distortion.MaxPercent != 2 {
+		t.Fatalf("replacement did not replace payload: %+v", out.AnalysisResults[0].Distortion)
+	}
+	// A second config keeps a separate row.
+	putAnalysisResult(&out, types.AnalysisResult{ID: "distortion", Kind: "distortion", Config: "c1"})
+	if len(out.AnalysisResults) != 2 {
+		t.Fatalf("results = %d, want 2", len(out.AnalysisResults))
+	}
+}
+
+func TestFindAnalysisResultRejectsStaleFingerprint(t *testing.T) {
+	out := types.Output{
+		Input: types.Input{Configs: []types.Config{{ID: "c0", Surfaces: []types.Surface{{ID: 1, Thickness: 10}}}}},
+		AnalysisResults: []types.AnalysisResult{{
+			ID: "distortion", Kind: "distortion", Config: "c0", SystemFingerprint: "stale",
+			Distortion: &types.DistortionAnalysis{},
+		}},
+	}
+	if got := findAnalysisResult(&out, 0, "distortion", ""); got != nil {
+		t.Fatalf("stale result accepted: %+v", got)
+	}
+	fp := analysisSystemFingerprint(&out.Input, &out.Configs[0])
+	out.AnalysisResults[0].SystemFingerprint = fp
+	if got := findAnalysisResult(&out, 0, "distortion", ""); got == nil {
+		t.Fatal("current result not found")
+	}
+	// Editing the system makes it stale again.
+	out.Configs[0].Surfaces[0].Thickness = 11
+	if got := findAnalysisResult(&out, 0, "distortion", ""); got != nil {
+		t.Fatalf("result after surface edit accepted: %+v", got)
+	}
+}
+
 func TestSampleFieldAngles(t *testing.T) {
 	fields := []types.FieldDef{{Angle: 0}, {Angle: 16}, {Angle: 24, Direction: []float64{1, 0}}}
 	got := sampleFieldAngles(fields, 4)
