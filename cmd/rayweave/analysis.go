@@ -23,10 +23,8 @@ func runAnalysis(data []byte) {
 		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel | spot | ray-fan | wavefront | psf")
 	}
 	kind := strings.ToLower(os.Args[2])
-	switch kind {
-	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel", "spot", "ray-fan", "wavefront", "psf":
-	default:
-		errExitf("Error: unknown analysis kind %q", os.Args[2])
+	if !analysis.IsKind(kind) {
+		errExitf("Error: unknown analysis kind %q (want %s)", os.Args[2], strings.Join(analysis.KindNames(), " | "))
 	}
 	if kind == "wavefront" {
 		runAnalysisWavefront(data)

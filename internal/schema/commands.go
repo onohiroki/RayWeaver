@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/hiroki/rayweaver/internal/analysis"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -94,7 +95,7 @@ var topics = []Topic{
 	{Name: "chief", Summary: "Chief rays and pupil-grid spot stats for each field"},
 	{Name: "trace", Summary: "Trace rays through the document's configs", Subtopics: []string{"single"}},
 	{Name: "paraxial", Summary: "Paraxial (first-order) analysis"},
-	{Name: "analysis", Summary: "Numeric optical analyses stored in analysis_results"},
+	{Name: "analysis", Summary: "Numeric optical analyses stored in analysis_results", Subtopics: analysis.KindNames()},
 	{Name: "zoom", Summary: "Per-config first-order and spot summary of a multi-config system"},
 	{Name: "tmm", Summary: "Thin-film analysis by the transfer-matrix method"},
 	{Name: "vignette", Summary: "Fit clear diameters and vignetting"},
