@@ -22,6 +22,14 @@ does not recompute the optical quantity.
 | `relative-illumination` | Rimmer direction-cosine-area irradiance, normalized to the maximum field, with an axis-relative value and reliability flag |
 | `encircled-energy` | area-weighted geometric EE50/EE80/EE90/EE95 radii around the energy centroid |
 | `seidel` | signed per-surface third-order Seidel contributions and their algebraic sum |
+| `spot` | per-field, per-wavelength geometric spot grids (same payload as the legacy `spot_result`) |
+| `ray-fan` | chief rays and transverse ray fans per field, stored under the result's `chief_rays` (same payload as legacy `chief_rays`) |
+
+`graph spot`, `graph transverse`, `graph longitudinal` and `graph sheet` prefer
+the latest canonical `spot` / `ray-fan` result (or `--result ID`) and fall back
+to legacy sections only when no canonical result exists. `graph sheet` still
+reads its spot and ray-fan data from those canonical results when present and
+does not trace hidden midpoint fields without `--compute`.
 
 ## Common options
 

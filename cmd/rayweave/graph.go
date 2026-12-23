@@ -129,7 +129,28 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	// embedded SVG then carry.
 	wanted := opts.Ints("fields")
 	autoComputed := false
-	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindElementPowers && kind != graph.KindSpot && !graph.IsAnalysisKind(kind) && !hasChiefGraphData(output, idx, kind, wanted)
+	var canonRayFan []types.ChiefRayResult
+	var canonSpot *types.SpotResult
+	if kind == graph.KindTransverse || kind == graph.KindLongitudinal || kind == graph.KindSheet {
+		id := opts.String("result")
+		if kind == graph.KindSheet {
+			id = ""
+		}
+		if r := findAnalysisResult(&output, idx, "ray-fan", id); r != nil {
+			canonRayFan = r.ChiefRays
+		}
+	}
+	if kind == graph.KindSpot || kind == graph.KindSheet {
+		id := opts.String("result")
+		if kind == graph.KindSheet {
+			id = ""
+		}
+		if r := findAnalysisResult(&output, idx, "spot", id); r != nil {
+			canonSpot = r.Spot
+		}
+	}
+	useCanonRay := len(canonRayFan) > 0
+	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindElementPowers && kind != graph.KindSpot && !graph.IsAnalysisKind(kind) && !useCanonRay && !hasChiefGraphData(output, idx, kind, wanted)
 	if needsChief && !computeAllowed {
 		errExitf("Error: graph %s needs chief/ray-fan data that the document lacks; run the analysis first or pass --compute", string(kind))
 	}
@@ -171,18 +192,22 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	var sheet *graph.Sheet
 	switch kind {
 	case graph.KindSpot:
-		if output.SpotResult == nil {
+		spotResult := canonSpot
+		if spotResult == nil {
+			spotResult = output.SpotResult
+		}
+		if spotResult == nil {
 			if !computeAllowed {
-				errExitf("Error: graph spot needs spot_result; run 'rayweave spot' first or pass --compute")
+				errExitf("Error: graph spot needs a spot analysis; run 'rayweave analysis spot' (or 'spot') first or pass --compute")
 			}
 			errOut("Warning: spot_result missing; computing per-wavelength spot grids with spot")
 			output.SpotResult, err = computeSpotResult(&output, idx, opts)
 			if err != nil {
 				errExitf("Error: automatic spot: %v", err)
 			}
+			spotResult = output.SpotResult
 			autoComputed = true
 		}
-		spotResult := output.SpotResult
 		if opts.Set("fields") {
 			spotResult, err = filterSpotResult(spotResult, opts.Ints("fields"))
 			if err != nil {
@@ -195,12 +220,17 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindTransverse, graph.KindLongitudinal:
-		fields, err := graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
+		var fields []graph.Field
+		if useCanonRay {
+			fields, err = graph.SelectFields(canonRayFan, opts.Ints("fields"))
+		} else {
+			fields, err = graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
+		}
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
 		if kind == graph.KindLongitudinal {
-			fields, err = longitudinalFieldsForGraph(fields, output, idx, opts, &gopts)
+			fields, err = longitudinalFieldsForGraph(fields, output, idx, opts, &gopts, computeAllowed)
 			if err != nil {
 				errExitf("Error: %v", err)
 			}
@@ -212,17 +242,27 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindSheet:
-		if !computeAllowed && (output.SpotResult == nil || !hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields"))) {
-			errExitf("Error: graph sheet needs spot_result and chief ray-fan data; run spot and chief --ray-fan first, or pass --compute")
+		existingSpot := canonSpot
+		if existingSpot == nil {
+			existingSpot = output.SpotResult
 		}
-		if !hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields")) {
+		haveRayFan := useCanonRay || hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields"))
+		if !computeAllowed && (existingSpot == nil || !haveRayFan) {
+			errExitf("Error: graph sheet needs spot and ray-fan analyses; run 'rayweave analysis spot' and 'rayweave analysis ray-fan' first, or pass --compute")
+		}
+		if !haveRayFan {
 			errOut("Warning: ray fan data missing; computing it with chief for the sheet")
 			if err := autoComputeChief(&output, graph.KindTransverse, idx, opts); err != nil {
 				errExitf("Error: automatic chief: %v", err)
 			}
 			autoComputed = true
 		}
-		baseFields, err := graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
+		var baseFields []graph.Field
+		if useCanonRay {
+			baseFields, err = graph.SelectFields(canonRayFan, opts.Ints("fields"))
+		} else {
+			baseFields, err = graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
+		}
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
@@ -233,18 +273,18 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: sheet fields: %v", err)
 		}
 		fields := sel.fields
-		if output.SpotResult == nil {
-			errOut("Warning: spot_result missing; computing per-wavelength spot grids for the sheet")
+		if existingSpot == nil {
+			errOut("Warning: spot analysis missing; computing per-wavelength spot grids for the sheet")
 		}
-		spotResult, err := selectSheetSpotResult(&output, idx, opts, output.SpotResult, sel, computeAllowed)
+		spotResult, err := selectSheetSpotResult(&output, idx, opts, existingSpot, sel, computeAllowed)
 		if err != nil {
 			errExitf("Error: automatic spot: %v", err)
 		}
-		if output.SpotResult == nil {
+		if output.SpotResult == nil && canonSpot == nil {
 			output.SpotResult = spotResult
 			autoComputed = true
 		}
-		longFields, err := longitudinalFieldsForGraph(fields, output, idx, opts, &gopts)
+		longFields, err := longitudinalFieldsForGraph(fields, output, idx, opts, &gopts, computeAllowed)
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
@@ -978,7 +1018,7 @@ func fieldSamplingPlan(n int, explicit bool, requested int) (sample bool, count 
 // as supplied, and an explicit --field-samples N forces N samples (N >= 11).
 // With the image-height axis the sampled angles' chief image heights become
 // the vertical coordinates.
-func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx int, opts *clispec.Options, gopts *graph.Options) ([]graph.Field, error) {
+func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx int, opts *clispec.Options, gopts *graph.Options, allowCompute bool) ([]graph.Field, error) {
 	switch gopts.FieldAxis {
 	case graph.FieldAxisImageHeight:
 		if !graph.HasImageHeight(fields) {
@@ -996,6 +1036,12 @@ func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx i
 	explicit := opts.Set("field-samples")
 	if explicit && opts.Int("field-samples") < 11 {
 		return nil, fmt.Errorf("--field-samples must be at least 11 for the longitudinal sheet")
+	}
+	if !allowCompute {
+		if explicit {
+			return nil, fmt.Errorf("--field-samples traces extra fields; run 'rayweave analysis --field-samples N' first or pass --compute")
+		}
+		return fields, nil
 	}
 	sample, count := fieldSamplingPlan(n, explicit, opts.Int("field-samples"))
 	if !sample {

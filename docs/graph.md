@@ -31,7 +31,9 @@ rayweave graph <kind> [options] < input.yaml
 | `relative-illumination` | `analysis_results` (kind `relative-illumination`) | relative illumination vs field per wavelength |
 | `encircled-energy` | `analysis_results` (kind `encircled-energy`) | EE50/EE80/EE90 radii vs field |
 | `seidel` | `analysis_results` (kind `seidel`) | per-surface Seidel contributions |
-| `sheet` | computed from `spot_result` + `chief_rays` | spot, transverse and longitudinal sections on one A4-landscape page |
+| `spot` | `analysis_results` (kind `spot`), else `spot_result` | spot panels |
+| `transverse` / `longitudinal` | `analysis_results` (kind `ray-fan`), else `chief_rays[].ray_fan` | ray fan / aberration sheet |
+| `sheet` | canonical `spot` + `ray-fan` results, else legacy `spot_result` + `chief_rays` | A4 layout of the three sections |
 
 
 ## Output and automatic computation

@@ -460,7 +460,7 @@ Examples:
 
 Computes one numeric analysis and appends analysis_result to the document.
 Kinds: distortion | color | field-curvature | relative-illumination |
-       encircled-energy | seidel
+       encircled-energy | seidel | spot | ray-fan
 
 Options:
   --config ID        select config by id

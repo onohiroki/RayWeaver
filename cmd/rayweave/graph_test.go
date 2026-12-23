@@ -263,7 +263,7 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 		if forced {
 			gopts.FieldAxis = graph.FieldAxisFieldAngle
 		}
-		sampled, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts)
+		sampled, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts, true)
 		if err != nil {
 			t.Fatalf("longitudinalFieldsForGraph (forced=%v): %v", forced, err)
 		}
@@ -293,7 +293,7 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 		t.Fatal(err)
 	}
 	goptsAuto := graph.Options{}
-	imgSampled, err := longitudinalFieldsForGraph(imgFields, output, 0, optsAuto, &goptsAuto)
+	imgSampled, err := longitudinalFieldsForGraph(imgFields, output, 0, optsAuto, &goptsAuto, true)
 	if err != nil {
 		t.Fatalf("image-height sampling: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestLongitudinalSamplesFieldAngles(t *testing.T) {
 	}
 	fields := []graph.Field{{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0}}}
 	gopts := graph.Options{FieldAxis: graph.FieldAxisFieldAngle}
-	if _, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts); err == nil || !strings.Contains(err.Error(), "at least 11") {
+	if _, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts, true); err == nil || !strings.Contains(err.Error(), "at least 11") {
 		t.Fatalf("--field-samples 3 error = %v, want at least 11", err)
 	}
 }

@@ -20,11 +20,11 @@ import (
 // result once and appends it as analysis_result; graph consumes that section.
 func runAnalysis(data []byte) {
 	if len(os.Args) < 3 {
-		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel")
+		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel | spot | ray-fan")
 	}
 	kind := strings.ToLower(os.Args[2])
 	switch kind {
-	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel":
+	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel", "spot", "ray-fan":
 	default:
 		errExitf("Error: unknown analysis kind %q", os.Args[2])
 	}
@@ -155,6 +155,18 @@ func runAnalysis(data []byte) {
 			errExitf("Error: %v", err)
 		}
 		res.Seidel = r
+	case "spot":
+		r, err := computeSpotResult(&output, idx, opts)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.Spot = r
+	case "ray-fan":
+		rays, err := computeChiefRays(&output, idx, opts, fields, true, false)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.ChiefRays = rays
 	}
 	replaced := false
 	for i := range output.AnalysisResults {
