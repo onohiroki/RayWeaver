@@ -1,5 +1,11 @@
 # Embedded Python macro runtime
 
+Visibility policy: Python macro support was added as a hidden feature in
+`996e36a`. `rayweave macro --help` and the public macro docs (`docs/macro.md`,
+`docs/macro-coverage.md`) intentionally do not mention Python or `py2mrb`.
+Do not mention this support in help or documentation until `feat/macro-python`
+is merged.
+
 These files are embedded into the RayWeaver binary by `internal/macro/python.go`:
 
 - `pylib.mrb` — py2mrb v0.3.4's `runtime/pylib/pylib.rb` compiled with
