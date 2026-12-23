@@ -460,7 +460,8 @@ Examples:
 
 Computes one numeric analysis and appends analysis_result to the document.
 Kinds: distortion | color | field-curvature | relative-illumination |
-       encircled-energy | seidel | spot | ray-fan
+       encircled-energy | seidel | spot | ray-fan | wavefront
+       (wavefront accepts the wavefront command's flags, e.g. --yaml FILE)
 
 Options:
   --config ID        select config by id

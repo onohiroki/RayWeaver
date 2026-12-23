@@ -22,8 +22,8 @@ rayweave graph <kind> [options] < input.yaml
 | `longitudinal` | `chief_rays[].ray_fan` | three-panel sheet: spherical aberration (y = pupil height, x = focus), astigmatic field curves (y = image height/angle, x = focus) and distortion (x = %) |
 | `mtf` | `psf --yaml` files (`mtf.sagittal.curve` / `mtf.tangential.curve`) | sagittal solid, tangential dashed; frequency or field-angle axis |
 | `psf` | `psf --yaml` files (`grid` + `intensity`) | vertically stacked square pseudo-colour PSF maps with a colour bar |
-| `opd` | `wavefront --yaml` files (`map`) | residual OPD line graphs: meridional (Y slice) and sagittal (X slice) against normalized pupil, like transverse |
-| `opd-map` | `wavefront --yaml` files (`map`) | vertically stacked square pseudo-colour OPD maps with a diverging blue-white-red colour bar |
+| `opd` | wavefront map files named by the latest `analysis_results` kind `wavefront` (or legacy `wavefront_result`) | residual OPD line graphs: meridional (Y slice) and sagittal (X slice) against normalized pupil, like transverse |
+| `opd-map` | same wavefront maps | vertically stacked square pseudo-colour OPD maps with a diverging blue-white-red colour bar |
 | `element-powers` | `global_result` features, `seed_result.candidates`, or `seed_candidates` (existing data only; no computation) | element-power fingerprints offset from each candidate's log10-merit baseline |
 | `distortion` | `analysis_results` (kind `distortion`, from `analysis distortion`) | optical distortion vs field, with max and TV note |
 | `field-curvature` | `analysis_results` (kind `field-curvature`) | tangential, sagittal and best focus vs field |

@@ -401,12 +401,16 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindOPD, graph.KindOPDMap:
+		wfOutput := output
+		if r := findAnalysisResult(&output, idx, "wavefront", opts.String("result")); r != nil && r.Wavefront != nil {
+			wfOutput.WavefrontResults = r.Wavefront
+		}
 		explicit := opts.Strings("wavefront-file")
 		var wf []graph.WavefrontField
 		if len(explicit) > 0 {
-			wf, err = loadWavefrontFields(output, explicit)
-		} else if paths, ok := existingWavefrontFiles(output); ok {
-			wf, err = loadWavefrontFields(output, paths)
+			wf, err = loadWavefrontFields(wfOutput, explicit)
+		} else if paths, ok := existingWavefrontFiles(wfOutput); ok {
+			wf, err = loadWavefrontFields(wfOutput, paths)
 		} else {
 			if !computeAllowed {
 				errExitf("Error: graph %s needs wavefront --yaml map files; run wavefront --yaml first, pass --wavefront-file, or pass --compute", string(kind))

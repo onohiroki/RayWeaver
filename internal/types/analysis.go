@@ -23,6 +23,9 @@ type AnalysisResult struct {
 	// result store so graphs and sheets can select them by id.
 	Spot      *SpotResult      `yaml:"spot,omitempty"`
 	ChiefRays []ChiefRayResult `yaml:"chief_rays,omitempty"`
+	// Wavefront is the canonical OPD/wavefront result; its field entries name
+	// the optional map artefacts, so graphs never need a separate file flag.
+	Wavefront *WavefrontResult `yaml:"wavefront,omitempty"`
 }
 
 type DistortionAnalysis struct {

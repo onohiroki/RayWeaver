@@ -20,13 +20,17 @@ import (
 // result once and appends it as analysis_result; graph consumes that section.
 func runAnalysis(data []byte) {
 	if len(os.Args) < 3 {
-		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel | spot | ray-fan")
+		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel | spot | ray-fan | wavefront")
 	}
 	kind := strings.ToLower(os.Args[2])
 	switch kind {
-	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel", "spot", "ray-fan":
+	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel", "spot", "ray-fan", "wavefront":
 	default:
 		errExitf("Error: unknown analysis kind %q", os.Args[2])
+	}
+	if kind == "wavefront" {
+		runAnalysisWavefront(data)
+		return
 	}
 
 	fs := flag.NewFlagSet("analysis", flag.ExitOnError)
@@ -181,6 +185,56 @@ func runAnalysis(data []byte) {
 	}
 	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
 	writeYAML(&output)
+}
+
+// runAnalysisWavefront wraps the existing wavefront computation and stores its
+// result under analysis_results (kind wavefront). Large maps remain artefacts
+// named by the result's field entries, not graph-specific flags.
+func runAnalysisWavefront(data []byte) {
+	out, wr := buildWavefrontOutput(data, os.Args[3:])
+	cfgIdx := 0
+	if id := flagValue(os.Args[3:], "--config"); id != "" {
+		for i := range out.Configs {
+			if out.Configs[i].ID == id {
+				cfgIdx = i
+				break
+			}
+		}
+	}
+	cfg := &out.Configs[cfgIdx]
+	ref := types.DefaultWavelength
+	if out.Chief != nil {
+		ref = effectiveReferenceWavelength(out.Chief)
+	}
+	res := types.AnalysisResult{
+		ID: "wavefront", Kind: "wavefront", Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(&out.Input, cfg), Wavefront: wr,
+	}
+	out.WavefrontResults = nil
+	replaced := false
+	for i := range out.AnalysisResults {
+		if out.AnalysisResults[i].ID == res.ID && out.AnalysisResults[i].Config == res.Config {
+			out.AnalysisResults[i] = res
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		out.AnalysisResults = append(out.AnalysisResults, res)
+	}
+	writeYAML(&out)
+}
+
+func flagValue(args []string, name string) string {
+	for i := 0; i < len(args); i++ {
+		if args[i] == name && i+1 < len(args) {
+			return args[i+1]
+		}
+		if strings.HasPrefix(args[i], name+"=") {
+			return strings.TrimPrefix(args[i], name+"=")
+		}
+	}
+	return ""
 }
 
 // sampleFieldAngles produces n equally spaced angles from 0 to the largest
