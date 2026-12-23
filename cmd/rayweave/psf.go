@@ -15,7 +15,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
-	"gopkg.in/yaml.v3"
+	"github.com/hiroki/rayweaver/internal/yamlstream"
 )
 
 // runPSF implements the `psf` subcommand: per-field polarized ray tracing,
@@ -769,7 +769,7 @@ func writePSFYAML(path string, r *psf.Result) error {
 		MTF:           r.MTF,
 		Contributions: contributionsToYAML(r.Contributions),
 	}
-	data, err := yaml.Marshal(&out)
+	data, err := yamlstream.MarshalWithOptions(&out, yamlstream.Options{StreamFloatSlices: true})
 	if err != nil {
 		return err
 	}

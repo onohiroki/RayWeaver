@@ -18,6 +18,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/hiroki/rayweaver/internal/yamlstream"
 	"gopkg.in/yaml.v3"
 )
 
@@ -1170,13 +1171,11 @@ func verifyFieldReport(input *types.Input, model any, x []float64, startRows []t
 	}
 }
 
-// writeYAML marshals a value to stdout, exiting on error.
+// writeYAML writes a value as YAML to stdout, exiting on error.
 func writeYAML(v any) {
-	outData, err := yaml.Marshal(v)
-	if err != nil {
+	if err := yamlstream.Encode(os.Stdout, v); err != nil {
 		errExitf("Error marshaling output: %v", err)
 	}
-	os.Stdout.Write(outData)
 }
 
 // buildOptimizeVariables converts single-config `optimization.variables` into
