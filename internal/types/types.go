@@ -3609,6 +3609,7 @@ type Output struct {
 	StopInsertResult *StopInsertResult       `yaml:"stop_insert_result,omitempty"`
 	StopRemoveResult *StopRemoveResult       `yaml:"stop_remove_result,omitempty"`
 	SpotResult       *SpotResult             `yaml:"spot_result,omitempty"`
+	AnalysisResult   *AnalysisResult         `yaml:"analysis_result,omitempty"`
 }
 
 type TMMInput struct {

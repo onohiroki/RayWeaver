@@ -455,6 +455,30 @@ Examples:
   rayweave trace single --origin 0,5,-100 --aim 0,2.5,25 --path 0,1,2,3,4 < lens.yaml
   rayweave chief < lens.yaml | rayweave trace --details | rayweave list rays
 `)
+	case "analysis":
+		fmt.Print(`Usage: rayweave analysis <kind> [options] < system.yaml
+
+Computes one numeric analysis and appends analysis_result to the document.
+Kinds: distortion | color | field-curvature | relative-illumination |
+       encircled-energy | seidel
+
+Options:
+  --config ID        select config by id
+  --fields "0,1"     field indices to analyse (default: all)
+  --wavelengths W1,... explicit wavelengths in mm
+  --wavelength-set S design | spectral | custom
+  --wl MM            reference wavelength in mm
+  --num-rays N       pupil rays for spot-based sampling
+  --rings N          polar pupil rings (relative illumination / EE)
+  --spokes N         polar pupil spokes (relative illumination / EE)
+  --aspect W:H       TV distortion field aspect (default 3:2, 35mm film 36x24)
+  --projection P     distortion reference: f-tan (default) | f-theta
+  --field-angle DEG  Seidel evaluation field (default: maximum declared field)
+  --glass-dir DIR    AGF glass catalog directory
+  --glass-file FILE  AGF glass catalog file (repeatable)
+
+Output: augmented YAML with analysis_result: section.
+`)
 	case "paraxial":
 		fmt.Print(`Usage: rayweave paraxial [--wl MM] [--wavelengths W1,...] [--wavelength-set S] [--config ID] [--glass-dir DIR] < system.yaml
 

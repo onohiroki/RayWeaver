@@ -43,6 +43,10 @@ type Options struct {
 	// chief ray through the current stop centre (mm). Longitudinal uses it as
 	// the distortion reference; 0 falls back to EFL/field-height reference.
 	ParaxialChiefHeight float64
+	// Analysis is the optional canonical analysis_result carried by the
+	// document. When present, the distortion panel uses those endpoints so the
+	// plotted curve and the numeric result cannot diverge.
+	Analysis *types.AnalysisResult
 	// AberrationYLimitUM, when > 0, overrides the automatic symmetric um range
 	// used by the spot and transverse aberration graphs (shared Y for
 	// transverse, shared X/Y for spot). The sheet uses it to give both graphs

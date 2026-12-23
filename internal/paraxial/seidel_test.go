@@ -8,6 +8,29 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
+func TestComputeSeidelPerSurfaceSum(t *testing.T) {
+	sys, gc := singletSystem()
+	terms, sum := ComputeSeidelSurfaceTerms(sys.Surfaces, 10, 0.00058756, gc)
+	var check SeidelSurfaceTerm
+	for _, term := range terms {
+		check.Spherical += term.Spherical
+		check.Coma += term.Coma
+		check.Astigmatism += term.Astigmatism
+		check.Petzval += term.Petzval
+		check.Distortion += term.Distortion
+	}
+	if math.Abs(check.Spherical-sum.Spherical) > 1e-12 ||
+		math.Abs(check.Coma-sum.Coma) > 1e-12 ||
+		math.Abs(check.Astigmatism-sum.Astigmatism) > 1e-12 ||
+		math.Abs(check.Petzval-sum.Petzval) > 1e-12 ||
+		math.Abs(check.Distortion-sum.Distortion) > 1e-12 {
+		t.Fatalf("per-surface sum %+v != total %+v", check, sum)
+	}
+	if math.Abs(sum.Petzval) < 1e-15 {
+		t.Fatal("expected non-zero Petzval sum")
+	}
+}
+
 func TestComputeSeidelAxis(t *testing.T) {
 	sys, gc := singletSystem()
 	res := ComputeSeidel(sys.Surfaces, 0, 0.00058756, gc)

@@ -210,6 +210,35 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 		}
 	}
 
+	if opts.Analysis != nil && opts.Analysis.Distortion != nil && len(opts.Analysis.Distortion.Fields) > 0 {
+		distSeries = distSeries[:0]
+		distMax = 0
+		byWL := map[float64][]Point{}
+		var order []float64
+		for _, d := range opts.Analysis.Distortion.Fields {
+			if _, ok := byWL[d.Wavelength]; !ok {
+				order = append(order, d.Wavelength)
+			}
+			y := d.FieldAngle
+			if useImageHeight {
+				y = d.ImageHeight
+			}
+			byWL[d.Wavelength] = append(byWL[d.Wavelength], Point{X: d.DistortionPercent, Y: y})
+			distMax = math.Max(distMax, math.Abs(d.DistortionPercent))
+		}
+		sort.Float64s(order)
+		for i, wl := range order {
+			pts := byWL[wl]
+			sort.SliceStable(pts, func(a, b int) bool { return pts[a].Y < pts[b].Y })
+			label := wavelengthNM(wl)
+			col := ColorLongitudinal
+			if len(order) > 1 {
+				col = wavelengthColour(i)
+			}
+			distSeries = append(distSeries, Series{Label: label, Color: col, Width: 1.8, Points: pts})
+		}
+	}
+
 	// The spherical and astigmatic-field panels both plot focus (mm) on x:
 	// share one scale between them. Distortion is a separate quantity.
 	focusAxis := symmetricAxis(math.Max(sphXMax, fieldXMax), "focus", "mm")

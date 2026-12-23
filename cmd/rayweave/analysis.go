@@ -1,0 +1,148 @@
+package main
+
+import (
+	"flag"
+	"os"
+	"strings"
+
+	"github.com/hiroki/rayweaver/internal/analysis"
+	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/surface"
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// runAnalysis implements `analysis <distortion|color|field-curvature|
+// relative-illumination|encircled-energy|seidel>`. It computes the numeric
+// result once and appends it as analysis_result; graph consumes that section.
+func runAnalysis(data []byte) {
+	if len(os.Args) < 3 {
+		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel")
+	}
+	kind := strings.ToLower(os.Args[2])
+	switch kind {
+	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel":
+	default:
+		errExitf("Error: unknown analysis kind %q", os.Args[2])
+	}
+
+	fs := flag.NewFlagSet("analysis", flag.ExitOnError)
+	opts := clispec.Bind(clispec.Analysis, fs)
+	if err := opts.Parse(os.Args[3:]); err != nil {
+		errExitf("Error: %v", err)
+	}
+
+	output := parseYAML[types.Output](data)
+	input := &output.Input
+	if input.Chief == nil {
+		errExitf("Error: a 'chief' section is required")
+	}
+	indices, _, warnings, err := configTargets(output.Configs, opts.String("config"), false, nil, 0, "--config")
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+	for _, w := range warnings {
+		errOut("Warning: %s", w)
+	}
+	idx := indices[0]
+	cfg := &output.Configs[idx]
+
+	configFlag := opts.String("config")
+	allFields := resolveConfigFieldDefs(*input, &configFlag)
+	if len(allFields) == 0 {
+		errExitf("Error: no fields resolved from the document")
+	}
+	fields, _, err := selectSpotFields(allFields, opts.Ints("fields"))
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+
+	ref := effectiveReferenceWavelength(input.Chief)
+	if opts.Set("wl") && opts.Float("wl") > 0 {
+		ref = opts.Float("wl")
+	}
+	input.Chief.ReferenceWavelength = ref
+
+	samples, _, err := spotWavelengthSamples(*input, idx, opts)
+	if err != nil {
+		errExitf("Error: %v", err)
+	}
+	if len(samples) == 0 {
+		samples = []types.WavelengthSample{{Value: ref, Weight: 1}}
+	}
+
+	gc, _ := openGlass(input, opts.String("glass-dir"), opts.Strings("glass-file")...)
+	pupil := prepareConfigPupil(input, cfg, allFields, ref, gc)
+	surface.Precompute(cfg.Surfaces)
+	system := types.System{Surfaces: cfg.Surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
+
+	pol := types.NewCircularJones(true)
+	if input.Rays != nil {
+		pol = input.Rays.Polarization
+	}
+	ctx := analysis.Context{
+		System: system, Fields: fields, Wavelengths: samples,
+		ReferenceWavelength: ref, Glass: gc, Polarization: pol,
+		NumRays: opts.Int("num-rays"), ReferenceSurface: input.Chief.ReferenceSurface,
+		ChiefDefinition: input.Chief.ChiefRayDefinition,
+	}
+	if ctx.NumRays <= 0 {
+		ctx.NumRays = input.Chief.NumRays
+	}
+	if input.Paraxial != nil {
+		ctx.ObjectHeight = input.Paraxial.ObjectHeight
+	}
+
+	res := &types.AnalysisResult{Kind: kind, Config: cfg.ID, ReferenceWavelength: ref}
+	riOpts := analysis.RIOptions{Rings: opts.Int("rings"), Spokes: opts.Int("spokes")}
+	switch kind {
+	case "distortion":
+		r, err := analysis.Distortion(ctx, analysis.DistortionOptions{
+			Projection: opts.String("projection"), Aspect: opts.String("aspect"),
+		})
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.Distortion = r
+	case "color":
+		r, err := analysis.Color(ctx)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.Color = r
+	case "field-curvature":
+		r, err := analysis.FieldCurvature(ctx)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.FieldCurvature = r
+	case "relative-illumination":
+		r, err := analysis.RelativeIllumination(ctx, riOpts)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.RelativeIllumination = r
+	case "encircled-energy":
+		r, err := analysis.EncircledEnergy(ctx, riOpts)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.EncircledEnergy = r
+	case "seidel":
+		fieldAngle := analysis.MaxFieldAngle(allFields)
+		if opts.Set("field-angle") {
+			fieldAngle = opts.Float("field-angle")
+		}
+		wl := ref
+		if opts.Set("wl") {
+			wl = opts.Float("wl")
+		}
+		r, err := analysis.Seidel(ctx, fieldAngle, wl)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.Seidel = r
+	}
+	output.AnalysisResult = res
+	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
+	writeYAML(&output)
+}

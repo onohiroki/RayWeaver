@@ -10,16 +10,22 @@ import "image/color"
 type Kind string
 
 const (
-	KindSpot          Kind = "spot"
-	KindTransverse    Kind = "transverse"
-	KindLongitudinal  Kind = "longitudinal"
-	KindMTF           Kind = "mtf"
-	KindPSF           Kind = "psf"
-	KindOPD           Kind = "opd"
-	KindOPDMap        Kind = "opd-map"
-	KindElementPowers Kind = "element-powers"
-	KindSheet         Kind = "sheet"
-	KindPlot          Kind = "plot"
+	KindSpot                 Kind = "spot"
+	KindTransverse           Kind = "transverse"
+	KindLongitudinal         Kind = "longitudinal"
+	KindMTF                  Kind = "mtf"
+	KindPSF                  Kind = "psf"
+	KindOPD                  Kind = "opd"
+	KindOPDMap               Kind = "opd-map"
+	KindElementPowers        Kind = "element-powers"
+	KindDistortion           Kind = "distortion"
+	KindFieldCurvature       Kind = "field-curvature"
+	KindColor                Kind = "color"
+	KindRelativeIllumination Kind = "relative-illumination"
+	KindEncircledEnergy      Kind = "encircled-energy"
+	KindSeidel               Kind = "seidel"
+	KindSheet                Kind = "sheet"
+	KindPlot                 Kind = "plot"
 )
 
 // MarkerShape selects the marker drawn for a scatter point or line vertex.
@@ -51,6 +57,18 @@ func ParseKind(s string) (Kind, error) {
 		return KindOPDMap, nil
 	case string(KindElementPowers), "powers", "element-powers-chart":
 		return KindElementPowers, nil
+	case string(KindDistortion):
+		return KindDistortion, nil
+	case string(KindFieldCurvature):
+		return KindFieldCurvature, nil
+	case string(KindColor):
+		return KindColor, nil
+	case string(KindRelativeIllumination):
+		return KindRelativeIllumination, nil
+	case string(KindEncircledEnergy):
+		return KindEncircledEnergy, nil
+	case string(KindSeidel):
+		return KindSeidel, nil
 	case string(KindSheet), "all", "overview", "a4":
 		return KindSheet, nil
 	default:
@@ -62,7 +80,7 @@ func ParseKind(s string) (Kind, error) {
 type UnknownKindError struct{ Value string }
 
 func (e *UnknownKindError) Error() string {
-	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal, mtf, psf, opd, opd-map, element-powers or sheet)"
+	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal, mtf, psf, opd, opd-map, element-powers, distortion, field-curvature, color, relative-illumination, encircled-energy, seidel or sheet)"
 }
 
 // Point is one sample in data coordinates.

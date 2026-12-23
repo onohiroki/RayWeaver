@@ -121,8 +121,12 @@ var helpSubcommands = map[string]map[string]bool{
 	"optimize": {"snap": true},
 	"escape":   {"extract": true},
 	"pso":      {"extract": true},
-	"stop":     {"insert": true, "remove": true},
-	"cam":      {"prune": true},
+	"analysis": {
+		"distortion": true, "color": true, "field-curvature": true,
+		"relative-illumination": true, "encircled-energy": true, "seidel": true,
+	},
+	"stop": {"insert": true, "remove": true},
+	"cam":  {"prune": true},
 	"graph": {
 		"spot": true, "spot-diagram": true,
 		"transverse": true, "ray-fan": true, "fan": true,
@@ -132,6 +136,8 @@ var helpSubcommands = map[string]map[string]bool{
 		"opd": true, "opd-line": true, "wavefront-line": true,
 		"opd-map": true, "opd-heatmap": true, "wavefront-map": true,
 		"element-powers": true, "powers": true, "element-powers-chart": true,
+		"distortion": true, "field-curvature": true, "color": true,
+		"relative-illumination": true, "encircled-energy": true, "seidel": true,
 		"sheet": true, "all": true, "overview": true, "a4": true,
 	},
 }
@@ -517,6 +523,8 @@ func main() {
 		runTrace(data, traceSingleMode)
 	case "paraxial":
 		runParaxial(data)
+	case "analysis":
+		runAnalysis(data)
 	case "zoom":
 		runZoom(data)
 	case "seed":

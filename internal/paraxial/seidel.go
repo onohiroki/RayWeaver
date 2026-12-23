@@ -8,6 +8,75 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
+type SeidelSurfaceTerm struct {
+	SurfaceID   int
+	Spherical   float64
+	Coma        float64
+	Astigmatism float64
+	Petzval     float64
+	Distortion  float64
+}
+
+// ComputeSeidelSurfaceTerms returns the signed third-order Seidel contribution
+// of every surface plus their signed sum, evaluated at fieldAngleDeg and
+// wavelength. Unlike ComputeSeidel (the optimiser-facing normalised sum), the
+// per-surface terms keep their signs so cancellations remain visible.
+func ComputeSeidelSurfaceTerms(surfaces []types.Surface, fieldAngleDeg, wavelength float64, gc *glass.Catalog) ([]SeidelSurfaceTerm, SeidelSurfaceTerm) {
+	nIndex := resolveIndices(surfaces, wavelength, gc)
+	fieldSlope := math.Tan(raymath.DegToRad(fieldAngleDeg))
+	margVerts, _ := traceForward(surfaces, nIndex, 1.0, 0.0)
+	chiefVerts := traceChiefForward(surfaces, nIndex, fieldSlope)
+	n := len(surfaces)
+	if len(margVerts) < n {
+		n = len(margVerts)
+	}
+	if len(chiefVerts) < n {
+		n = len(chiefVerts)
+	}
+	var sum SeidelSurfaceTerm
+	terms := make([]SeidelSurfaceTerm, 0, n)
+	for i := 0; i < n; i++ {
+		y, yp := margVerts[i].Y, chiefVerts[i].Y
+		nBefore := 1.0
+		if i > 0 {
+			nBefore = nIndex[i-1]
+		}
+		nAfter := nIndex[i]
+		if nAfter == 0 {
+			nAfter = 1.0
+		}
+		uBefore, upBefore := 0.0, fieldSlope
+		if i > 0 {
+			uBefore = margVerts[i-1].U
+			upBefore = chiefVerts[i-1].U
+		}
+		uAfter := margVerts[i].U
+		cc := surfaces[i].Curvature
+		A := nBefore * (y*cc + uBefore)
+		Ap := nBefore * (yp*cc + upBefore)
+		rNBefore, rNAfter := 1.0/nBefore, 1.0/nAfter
+		deltaUN := uAfter*rNAfter - uBefore*rNBefore
+		s1 := A * A * y * deltaUN
+		s2 := A * Ap * y * deltaUN
+		s3 := Ap * Ap * y * deltaUN
+		H := nBefore * (y*upBefore - yp*uBefore)
+		s4 := H * H * cc * (rNAfter - rNBefore)
+		s5 := 0.0
+		if math.Abs(A) > 1e-12 {
+			s5 = (Ap / A) * (s3 + s4)
+		}
+		t := SeidelSurfaceTerm{SurfaceID: surfaces[i].ID, Spherical: s1, Coma: s2,
+			Astigmatism: s3, Petzval: s4, Distortion: s5}
+		terms = append(terms, t)
+		sum.Spherical += s1
+		sum.Coma += s2
+		sum.Astigmatism += s3
+		sum.Petzval += s4
+		sum.Distortion += s5
+	}
+	return terms, sum
+}
+
 type SeidelCoefficients struct {
 	Spherical   float64 `yaml:"spherical"`
 	Coma        float64 `yaml:"coma"`

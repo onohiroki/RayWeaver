@@ -128,7 +128,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	// embedded SVG then carry.
 	wanted := opts.Ints("fields")
 	autoComputed := false
-	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindElementPowers && kind != graph.KindSpot && !hasChiefGraphData(output, idx, kind, wanted)
+	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindElementPowers && kind != graph.KindSpot && !graph.IsAnalysisKind(kind) && !hasChiefGraphData(output, idx, kind, wanted)
 	if needsChief {
 		errOut("Warning: %s data missing; computing it with chief from the document", kind)
 		if err := autoComputeChief(&output, kind, idx, opts); err != nil {
@@ -155,6 +155,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	}
 	if kind == graph.KindLongitudinal || kind == graph.KindSheet {
 		gopts.ParaxialChiefHeight = graphDistortionScale(&output, idx, opts)
+		gopts.Analysis = output.AnalysisResult
 	}
 
 	var g *graph.Graph
@@ -379,6 +380,18 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 		g, err = graph.ElementPowers(series, gopts, source)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+	case graph.KindDistortion, graph.KindFieldCurvature, graph.KindColor,
+		graph.KindRelativeIllumination, graph.KindEncircledEnergy, graph.KindSeidel:
+		if output.AnalysisResult == nil {
+			errExitf("Error: analysis_result is missing; run 'rayweave analysis %s' first", string(kind))
+		}
+		if output.AnalysisResult.Kind != string(kind) {
+			errExitf("Error: analysis_result is %q, not %q; run 'rayweave analysis %s' first", output.AnalysisResult.Kind, string(kind), string(kind))
+		}
+		g, err = graph.AnalysisFromResult(output.AnalysisResult, int(gopts.Width))
 		if err != nil {
 			errExitf("Error: %v", err)
 		}

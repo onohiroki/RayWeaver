@@ -1,0 +1,259 @@
+package graph
+
+import (
+	"fmt"
+	"image/color"
+	"math"
+	"sort"
+
+	"github.com/hiroki/rayweaver/internal/types"
+)
+
+// IsAnalysisKind reports whether kind is rendered from the canonical
+// analysis_result section rather than legacy chief/spot/psf data.
+func IsAnalysisKind(k Kind) bool {
+	switch k {
+	case KindDistortion, KindFieldCurvature, KindColor, KindRelativeIllumination, KindEncircledEnergy, KindSeidel:
+		return true
+	}
+	return false
+}
+
+var analysisPalette = []color.NRGBA{
+	{31, 119, 180, 255}, {255, 127, 14, 255}, {44, 160, 44, 255},
+	{214, 39, 40, 255}, {148, 103, 189, 255}, {140, 86, 75, 255},
+}
+
+func axisFor(values []float64, label, unit string, symmetric bool) Axis {
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for _, v := range values {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			continue
+		}
+		lo = math.Min(lo, v)
+		hi = math.Max(hi, v)
+	}
+	if math.IsInf(lo, 0) {
+		lo, hi = 0, 1
+	}
+	if symmetric {
+		m := math.Max(math.Abs(lo), math.Abs(hi))
+		if m < 1e-12 {
+			m = 1
+		}
+		return symmetricAxis(m, label, unit)
+	}
+	if hi-lo < 1e-12 {
+		hi = lo + 1
+	}
+	pad := 0.05 * (hi - lo)
+	lo -= pad
+	hi += pad
+	return Axis{Label: label, Unit: unit, Min: lo, Max: hi, Ticks: linearTicks(lo, hi, 5)}
+}
+
+func linePanel(title, xLabel, xUnit, yLabel, yUnit string, series []Series) Panel {
+	var xs, ys []float64
+	for _, s := range series {
+		for _, p := range s.Points {
+			xs = append(xs, p.X)
+			ys = append(ys, p.Y)
+		}
+	}
+	return Panel{Title: title, XAxis: axisFor(xs, xLabel, xUnit, false),
+		YAxis: axisFor(ys, yLabel, yUnit, false), Series: series}
+}
+
+func sortedByX(points []Point) []Point {
+	out := append([]Point(nil), points...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].X < out[j].X })
+	return out
+}
+
+// AnalysisFromResult renders one canonical analysis result. It performs no
+// optical calculation: every plotted number is read from the result.
+func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
+	if res == nil {
+		return nil, fmt.Errorf("analysis_result is missing")
+	}
+	if width <= 0 {
+		width = DefaultWidth
+	}
+	g := &Graph{Width: width, Subtitle: fmt.Sprintf("config %s | reference wavelength %.6g mm", res.Config, res.ReferenceWavelength)}
+	switch res.Kind {
+	case "distortion":
+		a := res.Distortion
+		if a == nil || len(a.Fields) == 0 {
+			return nil, fmt.Errorf("distortion result has no fields")
+		}
+		g.Kind = KindDistortion
+		g.Title = "Distortion"
+		var s Series
+		for _, f := range a.Fields {
+			s.Points = append(s.Points, Point{X: f.DistortionPercent, Y: f.FieldAngle})
+		}
+		s = Series{Label: a.Projection, Color: analysisPalette[0], Width: 1.8, Points: sortedByX(s.Points)}
+		note := fmt.Sprintf("max %.3f%% at %.3g deg", a.MaxPercent, a.MaxFieldAngle)
+		if a.TV != nil {
+			note += fmt.Sprintf(" | SMIA-TV %.3f%% | aspect %s", a.TV.SMIA, a.TV.Aspect)
+		}
+		p := linePanel("Distortion", "% distortion", "%", "field angle", "deg", []Series{s})
+		p.Note = note
+		g.Panels = []Panel{p}
+		g.Wide = true
+	case "color":
+		a := res.Color
+		if a == nil {
+			return nil, fmt.Errorf("color result missing")
+		}
+		g.Kind = KindColor
+		g.Title = "Chromatic aberration"
+		var axial Series
+		for _, x := range a.Axial {
+			axial.Points = append(axial.Points, Point{X: x.Wavelength * 1000, Y: x.ShiftMM * 1000})
+		}
+		axial = Series{Label: "axial focus shift", Color: analysisPalette[0], Width: 1.8, Points: sortedByX(axial.Points)}
+		var lateral []Series
+		byWL := map[float64][]Point{}
+		var order []float64
+		for _, x := range a.Lateral {
+			if math.IsNaN(x.ShiftMM) {
+				continue
+			}
+			if _, ok := byWL[x.Wavelength]; !ok {
+				order = append(order, x.Wavelength)
+			}
+			byWL[x.Wavelength] = append(byWL[x.Wavelength], Point{X: x.FieldAngle, Y: x.ShiftMM * 1000})
+		}
+		sort.Float64s(order)
+		for i, wl := range order {
+			lateral = append(lateral, Series{Label: fmt.Sprintf("%.1f nm", wl*1e6), Color: analysisPalette[i%len(analysisPalette)], Width: 1.8, Points: byWL[wl]})
+		}
+		g.Panels = []Panel{
+			linePanel("Axial colour", "wavelength", "nm", "focus shift", "um", []Series{axial}),
+			linePanel("Lateral colour", "field angle", "deg", "image-height shift", "um", lateral),
+		}
+	case "field-curvature":
+		a := res.FieldCurvature
+		if a == nil || len(a.Fields) == 0 {
+			return nil, fmt.Errorf("field curvature result has no fields")
+		}
+		g.Kind = KindFieldCurvature
+		g.Title = "Field curvature and astigmatism"
+		byWL := map[float64][]types.FieldCurvatureSample{}
+		var order []float64
+		for _, f := range a.Fields {
+			if !f.Available {
+				continue
+			}
+			if _, ok := byWL[f.Wavelength]; !ok {
+				order = append(order, f.Wavelength)
+			}
+			byWL[f.Wavelength] = append(byWL[f.Wavelength], f)
+		}
+		sort.Float64s(order)
+		var series []Series
+		for i, wl := range order {
+			var tan, sag, best []Point
+			for _, f := range byWL[wl] {
+				tan = append(tan, Point{X: f.FieldAngle, Y: f.TangentialFocus})
+				sag = append(sag, Point{X: f.FieldAngle, Y: f.SagittalFocus})
+				best = append(best, Point{X: f.FieldAngle, Y: f.BestFocus})
+			}
+			col := analysisPalette[i%len(analysisPalette)]
+			series = append(series,
+				Series{Label: fmt.Sprintf("tangential %.1f nm", wl*1e6), Color: col, Width: 1.8, Points: tan},
+				Series{Label: fmt.Sprintf("sagittal %.1f nm", wl*1e6), Color: col, Width: 1.5, Dash: []float64{4, 3}, Points: sag},
+				Series{Label: fmt.Sprintf("best focus %.1f nm", wl*1e6), Color: col, Width: 1.2, Dash: []float64{1, 3}, Points: best},
+			)
+		}
+		g.Panels = []Panel{linePanel("Focus offset from image plane", "field angle", "deg", "focus offset", "mm", series)}
+		g.Wide = true
+	case "relative-illumination":
+		a := res.RelativeIllumination
+		if a == nil || len(a.Wavelengths) == 0 {
+			return nil, fmt.Errorf("relative illumination result missing")
+		}
+		g.Kind = KindRelativeIllumination
+		g.Title = "Relative illumination"
+		var series []Series
+		for i, w := range a.Wavelengths {
+			var pts []Point
+			for _, f := range w.Fields {
+				pts = append(pts, Point{X: f.FieldAngle, Y: f.Relative})
+			}
+			series = append(series, Series{Label: fmt.Sprintf("%.1f nm", w.Wavelength*1e6), Color: analysisPalette[i%len(analysisPalette)], Width: 1.8, Points: sortedByX(pts)})
+		}
+		p := linePanel("Relative illumination", "field angle", "deg", "relative illumination", "", series)
+		p.Note = "normalised to maximum field"
+		g.Panels = []Panel{p}
+		g.Wide = true
+	case "encircled-energy":
+		a := res.EncircledEnergy
+		if a == nil || len(a.Fields) == 0 {
+			return nil, fmt.Errorf("encircled energy result missing")
+		}
+		g.Kind = KindEncircledEnergy
+		g.Title = "Encircled energy"
+		var s50, s80, s90 Series
+		for _, f := range a.Fields {
+			if !f.Available {
+				continue
+			}
+			s50.Points = append(s50.Points, Point{X: f.FieldAngle, Y: f.EE50})
+			s80.Points = append(s80.Points, Point{X: f.FieldAngle, Y: f.EE80})
+			s90.Points = append(s90.Points, Point{X: f.FieldAngle, Y: f.EE90})
+		}
+		series := []Series{
+			{Label: "EE50", Color: analysisPalette[0], Width: 1.8, Points: s50.Points},
+			{Label: "EE80", Color: analysisPalette[1], Width: 1.8, Points: s80.Points},
+			{Label: "EE90", Color: analysisPalette[2], Width: 1.8, Points: s90.Points},
+		}
+		g.Panels = []Panel{linePanel("Encircled energy radii", "field angle", "deg", "radius", "mm", series)}
+		g.Wide = true
+	case "seidel":
+		a := res.Seidel
+		if a == nil || len(a.Surfaces) == 0 {
+			return nil, fmt.Errorf("seidel result missing")
+		}
+		g.Kind = KindSeidel
+		g.Title = "Seidel coefficients"
+		names := []string{"spherical", "coma", "astigmatism", "petzval", "distortion"}
+		get := func(t types.SeidelSurfaceTerm, k int) float64 {
+			switch k {
+			case 0:
+				return t.Spherical
+			case 1:
+				return t.Coma
+			case 2:
+				return t.Astigmatism
+			case 3:
+				return t.Petzval
+			default:
+				return t.Distortion
+			}
+		}
+		var series []Series
+		for k, name := range names {
+			var pts []Point
+			for _, t := range a.Surfaces {
+				pts = append(pts, Point{X: float64(t.SurfaceID), Y: get(t, k)})
+			}
+			series = append(series, Series{Label: name, Color: analysisPalette[k], Width: 1.6, ShowPoints: true, MarkerRadius: 2.5, Points: pts})
+		}
+		p := linePanel("Per-surface contributions", "surface id", "", "coefficient", "mm", series)
+		p.Note = fmt.Sprintf("field %.3g deg | sum S1=%.4g S2=%.4g S3=%.4g S4=%.4g S5=%.4g",
+			a.FieldAngle, a.Sum.Spherical, a.Sum.Coma, a.Sum.Astigmatism, a.Sum.Petzval, a.Sum.Distortion)
+		g.Panels = []Panel{p}
+		g.Wide = true
+	default:
+		return nil, fmt.Errorf("analysis kind %q has no graph", res.Kind)
+	}
+	for _, p := range g.Panels {
+		for _, s := range p.Series {
+			sym := LegendLine
+			g.Legend = append(g.Legend, LegendItem{Label: s.Label, Color: s.Color, Symbol: sym, Dash: s.Dash})
+		}
+	}
+	return g, nil
+}
