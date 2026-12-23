@@ -199,13 +199,10 @@ var fieldDescriptions = map[string]string{
 	"Output.gpu_adapters":             "WebGPU adapter list (result of seed --gpu-list).",
 	"Output.cam_result":               "Cam solve result (result of cam / cam prune).",
 	"Output.asphere_candidate_result": "Asphere ranking and fits (result of asphere).",
-	"Output.psf_results":              "PSF summary rows (result of psf).",
 	"Output.focus_comparison":         "Focus comparison rows (result of focus).",
-	"Output.wavefront_result":         "Wavefront results (result of wavefront).",
 	"Output.stop":                     "Resolved stop surface info (surface_id, physical_z, diameter).",
 	"Output.stop_insert_result":       "Stop insertion result (result of stop insert).",
 	"Output.stop_remove_result":       "Stop removal result (result of stop remove).",
-	"Output.spot_result":              "Spot grids per field and wavelength (result of spot).",
 	"Output.analysis_results":         "Canonical numeric analysis results (result of analysis; read by graph).",
 
 	// Config
@@ -522,12 +519,9 @@ var sectionDescriptions = map[string]string{
 	"gpu_adapters":             "WebGPU adapter list (result of seed --gpu-list).",
 	"cam_result":               "Cam solve result (result of cam / cam prune).",
 	"asphere_candidate_result": "Asphere ranking and fits (result of asphere).",
-	"psf_results":              "PSF summary rows (result of psf).",
 	"focus_comparison":         "Focus comparison rows (result of focus).",
-	"wavefront_result":         "Wavefront results (result of wavefront).",
 	"stop":                     "Resolved stop surface info (surface_id, physical_z, diameter).",
 	"stop_insert_result":       "Stop insertion result (result of stop insert).",
 	"stop_remove_result":       "Stop removal result (result of stop remove).",
-	"spot_result":              "Spot grids per field and wavelength (result of spot).",
 	"analysis_results":         "Canonical numeric analysis results (result of analysis; read by graph).",
 }

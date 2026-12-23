@@ -32,10 +32,10 @@ type psfGraphYAMLFile struct {
 
 // existingPSFFiles returns the psf --yaml files named by the document when
 // every recorded file exists; a moved path means the grid is recomputed.
-func existingPSFFiles(output types.Output) ([]string, bool) {
+func existingPSFFiles(rows []types.PSFResult) ([]string, bool) {
 	seen := map[string]bool{}
 	var paths []string
-	for _, r := range output.PsfResults {
+	for _, r := range rows {
 		if r.OutputFile == "" || seen[r.OutputFile] {
 			continue
 		}
@@ -54,9 +54,9 @@ func existingPSFFiles(output types.Output) ([]string, bool) {
 }
 
 // loadPSFFields reads the full intensity grids from psf --yaml files.
-func loadPSFFields(output types.Output, paths []string) ([]graph.PSFField, error) {
+func loadPSFFields(rows []types.PSFResult, paths []string) ([]graph.PSFField, error) {
 	if len(paths) == 0 {
-		for _, r := range output.PsfResults {
+		for _, r := range rows {
 			if r.OutputFile != "" {
 				paths = append(paths, r.OutputFile)
 			}

@@ -3602,13 +3602,10 @@ type Output struct {
 	GPUAdapters      []GPUAdapterInfo        `yaml:"gpu_adapters,omitempty"`
 	CamResult        *CamResult              `yaml:"cam_result,omitempty"`
 	AsphereResult    *AsphereCandidateResult `yaml:"asphere_candidate_result,omitempty"`
-	PsfResults       []PSFResult             `yaml:"psf_results,omitempty"`
 	FocusComparison  *FocusComparison        `yaml:"focus_comparison,omitempty"`
-	WavefrontResults *WavefrontResult        `yaml:"wavefront_result,omitempty"`
 	Stop             *StopInfo               `yaml:"stop,omitempty"`
 	StopInsertResult *StopInsertResult       `yaml:"stop_insert_result,omitempty"`
 	StopRemoveResult *StopRemoveResult       `yaml:"stop_remove_result,omitempty"`
-	SpotResult       *SpotResult             `yaml:"spot_result,omitempty"`
 	// AnalysisResults is the document's canonical numeric analysis store. Each
 	// result carries its kind, config, system fingerprint and effective
 	// settings; graphs select a matching entry and never recompute the physics

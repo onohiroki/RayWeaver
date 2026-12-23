@@ -313,14 +313,13 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: no sections to draw")
 		}
 	case graph.KindMTF:
-		mtfOutput := output
-		mtfOutput.PsfResults = nil
-		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil && len(r.PSFResults) > 0 {
-			mtfOutput.PsfResults = r.PSFResults
+		var psfRows []types.PSFResult
+		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil {
+			psfRows = r.PSFResults
 		}
 		var mtf []graph.MTFField
-		if paths, ok := existingMTFFiles(mtfOutput); ok {
-			mtf, err = loadMTFFields(mtfOutput, paths)
+		if paths, ok := existingMTFFiles(psfRows); ok {
+			mtf, err = loadMTFFields(psfRows, paths)
 		} else {
 			if !computeAllowed {
 				errExitf("Error: graph mtf needs a psf analysis with readable MTF map files; run 'rayweave analysis psf --yaml FILE' first or pass --compute")
@@ -353,14 +352,13 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindPSF:
-		psfOutput := output
-		psfOutput.PsfResults = nil
-		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil && len(r.PSFResults) > 0 {
-			psfOutput.PsfResults = r.PSFResults
+		var psfRows []types.PSFResult
+		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil {
+			psfRows = r.PSFResults
 		}
 		var psfFields []graph.PSFField
-		if paths, ok := existingPSFFiles(psfOutput); ok {
-			psfFields, err = loadPSFFields(psfOutput, paths)
+		if paths, ok := existingPSFFiles(psfRows); ok {
+			psfFields, err = loadPSFFields(psfRows, paths)
 		} else {
 			if !computeAllowed {
 				errExitf("Error: graph psf needs a psf analysis with readable grid files; run 'rayweave analysis psf --yaml FILE' first or pass --compute")
@@ -385,14 +383,13 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindOPD, graph.KindOPDMap:
-		wfOutput := output
-		wfOutput.WavefrontResults = nil
-		if r := findAnalysisResult(&output, idx, "wavefront", opts.String("result")); r != nil && r.Wavefront != nil {
-			wfOutput.WavefrontResults = r.Wavefront
+		var wfResult *types.WavefrontResult
+		if r := findAnalysisResult(&output, idx, "wavefront", opts.String("result")); r != nil {
+			wfResult = r.Wavefront
 		}
 		var wf []graph.WavefrontField
-		if paths, ok := existingWavefrontFiles(wfOutput); ok {
-			wf, err = loadWavefrontFields(wfOutput, paths)
+		if paths, ok := existingWavefrontFiles(wfResult); ok {
+			wf, err = loadWavefrontFields(wfResult, paths)
 		} else {
 			if !computeAllowed {
 				errExitf("Error: graph %s needs a wavefront analysis with readable map files; run 'rayweave analysis wavefront --yaml FILE' first or pass --compute", string(kind))
@@ -626,10 +623,10 @@ type mtfYAML struct {
 // carries thresholds, so the curves come from the per-result files written by
 // `psf --yaml`; psf_results[].output_file names them unless --mtf-file is
 // given explicitly.
-func loadMTFFields(output types.Output, paths []string) ([]graph.MTFField, error) {
+func loadMTFFields(rows []types.PSFResult, paths []string) ([]graph.MTFField, error) {
 	if len(paths) == 0 {
 		seen := map[string]bool{}
-		for _, r := range output.PsfResults {
+		for _, r := range rows {
 			if r.OutputFile == "" || seen[r.OutputFile] {
 				continue
 			}
@@ -1019,10 +1016,10 @@ func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx i
 	return fields, nil
 }
 
-func existingMTFFiles(output types.Output) ([]string, bool) {
+func existingMTFFiles(rows []types.PSFResult) ([]string, bool) {
 	seen := map[string]bool{}
 	var paths []string
-	for _, r := range output.PsfResults {
+	for _, r := range rows {
 		if r.OutputFile == "" || seen[r.OutputFile] {
 			continue
 		}

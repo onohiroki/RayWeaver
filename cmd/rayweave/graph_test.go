@@ -194,11 +194,11 @@ mtf:
 	return path
 }
 
-func psfOutputWithFiles(paths ...string) (out types.Output) {
+func psfOutputWithFiles(paths ...string) (rows []types.PSFResult) {
 	for i, p := range paths {
-		out.PsfResults = append(out.PsfResults, types.PSFResult{FieldIndex: i, OutputFile: p})
+		rows = append(rows, types.PSFResult{FieldIndex: i, OutputFile: p})
 	}
-	return out
+	return rows
 }
 
 func TestLoadMTFFields(t *testing.T) {

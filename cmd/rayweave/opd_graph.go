@@ -27,13 +27,13 @@ type wavefrontGraphYAMLFile struct {
 
 // existingWavefrontFiles returns the wavefront --yaml files named by the
 // document when every recorded file exists.
-func existingWavefrontFiles(output types.Output) ([]string, bool) {
-	if output.WavefrontResults == nil {
+func existingWavefrontFiles(wr *types.WavefrontResult) ([]string, bool) {
+	if wr == nil {
 		return nil, false
 	}
 	seen := map[string]bool{}
 	var paths []string
-	for _, r := range output.WavefrontResults.Fields {
+	for _, r := range wr.Fields {
 		if r.OutputFile == "" || seen[r.OutputFile] {
 			continue
 		}
@@ -51,10 +51,10 @@ func existingWavefrontFiles(output types.Output) ([]string, bool) {
 	return paths, true
 }
 
-func loadWavefrontFields(output types.Output, paths []string) ([]graph.WavefrontField, error) {
+func loadWavefrontFields(wr *types.WavefrontResult, paths []string) ([]graph.WavefrontField, error) {
 	if len(paths) == 0 {
-		if output.WavefrontResults != nil {
-			for _, r := range output.WavefrontResults.Fields {
+		if wr != nil {
+			for _, r := range wr.Fields {
 				if r.OutputFile != "" {
 					paths = append(paths, r.OutputFile)
 				}

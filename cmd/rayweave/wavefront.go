@@ -30,7 +30,6 @@ import (
 // effective values are written back into the output's wavefront: section.
 func runWavefront(data []byte) {
 	output, wr := buildWavefrontOutput(data, os.Args[2:])
-	output.WavefrontResults = nil
 	putWavefrontResult(&output, wr, os.Args[2:])
 	writeYAML(&output)
 }
@@ -228,7 +227,6 @@ func buildWavefrontOutput(data []byte, argv []string) (types.Output, *types.Wave
 		}
 		wr.Fields = append(wr.Fields, wavefrontFieldToTypes(&r, outFile))
 	}
-	output.WavefrontResults = wr
 	return output, wr
 } // resolveBestFocus builds the engine best-focus configuration from the CLI
 // flags and the wavefront: YAML section (CLI wins). Returns nil when best

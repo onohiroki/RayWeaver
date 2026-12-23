@@ -186,7 +186,6 @@ func runAnalysis(data []byte) {
 // result rows name.
 func runAnalysisPSF(data []byte) {
 	out, rows := buildPSFOutput(data, os.Args[3:])
-	out.PsfResults = nil
 	putPSFResult(&out, rows, os.Args[3:])
 	writeYAML(&out)
 }
@@ -219,7 +218,6 @@ func putPSFResult(out *types.Output, rows []types.PSFResult, args []string) {
 // named by the result's field entries, not graph-specific flags.
 func runAnalysisWavefront(data []byte) {
 	out, wr := buildWavefrontOutput(data, os.Args[3:])
-	out.WavefrontResults = nil
 	putWavefrontResult(&out, wr, os.Args[3:])
 	writeYAML(&out)
 }
