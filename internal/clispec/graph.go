@@ -9,6 +9,8 @@ var Graph = Spec{Command: "graph", Flags: []Flag{
 		Help: "select a config by id"},
 	{Name: "fields", Kind: IntList, Role: RoleSelector, Repeat: true,
 		Help: "field indexes to draw (default: all)"},
+	{Name: "result", Kind: String, Role: RoleSelector,
+		Help: "analysis_results id to draw (default: latest matching kind/config)"},
 	{Name: "field-samples", Kind: Int, Default: 11, Role: RoleOutput,
 		Help: "field angles to sample for graph longitudinal when the vertical axis is field angle (default 11)"},
 	{Name: "y-axis", Kind: String, Default: "auto", Role: RoleOutput,

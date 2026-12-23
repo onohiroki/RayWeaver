@@ -97,6 +97,10 @@ func runAnalysis(data []byte) {
 
 	res := &types.AnalysisResult{Kind: kind, Config: cfg.ID, ReferenceWavelength: ref,
 		SystemFingerprint: analysisSystemFingerprint(input, cfg)}
+	res.ID = opts.String("id")
+	if res.ID == "" {
+		res.ID = kind
+	}
 	riOpts := analysis.RIOptions{Rings: opts.Int("rings"), Spokes: opts.Int("spokes")}
 	switch kind {
 	case "distortion":
@@ -147,9 +151,43 @@ func runAnalysis(data []byte) {
 		}
 		res.Seidel = r
 	}
-	output.AnalysisResult = res
+	replaced := false
+	for i := range output.AnalysisResults {
+		if output.AnalysisResults[i].ID == res.ID && output.AnalysisResults[i].Config == res.Config {
+			output.AnalysisResults[i] = *res
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		output.AnalysisResults = append(output.AnalysisResults, *res)
+	}
 	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
 	writeYAML(&output)
+}
+
+// findAnalysisResult returns the latest stored result of kind (and optional
+// id) whose config and system fingerprint match the selected system.
+func findAnalysisResult(output *types.Output, idx int, kind, id string) *types.AnalysisResult {
+	if output == nil {
+		return nil
+	}
+	cfgID := ""
+	if idx >= 0 && idx < len(output.Configs) {
+		cfgID = output.Configs[idx].ID
+	}
+	for i := len(output.AnalysisResults) - 1; i >= 0; i-- {
+		r := &output.AnalysisResults[i]
+		if r.Kind != kind || (id != "" && r.ID != id) || (r.Config != "" && cfgID != "" && r.Config != cfgID) {
+			continue
+		}
+		if fp := r.SystemFingerprint; fp != "" && idx >= 0 && idx < len(output.Configs) &&
+			fp != analysisSystemFingerprint(&output.Input, &output.Configs[idx]) {
+			continue
+		}
+		return r
+	}
+	return nil
 }
 
 // analysisSystemFingerprint hashes the selected system definition (surfaces,

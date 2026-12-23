@@ -23,12 +23,12 @@ rayweave graph <kind> [options] < input.yaml
 | `opd` | `wavefront --yaml` files (`map`) | residual OPD line graphs: meridional (Y slice) and sagittal (X slice) against normalized pupil, like transverse |
 | `opd-map` | `wavefront --yaml` files (`map`) | vertically stacked square pseudo-colour OPD maps with a diverging blue-white-red colour bar |
 | `element-powers` | `global_result` features, `seed_result.candidates`, or `seed_candidates` (existing data only; no computation) | element-power fingerprints offset from each candidate's log10-merit baseline |
-| `distortion` | `analysis_result` (kind `distortion`, from `analysis distortion`) | optical distortion vs field, with max and TV note |
-| `field-curvature` | `analysis_result` (kind `field-curvature`) | tangential, sagittal and best focus vs field |
-| `color` | `analysis_result` (kind `color`) | axial focus shift vs wavelength and lateral colour vs field |
-| `relative-illumination` | `analysis_result` (kind `relative-illumination`) | relative illumination vs field per wavelength |
-| `encircled-energy` | `analysis_result` (kind `encircled-energy`) | EE50/EE80/EE90 radii vs field |
-| `seidel` | `analysis_result` (kind `seidel`) | per-surface Seidel contributions |
+| `distortion` | `analysis_results` (kind `distortion`, from `analysis distortion`) | optical distortion vs field, with max and TV note |
+| `field-curvature` | `analysis_results` (kind `field-curvature`) | tangential, sagittal and best focus vs field |
+| `color` | `analysis_results` (kind `color`) | axial focus shift vs wavelength and lateral colour vs field |
+| `relative-illumination` | `analysis_results` (kind `relative-illumination`) | relative illumination vs field per wavelength |
+| `encircled-energy` | `analysis_results` (kind `encircled-energy`) | EE50/EE80/EE90 radii vs field |
+| `seidel` | `analysis_results` (kind `seidel`) | per-surface Seidel contributions |
 | `sheet` | computed from `spot_result` + `chief_rays` | spot, transverse and longitudinal sections on one A4-landscape page |
 
 Aliases: `spot-diagram`, `ray-fan` / `fan`, `long`, `mtf-curve`, `psf-map` /
@@ -115,6 +115,7 @@ SVG like the source document when sharing it.
 | `-o, --output file.svg\|.png` | output file; stdout then carries the pipeline YAML (without `-o`, stdout is the embedded SVG) |
 | `--config ID` | select a config by id |
 | `--fields "0,1"` | field indexes to draw (default: all; duplicates dropped, original numbering kept) |
+| `--result ID` | `analysis_results` id to draw for result-backed graphs (default: latest matching kind and config) |
 | `--field-samples N` | field angles to sample for `graph longitudinal` (default 11; `N >= 11` forces N samples) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing `psf_results[].output_file`, else compute) |

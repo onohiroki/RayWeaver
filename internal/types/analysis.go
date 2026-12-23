@@ -4,6 +4,7 @@ package types
 // command appends it to the pipeline document; graphs and reports are expected
 // to consume this section rather than recomputing the optical quantity.
 type AnalysisResult struct {
+	ID                  string  `yaml:"id"`
 	Kind                string  `yaml:"kind"`
 	Config              string  `yaml:"config,omitempty"`
 	ReferenceWavelength float64 `yaml:"reference_wavelength,omitempty"`

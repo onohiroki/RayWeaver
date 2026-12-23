@@ -206,7 +206,7 @@ var fieldDescriptions = map[string]string{
 	"Output.stop_insert_result":       "Stop insertion result (result of stop insert).",
 	"Output.stop_remove_result":       "Stop removal result (result of stop remove).",
 	"Output.spot_result":              "Spot grids per field and wavelength (result of spot).",
-	"Output.analysis_result":          "Numeric optical analysis result (result of analysis).",
+	"Output.analysis_results":         "Canonical numeric analysis results (result of analysis; read by graph).",
 
 	// Config
 	"Config.id":          "Config identifier, unique within the document.",
@@ -529,5 +529,5 @@ var sectionDescriptions = map[string]string{
 	"stop_insert_result":       "Stop insertion result (result of stop insert).",
 	"stop_remove_result":       "Stop removal result (result of stop remove).",
 	"spot_result":              "Spot grids per field and wavelength (result of spot).",
-	"analysis_result":          "Numeric optical analysis result (result of analysis).",
+	"analysis_results":         "Canonical numeric analysis results (result of analysis; read by graph).",
 }

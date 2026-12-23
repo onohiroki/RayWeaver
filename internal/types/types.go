@@ -3609,7 +3609,11 @@ type Output struct {
 	StopInsertResult *StopInsertResult       `yaml:"stop_insert_result,omitempty"`
 	StopRemoveResult *StopRemoveResult       `yaml:"stop_remove_result,omitempty"`
 	SpotResult       *SpotResult             `yaml:"spot_result,omitempty"`
-	AnalysisResult   *AnalysisResult         `yaml:"analysis_result,omitempty"`
+	// AnalysisResults is the document's canonical numeric analysis store. Each
+	// result carries its kind, config, system fingerprint and effective
+	// settings; graphs select a matching entry and never recompute the physics
+	// behind a stored result.
+	AnalysisResults []AnalysisResult `yaml:"analysis_results,omitempty"`
 }
 
 type TMMInput struct {

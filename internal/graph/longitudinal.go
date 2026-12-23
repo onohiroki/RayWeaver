@@ -165,8 +165,8 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 		}
 
 		var altTan, altSag []Point
-		if opts.Analysis != nil && opts.Analysis.FieldCurvature != nil {
-			for _, fc := range opts.Analysis.FieldCurvature.Fields {
+		if opts.FieldCurvature != nil {
+			for _, fc := range opts.FieldCurvature.Fields {
 				if !fc.Available || math.Abs(fc.Wavelength-w.value) > 1e-12 {
 					continue
 				}
@@ -251,12 +251,12 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 		}
 	}
 
-	if opts.Analysis != nil && opts.Analysis.Distortion != nil && len(opts.Analysis.Distortion.Fields) > 0 {
+	if opts.Distortion != nil && len(opts.Distortion.Fields) > 0 {
 		distSeries = distSeries[:0]
 		distMax = 0
 		byWL := map[float64][]Point{}
 		var order []float64
-		for _, d := range opts.Analysis.Distortion.Fields {
+		for _, d := range opts.Distortion.Fields {
 			if _, ok := byWL[d.Wavelength]; !ok {
 				order = append(order, d.Wavelength)
 			}

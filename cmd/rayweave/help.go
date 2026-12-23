@@ -465,6 +465,7 @@ Kinds: distortion | color | field-curvature | relative-illumination |
 Options:
   --config ID        select config by id
   --fields "0,1"     field indices to analyse (default: all)
+  --id NAME          analysis result id (default: the kind name)
   --wavelengths W1,... explicit wavelengths in mm
   --wavelength-set S design | spectral | custom
   --wl MM            reference wavelength in mm
@@ -2723,6 +2724,8 @@ const graphCommonHelp = `Options:
   -o, --output file.svg|.png   output file; stdout then carries the pipeline YAML
   --config ID                  select a config by id
   --fields "0,1"               field indexes to draw (default: all fields)
+  --result NAME                analysis_results id to draw (default: latest
+                               matching kind and config)
   --field-samples N            field angles to sample for the longitudinal
                                section (default 11; minimum 11)
   --y-axis MODE                longitudinal vertical axis: auto (default),

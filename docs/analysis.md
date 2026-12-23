@@ -4,11 +4,15 @@
 rayweave analysis <kind> [options] < system.yaml
 ```
 
-The command computes one analysis and appends a structured
-`analysis_result:` section. It does not modify the optical system. `graph`
-renders that same result (`graph distortion`, `graph field-curvature`,
-`graph color`, `graph relative-illumination`, `graph encircled-energy`,
-`graph seidel`); it does not recompute the optical quantity.
+The command computes one analysis and appends an entry to
+`analysis_results:`. Each entry has an `id` (default: the kind name), `kind`,
+`config`, system fingerprint and effective settings. Rerunning the same kind
+and config replaces that id, so a pipeline can combine several analyses.
+`graph` selects the latest matching kind/config or an explicit `--result ID`.
+It does not modify the optical system. `graph` renders that same result
+(`graph distortion`, `graph field-curvature`, `graph color`,
+`graph relative-illumination`, `graph encircled-energy`, `graph seidel`); it
+does not recompute the optical quantity.
 
 | Kind | Output |
 |---|---|
@@ -22,6 +26,7 @@ renders that same result (`graph distortion`, `graph field-curvature`,
 ## Common options
 
 ```text
+--id NAME                   result id (default: the kind name)
 --config ID
 --fields "0,1"
 --wavelengths W1,...        (mm)
