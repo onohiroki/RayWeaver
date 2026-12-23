@@ -63,7 +63,7 @@ func loadPSFFields(output types.Output, paths []string) ([]graph.PSFField, error
 		}
 	}
 	if len(paths) == 0 {
-		return nil, fmt.Errorf("no PSF grid files: run psf --yaml FILE first (psf_results[].output_file then names the files) or pass --psf-file FILE")
+		return nil, fmt.Errorf("no PSF grid files: run analysis psf --yaml FILE first (the canonical psf result names the files) or pass --compute")
 	}
 	out := make([]graph.PSFField, 0, len(paths))
 	for _, path := range paths {

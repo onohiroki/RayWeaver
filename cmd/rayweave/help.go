@@ -2591,15 +2591,14 @@ both axes. The page defaults to 1400 x 990 (A4 landscape aspect);
 
 ` + graphCommonHelp)
 	case "mtf":
-		fmt.Print(`Usage: rayweave graph mtf [--mtf-file FILE ...] [options] < result.yaml
+		fmt.Print(`Usage: rayweave graph mtf [options] < result.yaml
 
 Draws modulation-transfer-function curves: sagittal solid, tangential dashed,
 one panel per loaded (field, wavelength) result. The pipeline document stores
 only MTF thresholds, so full curves are read from the per-result files written
-by "psf --yaml FILE": --mtf-file when given, else psf_results[].output_file.
-When neither is available, graph computes the MTF from the document with psf
-(default 400 rays, 64 grid, 200 cycles/mm cap; psf: settings still apply) and
-keeps the curves in memory.
+by "analysis psf --yaml FILE" and named by the canonical psf result's
+output_file entries. When no readable file is available, errors unless
+--compute is given.
 
 By default the horizontal axis is spatial frequency (cycles/mm), one panel per
 loaded result. --mtf-x-axis field-angle instead plots MTF against image height
@@ -2607,12 +2606,11 @@ loaded result. --mtf-x-axis field-angle instead plots MTF against image height
 spatial frequencies for those curves (comma-separated; default 10 c/mm).
 --mtf-field-axis image-height|field-angle forces the field coordinate.
 
-  rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
-  rayweave graph mtf --mtf-file psf-0.yaml --mtf-file psf-1.yaml < result.yaml
+  rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
 
 ` + graphCommonHelp)
 	case "psf":
-		fmt.Print(`Usage: rayweave graph psf [--psf-file FILE ...] [options] < result.yaml
+		fmt.Print(`Usage: rayweave graph psf [options] < result.yaml
 
 Draws the point-spread functions as a vertical stack of square pseudo-colour
 maps, one panel per PSF result, ordered like spot diagrams from the largest
@@ -2622,22 +2620,20 @@ normalised to its own peak and uses a fixed black/violet-to-yellow colour map
 with a colour bar in the header; coordinates are relative to the grid centre
 in micrometres and all panels share one spatial axis range.
 
-Full grids are read from psf --yaml files: --psf-file when given, else
-psf_results[].output_file. When neither is available, graph computes the PSF
-from the document with psf (psf: settings still apply; grids stay in memory).
+Full grids are read from files named by the canonical psf result's
+output_file entries. When none is readable, errors unless --compute is given.
 
 --psf-profile draws 1D peak-row profiles instead of the 2D maps: for every
 result the horizontal grid row through its intensity peak is plotted as
 intensity against x relative to the grid centre (µm), all results overlaid
 with one legend entry each (field, wavelength/spectral curve, polarization).
 
-  rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
-  rayweave graph psf --psf-file psf-0.yaml --psf-file psf-1.yaml < result.yaml
-  rayweave graph psf --psf-profile -o psf-profiles.png < result.yaml
+  rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
+  rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph psf --psf-profile -o psf-profiles.png
 
 ` + graphCommonHelp)
 	case "opd":
-		fmt.Print(`Usage: rayweave graph opd [--wavefront-file FILE ...] [options] < result.yaml
+		fmt.Print(`Usage: rayweave graph opd [options] < result.yaml
 
 Draws residual OPD line graphs in the transverse-aberration style: for each
 field, one panel for the meridional (vertical Y slice) and one for the sagittal
@@ -2646,17 +2642,14 @@ pupil coordinate (-1..1). OPD is shown in waves of the field's wavelength
 (residual referenced to the best-fit sphere). Fields are ordered largest field
 angle first, two columns (meridional left, sagittal right).
 
-Full maps are read from wavefront --yaml files: --wavefront-file when given,
-else wavefront_result.fields[].output_file. When neither is available, graph
-computes the wavefront from the document (wavefront: settings still apply;
-maps stay in memory).
+Full maps are read from files named by the canonical wavefront result's
+output_file entries. When none is readable, errors unless --compute is given.
 
-  rayweave wavefront --yaml wf.yaml < lens.yaml | rayweave graph opd -o opd.png
-  rayweave graph opd --wavefront-file wf_0.yaml --wavefront-file wf_1.yaml < result.yaml
+  rayweave analysis wavefront --yaml wf.yaml < lens.yaml | rayweave graph opd -o opd.png
 
 ` + graphCommonHelp)
 	case "opd-map":
-		fmt.Print(`Usage: rayweave graph opd-map [--wavefront-file FILE ...] [options] < result.yaml
+		fmt.Print(`Usage: rayweave graph opd-map [options] < result.yaml
 
 Draws the residual OPD maps as a vertical stack of square pseudo-colour panels
 (like graph psf), one panel per wavefront result, ordered from the largest
@@ -2666,12 +2659,10 @@ to its peak |OPD| (colour bar: OPD / panel max, -1..+1); coordinates are pupil
 coordinates in mm relative to the map centre. Each panel note gives the
 wavelength, polarization, Strehl, RMS, PV and peak |OPD| in waves.
 
-Full maps are read from wavefront --yaml files (--wavefront-file, else
-wavefront_result.fields[].output_file); when unavailable graph computes the
-wavefront in memory.
+Full maps are read from files named by the canonical wavefront result's
+output_file entries; when none is readable, errors unless --compute is given.
 
-  rayweave wavefront --yaml wf.yaml < lens.yaml | rayweave graph opd-map -o opd.png
-  rayweave graph opd-map --wavefront-file wf_0.yaml < result.yaml
+  rayweave analysis wavefront --yaml wf.yaml < lens.yaml | rayweave graph opd-map -o opd.png
 
 ` + graphCommonHelp)
 	case "element-powers":
@@ -2730,11 +2721,7 @@ const graphCommonHelp = `Options:
                                section (default 11; minimum 11)
   --y-axis MODE                longitudinal vertical axis: auto (default),
                                image-height or field-angle
-  --mtf-file FILE              reuse a psf --yaml file for graph mtf (repeatable)
-  --psf-file FILE              reuse a psf --yaml file for graph psf (repeatable)
   --psf-profile                 graph psf: 1D peak-row profiles instead of maps
-  --wavefront-file FILE        reuse a wavefront --yaml file for graph opd /
-                               opd-map (repeatable)
   --powers-limit N             element-powers series limit (default 20; 0 = all)
   --mtf-x-axis MODE            graph mtf horizontal axis: frequency (default)
                                or field-angle
@@ -2751,15 +2738,13 @@ Output: without -o, stdout is an SVG with the input document in its <metadata>
 block, so it can be fed back into the pipeline like a plot SVG. With -o, the
 file receives the drawing and stdout receives the pipeline YAML.
 
-Missing data is computed automatically when the document carries the needed
-settings: graph runs chief (or chief --ray-fan) when the document has no
-grid/fan data, runs psf when graph mtf or graph psf has no usable --mtf-file
-/ --psf-file / psf_results[].output_file, and runs wavefront when graph opd or
-opd-map has no usable --wavefront-file / wavefront_result.fields[].output_file.
-The computed document is what stdout carries with -o and what the stdout SVG
-embeds. graph element-powers never computes data: the input must already carry
-element_powers (escape/pso global_result, seed_result or seed_candidates), and
-a document without it is an error. Graphs are single-config: use --config.
+Missing result data is an error unless --compute is given. With --compute the
+graph runs the canonical analysis for the missing step and keeps the computed
+results in the output document; the computed document is what stdout carries
+with -o and what the stdout SVG embeds. graph element-powers never computes
+data: the input must already carry element_powers (escape/pso global_result,
+seed_result or seed_candidates), and a document without it is an error. Graphs
+are single-config: use --config.
 `
 
 // printSpotHelp prints the spot data-command manual.

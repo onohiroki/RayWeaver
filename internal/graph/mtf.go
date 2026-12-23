@@ -75,7 +75,7 @@ func mtfFrequencySheet(fields []MTFField, opts Options) (*Graph, error) {
 		}
 	}
 	if maxFreq <= 0 {
-		return nil, fmt.Errorf("MTF curves are empty (run psf --yaml FILE and pass --mtf-file, or let psf_results[].output_file point at the files)")
+		return nil, fmt.Errorf("MTF curves are empty (run analysis psf --yaml FILE and let the canonical psf result point at the files)")
 	}
 	maxFreq = niceCeil(maxFreq)
 

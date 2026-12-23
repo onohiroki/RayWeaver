@@ -42,17 +42,8 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	if w := opts.Float("width"); w != 0 && w < 480 {
 		errExitf("Error: --width must be at least 480 pixels (got %g)", w)
 	}
-	if kind != graph.KindMTF && opts.Set("mtf-file") {
-		errOut("Warning: --mtf-file is only used by 'graph mtf'; ignored")
-	}
-	if kind != graph.KindPSF && opts.Set("psf-file") {
-		errOut("Warning: --psf-file is only used by 'graph psf'; ignored")
-	}
 	if kind != graph.KindPSF && opts.Set("psf-profile") {
 		errOut("Warning: --psf-profile is only used by 'graph psf'; ignored")
-	}
-	if kind != graph.KindOPD && kind != graph.KindOPDMap && opts.Set("wavefront-file") {
-		errOut("Warning: --wavefront-file is only used by 'graph opd' and 'graph opd-map'; ignored")
 	}
 	if kind != graph.KindElementPowers && opts.Set("powers-limit") {
 		errOut("Warning: --powers-limit is only used by 'graph element-powers'; ignored")
@@ -327,15 +318,12 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil && len(r.PSFResults) > 0 {
 			mtfOutput.PsfResults = r.PSFResults
 		}
-		explicit := opts.Strings("mtf-file")
 		var mtf []graph.MTFField
-		if len(explicit) > 0 {
-			mtf, err = loadMTFFields(mtfOutput, explicit)
-		} else if paths, ok := existingMTFFiles(mtfOutput); ok {
+		if paths, ok := existingMTFFiles(mtfOutput); ok {
 			mtf, err = loadMTFFields(mtfOutput, paths)
 		} else {
 			if !computeAllowed {
-				errExitf("Error: graph mtf needs psf --yaml MTF data; run psf --yaml first, pass --mtf-file, or pass --compute")
+				errExitf("Error: graph mtf needs a psf analysis with readable MTF map files; run 'rayweave analysis psf --yaml FILE' first or pass --compute")
 			}
 			errOut("Warning: no MTF files; computing MTF from the document with psf (curves stay in memory)")
 			mtf, err = autoComputeMTF(output, opts)
@@ -370,15 +358,12 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil && len(r.PSFResults) > 0 {
 			psfOutput.PsfResults = r.PSFResults
 		}
-		explicit := opts.Strings("psf-file")
 		var psfFields []graph.PSFField
-		if len(explicit) > 0 {
-			psfFields, err = loadPSFFields(psfOutput, explicit)
-		} else if paths, ok := existingPSFFiles(psfOutput); ok {
+		if paths, ok := existingPSFFiles(psfOutput); ok {
 			psfFields, err = loadPSFFields(psfOutput, paths)
 		} else {
 			if !computeAllowed {
-				errExitf("Error: graph psf needs psf --yaml grid files; run psf --yaml first, pass --psf-file, or pass --compute")
+				errExitf("Error: graph psf needs a psf analysis with readable grid files; run 'rayweave analysis psf --yaml FILE' first or pass --compute")
 			}
 			errOut("Warning: no PSF grid files; computing PSF from the document with psf (grids stay in memory)")
 			psfFields, err = autoComputePSF(output, opts)
@@ -405,15 +390,12 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		if r := findAnalysisResult(&output, idx, "wavefront", opts.String("result")); r != nil && r.Wavefront != nil {
 			wfOutput.WavefrontResults = r.Wavefront
 		}
-		explicit := opts.Strings("wavefront-file")
 		var wf []graph.WavefrontField
-		if len(explicit) > 0 {
-			wf, err = loadWavefrontFields(wfOutput, explicit)
-		} else if paths, ok := existingWavefrontFiles(wfOutput); ok {
+		if paths, ok := existingWavefrontFiles(wfOutput); ok {
 			wf, err = loadWavefrontFields(wfOutput, paths)
 		} else {
 			if !computeAllowed {
-				errExitf("Error: graph %s needs wavefront --yaml map files; run wavefront --yaml first, pass --wavefront-file, or pass --compute", string(kind))
+				errExitf("Error: graph %s needs a wavefront analysis with readable map files; run 'rayweave analysis wavefront --yaml FILE' first or pass --compute", string(kind))
 			}
 			errOut("Warning: no wavefront map files; computing the wavefront from the document (maps stay in memory)")
 			wf, err = autoComputeWavefront(output, opts)
@@ -656,7 +638,7 @@ func loadMTFFields(output types.Output, paths []string) ([]graph.MTFField, error
 		}
 	}
 	if len(paths) == 0 {
-		return nil, fmt.Errorf("no MTF curve files: run psf --yaml FILE first (psf_results[].output_file then names them) or pass --mtf-file FILE")
+		return nil, fmt.Errorf("no MTF curve files: run analysis psf --yaml FILE first (the canonical psf result names them) or pass --compute")
 	}
 
 	var out []graph.MTFField

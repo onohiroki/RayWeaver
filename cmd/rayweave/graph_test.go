@@ -381,11 +381,17 @@ func TestRunGraphMTFFieldAxis(t *testing.T) {
 	doc := `configs:
   - id: c0
     surfaces:
-` + camSurfaceYAML
+` + camSurfaceYAML + fmt.Sprintf(`analysis_results:
+  - id: psf
+    kind: psf
+    config: c0
+    psf_results:
+      - {field_index: 0, output_file: %q}
+      - {field_index: 1, output_file: %q}
+`, p0, p1)
 
 	oldArgs := os.Args
 	os.Args = []string{"rayweave", "graph", "mtf",
-		"--mtf-file", p0, "--mtf-file", p1,
 		"--mtf-x-axis", "field-angle", "--frequencies", "10"}
 	defer func() { os.Args = oldArgs }()
 

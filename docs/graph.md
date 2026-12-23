@@ -20,8 +20,8 @@ rayweave graph <kind> [options] < input.yaml
 | `spot` | `analysis_results` (kind `spot`) | one square panel per field; every wavelength overlaid around a common centroid, with the Gaussian paraxial image point marked |
 | `transverse` | `chief_rays[].ray_fan` | meridional `EY` and sagittal `EX` against the normalized pupil, in µm |
 | `longitudinal` | `chief_rays[].ray_fan` | three-panel sheet: spherical aberration (y = pupil height, x = focus), astigmatic field curves (y = image height/angle, x = focus) and distortion (x = %) |
-| `mtf` | PSF grid files named by the latest `analysis_results` kind `psf` (or `--mtf-file`) | sagittal solid, tangential dashed; frequency or field-angle axis |
-| `psf` | PSF grid files named by the latest `analysis_results` kind `psf` (or `--psf-file`) | vertically stacked square pseudo-colour PSF maps with a colour bar |
+| `mtf` | PSF grid files named by the latest `analysis_results` kind `psf` | sagittal solid, tangential dashed; frequency or field-angle axis |
+| `psf` | PSF grid files named by the latest `analysis_results` kind `psf` | vertically stacked square pseudo-colour PSF maps with a colour bar |
 | `opd` | wavefront map files named by the latest `analysis_results` kind `wavefront` | residual OPD line graphs: meridional (Y slice) and sagittal (X slice) against normalized pupil, like transverse |
 | `opd-map` | same wavefront maps | vertically stacked square pseudo-colour OPD maps with a diverging blue-white-red colour bar |
 | `element-powers` | `global_result` features, `seed_result.candidates`, or `seed_candidates` (existing data only; no computation) | element-power fingerprints offset from each candidate's log10-merit baseline |
@@ -42,26 +42,13 @@ rayweave graph <kind> [options] < input.yaml
   `<metadata>` block.
 - **With `-o file.svg|.png`**: the file receives the drawing and stdout receives
   the pipeline YAML, so the command still works inside a pipe.
-- If the document lacks legacy data a graph needs, the command exits 1 and
-  names the data source. With `--compute`, it computes it at that time when the
-  document has the inputs the analysis needs: `spot` for `spot`,
-  `chief --ray-fan` for `transverse`/`longitudinal`, `psf` for `mtf` / `psf`
-  when no usable `--mtf-file` / `--psf-file` / the canonical psf result output_file
-  exists, or `wavefront` for `opd` / `opd-map` when no usable
-  `--wavefront-file` / the canonical wavefront result output_file exists. The
-  computed canonical spot result is kept in the output document.
-- When `graph` computes chief or spot data, the computed document is what
-  stdout carries with `-o` and what the stdout SVG embeds, so a later stage
-  (or a re-read of the SVG) sees the chief rays / fan / grid / spot points the
-  graph used.
-- Explicit data always wins: an existing `chief_rays` grid/fan is reused, and
-  `--mtf-file` or readable the canonical psf result output_file files are reused instead
-  of recomputing MTF.
-- Automatic MTF, PSF and OPD computation is in memory: it uses the document's
-  `psf:` / `wavefront:` settings (400 rays, 64 grid and a 200 cycles/mm cap
-  when unset) and does not add `psf_results` / `wavefront_result` to the
-  output document. Run `psf --yaml` or `wavefront --yaml` if you need the full
-  curves / grids stored as files.
+- If the document lacks data a graph needs, the command exits 1 and names the
+  missing analysis. With `--compute`, it runs the canonical analysis with the
+  document's settings and keeps the computed result in the output document.
+- Explicit data always wins: existing canonical analysis results are reused.
+- `--compute` for MTF/PSF/OPD may compute curves or maps in memory; run
+  `analysis psf --yaml` or `analysis wavefront --yaml` to persist the files
+  named by the result.`
 
 ## Window preview
 
@@ -119,10 +106,7 @@ SVG like the source document when sharing it.
 | `--compute` | compute missing legacy chief/spot/PSF/wavefront data when the graph needs it (default: error instead) |
 | `--field-samples N` | field angles to sample for `graph longitudinal` (default 11; `N >= 11` forces N samples) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
-| `--mtf-file FILE` | reuse a `psf --yaml` file for `graph mtf` (repeatable; default: existing the canonical psf result output_file, else compute) |
-| `--psf-file FILE` | reuse a `psf --yaml` file for `graph psf` (repeatable; default: existing the canonical psf result output_file, else compute) |
 | `--psf-profile` | with `graph psf`, draw 1D peak-row intensity profiles instead of the 2D pseudo-colour maps |
-| `--wavefront-file FILE` | reuse a `wavefront --yaml` file for `graph opd` / `graph opd-map` (repeatable; default: existing `the canonical wavefront result output_file`, else compute) |
 | `--powers-limit N` | maximum element-powers series to plot for `graph element-powers` (default 20; `0` = all; best N by merit/score are kept) |
 | `--mtf-x-axis frequency\|field-angle` | MTF horizontal axis (default `frequency`) |
 | `--mtf-field-axis auto\|image-height\|field-angle` | field coordinate for `--mtf-x-axis field-angle` (default `auto`: image height when available) |
@@ -195,15 +179,11 @@ as a vertical stack of square panels, like spot diagrams:
 - axes are `x / y` in µm relative to the grid centre, with the panel note
   giving the wavelength (or spectral curve), polarization and Strehl ratio.
 
-The full intensity grids come from `psf --yaml` files: `--psf-file` when given,
-else the readable files named by the canonical psf result output_file. When no usable
-file exists, `graph psf` computes the PSF with `psf` in memory (honouring the
-document's `psf:` settings) and keeps the grids out of the output document.
+The full intensity grids come from files named by the canonical psf result.
+When none is readable, `graph psf` errors unless `--compute` is given.
 
 ```sh
-rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
-rayweave graph psf --psf-file psf-0.yaml --psf-file psf-1.yaml < result.yaml
-rayweave graph psf < lens.yaml > psf.svg   # computes the grids when absent
+rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
 ```
 
 `graph psf --psf-profile` replaces the maps with a 1D overlay chart: for each
@@ -212,8 +192,8 @@ peak and plots intensity against `x` relative to the grid centre in µm. All
 results are overlaid in one wide panel, one line per PSF result (the legend
 names field, wavelength or spectral curve and non-RCP polarization); the
 intensity is the PSF grid's normalised-energy intensity, so peak heights stay
-comparable between fields. It reads the same `--psf-file` / `psf_results`
-grids (or computes them in memory when absent).
+comparable between fields. It reads the same canonical psf grids (or computes
+them in memory with `--compute` when absent).
 
 ## OPD graphs
 
@@ -239,17 +219,11 @@ in **waves** of each field's wavelength (RESIDUAL / λ), in two styles:
   the sampled pupil are left white. Panel notes give the
   wavelength, polarization, Strehl, RMS, PV and peak |OPD| in waves.
 
-Wavefront map files are read from `wavefront --yaml`: `--wavefront-file` when
-given, else the readable files named by
-`the canonical wavefront result output_file`. When none is available the graph
-computes the wavefront with `wavefront` in memory (honouring the document's
-`wavefront:` settings).
+Wavefront map files are read from files named by the canonical wavefront
+result. When none is readable, the graph errors unless `--compute` is given.
 
 ```sh
-rayweave chief < lens.yaml | rayweave wavefront --yaml wf.yaml \
-  | rayweave graph opd -o opd.png
-rayweave graph opd-map --wavefront-file wf_0.yaml --wavefront-file wf_1.yaml < result.yaml
-rayweave graph opd < lens.yaml > opd.svg   # computes the wavefront when absent
+rayweave analysis wavefront --yaml wf.yaml < lens.yaml | rayweave graph opd -o opd.png
 ```
 
 ## Transverse ray aberration
@@ -397,19 +371,11 @@ rayweave graph sheet --width 1800 -o sheet.svg < result.yaml
 
 The pipeline document only carries MTF thresholds and the frequencies the user
 asked for, not the full curve. The curves live in the per-result files written
-by `psf --yaml FILE`; the canonical psf result output_file records their names, so a
-pipeline works directly. When neither `--mtf-file` nor a readable
-the canonical psf result output_file exists, `graph mtf` computes the curves from the
-document with `psf` (in memory; see above):
+by `analysis psf --yaml FILE`; the canonical psf result names them. When none
+is readable, `graph mtf` errors unless `--compute` is given.
 
 ```sh
-rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
-```
-
-With no files at all it computes the MTF itself (this takes a PSF run):
-
-```sh
-rayweave graph mtf -o mtf.png < lens.yaml
+rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
 ```
 
 ### MTF against field angle
@@ -430,12 +396,6 @@ height in mm, or field angle in degrees when no image height is available):
 ```sh
 rayweave graph mtf --mtf-x-axis field-angle --frequencies 10,30 \
   -o mtf-vs-field.svg < result.yaml
-```
-
-`--mtf-file` selects files explicitly (repeat the flag; no comma list):
-
-```sh
-rayweave graph mtf --mtf-file psf-0.yaml --mtf-file psf-1.yaml -o mtf.svg < result.yaml
 ```
 
 Each file becomes one panel; the panel note names the wavelength or spectral
@@ -459,15 +419,14 @@ all panels and the MTF axis is 0..1.05.
 
 ## Warnings and errors
 
-- Missing grid/fan data is computed automatically; a warning on stderr says
-  which analysis ran. Failures (no `chief` section, unresolved fields, no
-  surfaces, psf error) are reported as errors.
-- `--mtf-file` with a non-MTF kind is ignored with a warning.
+- Missing result data is an error unless `--compute` is given; a warning on
+  stderr says which analysis ran. Failures (no `chief` section, unresolved
+  fields, no surfaces, psf error) are reported as errors.
 - `--fields` with `graph mtf` filters on the `field_index` recorded in the
   loaded files or the selected field in an automatic computation; selecting
   nothing is an error.
-- Automatic MTF computation warns that the curves stay in memory. Pass
-  `--mtf-file` or run `psf --yaml` to persist them.
+- `--compute` MTF computation can keep curves in memory; run
+  `analysis psf --yaml` to persist them.
 
 ## Reference
 
