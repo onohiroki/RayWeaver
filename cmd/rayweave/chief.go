@@ -396,6 +396,11 @@ func runChief(data []byte) {
 		Results:   firstResults,
 		Stop:      first.stop,
 	}
+	if fanCfg != nil {
+		for ti, idx := range targets {
+			putAnalysisResult(&output, rayFanAnalysisResult(&output, idx, results[ti].chiefRays, "ray-fan"))
+		}
+	}
 	if preserveRays {
 		output.ChiefRays = nil
 	}

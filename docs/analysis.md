@@ -27,11 +27,12 @@ does not recompute the optical quantity.
 | `wavefront` | wavefront/OPD summary and per-field map artefact references; accepts the `wavefront` flags (`--yaml`, `--ref-surface`, `--best-focus`, etc.) |
 | `psf` | PSF/MTF summary rows and per-field grid artefact references; accepts the `psf` flags (`--yaml`, `--psf-grid`, `--num-rays`, etc.) |
 
-`graph spot`, `graph transverse`, `graph longitudinal` and `graph sheet` prefer
-the latest canonical `spot` / `ray-fan` result (or `--result ID`) and fall back
-to legacy sections only when no canonical result exists. `graph sheet` still
-reads its spot and ray-fan data from those canonical results when present and
-does not trace hidden midpoint fields without `--compute`.
+`graph spot`, `graph transverse`, `graph longitudinal` and `graph sheet` read
+the latest canonical `spot` / `ray-fan` result (or `--result ID`); the legacy
+`spot_result` / `chief_rays` fallback is gone. `chief --ray-fan` now also
+appends a canonical `ray-fan` entry, and `--compute` stores computed spot and
+ray-fan results under `analysis_results` as well. `graph sheet` does not trace
+hidden midpoint fields without `--compute`.
 
 ## Common options
 

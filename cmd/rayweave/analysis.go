@@ -330,6 +330,23 @@ func spotAnalysisResult(output *types.Output, idx int, result *types.SpotResult,
 	}
 }
 
+// rayFanAnalysisResult wraps chief rays (with ray fans) in the canonical
+// analysis envelope for one config.
+func rayFanAnalysisResult(output *types.Output, idx int, rays []types.ChiefRayResult, id string) types.AnalysisResult {
+	cfg := &output.Configs[idx]
+	if id == "" {
+		id = "ray-fan"
+	}
+	ref := types.DefaultWavelength
+	if output.Chief != nil {
+		ref = effectiveReferenceWavelength(output.Chief)
+	}
+	return types.AnalysisResult{
+		ID: id, Kind: "ray-fan", Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(&output.Input, cfg), ChiefRays: rays,
+	}
+}
+
 // findAnalysisResult returns the latest stored result of kind (and optional
 // id) whose config and system fingerprint match the selected system.
 func findAnalysisResult(output *types.Output, idx int, kind, id string) *types.AnalysisResult {

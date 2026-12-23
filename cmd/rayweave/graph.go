@@ -150,17 +150,22 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 	}
 	useCanonRay := len(canonRayFan) > 0
-	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindElementPowers && kind != graph.KindSpot && !graph.IsAnalysisKind(kind) && !useCanonRay && !hasChiefGraphData(output, idx, kind, wanted)
-	if needsChief && !computeAllowed {
-		errExitf("Error: graph %s needs chief/ray-fan data that the document lacks; run the analysis first or pass --compute", string(kind))
-	}
-	if needsChief {
-		errOut("Warning: %s data missing; computing it with chief from the document", kind)
-		if err := autoComputeChief(&output, kind, idx, opts); err != nil {
-			errExitf("Error: automatic chief: %v", err)
+	if (kind == graph.KindTransverse || kind == graph.KindLongitudinal || kind == graph.KindSheet) && !useCanonRay {
+		if !computeAllowed {
+			errExitf("Error: graph %s needs a ray-fan analysis; run 'rayweave analysis ray-fan' first or pass --compute", string(kind))
 		}
+		cfgFlag := opts.String("config")
+		allFields := resolveConfigFieldDefs(output.Input, &cfgFlag)
+		rays, err := computeChiefRays(&output, idx, opts, allFields, true, false)
+		if err != nil {
+			errExitf("Error: automatic ray-fan: %v", err)
+		}
+		putAnalysisResult(&output, rayFanAnalysisResult(&output, idx, rays, "ray-fan"))
+		canonRayFan = rays
+		useCanonRay = true
 		autoComputed = true
 	}
+	_ = wanted
 
 	gopts := graph.Options{
 		Width:     int(opts.Float("width")),
@@ -217,12 +222,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindTransverse, graph.KindLongitudinal:
-		var fields []graph.Field
-		if useCanonRay {
-			fields, err = graph.SelectFields(canonRayFan, opts.Ints("fields"))
-		} else {
-			fields, err = graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
-		}
+		fields, err := graph.SelectFields(canonRayFan, opts.Ints("fields"))
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
@@ -240,23 +240,10 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 	case graph.KindSheet:
 		existingSpot := canonSpot
-		haveRayFan := useCanonRay || hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields"))
-		if !computeAllowed && (existingSpot == nil || !haveRayFan) {
+		if !computeAllowed && existingSpot == nil {
 			errExitf("Error: graph sheet needs spot and ray-fan analyses; run 'rayweave analysis spot' and 'rayweave analysis ray-fan' first, or pass --compute")
 		}
-		if !haveRayFan {
-			errOut("Warning: ray fan data missing; computing it with chief for the sheet")
-			if err := autoComputeChief(&output, graph.KindTransverse, idx, opts); err != nil {
-				errExitf("Error: automatic chief: %v", err)
-			}
-			autoComputed = true
-		}
-		var baseFields []graph.Field
-		if useCanonRay {
-			baseFields, err = graph.SelectFields(canonRayFan, opts.Ints("fields"))
-		} else {
-			baseFields, err = graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
-		}
+		baseFields, err := graph.SelectFields(canonRayFan, opts.Ints("fields"))
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
@@ -265,6 +252,14 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		sel, err := selectSheetFields(&output, idx, opts, baseFields, computeAllowed)
 		if err != nil {
 			errExitf("Error: sheet fields: %v", err)
+		}
+		if computeAllowed {
+			rays := make([]types.ChiefRayResult, len(sel.fields))
+			for i := range sel.fields {
+				rays[i] = sel.fields[i].Chief
+			}
+			putAnalysisResult(&output, rayFanAnalysisResult(&output, idx, rays, "ray-fan"))
+			canonRayFan = rays
 		}
 		fields := sel.fields
 		if existingSpot == nil {

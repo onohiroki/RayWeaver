@@ -32,8 +32,8 @@ rayweave graph <kind> [options] < input.yaml
 | `encircled-energy` | `analysis_results` (kind `encircled-energy`) | EE50/EE80/EE90 radii vs field |
 | `seidel` | `analysis_results` (kind `seidel`) | per-surface Seidel contributions |
 | `spot` | `analysis_results` (kind `spot`) | spot panels |
-| `transverse` / `longitudinal` | `analysis_results` (kind `ray-fan`), else `chief_rays[].ray_fan` | ray fan / aberration sheet |
-| `sheet` | canonical `spot` + `ray-fan` results (preferred) | A4 layout of the three sections |
+| `transverse` / `longitudinal` | `analysis_results` (kind `ray-fan`) | ray fan / aberration sheet |
+| `sheet` | canonical `spot` + `ray-fan` results | A4 layout of the three sections |
 
 
 ## Output and automatic computation

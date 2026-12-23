@@ -19,6 +19,32 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
+// withCanonicalRayFan moves a test document's legacy chief_rays into the
+// canonical analysis_results store so legacy fallbacks are not required.
+func withCanonicalRayFan(t *testing.T, doc string) string {
+	t.Helper()
+	var out types.Output
+	if err := yaml.Unmarshal([]byte(doc), &out); err != nil {
+		t.Fatalf("unmarshal fixture: %v", err)
+	}
+	rays := out.ChiefRays
+	out.ChiefRays = nil
+	if len(rays) > 0 {
+		cfg := ""
+		if len(out.Configs) > 0 {
+			cfg = out.Configs[0].ID
+		}
+		out.AnalysisResults = append(out.AnalysisResults, types.AnalysisResult{
+			ID: "ray-fan", Kind: "ray-fan", Config: cfg, ChiefRays: rays,
+		})
+	}
+	b, err := yaml.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+	return string(b)
+}
+
 func TestRunGraphTransverseSVG(t *testing.T) {
 	doc := `configs:
   - id: c0
@@ -37,7 +63,7 @@ chief_rays:
 	os.Args = []string{"rayweave", "graph", "transverse"}
 	defer func() { os.Args = oldArgs }()
 
-	out := captureStdout(t, func() { runGraph([]byte(doc), "transverse", nil) })
+	out := captureStdout(t, func() { runGraph([]byte(withCanonicalRayFan(t, doc)), "transverse", nil) })
 	for _, want := range []string{"<svg", "Transverse ray aberration", "<metadata", "<rw:document"} {
 		if !bytes.Contains(out, []byte(want)) {
 			t.Errorf("stdout SVG missing %q", want)
@@ -67,14 +93,14 @@ chief_rays:
 	defer func() { os.Args = oldArgs }()
 
 	os.Args = []string{"rayweave", "graph", "transverse"}
-	svgOut := captureStdout(t, func() { runGraph([]byte(doc), "transverse", nil) })
+	svgOut := captureStdout(t, func() { runGraph([]byte(withCanonicalRayFan(t, doc)), "transverse", nil) })
 	if !bytes.HasPrefix(svgOut, []byte("<?xml")) || !bytes.Contains(svgOut, []byte("<rw:document")) {
 		t.Errorf("stdout without -o is not the embedded SVG: %.80s", svgOut)
 	}
 
 	out := filepath.Join(t.TempDir(), "fan.svg")
 	os.Args = []string{"rayweave", "graph", "transverse", "-o", out}
-	yamlOut := captureStdout(t, func() { runGraph([]byte(doc), "transverse", nil) })
+	yamlOut := captureStdout(t, func() { runGraph([]byte(withCanonicalRayFan(t, doc)), "transverse", nil) })
 	if bytes.Contains(yamlOut, []byte("<svg")) {
 		t.Error("stdout with -o still carries the drawing instead of YAML")
 	}
