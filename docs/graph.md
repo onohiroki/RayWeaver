@@ -104,7 +104,6 @@ SVG like the source document when sharing it.
 | `--fields "0,1"` | field indexes to draw (default: all; duplicates dropped, original numbering kept) |
 | `--result ID` | `analysis_results` id to draw for result-backed graphs (default: latest matching kind and config) |
 | `--compute` | compute missing legacy chief/spot/PSF/wavefront data when the graph needs it (default: error instead) |
-| `--field-samples N` | field angles to sample for `graph longitudinal` (default 11; `N >= 11` forces N samples) |
 | `--y-axis auto\|image-height\|field-angle` | vertical axis of the longitudinal field panels (default `auto`: image height when available, else field angle) |
 | `--psf-profile` | with `graph psf`, draw 1D peak-row intensity profiles instead of the 2D pseudo-colour maps |
 | `--powers-limit N` | maximum element-powers series to plot for `graph element-powers` (default 20; `0` = all; best N by merit/score are kept) |
@@ -290,17 +289,12 @@ than 11 fields, on **both** axes (image height and field angle):
 
 - **one field** (the centre): no field curve and no distortion are drawn; the
   spherical panel still is;
-- **fewer than 11 fields**: `graph` traces 11 equally spaced angles from 0 to
-  the maximum (both the centre and the maximum included) and draws those
-  results; the sampled rays stay in memory and do not rewrite the document's
-  fields. With the image-height axis the sampled angles' chief image heights
-  become the vertical coordinates;
-- **11 or more fields**: the document's fields are used as supplied;
-- `--field-samples N` forces N angles (N >= 11) even when the document already
-  has 11 or more.
+- The graph draws the fields already present in the canonical `ray-fan` result;
+  it never traces extra angles on its own.
+- For a denser curve run `rayweave analysis ray-fan --field-samples N` first
+  (and likewise for field-curvature/distortion) and then graph the result.
 
-`--y-axis image-height|field-angle` selects the vertical coordinate; it no
-longer disables sampling.
+`--y-axis image-height|field-angle` selects the vertical coordinate.
 
 ```sh
 rayweave chief --ray-fan < lens.yaml | rayweave graph longitudinal -o long.svg
@@ -359,7 +353,7 @@ aberration sections; missing sections are computed automatically.
   including the centre and maximum when fewer than 11 fields are available,
   on both axes);
 - `--width W` scales the page, the height follows `W / √2`;
-- `--fields`, `--y-axis` and `--field-samples` apply to the matching sections;
+- `--fields` and `--y-axis` apply to the matching sections; to sample more —
 - stdout/SVG/YAML contract is the same as the other graph kinds.
 
 ```sh

@@ -2566,7 +2566,8 @@ Field sampling: one field (the centre) draws no field curve or distortion.
 Fewer than 11 fields are resampled on both axes to 11 equally spaced angles
 from 0 to the maximum, including the centre and maximum (in memory); 11 or
 more are used as drawn; with the image-height axis the sampled angles' chief
-image heights become the vertical coordinates. --field-samples N forces N
+image heights become the vertical coordinates. To sample more fields, run
+analysis ray-fan --field-samples N first.
 angles (N >= 11) even when the document already has 11 or more. --y-axis
 image-height forces the image height axis but does not disable sampling.
 
@@ -2587,7 +2588,6 @@ with spot; missing ray-fan data is computed with chief --ray-fan. Longitudinal
 panels sample 11 angles (0..max) when fewer than 11 fields are available, on
 both axes. The page defaults to 1400 x 990 (A4 landscape aspect);
 --width scales it and the height follows 1/sqrt(2). --fields, --y-axis and
---field-samples apply to the corresponding sections.
 
 ` + graphCommonHelp)
 	case "mtf":
@@ -2717,8 +2717,6 @@ const graphCommonHelp = `Options:
                                matching kind and config)
   --compute                    compute missing legacy chief/spot/PSF/wavefront
                                data when the graph needs it (default: error)
-  --field-samples N            field angles to sample for the longitudinal
-                               section (default 11; minimum 11)
   --y-axis MODE                longitudinal vertical axis: auto (default),
                                image-height or field-angle
   --psf-profile                 graph psf: 1D peak-row profiles instead of maps

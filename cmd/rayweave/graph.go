@@ -1015,52 +1015,10 @@ func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx i
 			gopts.FieldAxis = graph.FieldAxisFieldAngle
 		}
 	case graph.FieldAxisFieldAngle:
-		// Forced field-angle axis; sampling applies the same way.
 	}
-
-	n := len(fields)
-	explicit := opts.Set("field-samples")
-	if explicit && opts.Int("field-samples") < 11 {
-		return nil, fmt.Errorf("--field-samples must be at least 11 for the longitudinal sheet")
-	}
-	if !allowCompute {
-		if explicit {
-			return nil, fmt.Errorf("--field-samples traces extra fields; run 'rayweave analysis --field-samples N' first or pass --compute")
-		}
-		return fields, nil
-	}
-	sample, count := fieldSamplingPlan(n, explicit, opts.Int("field-samples"))
-	if !sample {
-		return fields, nil
-	}
-
-	maxAngle := 0.0
-	for _, f := range fields {
-		maxAngle = math.Max(maxAngle, math.Abs(f.Chief.FieldAngle))
-	}
-	if maxAngle <= 0 {
-		return fields, nil
-	}
-
-	defs := make([]types.FieldDef, count)
-	for i := range defs {
-		defs[i] = types.FieldDef{Angle: maxAngle * float64(i) / float64(count-1)}
-	}
-	errOut("Warning: sampling %d field angles from 0 to %.3g deg for the longitudinal sheet (in memory)", count, maxAngle)
-	rays, err := computeChiefRays(&output, idx, opts, defs, true, false)
-	if err != nil {
-		return nil, fmt.Errorf("sample %d field angles: %w", count, err)
-	}
-	sampled := make([]graph.Field, len(rays))
-	for i := range rays {
-		sampled[i] = graph.Field{Index: i, Chief: rays[i]}
-	}
-	return sampled, nil
+	return fields, nil
 }
 
-// existingMTFFiles returns the psf --yaml files named by the document when all
-// of them exist. A recorded path that has been moved is treated as missing data
-// and the MTF is recomputed rather than failing the graph.
 func existingMTFFiles(output types.Output) ([]string, bool) {
 	seen := map[string]bool{}
 	var paths []string

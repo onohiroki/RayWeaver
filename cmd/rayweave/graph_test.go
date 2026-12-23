@@ -6,16 +6,13 @@ import (
 	"fmt"
 	"image/png"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/graph"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -256,91 +253,6 @@ func TestFieldSamplingPlan(t *testing.T) {
 		if got != c.want || gotN != c.wantN {
 			t.Errorf("fieldSamplingPlan(%d,%v,%d) = %v,%d; want %v,%d", c.n, c.explicit, c.count, got, gotN, c.want, c.wantN)
 		}
-	}
-}
-
-func TestLongitudinalSamplesFieldAngles(t *testing.T) {
-	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var output types.Output
-	if err := yaml.Unmarshal(data, &output); err != nil {
-		t.Fatal(err)
-	}
-	for _, forced := range []bool{false, true} {
-		fields := []graph.Field{
-			{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0}},
-			{Index: 1, Chief: types.ChiefRayResult{FieldAngle: 24}},
-		}
-		if forced {
-			// With image heights present, only --y-axis field-angle makes the
-			// angle sampling apply.
-			fields[0].Chief.ImageHeight = types.Vec3{Y: 1}
-			fields[1].Chief.ImageHeight = types.Vec3{Y: 10}
-		}
-		fs := flag.NewFlagSet("graph", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
-		opts := clispec.Bind(clispec.Graph, fs)
-		if err := opts.Parse(nil); err != nil {
-			t.Fatal(err)
-		}
-		gopts := graph.Options{}
-		if forced {
-			gopts.FieldAxis = graph.FieldAxisFieldAngle
-		}
-		sampled, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts, true)
-		if err != nil {
-			t.Fatalf("longitudinalFieldsForGraph (forced=%v): %v", forced, err)
-		}
-		if len(sampled) != 11 {
-			t.Fatalf("forced=%v: sampled %d fields, want 11", forced, len(sampled))
-		}
-		for i := 0; i < 11; i++ {
-			want := 24.0 * float64(i) / 10
-			if math.Abs(sampled[i].Chief.FieldAngle-want) > 1e-6 {
-				t.Errorf("forced=%v sample %d angle = %v, want %v", forced, i, sampled[i].Chief.FieldAngle, want)
-			}
-		}
-		if gopts.FieldAxis != graph.FieldAxisFieldAngle {
-			t.Errorf("forced=%v field axis = %v, want field angle", forced, gopts.FieldAxis)
-		}
-	}
-
-	// The image-height axis also samples when fewer than 11 fields exist.
-	imgFields := []graph.Field{
-		{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0, ImageHeight: types.Vec3{Y: 1}}},
-		{Index: 1, Chief: types.ChiefRayResult{FieldAngle: 24, ImageHeight: types.Vec3{Y: 10}}},
-	}
-	fsAuto := flag.NewFlagSet("graph", flag.ContinueOnError)
-	fsAuto.SetOutput(io.Discard)
-	optsAuto := clispec.Bind(clispec.Graph, fsAuto)
-	if err := optsAuto.Parse(nil); err != nil {
-		t.Fatal(err)
-	}
-	goptsAuto := graph.Options{}
-	imgSampled, err := longitudinalFieldsForGraph(imgFields, output, 0, optsAuto, &goptsAuto, true)
-	if err != nil {
-		t.Fatalf("image-height sampling: %v", err)
-	}
-	if len(imgSampled) != 11 {
-		t.Fatalf("image-height axis sampled %d fields, want 11", len(imgSampled))
-	}
-	if goptsAuto.FieldAxis != graph.FieldAxisAuto {
-		t.Errorf("image-height axis changed FieldAxis to %v, want auto", goptsAuto.FieldAxis)
-	}
-
-	// Fewer than 11 requested samples is rejected for the longitudinal sheet.
-	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	opts := clispec.Bind(clispec.Graph, fs)
-	if err := opts.Parse([]string{"--field-samples", "3"}); err != nil {
-		t.Fatal(err)
-	}
-	fields := []graph.Field{{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0}}}
-	gopts := graph.Options{FieldAxis: graph.FieldAxisFieldAngle}
-	if _, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts, true); err == nil || !strings.Contains(err.Error(), "at least 11") {
-		t.Fatalf("--field-samples 3 error = %v, want at least 11", err)
 	}
 }
 
