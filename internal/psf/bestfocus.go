@@ -117,7 +117,8 @@ func coherentFocusPeak(samples []WavefrontSample, planeZ, delta, nImage, wavelen
 		}
 		phase := k * (s.OPL + nImage*R)
 		w := ob * s.Area / R
-		cf := complex(w*math.Cos(phase), w*math.Sin(phase))
+		sinPhase, cosPhase := math.Sincos(phase)
+		cf := complex(w*cosPhase, w*sinPhase)
 		ex += cf * s.Field.X
 		ey += cf * s.Field.Y
 		ez += cf * s.Field.Z

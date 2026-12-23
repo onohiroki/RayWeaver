@@ -3,7 +3,6 @@ package psf
 import (
 	"math"
 	"runtime"
-	"sort"
 	"sync"
 
 	"github.com/hiroki/rayweaver/internal/types"
@@ -36,6 +35,13 @@ func NewFieldGrid(spec ImageGridSpec) *FieldGrid {
 		Ez:        make([]complex128, n),
 		Intensity: make([]float64, n),
 	}
+}
+
+// newIntensityGrid allocates a FieldGrid carrying only the intensity plane.
+// Internal accumulation grids that only feed Peak()/energy use this instead of
+// NewFieldGrid so they do not allocate three unused complex field planes.
+func newIntensityGrid(spec ImageGridSpec) *FieldGrid {
+	return &FieldGrid{Spec: spec, Intensity: make([]float64, spec.NX*spec.NY)}
 }
 
 // ComputeField evaluates the direct vector Huygens integral of the wavefront
@@ -104,7 +110,8 @@ func computeField(samples []WavefrontSample, center types.Vec3, imagePlaneZ floa
 					}
 					idx := j*spec.NX + i
 					var ex, ey, ez complex128
-					for si, s := range samples {
+					for si := range samples {
+						s := &samples[si]
 						Rvec := p.Subtract(s.Position)
 						R := Rvec.Length()
 						if R < 1e-9 {
@@ -122,7 +129,8 @@ func computeField(samples []WavefrontSample, center types.Vec3, imagePlaneZ floa
 						}
 						phase := k * (opl + nImage*R)
 						w := obliquity * s.Area / R
-						cf := complex((w*math.Cos(phase))/wavelength, (w*math.Sin(phase))/wavelength)
+						sinPhase, cosPhase := math.Sincos(phase)
+						cf := complex((w*cosPhase)/wavelength, (w*sinPhase)/wavelength)
 						ex += cf * s.Field.X
 						ey += cf * s.Field.Y
 						ez += cf * s.Field.Z
@@ -141,6 +149,60 @@ func computeField(samples []WavefrontSample, center types.Vec3, imagePlaneZ floa
 
 func absSq(c complex128) float64 {
 	return real(c)*real(c) + imag(c)*imag(c)
+}
+
+// mulComplexFMA reproduces the generic loop's complex multiply rounding:
+// real = FMA(-ai, bi, ar*br), imag = FMA(ar, bi, ai*br).
+func mulComplexFMA(cf, field complex128) complex128 {
+	ar, ai := real(cf), imag(cf)
+	br, bi := real(field), imag(field)
+	return complex(math.FMA(-ai, bi, ar*br), math.FMA(ar, bi, ai*br))
+}
+
+// absSqImagFirst rounds imag² first and fuses real² + imag².
+func absSqImagFirst(c complex128) float64 {
+	return math.FMA(real(c), real(c), imag(c)*imag(c))
+}
+
+// absSqRealFirst rounds real² first and fuses imag² + real².
+func absSqRealFirst(c complex128) float64 {
+	return math.FMA(imag(c), imag(c), real(c)*real(c))
+}
+
+// dotDirRhatGeneric reproduces the generic loop's direction·Rhat FMA order
+// (Y² rounded first, then X² and Z² fused).
+func dotDirRhatGeneric(d, r types.Vec3) float64 {
+	return math.FMA(d.Z, r.Z, math.FMA(d.X, r.X, d.Y*r.Y))
+}
+
+// dotSelfFMA reproduces the loop's Rvec.Length() dot-product FMA order.
+func dotSelfFMA(v types.Vec3) float64 {
+	return math.FMA(v.Z, v.Z, math.FMA(v.Y, v.Y, v.X*v.X))
+}
+
+const (
+	sincosPI4A      = 7.85398125648498535156e-1
+	sincosPI4B      = 3.77489470793079817668e-8
+	sincosPI4C      = 2.69515142907905952645e-15
+	sincosThreshold = 1 << 29
+)
+
+var sincosSin = [...]float64{
+	1.58962301576546568060e-10,
+	-2.50507477628578072866e-8,
+	2.75573136213857245213e-6,
+	-1.98412698295895385996e-4,
+	8.33333333332211858878e-3,
+	-1.66666666666666307295e-1,
+}
+
+var sincosCos = [...]float64{
+	-1.13585365213876817300e-11,
+	2.08757008419747316778e-9,
+	-2.75573141792967388112e-7,
+	2.48015872888517045348e-5,
+	-1.38888888888730564116e-3,
+	4.16666666666665929218e-2,
 }
 
 // fieldPair is one sample set's actual + ideal (diffraction-limited reference)
@@ -192,6 +254,11 @@ func computePairs(pairs []fieldPair, imagePlaneZ, nImage, wavelength float64,
 		workers = spec.NY
 	}
 
+	if len(pairs) > 1 && pairsShareGeometry(pairs, idealOPL) {
+		workersSharedGeometry(pairs, idealOPL, imagePlaneZ, nImage, k, wavelength, spec, workers)
+		return
+	}
+
 	var wg sync.WaitGroup
 	rowsPerWorker := (spec.NY + workers - 1) / workers
 	for w := 0; w < workers; w++ {
@@ -218,14 +285,15 @@ func computePairs(pairs []fieldPair, imagePlaneZ, nImage, wavelength float64,
 						pr := &pairs[pi]
 						withIdeal := pr.ideal != nil
 						var ax, ay, az, ix, iy, iz complex128
-						for si, s := range pr.samples {
+						for si := range pr.samples {
+							s := &pr.samples[si]
 							Rvec := p.Subtract(s.Position)
-							R := Rvec.Length()
+							R := math.Sqrt(dotSelfFMA(Rvec))
 							if R < 1e-9 {
 								continue
 							}
 							Rhat := Rvec.Scale(1 / R)
-							obliquity := 0.5 * (1 + s.Direction.Dot(Rhat))
+							obliquity := 0.5 * (1 + dotDirRhatGeneric(s.Direction, Rhat))
 							if obliquity < 0 {
 								obliquity = 0
 							}
@@ -233,32 +301,264 @@ func computePairs(pairs []fieldPair, imagePlaneZ, nImage, wavelength float64,
 
 							// actual phase
 							phaseA := k * (s.OPL + nImage*R)
-							cfA := complex((w*math.Cos(phaseA))/wavelength, (w*math.Sin(phaseA))/wavelength)
-							ax += cfA * s.Field.X
-							ay += cfA * s.Field.Y
-							az += cfA * s.Field.Z
+							var sinA, cosA float64
+							if phaseA == 0 || !(phaseA > -sincosThreshold && phaseA < sincosThreshold) {
+								sinA, cosA = math.Sincos(phaseA)
+							} else {
+								x := math.Abs(phaseA)
+								sinNeg := math.Float64bits(phaseA) >> 63
+								j := uint64(x * (4 / math.Pi))
+								y := float64(j)
+								odd := j & 1
+								j += odd
+								y += float64(odd)
+								j &= 7
+								z := ((x - y*sincosPI4A) - y*sincosPI4B) - y*sincosPI4C
+								zz := z * z
+								cosA = 1.0 - 0.5*zz + zz*zz*((((((sincosCos[0]*zz)+sincosCos[1])*zz+sincosCos[2])*zz+sincosCos[3])*zz+sincosCos[4])*zz+sincosCos[5])
+								sinA = z + z*zz*((((((sincosSin[0]*zz)+sincosSin[1])*zz+sincosSin[2])*zz+sincosSin[3])*zz+sincosSin[4])*zz+sincosSin[5])
+								bit2 := (j >> 2) & 1
+								low2 := j & 3
+								swapMask := uint64(0) - ((low2 ^ (low2 >> 1)) & 1)
+								sb, cb := math.Float64bits(sinA), math.Float64bits(cosA)
+								sb, cb = (sb&^swapMask)|(cb&swapMask), (cb&^swapMask)|(sb&swapMask)
+								sb ^= (sinNeg ^ bit2) << 63
+								cb ^= (bit2 ^ (low2 >> 1)) << 63
+								sinA, cosA = math.Float64frombits(sb), math.Float64frombits(cb)
+							}
+							cfA := complex((w*cosA)/wavelength, (w*sinA)/wavelength)
+							ax += mulComplexFMA(cfA, s.Field.X)
+							ay += mulComplexFMA(cfA, s.Field.Y)
+							az += mulComplexFMA(cfA, s.Field.Z)
 
 							if !withIdeal {
 								continue
 							}
 							// ideal phase (shared geometry)
 							phaseI := k * (idealOPL[pi][si] + nImage*R)
-							cfI := complex((w*math.Cos(phaseI))/wavelength, (w*math.Sin(phaseI))/wavelength)
-							ix += cfI * s.Field.X
-							iy += cfI * s.Field.Y
-							iz += cfI * s.Field.Z
+							var sinI, cosI float64
+							if phaseI == 0 || !(phaseI > -sincosThreshold && phaseI < sincosThreshold) {
+								sinI, cosI = math.Sincos(phaseI)
+							} else {
+								x := math.Abs(phaseI)
+								sinNeg := math.Float64bits(phaseI) >> 63
+								j := uint64(x * (4 / math.Pi))
+								y := float64(j)
+								odd := j & 1
+								j += odd
+								y += float64(odd)
+								j &= 7
+								z := ((x - y*sincosPI4A) - y*sincosPI4B) - y*sincosPI4C
+								zz := z * z
+								cosI = 1.0 - 0.5*zz + zz*zz*((((((sincosCos[0]*zz)+sincosCos[1])*zz+sincosCos[2])*zz+sincosCos[3])*zz+sincosCos[4])*zz+sincosCos[5])
+								sinI = z + z*zz*((((((sincosSin[0]*zz)+sincosSin[1])*zz+sincosSin[2])*zz+sincosSin[3])*zz+sincosSin[4])*zz+sincosSin[5])
+								bit2 := (j >> 2) & 1
+								low2 := j & 3
+								swapMask := uint64(0) - ((low2 ^ (low2 >> 1)) & 1)
+								sb, cb := math.Float64bits(sinI), math.Float64bits(cosI)
+								sb, cb = (sb&^swapMask)|(cb&swapMask), (cb&^swapMask)|(sb&swapMask)
+								sb ^= (sinNeg ^ bit2) << 63
+								cb ^= (bit2 ^ (low2 >> 1)) << 63
+								sinI, cosI = math.Float64frombits(sb), math.Float64frombits(cb)
+							}
+							cfI := complex((w*cosI)/wavelength, (w*sinI)/wavelength)
+							ix += mulComplexFMA(cfI, s.Field.X)
+							iy += mulComplexFMA(cfI, s.Field.Y)
+							iz += mulComplexFMA(cfI, s.Field.Z)
 						}
-						pr.actual.Ex[idx] = ax
-						pr.actual.Ey[idx] = ay
-						pr.actual.Ez[idx] = az
-						pr.actual.Intensity[idx] = absSq(ax) + absSq(ay) + absSq(az)
+						if pr.actual.Ex != nil {
+							pr.actual.Ex[idx] = ax
+							pr.actual.Ey[idx] = ay
+							pr.actual.Ez[idx] = az
+						}
+						pr.actual.Intensity[idx] = absSqImagFirst(ax) + absSqImagFirst(ay) + absSqImagFirst(az)
 						if !withIdeal {
 							continue
 						}
-						pr.ideal.Ex[idx] = ix
-						pr.ideal.Ey[idx] = iy
-						pr.ideal.Ez[idx] = iz
-						pr.ideal.Intensity[idx] = absSq(ix) + absSq(iy) + absSq(iz)
+						if pr.ideal.Ex != nil {
+							pr.ideal.Ex[idx] = ix
+							pr.ideal.Ey[idx] = iy
+							pr.ideal.Ez[idx] = iz
+						}
+						pr.ideal.Intensity[idx] = absSqRealFirst(ix) + absSqRealFirst(iy) + absSqRealFirst(iz)
+					}
+				}
+			}
+		}(j0, j1)
+	}
+	wg.Wait()
+}
+
+// pairsShareGeometry reports whether every pair samples the same reference
+// wavefront geometry (position, direction, OPL and area) and uses the same
+// ideal reference. RCP and LCP wavefronts of one field are traced through the
+// same surfaces and differ only in their Field vectors, so the geometry, phase
+// and trigonometric factors can be evaluated once for both pairs.
+func pairsShareGeometry(pairs []fieldPair, idealOPL [][]float64) bool {
+	base := &pairs[0]
+	baseHasIdeal := base.ideal != nil
+	for pi := 1; pi < len(pairs); pi++ {
+		pr := &pairs[pi]
+		if len(pr.samples) != len(base.samples) || (pr.ideal != nil) != baseHasIdeal {
+			return false
+		}
+		if baseHasIdeal && len(idealOPL[pi]) != len(idealOPL[0]) {
+			return false
+		}
+		for si := range base.samples {
+			a, b := &base.samples[si], &pr.samples[si]
+			if a.Position != b.Position || a.Direction != b.Direction ||
+				a.OPL != b.OPL || a.Area != b.Area {
+				return false
+			}
+			if baseHasIdeal && idealOPL[pi][si] != idealOPL[0][si] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// workersSharedGeometry evaluates several pairs whose samples share one
+// wavefront geometry. The distance, obliquity, phase and complex wave factors
+// are computed once per (pixel, sample); each pair only accumulates its own
+// Field vector, exactly in the order the per-pair loop used.
+func workersSharedGeometry(pairs []fieldPair, idealOPL [][]float64, imagePlaneZ, nImage, k, wavelength float64,
+	spec ImageGridSpec, workers int) {
+	samples := pairs[0].samples
+	ideal := idealOPL[0]
+	withIdeal := pairs[0].ideal != nil
+	var wg sync.WaitGroup
+	rowsPerWorker := (spec.NY + workers - 1) / workers
+	for w := 0; w < workers; w++ {
+		j0 := w * rowsPerWorker
+		j1 := j0 + rowsPerWorker
+		if j1 > spec.NY {
+			j1 = spec.NY
+		}
+		if j0 >= j1 {
+			continue
+		}
+		wg.Add(1)
+		go func(j0, j1 int) {
+			defer wg.Done()
+			accA := make([]complex128, 3*len(pairs))
+			accI := make([]complex128, 3*len(pairs))
+			for j := j0; j < j1; j++ {
+				y := spec.Y0 + (float64(j)+0.5)*spec.DY
+				for i := 0; i < spec.NX; i++ {
+					p := types.Vec3{
+						X: spec.X0 + (float64(i)+0.5)*spec.DX,
+						Y: y,
+						Z: imagePlaneZ,
+					}
+					idx := j*spec.NX + i
+					clear(accA)
+					if withIdeal {
+						clear(accI)
+					}
+					for si := range samples {
+						s := &samples[si]
+						Rvec := p.Subtract(s.Position)
+						R := Rvec.Length()
+						if R < 1e-9 {
+							continue
+						}
+						Rhat := Rvec.Scale(1 / R)
+						obliquity := 0.5 * (1 + s.Direction.Dot(Rhat))
+						if obliquity < 0 {
+							obliquity = 0
+						}
+						w := obliquity * s.Area / R
+						phaseA := k * (s.OPL + nImage*R)
+						var sinA, cosA float64
+						if phaseA == 0 || !(phaseA > -sincosThreshold && phaseA < sincosThreshold) {
+							sinA, cosA = math.Sincos(phaseA)
+						} else {
+							x := math.Abs(phaseA)
+							sinNeg := math.Float64bits(phaseA) >> 63
+							j := uint64(x * (4 / math.Pi))
+							y := float64(j)
+							odd := j & 1
+							j += odd
+							y += float64(odd)
+							j &= 7
+							z := ((x - y*sincosPI4A) - y*sincosPI4B) - y*sincosPI4C
+							zz := z * z
+							cosA = 1.0 - 0.5*zz + zz*zz*((((((sincosCos[0]*zz)+sincosCos[1])*zz+sincosCos[2])*zz+sincosCos[3])*zz+sincosCos[4])*zz+sincosCos[5])
+							sinA = z + z*zz*((((((sincosSin[0]*zz)+sincosSin[1])*zz+sincosSin[2])*zz+sincosSin[3])*zz+sincosSin[4])*zz+sincosSin[5])
+							bit2 := (j >> 2) & 1
+							low2 := j & 3
+							swapMask := uint64(0) - ((low2 ^ (low2 >> 1)) & 1)
+							sb, cb := math.Float64bits(sinA), math.Float64bits(cosA)
+							sb, cb = (sb&^swapMask)|(cb&swapMask), (cb&^swapMask)|(sb&swapMask)
+							sb ^= (sinNeg ^ bit2) << 63
+							cb ^= (bit2 ^ (low2 >> 1)) << 63
+							sinA, cosA = math.Float64frombits(sb), math.Float64frombits(cb)
+						}
+						cfA := complex((w*cosA)/wavelength, (w*sinA)/wavelength)
+						var cfI complex128
+						if withIdeal {
+							phaseI := k * (ideal[si] + nImage*R)
+							var sinI, cosI float64
+							if phaseI == 0 || !(phaseI > -sincosThreshold && phaseI < sincosThreshold) {
+								sinI, cosI = math.Sincos(phaseI)
+							} else {
+								x := math.Abs(phaseI)
+								sinNeg := math.Float64bits(phaseI) >> 63
+								j := uint64(x * (4 / math.Pi))
+								y := float64(j)
+								odd := j & 1
+								j += odd
+								y += float64(odd)
+								j &= 7
+								z := ((x - y*sincosPI4A) - y*sincosPI4B) - y*sincosPI4C
+								zz := z * z
+								cosI = 1.0 - 0.5*zz + zz*zz*((((((sincosCos[0]*zz)+sincosCos[1])*zz+sincosCos[2])*zz+sincosCos[3])*zz+sincosCos[4])*zz+sincosCos[5])
+								sinI = z + z*zz*((((((sincosSin[0]*zz)+sincosSin[1])*zz+sincosSin[2])*zz+sincosSin[3])*zz+sincosSin[4])*zz+sincosSin[5])
+								bit2 := (j >> 2) & 1
+								low2 := j & 3
+								swapMask := uint64(0) - ((low2 ^ (low2 >> 1)) & 1)
+								sb, cb := math.Float64bits(sinI), math.Float64bits(cosI)
+								sb, cb = (sb&^swapMask)|(cb&swapMask), (cb&^swapMask)|(sb&swapMask)
+								sb ^= (sinNeg ^ bit2) << 63
+								cb ^= (bit2 ^ (low2 >> 1)) << 63
+								sinI, cosI = math.Float64frombits(sb), math.Float64frombits(cb)
+							}
+							cfI = complex((w*cosI)/wavelength, (w*sinI)/wavelength)
+						}
+						for pi := range pairs {
+							f := &pairs[pi].samples[si].Field
+							off := pi * 3
+							accA[off] += mulComplexFMA(cfA, f.X)
+							accA[off+1] += mulComplexFMA(cfA, f.Y)
+							accA[off+2] += mulComplexFMA(cfA, f.Z)
+							if withIdeal {
+								accI[off] += mulComplexFMA(cfI, f.X)
+								accI[off+1] += mulComplexFMA(cfI, f.Y)
+								accI[off+2] += mulComplexFMA(cfI, f.Z)
+							}
+						}
+					}
+					for pi := range pairs {
+						pr := &pairs[pi]
+						off := pi * 3
+						ax, ay, az := accA[off], accA[off+1], accA[off+2]
+						if pr.actual.Ex != nil {
+							pr.actual.Ex[idx] = ax
+							pr.actual.Ey[idx] = ay
+							pr.actual.Ez[idx] = az
+						}
+						pr.actual.Intensity[idx] = absSqImagFirst(ax) + absSqImagFirst(ay) + absSqImagFirst(az)
+						if withIdeal {
+							ix, iy, iz := accI[off], accI[off+1], accI[off+2]
+							if pr.ideal.Ex != nil {
+								pr.ideal.Ex[idx] = ix
+								pr.ideal.Ey[idx] = iy
+								pr.ideal.Ez[idx] = iz
+							}
+							pr.ideal.Intensity[idx] = absSqImagFirst(ix) + absSqImagFirst(iy) + absSqImagFirst(iz)
+						}
 					}
 				}
 			}
@@ -323,28 +623,31 @@ func (g *FieldGrid) Centroid() (x, y float64) {
 // FWHM returns the full width at half maximum through the peak along the x
 // and y axes (sub-pixel via linear interpolation).
 func (g *FieldGrid) FWHM() (fx, fy float64) {
-	peak, _, _ := g.Peak()
+	peak, pi, pj := g.peakIndex()
 	half := peak * 0.5
 	if peak <= 0 {
 		return 0, 0
 	}
-	fx = fwhmAxis(g, half, true)
-	fy = fwhmAxis(g, half, false)
+	fx = fwhmAxisAt(g, half, pi, pj, true)
+	fy = fwhmAxisAt(g, half, pi, pj, false)
 	return fx, fy
 }
 
-func fwhmAxis(g *FieldGrid, half float64, horizontal bool) float64 {
-	// Locate the peak pixel.
-	pi, pj := 0, 0
+func (g *FieldGrid) peakIndex() (value float64, pi, pj int) {
 	best := -1.0
 	for j := 0; j < g.Spec.NY; j++ {
-		for i := 0; i < g.Spec.NX; i++ {
-			if v := g.Intensity[j*g.Spec.NX+i]; v > best {
+		row := g.Intensity[j*g.Spec.NX : (j+1)*g.Spec.NX]
+		for i, v := range row {
+			if v > best {
 				best = v
 				pi, pj = i, j
 			}
 		}
 	}
+	return best, pi, pj
+}
+
+func fwhmAxisAt(g *FieldGrid, half float64, pi, pj int, horizontal bool) float64 {
 	d := g.Spec.DX
 	if !horizontal {
 		d = g.Spec.DY
@@ -407,7 +710,9 @@ type pixelRadius struct {
 }
 
 // RadiusForEnergy returns the smallest radius (from the centre) enclosing the
-// given energy fraction, sweeping out to the grid edge.
+// given energy fraction, sweeping out to the grid edge. It uses a weighted
+// selection instead of sorting every pixel, so large auto-enlarged PSF grids
+// do not pay O(N log N) (and a full slice sort) for a single quantile.
 func (g *FieldGrid) RadiusForEnergy(cx, cy, fraction float64) float64 {
 	total := 0.0
 	for _, v := range g.Intensity {
@@ -418,28 +723,97 @@ func (g *FieldGrid) RadiusForEnergy(cx, cy, fraction float64) float64 {
 	}
 	pts := make([]pixelRadius, 0, g.Spec.NX*g.Spec.NY)
 	for j := 0; j < g.Spec.NY; j++ {
-		for i := 0; i < g.Spec.NX; i++ {
-			w := g.Intensity[j*g.Spec.NX+i]
+		row := g.Intensity[j*g.Spec.NX : (j+1)*g.Spec.NX]
+		y := g.Spec.Y0 + (float64(j)+0.5)*g.Spec.DY
+		dy := y - cy
+		dy2 := dy * dy
+		for i, w := range row {
 			if w <= 0 {
 				continue
 			}
 			x := g.Spec.X0 + (float64(i)+0.5)*g.Spec.DX
-			y := g.Spec.Y0 + (float64(j)+0.5)*g.Spec.DY
-			dx, dy := x-cx, y-cy
-			pts = append(pts, pixelRadius{r2: dx*dx + dy*dy, w: w})
+			dx := x - cx
+			pts = append(pts, pixelRadius{r2: dx*dx + dy2, w: w})
 		}
 	}
-	sortPixels(pts)
-	acc := 0.0
-	for _, p := range pts {
-		acc += p.w
-		if acc/total >= fraction {
-			return math.Sqrt(p.r2)
+	if len(pts) == 0 {
+		return 0
+	}
+	if fraction <= 0 {
+		minR2 := pts[0].r2
+		for _, p := range pts[1:] {
+			if p.r2 < minR2 {
+				minR2 = p.r2
+			}
 		}
+		return math.Sqrt(minR2)
+	}
+	if fraction > 1 {
+		return 0
+	}
+	if fraction >= 1 {
+		maxR2 := pts[0].r2
+		for _, p := range pts[1:] {
+			if p.r2 > maxR2 {
+				maxR2 = p.r2
+			}
+		}
+		return math.Sqrt(maxR2)
+	}
+	target := fraction * total
+	acc := 0.0
+	lo, hi := 0, len(pts)
+	for lo < hi {
+		// Median-of-three pivot keeps the selection out of quadratic
+		// behaviour on ordered or structured distance distributions.
+		mid := lo + (hi-lo)/2
+		a, b, c := pts[lo].r2, pts[mid].r2, pts[hi-1].r2
+		var pivot float64
+		switch {
+		case a < b:
+			if b < c {
+				pivot = b
+			} else if a < c {
+				pivot = c
+			} else {
+				pivot = a
+			}
+		default: // b <= a
+			if a < c {
+				pivot = a
+			} else if b < c {
+				pivot = c
+			} else {
+				pivot = b
+			}
+		}
+		// Dutch-national-flag partition around pivot.
+		lt, i, gt := lo, lo, hi
+		var wLess, wEq float64
+		for i < gt {
+			switch {
+			case pts[i].r2 < pivot:
+				pts[lt], pts[i] = pts[i], pts[lt]
+				wLess += pts[lt].w
+				lt++
+				i++
+			case pts[i].r2 > pivot:
+				gt--
+				pts[i], pts[gt] = pts[gt], pts[i]
+			default:
+				wEq += pts[i].w
+				i++
+			}
+		}
+		if acc+wLess >= target {
+			hi = lt
+			continue
+		}
+		if acc+wLess+wEq >= target {
+			return math.Sqrt(pivot)
+		}
+		acc += wLess + wEq
+		lo = gt
 	}
 	return 0
-}
-
-func sortPixels(pts []pixelRadius) {
-	sort.Slice(pts, func(i, j int) bool { return pts[i].r2 < pts[j].r2 })
 }

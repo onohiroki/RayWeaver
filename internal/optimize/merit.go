@@ -648,6 +648,7 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 		Pupil:             pupilModel,
 		RayDefinition:     cfg.rayDefinition,
 		Workers:           o.gridWorkers(),
+		IntensityOnly:     true,
 	}
 	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
 	res, err := psf.Compute(sys, gc, []types.FieldDef{fd}, vals, opts)

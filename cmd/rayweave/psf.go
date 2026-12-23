@@ -348,6 +348,9 @@ func runPSF(data []byte) {
 		opts.MTFCfg.CombinationMethod = strings.ToLower(strings.TrimSpace(mtfCombination))
 	}
 
+	// The summary output and CSV only read the intensity grid; the full
+	// complex field planes are needed only for --yaml.
+	opts.IntensityOnly = yamlOut == ""
 	results, err := psf.Compute(system, gc, fields, wavelengths, opts)
 	if err != nil {
 		errExitf("Error: %v", err)
