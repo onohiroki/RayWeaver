@@ -372,8 +372,13 @@ and the original source bytes:
   cwd, and returns `self`. Parse/load/save failures raise
   `Rayweave::DocumentError` (`path` / `line` / `column` / `reason`).
 - If a document has never been edited, its original source text is passed to
-  child commands and returned by `to_yaml`/`save` unchanged. After an edit, YAML
-  serialization normalizes formatting (indentation, quoting, key order as
+  child commands and returned by `to_yaml`/`save` unchanged. Pipeline command
+  results are kept as raw YAML and materialized into a Hash/Array tree only when
+  Ruby accesses the tree (`[]`, `dig`, `root`, a builder, ...); an unused result
+  or an unmodified result passed to another command bypasses parsing and
+  serialization entirely. `Document.parse` does the same for large inputs,
+  validating at parse time and parsing the tree on first access. After an edit,
+  YAML serialization normalizes formatting (indentation, quoting, key order as
   represented by the tree) and does not preserve comments. Values and semantics
   round-trip; comments are a known limitation of editing.
 - A fresh default Document contains only `metadata.tool`'s identity trio
