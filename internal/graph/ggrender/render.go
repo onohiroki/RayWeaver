@@ -843,6 +843,16 @@ func (p *painter) rectPanel(r panelRect, panel graph.Panel, noteBelow bool) {
 	top := r.y + 30 + extraTop
 	pw := r.w - 68
 	ph := r.h - 78 - extraTop
+	if panel.Aspect > 0 {
+		availW, availH := pw, ph
+		if availW/availH > panel.Aspect {
+			pw = availH * panel.Aspect
+		} else {
+			ph = availW / panel.Aspect
+		}
+		left += (availW - pw) / 2
+		top += (availH - ph) / 2
+	}
 	right := left + pw
 	bottom := top + ph
 

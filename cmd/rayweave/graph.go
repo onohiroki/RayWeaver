@@ -482,6 +482,8 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 		}
 	}
 
+	applyGraphDocumentTitle(g, sheet, output.Metadata)
+
 	attrs := map[string]string{}
 	if g != nil {
 		for k, v := range g.Meta {
@@ -1071,9 +1073,31 @@ func existingMTFFiles(rows []types.PSFResult) ([]string, bool) {
 	return paths, true
 }
 
-// autoComputeMTF runs psf for the selected fields and returns its MTF curves.
-// The curves stay in memory: unlike psf --yaml, graph mtf does not write
-// per-result files, so the pipeline document keeps its original sections.
+// applyGraphDocumentTitle shows metadata.title in graph and sheet headings.
+func applyGraphDocumentTitle(g *graph.Graph, sheet *graph.Sheet, meta *types.Metadata) {
+	if meta == nil {
+		return
+	}
+	title := strings.TrimSpace(meta.Title)
+	if title == "" {
+		return
+	}
+	if g != nil {
+		if strings.TrimSpace(g.Subtitle) == "" {
+			g.Subtitle = title
+		} else {
+			g.Subtitle = title + " | " + g.Subtitle
+		}
+	}
+	if sheet != nil {
+		if strings.TrimSpace(sheet.Title) == "" {
+			sheet.Title = title
+		} else {
+			sheet.Title = title + " | " + sheet.Title
+		}
+	}
+}
+
 // computeCanonicalPSFArtifacts runs the canonical PSF/MTF analysis and writes
 // the grid/MTF artefacts under --artifacts, storing the result in the document.
 func computeCanonicalPSFArtifacts(output *types.Output, idx int, opts *clispec.Options) error {

@@ -2004,9 +2004,12 @@ type ToolInfo struct {
 // document. Tool holds the identity fields (name, url, version, schema_version,
 // generator, command). CreatedAt and Notes are top-level convenience fields.
 type Metadata struct {
-	Tool      ToolInfo `yaml:"tool"`
-	CreatedAt string   `yaml:"created_at,omitempty"` // RFC3339, UTC
-	Notes     string   `yaml:"notes,omitempty"`
+	Tool ToolInfo `yaml:"tool"`
+	// Title is the optional lens/document title. Graph headings show it when
+	// present; importers and exporters may populate it separately.
+	Title     string `yaml:"title,omitempty"`
+	CreatedAt string `yaml:"created_at,omitempty"` // RFC3339, UTC
+	Notes     string `yaml:"notes,omitempty"`
 }
 
 // AsphereCandidateConfig configures the asphere candidate selection and initial

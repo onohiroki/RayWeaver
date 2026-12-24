@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/hiroki/rayweaver/internal/graph"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -40,6 +41,19 @@ func withCanonicalRayFan(t *testing.T, doc string) string {
 		t.Fatalf("marshal fixture: %v", err)
 	}
 	return string(b)
+}
+
+func TestApplyGraphDocumentTitle(t *testing.T) {
+	g := &graph.Graph{Title: "Distortion", Subtitle: "config c0"}
+	applyGraphDocumentTitle(g, nil, &types.Metadata{Title: "US2645157 triplet"})
+	if g.Title != "Distortion" || g.Subtitle != "US2645157 triplet | config c0" {
+		t.Errorf("graph heading = %q / %q", g.Title, g.Subtitle)
+	}
+	sh := &graph.Sheet{Title: "Aberration sheet"}
+	applyGraphDocumentTitle(nil, sh, &types.Metadata{Title: "US2645157 triplet"})
+	if sh.Title != "US2645157 triplet | Aberration sheet" {
+		t.Errorf("sheet heading = %q", sh.Title)
+	}
 }
 
 func TestRunGraphTransverseSVG(t *testing.T) {
