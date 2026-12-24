@@ -277,7 +277,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 	refSurface := wavefrontRefSurface(cfg, surfaces)
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	fd := meritFieldDef(cfg, term, angle)
-	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.traceOptions()}
 
 	// Pupil Z for the term's own field: the per-call entrance-pupil position
 	// when active, else the frozen per-field entrance pupil. Stop-free
@@ -523,7 +523,7 @@ func (o *Optimizer) computeDiffractionMTF(cfg *config, term *meritTerm, surfaces
 	sampling := o.diffractionSampling()
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	fd := meritFieldDef(cfg, term, angle)
-	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.traceOptions()}
 	frozenZ := o.gridCentring(cfg, p, angle)
 	opts := psf.DiffractionMTFOptions{
 		Wavelength:       term.wavelength,
@@ -650,7 +650,7 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 		Workers:           o.gridWorkers(),
 		IntensityOnly:     true,
 	}
-	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.traceOptions()}
 	res, err := psf.Compute(sys, gc, []types.FieldDef{fd}, vals, opts)
 	if err != nil || len(res) == 0 {
 		if cache != nil {
@@ -919,10 +919,10 @@ func (o *Optimizer) evaluateBeamClearanceTerm(cfg *config, term *meritTerm, surf
 		wl = effectiveReferenceWavelength(cfg.referenceWavelength)
 	}
 	pupilZ := o.gridCentring(cfg, p, term.fieldAngle)
-	extents := dls.TraceFieldGridExtentsRelaxed(
+	extents := dls.TraceFieldGridExtentsRelaxedOptions(
 		gc, surfaces, cfg.stopSurface, pupilZ, term.fieldAngle, []float64{0, 1},
 		wl, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia,
-		o.fieldVignetting(cfg, term),
+		o.fieldVignetting(cfg, term), o.traceOptions(),
 	)
 	clearance, reached := dls.BeamClearance(extents, surfaces, term.surfaceSet[0])
 	if !reached {

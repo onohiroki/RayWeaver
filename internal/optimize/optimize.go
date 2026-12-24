@@ -347,24 +347,25 @@ type Optimizer struct {
 	// surfaceScratch is the reuse buffer behind FinalConfigsScratch: the seed
 	// applies the variables tens of thousands of times per batch, and the copy
 	// of every surface of every config is its largest allocation.
-	surfaceScratch  map[string][]types.Surface
-	configs         []config
-	variables       []Variable
-	gc              *glass.Catalog
-	maxIter         int
-	mu              float64
-	tol             float64
-	epsilon         float64
-	numRays         int
-	baseNumRays     int
-	gridMargin      float64
-	muConMax        float64
-	workers         int
-	gridRotation    float64
-	logger          dls.Logger
-	centralDiff     bool
-	bfgs            bool
-	adaptiveDamping *types.AdaptiveDampingConfig
+	surfaceScratch       map[string][]types.Surface
+	configs              []config
+	variables            []Variable
+	gc                   *glass.Catalog
+	maxIter              int
+	mu                   float64
+	tol                  float64
+	epsilon              float64
+	numRays              int
+	baseNumRays          int
+	gridMargin           float64
+	muConMax             float64
+	workers              int
+	gridRotation         float64
+	logger               dls.Logger
+	centralDiff          bool
+	bfgs                 bool
+	allowSurfaceCrossing bool
+	adaptiveDamping      *types.AdaptiveDampingConfig
 	// localOnly selects `optimize`'s local-optimisation contract: no coarse
 	// stall-escape perturbations, and a stalled solve ends converged_stalled.
 	localOnly  bool
@@ -1176,31 +1177,32 @@ func newOptimizer(configs []config, variables []Variable, linkedVars []LinkedVar
 	hullPairs := buildHullPairs(variablesCopy)
 
 	opt := &Optimizer{
-		configs:             configs,
-		variables:           variablesCopy,
-		gc:                  gc,
-		maxIter:             maxIter,
-		mu:                  mu,
-		tol:                 tol,
-		epsilon:             epsilon,
-		numRays:             numRays,
-		baseNumRays:         numRays,
-		gridMargin:          gridMargin,
-		muConMax:            muConMax,
-		workers:             workers,
-		logger:              logger,
-		centralDiff:         centralDiff,
-		bfgs:                bfgs,
-		adaptiveDamping:     adaptiveDamping,
-		hull:                hull,
-		hullMargin:          hullMargin,
-		hullWeight:          hullWeight,
-		hullPairs:           hullPairs,
-		spotDegenerate:      0.1,
-		opdDegenerate:       0.01,
-		wavefrontDegenerate: 0.01,
-		linkedVariables:     linkedVars,
-		varNameIndex:        varNameIndex,
+		configs:              configs,
+		variables:            variablesCopy,
+		gc:                   gc,
+		maxIter:              maxIter,
+		mu:                   mu,
+		tol:                  tol,
+		epsilon:              epsilon,
+		numRays:              numRays,
+		baseNumRays:          numRays,
+		gridMargin:           gridMargin,
+		muConMax:             muConMax,
+		workers:              workers,
+		logger:               logger,
+		centralDiff:          centralDiff,
+		bfgs:                 bfgs,
+		allowSurfaceCrossing: true,
+		adaptiveDamping:      adaptiveDamping,
+		hull:                 hull,
+		hullMargin:           hullMargin,
+		hullWeight:           hullWeight,
+		hullPairs:            hullPairs,
+		spotDegenerate:       0.1,
+		opdDegenerate:        0.01,
+		wavefrontDegenerate:  0.01,
+		linkedVariables:      linkedVars,
+		varNameIndex:         varNameIndex,
 	}
 
 	// Build the flattened region-active constraint states (all configs).
@@ -1247,6 +1249,22 @@ func (o *Optimizer) primaryConfig() *config {
 // the multistart moves.
 func (o *Optimizer) SetLocalOnly(localOnly bool) {
 	o.localOnly = localOnly
+}
+
+// SetAllowSurfaceCrossing controls the optimisation trace relaxation that lets
+// a sequential ray intersect the vertex-side cap of a crossed surface behind
+// the previous hit (types.TraceOptions.AllowSurfaceCrossing). Optimisers are
+// built with it enabled so a temporarily self-intersecting trial lens keeps a
+// continuous merit; set false to restore the physical forward-only trace.
+func (o *Optimizer) SetAllowSurfaceCrossing(allow bool) {
+	o.allowSurfaceCrossing = allow
+}
+
+// traceOptions returns the non-physical trace relaxations for this optimiser's
+// merit and constraint traces. Reports and delivered-design measurements never
+// read this: they call the dls/constraint entry points with the zero options.
+func (o *Optimizer) traceOptions() types.TraceOptions {
+	return types.TraceOptions{AllowSurfaceCrossing: o.allowSurfaceCrossing}
 }
 
 func (o *Optimizer) Options() dls.Options {

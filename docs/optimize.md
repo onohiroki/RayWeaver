@@ -64,6 +64,7 @@ optimization:
   max_iter: 100
   central_diff: true        # central-difference Jacobian (2nd-order, 2× cost)
   bfgs: true                # BFGS-augmented damping (μ·B⁻¹ instead of μD)
+  allow_surface_crossing: true   # default; see Surface-crossing relaxation
   adaptive_damping:         # per-variable adaptive damping (sensitivity-based)
     sensitivity_ema: 0.70
     classes:
@@ -102,6 +103,34 @@ configs:
           field: 2
           weight: 0.5
 ```
+
+### Surface-crossing relaxation (`optimization.allow_surface_crossing`)
+
+When surface 1 is more strongly curved than surface 2, their sags can meet
+inside the clear aperture: at the rim the front surface reaches a larger Z than
+the back surface (`Z1 > Z2`, a negative edge thickness). A sequential ray then
+hits surface 1 *behind* surface 2. The physical trace rejects the behind root
+(or, worse, lands on the far side of the sphere), so the ray is lost or
+mis-measured and a spot-only merit can silently improve by clipping the
+crossed marginal rays away; DLS can also stall when those rays appear and
+disappear across finite-difference steps.
+
+By default during optimisation (`allow_surface_crossing: true`), a sequential
+ray may intersect the **vertex-side cap** of the next surface on the backward
+extension of its line (`t < 0`) when that surface lies behind the previous hit.
+The ray stays in the surface sequence and continues to the image plane — the
+segment from surface 1 to surface 2 runs backward in Z, the "drawn backwards"
+path CODE V/ZEMAX show during optimisation — and its segment length uses
+`|t|`. This keeps the merit finite and continuous while a trial lens is
+temporarily self-intersecting, so the optimiser sees the crossed rays and is
+pushed away from the crossing.
+
+The relaxation is a **search-only** rule: merit grids (hard, soft, prescribed),
+optimisation constraints, wavefront/PSF merit traces and the GPU merit kernel
+honour it, while `trace`, `chief`, `zoom`, `plot`, PSF/wavefront reports and all
+delivered-design measurements keep the physical forward-only trace. Set
+`allow_surface_crossing: false` to restore the pre-relaxation physical rule
+during optimisation (useful for an A/B comparison).
 
 ### Variable targets
 
@@ -1031,6 +1060,13 @@ rayweave query --jsonl --where 'event=="breakdown"' \
 - `optimization.jacobian_workers` sets the goroutines used for the finite
   difference Jacobian (default `GOMAXPROCS`). The Jacobian is deterministic:
   the result is identical for any worker count.
+- `optimization.allow_surface_crossing` (default `true`) lets optimisation rays
+  hit the vertex-side cap of a surface that lies behind the previous hit when
+  the two surfaces cross at that height (`Z1 > Z2`, e.g. negative edge
+  thickness); the crossed segment runs backward in Z while the merit stays
+  continuous. Reports and delivered-design traces always keep the physical
+  forward-only rule. Set `false` for the pre-relaxation trace. See
+  [Surface-crossing relaxation](#surface-crossing-relaxation-optimizationallow_surface_crossing).
 - `optimization.central_diff` switches to central-difference Jacobian
   (2nd-order accurate). Doubles the residual evaluations per iteration but
   improves gradient accuracy for tightly-coupled variables. **Strongly

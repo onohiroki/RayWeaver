@@ -19,6 +19,55 @@ func singletSurfaces() []types.Surface {
 	}
 }
 
+// TestOptimizerAllowSurfaceCrossing pins the optimiser-level switch: optimisers
+// default to the crossed-surface trace relaxation, SetAllowSurfaceCrossing(false)
+// restores the physical rule, and the two evaluate the same crossing singlet
+// to different (finite) merits instead of losing the marginal rays.
+func TestOptimizerAllowSurfaceCrossing(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.05, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 40.0, Role: "stop"},
+		{ID: 2, Type: types.Sphere, Curvature: 0.03, Thickness: 100.0, Material: types.Material{}, Diameter: 40.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 200.0},
+	}
+	surface.Precompute(surfaces)
+	cfg := Config{
+		Surfaces:     surfaces,
+		GlassCatalog: gc,
+		StopSurface:  1,
+		RefSurface:   3,
+		NumRays:      64,
+		GridMargin:   1.0,
+		Fields:       []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}},
+		MeritTerms: []MeritTerm{{
+			Kind: MeritSpotRMS, FieldAngle: 0, FieldIndex: 0, FieldWeight: 1,
+			Wavelength: 0.00058756, WavWeight: 1, Weight: 1,
+		}},
+	}
+	opt := NewOptimizer(cfg)
+	if !opt.traceOptions().AllowSurfaceCrossing {
+		t.Fatal("new optimiser does not enable AllowSurfaceCrossing by default")
+	}
+	x := opt.InitialState()
+	relaxed := opt.EvaluateMerit(x)
+	if math.IsNaN(relaxed) || math.IsInf(relaxed, 0) {
+		t.Fatalf("relaxed merit = %v, want finite", relaxed)
+	}
+
+	opt.SetAllowSurfaceCrossing(false)
+	if opt.traceOptions().AllowSurfaceCrossing {
+		t.Fatal("SetAllowSurfaceCrossing(false) left the relaxation enabled")
+	}
+	physical := opt.EvaluateMerit(x)
+	if math.IsNaN(physical) || math.IsInf(physical, 0) {
+		t.Fatalf("physical merit = %v, want finite", physical)
+	}
+	if relaxed == physical {
+		t.Errorf("relaxed and physical merit are both %v; the crossed marginal rays were not traced differently", relaxed)
+	}
+}
+
 // TestOptimizerSeidelDistortionKind verifies the seidel_distortion merit kind
 // is evaluated via the distortion coefficient: with target = current S5 the
 // merit must be ~0 (a spot_rms evaluation of the singlet would be far from 0).

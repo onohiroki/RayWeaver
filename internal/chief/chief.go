@@ -2392,6 +2392,7 @@ func tracePupilGridHeights(
 			Vig:            vig,
 			Remap:          remap,
 			HeightOrigin:   &rayOrigin,
+			TraceOptions:   system.TraceOptions,
 		})
 	} else {
 		samples = pupil.Launch(pupil.LaunchSpec{
@@ -2409,6 +2410,7 @@ func tracePupilGridHeights(
 			OPLMode:        pupil.OPLLaunch,
 			Vig:            vig,
 			Remap:          remap,
+			TraceOptions:   system.TraceOptions,
 		})
 	}
 	pupil.Trace(engine, path, system.Surfaces, samples, wavelength, pol, system.GridWorkers)

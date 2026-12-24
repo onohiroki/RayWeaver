@@ -678,10 +678,12 @@ func seedDocumentModel(input *types.Input, gc *glass.Catalog) (dls.Model, error)
 		shared, local = seedVariables(*input, configs)
 	}
 	tuning := resolveDLSTuning(oc, false)
-	return optimize.NewMultiOptimizer(configs, shared, local, oc.VariableLinks, gc,
+	opt := optimize.NewMultiOptimizer(configs, shared, local, oc.VariableLinks, gc,
 		tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.gridMargin,
 		tuning.numRays, oc.MuConMax, 2, nil, nil, 0, 0, false, false,
-		oc.AdaptiveDamping, oc.RegionActive), nil
+		oc.AdaptiveDamping, oc.RegionActive)
+	applySurfaceCrossing(opt, oc)
+	return opt, nil
 }
 
 // seedStartStates renders the vector as the state list escape / pso consume.

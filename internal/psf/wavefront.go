@@ -132,11 +132,12 @@ func TraceWavefront(system types.System, engine *ray.Engine, fg *PupilGrid,
 	traceOne := func(i int) {
 		gp := fg.GridPoints[i]
 		r := types.Ray{
-			Wavelength:   wavelength,
-			Initial:      types.RayState{Origin: gp.Origin, Direction: gp.Direction},
-			Path:         path,
-			Jones:        pol,
-			InitialField: &field0,
+			Wavelength:           wavelength,
+			Initial:              types.RayState{Origin: gp.Origin, Direction: gp.Direction},
+			Path:                 path,
+			Jones:                pol,
+			InitialField:         &field0,
+			AllowSurfaceCrossing: system.TraceOptions.AllowSurfaceCrossing,
 		}
 		tr, _ := engine.TraceRayInto(r, system.Surfaces, false, surfacesBufs[i])
 		var sr *types.SurfaceResult

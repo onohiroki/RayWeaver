@@ -151,7 +151,7 @@ struct Params {
     skipGlassPath: u32,
     maxCoeffs: u32,
     writeHeights: u32,
-    pad1: u32,
+    allowCrossing: u32,
 };
 
 // Surface layout (8 vec4 = 128 bytes, 32 f32), per system, consecutive:
@@ -208,18 +208,25 @@ fn intersectAsphere(sys: u32, si: u32, origin: vec3<f32>, dir: vec3<f32>, c: f32
             let sq = sqrt(disc);
             let t1 = -b - sq;
             let t2 = -b + sq;
-            // Choose root closest to vertex plane (same rule as CPU).
+            // Choose root closest to vertex plane (same rule as CPU). With the
+            // optimisation crossing relaxation the vertex-side root is allowed
+            // behind the ray (t < 0), matching raymath.IntersectSphereMode.
             var best: f32 = -1e30;
             var bestZ: f32 = 1e30;
             var found = false;
             let z1 = abs(origin.z + t1 * dir.z);
             let z2 = abs(origin.z + t2 * dir.z);
-            if (t1 >= -1e-6) { best = t1; bestZ = z1; found = true; }
-            if (t2 >= -1e-6 && (!found || z2 < bestZ)) { best = t2; bestZ = z2; found = true; }
+            if (P.allowCrossing != 0u) {
+                if (!found || z1 < bestZ) { best = t1; bestZ = z1; found = true; }
+                if (!found || z2 < bestZ) { best = t2; bestZ = z2; found = true; }
+            } else {
+                if (t1 >= -1e-6) { best = t1; bestZ = z1; found = true; }
+                if (t2 >= -1e-6 && (!found || z2 < bestZ)) { best = t2; bestZ = z2; found = true; }
+            }
             if (found) { t = best; }
         }
     } else {
-        if (abs(dir.z) < 1e-12) { return -1.0; }
+        if (abs(dir.z) < 1e-12) { return bitcast<f32>(0x7FC00000u); }
         t = -origin.z / dir.z;
         if (coeffCount == 0u) { return t; }
     }
@@ -231,14 +238,14 @@ fn intersectAsphere(sys: u32, si: u32, origin: vec3<f32>, dir: vec3<f32>, c: f32
         let pz = origin.z + dir.z * t;
         let h = sqrt(px * px + py * py);
         let sag = sagEval(sys, si, c, conic, coeffCount, h);
-        if (sag != sag) { return -1.0; } // NaN
+        if (sag != sag) { return bitcast<f32>(0x7FC00000u); } // NaN
         let f = pz - sag;
         // Derivative df/dt = dir.z - (dsag/dh)*(px*dir.x+py*dir.y)/h
         var dsag: f32 = 0.0;
         if (h > 1e-12) {
             if (c != 0.0) {
                 let disc = 1.0 - (1.0 + conic) * c * c * h * h;
-                if (disc <= 0.0) { return -1.0; }
+                if (disc <= 0.0) { return bitcast<f32>(0x7FC00000u); }
                 dsag = c * h / sqrt(disc);
             }
             var pwr: f32 = h * h * h; // h^3
@@ -266,7 +273,7 @@ fn intersectAsphere(sys: u32, si: u32, origin: vec3<f32>, dir: vec3<f32>, c: f32
     if (sag == sag && abs(pz - sag) < 1e-5) {
         return t;
     }
-    return -1.0;
+    return bitcast<f32>(0x7FC00000u);
 }
 
 fn normalAt(sys: u32, si: u32, c: f32, conic: f32, coeffCount: u32, hit: vec3<f32>) -> vec3<f32> {
@@ -372,16 +379,22 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 var found = false;
                 let z1 = abs(lo.z + t1 * ld.z);
                 let z2 = abs(lo.z + t2 * ld.z);
-                if (t1 >= -1e-6) { best = t1; bestZ = z1; found = true; }
-                if (t2 >= -1e-6 && (!found || z2 < bestZ)) { best = t2; bestZ = z2; found = true; }
+                if (P.allowCrossing != 0u) {
+                    if (z1 < bestZ) { best = t1; bestZ = z1; found = true; }
+                    if (z2 < bestZ) { best = t2; bestZ = z2; found = true; }
+                } else {
+                    if (t1 >= -1e-6) { best = t1; bestZ = z1; found = true; }
+                    if (t2 >= -1e-6 && (!found || z2 < bestZ)) { best = t2; bestZ = z2; found = true; }
+                }
                 if (!found) { ok = false; break; }
                 t = best;
             }
         } else {
             t = intersectAsphere(sys, si, lo, ld, c, conic, coeffCount);
-            if (t < -1e-6) { ok = false; break; }
+            if (t != t) { ok = false; break; }
+            if (P.allowCrossing == 0u && t < -1e-6) { ok = false; break; }
         }
-        if (t < -1e-6) { ok = false; break; }
+        if (P.allowCrossing == 0u && t < -1e-6) { ok = false; break; }
 
         let hit = lo + ld * t;
         let hh = sqrt(hit.x * hit.x + hit.y * hit.y);
@@ -403,12 +416,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (isReflect) {
             let rd = ld - 2.0 * dot(ld, nrm) * nrm;
             d = normalize(rd);
-            opl = opl + n1 * t;
+            opl = opl + n1 * abs(t);
             n1 = -n1;
         } else {
             let rr = refractDir(ld, nrm, n1, n2mat);
             if (rr.w < 0.0) { ok = false; break; }
-            opl = opl + n1 * t;
+            opl = opl + n1 * abs(t);
             d = rr.xyz;
             n1 = n2mat;
         }
@@ -466,7 +479,14 @@ func validateMeritSystems(systems []MeritSystem) (int, error) {
 // submission/read-back cost when the DLS evaluates its Jacobian columns and the
 // escape workers run side by side.
 func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
-	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, true)
+	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, true, false)
+}
+
+// TraceMeritBatchOptions is TraceMeritBatch with non-physical optimisation
+// trace relaxations: allowSurfaceCrossing forwards
+// types.TraceOptions.AllowSurfaceCrossing to the kernel.
+func (d *Device) TraceMeritBatchOptions(systems []MeritSystem, skipAperture, skipGlassPath, allowSurfaceCrossing bool) ([][]MeritResult, error) {
+	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, true, allowSurfaceCrossing)
 }
 
 // TraceMeritBatchNoHeights is TraceMeritBatch without the per-surface height
@@ -475,10 +495,10 @@ func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipGlassP
 // the image-plane ray verdicts, so skipping the nRays×nSurfs array removes most
 // of the read-back and per-ray allocation cost.
 func (d *Device) TraceMeritBatchNoHeights(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
-	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, false)
+	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, false, false)
 }
 
-func (d *Device) traceMeritBatch(systems []MeritSystem, skipAperture, skipGlassPath, wantHeights bool) ([][]MeritResult, error) {
+func (d *Device) traceMeritBatch(systems []MeritSystem, skipAperture, skipGlassPath, wantHeights, allowCrossing bool) ([][]MeritResult, error) {
 	if len(systems) == 0 {
 		return nil, nil
 	}
@@ -489,10 +509,11 @@ func (d *Device) traceMeritBatch(systems []MeritSystem, skipAperture, skipGlassP
 		return nil, err
 	}
 	req := &meritRequest{
-		systems:     systems,
-		skipAp:      skipAperture,
-		skipGlass:   skipGlassPath,
-		wantHeights: wantHeights,
+		systems:       systems,
+		skipAp:        skipAperture,
+		skipGlass:     skipGlassPath,
+		wantHeights:   wantHeights,
+		allowCrossing: allowCrossing,
 	}
 	d.meritScheduler().submit(req)
 	return req.res, req.err
@@ -509,7 +530,12 @@ var meritMu sync.Mutex
 // TraceMerit traces one system's rays. It is the batch of one and exists so a
 // caller that already has a single grid does not build a slice.
 func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipAperture, skipGlassPath bool) ([]MeritResult, error) {
-	got, err := d.TraceMeritBatch([]MeritSystem{{Surfaces: surfaces, Rays: rays}}, skipAperture, skipGlassPath)
+	return d.TraceMeritOptions(surfaces, rays, skipAperture, skipGlassPath, false)
+}
+
+// TraceMeritOptions is TraceMerit with the crossed-surface trace relaxation.
+func (d *Device) TraceMeritOptions(surfaces []MeritSurface, rays []MeritRay, skipAperture, skipGlassPath, allowSurfaceCrossing bool) ([]MeritResult, error) {
+	got, err := d.TraceMeritBatchOptions([]MeritSystem{{Surfaces: surfaces, Rays: rays}}, skipAperture, skipGlassPath, allowSurfaceCrossing)
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +549,7 @@ func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipApertu
 // have the same surface count; its own rays, surfaces and hence refractive
 // indices are carried per system, which is what lets the exploration phase
 // trace a whole Jacobian column set and every merit field in one submission.
-func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skipGlassPath, wantHeights bool) ([][]MeritResult, error) {
+func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skipGlassPath, wantHeights, allowCrossing bool) ([][]MeritResult, error) {
 	meritMu.Lock()
 	defer meritMu.Unlock()
 	if d == nil || d.device == nil {
@@ -611,7 +637,7 @@ func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skip
 		}
 	}
 
-	res, err := d.runMeritKernel(surfData, rayData, nSys, nS, totalRays, skipAperture, skipGlassPath, wantHeights)
+	res, err := d.runMeritKernel(surfData, rayData, nSys, nS, totalRays, skipAperture, skipGlassPath, wantHeights, allowCrossing)
 	if err != nil {
 		return nil, err
 	}

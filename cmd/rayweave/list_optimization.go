@@ -40,6 +40,7 @@ func listOptimization(input types.Input, output types.Output, format string) {
 		solver = appendBoolTrueProp(solver, "Central Diff", opt.CentralDiff)
 		solver = appendBoolTrueProp(solver, "BFGS", opt.BFGS)
 		solver = appendBoolTrueProp(solver, "Cam Solve", opt.CamSolve)
+		solver = appendBoolPtrProp(solver, "Allow Surface Crossing", opt.AllowSurfaceCrossing)
 
 		for _, v := range opt.Variables {
 			variables = append(variables, OptVarRow{

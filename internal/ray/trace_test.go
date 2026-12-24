@@ -136,6 +136,94 @@ func TestTraceRayGhostReflectIntensity(t *testing.T) {
 	}
 }
 
+// TestTraceRayAllowsSurfaceCrossing pins the optimisation relaxation through
+// the full tracer: when surface 1 is more strongly curved than surface 2, a
+// marginal ray can hit surface 1 at a larger Z than surface 2 (Z1 > Z2). The
+// physical trace rejects the negative root and lands on the far side of
+// surface 2's sphere; AllowSurfaceCrossing takes the vertex-side cap behind the
+// hit, matching the backward-drawn segment CODE V/ZEMAX show during
+// optimisation.
+func TestTraceRayAllowsSurfaceCrossing(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	engine := NewEngine(gc, nil)
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.05, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 40.0},
+		{ID: 2, Type: types.Sphere, Curvature: 0.03, Thickness: 100.0, Material: types.Material{}, Diameter: 40.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 200.0},
+	}
+	surface.Precompute(surfaces)
+	// At h = 18 the surfaces have crossed: z1 = 11.282 > z2 = 10.277.
+	ray := types.Ray{
+		ID:         "crossing",
+		Wavelength: 0.00058756,
+		Path:       []int{0, 1, 2, 3},
+		Initial: types.RayState{
+			Origin:    types.Vec3{Y: 18.0, Z: -10.0},
+			Direction: types.Vec3{Z: 1.0},
+		},
+	}
+
+	physical := engine.TraceRay(ray, surfaces, false)
+	if physical.Error != "" {
+		t.Fatalf("physical trace error: %v", physical.Error)
+	}
+	if got := physical.Surfaces[2].Position; got.Z < 50 {
+		t.Fatalf("physical surface 2 hit = %+v, want the far-side root far ahead", got)
+	}
+
+	relaxedRay := ray
+	relaxedRay.AllowSurfaceCrossing = true
+	relaxed := engine.TraceRay(relaxedRay, surfaces, false)
+	if relaxed.Error != "" {
+		t.Fatalf("crossing trace error: %v", relaxed.Error)
+	}
+	s1 := relaxed.Surfaces[1].Position
+	s2 := relaxed.Surfaces[2].Position
+	if !(s1.Z > s2.Z) {
+		t.Errorf("expected the crossed segment to run backward: s1.Z=%v s2.Z=%v", s1.Z, s2.Z)
+	}
+	if math.Abs(s2.Y-18.396) > 0.05 || math.Abs(s2.Z-10.532) > 0.05 {
+		t.Errorf("surface 2 cap hit = %+v, want near the vertex-side cap (18.396, 10.532)", s2)
+	}
+	if img := relaxed.Surfaces[3].Position; math.Abs(img.Z-105) > 1e-6 {
+		t.Errorf("image plane hit Z = %v, want 105 (path continues after the cap)", img.Z)
+	}
+	if relaxed.Surfaces[2].Thickness >= 0 {
+		t.Errorf("surface 2 segment t = %v, want negative (behind surface 1)", relaxed.Surfaces[2].Thickness)
+	}
+}
+
+func TestTraceRayAllowsAsphereSurfaceCrossing(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	engine := NewEngine(gc, nil)
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.05, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 40.0},
+		{ID: 2, Type: types.AspherePolynomial, Curvature: 0.03, Thickness: 100.0, Material: types.Material{}, Diameter: 40.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 200.0},
+	}
+	surface.Precompute(surfaces)
+	ray := types.Ray{
+		ID:                   "crossing-asphere",
+		Wavelength:           0.00058756,
+		Path:                 []int{0, 1, 2, 3},
+		AllowSurfaceCrossing: true,
+		Initial: types.RayState{
+			Origin:    types.Vec3{Y: 18.0, Z: -10.0},
+			Direction: types.Vec3{Z: 1.0},
+		},
+	}
+	relaxed := engine.TraceRay(ray, surfaces, false)
+	if relaxed.Error != "" {
+		t.Fatalf("crossing asphere trace error: %v", relaxed.Error)
+	}
+	s2 := relaxed.Surfaces[2].Position
+	if math.Abs(s2.Y-18.396) > 0.05 || math.Abs(s2.Z-10.532) > 0.05 {
+		t.Errorf("asphere surface 2 cap hit = %+v, want near the vertex-side cap (18.396, 10.532)", s2)
+	}
+}
+
 func TestTraceRayOnAxis(t *testing.T) {
 	engine, surfaces := simpleSingletEngine()
 	ray := types.Ray{

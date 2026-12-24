@@ -334,7 +334,7 @@ func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surface
 			return pts
 		}
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term))
+		points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), types.GridPolar, o.traceOptions())
 		return points
 	}
 	if cache == nil {
@@ -360,7 +360,7 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 	}
 	trace := func() []dls.IPoint {
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldSoftGrid(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width)
+		points, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width, o.traceOptions())
 		return points
 	}
 	if cache == nil {
@@ -388,7 +388,7 @@ func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalo
 			return pts
 		}
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, 1.0, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, nil, types.GridHex)
+		points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, 1.0, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, nil, types.GridHex, o.traceOptions())
 		return points
 	}
 	if cache == nil {
@@ -535,7 +535,7 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 	if len(systems) == 0 {
 		return pending
 	}
-	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false)
+	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, o.allowSurfaceCrossing)
 	if err != nil || len(res) != len(systems) {
 		return jobs
 	}
@@ -585,14 +585,14 @@ func (o *Optimizer) traceGridJobCPU(cfg *config, surfaces []types.Surface, gc *g
 	defer func() { <-gridTraceSem }()
 	pupilZ := o.gridCentring(cfg, p, job.angle)
 	if job.soft {
-		pts, _ := dls.TraceFieldSoftGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, job.softAperture)
+		pts, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, job.softAperture, o.traceOptions())
 		return pts
 	}
 	if job.prescribed {
-		pts, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
+		pts, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex, o.traceOptions())
 		return pts
 	}
-	pts, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig)
+	pts, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, types.GridPolar, o.traceOptions())
 	return pts
 }
 

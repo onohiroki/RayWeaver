@@ -119,7 +119,7 @@ func (o *Optimizer) gpuTraceFieldGrid(gc *glass.Catalog, surfaces []types.Surfac
 	if !ok {
 		return nil, nil, false
 	}
-	res, err := o.gpuDevice.TraceMerit(sys.Surfaces, sys.Rays, false, angle == 0)
+	res, err := o.gpuDevice.TraceMeritOptions(sys.Surfaces, sys.Rays, false, angle == 0, o.allowSurfaceCrossing)
 	if err != nil || len(res) != len(sys.Rays) {
 		return nil, nil, false
 	}

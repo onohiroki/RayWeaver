@@ -324,6 +324,18 @@ func ComputeDecenterTransform(decenter []types.DecenterStep) types.Mat4 {
 }
 
 func IntersectSphere(origin, dir types.Vec3, radius float64) (float64, bool) {
+	return IntersectSphereMode(origin, dir, radius, false)
+}
+
+// IntersectSphereMode is IntersectSphere with an optional surface-crossing
+// relaxation. When allowSurfaceCrossing is true the vertex-side cap root is
+// selected by its distance from the vertex plane among both roots even when it
+// lies behind the ray (t < 0). A sequential ray whose next surface lies behind
+// the previous hit (the two surfaces cross at that height, e.g. a negative edge
+// thickness) then traces the cap behind it instead of skipping the negative
+// root and landing on the far side of the sphere or missing. The default
+// (false) keeps the physical forward-only rule used by reports.
+func IntersectSphereMode(origin, dir types.Vec3, radius float64, allowSurfaceCrossing bool) (float64, bool) {
 	if radius == 0 {
 		// A plane: the ray always crosses it (any sign of t), matching the
 		// original behaviour before the two-root refactor.
@@ -347,7 +359,7 @@ func IntersectSphere(origin, dir types.Vec3, radius float64) (float64, bool) {
 	// is not there.
 	bestT, bestZ, found := 0.0, 0.0, false
 	for _, t := range [2]float64{t1, t2} {
-		if t < -1e-9 {
+		if !allowSurfaceCrossing && t < -1e-9 {
 			continue // behind the ray
 		}
 		z := math.Abs(origin.Z + t*dir.Z)
@@ -589,6 +601,14 @@ func OptilandThinLensDeflect(inDir, hit types.Vec3, focalLength, nBefore, nAfter
 // still converges: the sphere seed is within the asphere's sag perturbation.
 // Returns false on a miss (no forward root or NaN sag).
 func IntersectAsphere(origin, dir types.Vec3, sagFunc func(float64) float64, radius float64, maxIter int, tol float64) (float64, bool) {
+	return IntersectAsphereMode(origin, dir, sagFunc, radius, maxIter, tol, false)
+}
+
+// IntersectAsphereMode is IntersectAsphere with the same surface-crossing
+// relaxation as IntersectSphereMode: when allowSurfaceCrossing is true the
+// analytic sphere seed is the vertex-side root (possibly behind the ray,
+// t < 0) and Newton may converge to it without the forward-root guard.
+func IntersectAsphereMode(origin, dir types.Vec3, sagFunc func(float64) float64, radius float64, maxIter int, tol float64, allowSurfaceCrossing bool) (float64, bool) {
 	f := func(t float64) float64 {
 		p := types.Vec3{
 			X: origin.X + dir.X*t,
@@ -606,7 +626,11 @@ func IntersectAsphere(origin, dir types.Vec3, sagFunc func(float64) float64, rad
 	// Seed from the base sphere when a radius is known; otherwise from t=0.
 	t := 0.0
 	if radius != 0 {
-		if s1, _, ok := IntersectSphereBoth(origin, dir, radius); ok && s1 > 1e-12 {
+		if allowSurfaceCrossing {
+			if st, ok := IntersectSphereMode(origin, dir, radius, true); ok {
+				t = st
+			}
+		} else if s1, _, ok := IntersectSphereBoth(origin, dir, radius); ok && s1 > 1e-12 {
 			t = s1
 		}
 	}
@@ -670,7 +694,7 @@ func IntersectAsphere(origin, dir types.Vec3, sagFunc func(float64) float64, rad
 			break
 		}
 		nt := t - fv/df
-		if math.IsNaN(nt) || nt <= 0 {
+		if math.IsNaN(nt) || math.IsInf(nt, 0) || (!allowSurfaceCrossing && nt <= 0) {
 			break
 		}
 		t = nt
