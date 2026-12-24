@@ -113,10 +113,9 @@ func ParseCodeV(input string) (*ParseResult, error) {
 					continue
 				}
 
-				if strings.HasPrefix(upper, "LEN NEW") || strings.HasPrefix(upper, "LENS NEW") {
-					if title := quotedTitle(stmt); title != "" {
-						result.Title = title
-					}
+				if title, ok := parseCodeVTitle(stmt); ok {
+					result.Title = title
+					continue
 				}
 				if parseCodeVHeader(upper, tokens, result, &inchMode, headerState) {
 					continue
@@ -1045,4 +1044,26 @@ func addFormulaGlass(result *ParseResult, name string, formula types.DispersionF
 		DispersionFormula: formula,
 		Coefficients:      coeffs,
 	})
+}
+
+// parseCodeVTitle reads a CODE V SEQ TIT / TITLE header statement. The title
+// may be quoted or the remaining text of the statement.
+func parseCodeVTitle(stmt string) (string, bool) {
+	tokens := strings.Fields(stmt)
+	if len(tokens) == 0 {
+		return "", false
+	}
+	kw := strings.ToUpper(strings.Trim(tokens[0], ";"))
+	if kw != "TIT" && kw != "TITLE" {
+		return "", false
+	}
+	rest := strings.TrimSpace(stmt[strings.Index(stmt, tokens[0])+len(tokens[0]):])
+	if q := quotedTitle(rest); q != "" {
+		return q, true
+	}
+	rest = unquoteTitle(strings.TrimSuffix(strings.TrimSpace(rest), ";"))
+	if rest == "" {
+		return "", false
+	}
+	return rest, true
 }

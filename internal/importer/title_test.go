@@ -40,11 +40,18 @@ func TestSourceTitleExtraction(t *testing.T) {
 		t.Errorf("Zemax title = %q", zr.Title)
 	}
 
-	cv, err := ParseCodeV("LEN NEW \"Code V sample\" 1.0 3\n")
+	cv, err := ParseCodeV("LEN NEW \"not the title\" 1.0 3\nTIT \"Code V sample\"\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cv.Title != "Code V sample" {
-		t.Errorf("CODE V title = %q", cv.Title)
+		t.Errorf("CODE V title = %q, want TIT string", cv.Title)
+	}
+	cv2, err := ParseCodeV("TITLE Code V unquoted title\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cv2.Title != "Code V unquoted title" {
+		t.Errorf("CODE V TITLE title = %q", cv2.Title)
 	}
 }
