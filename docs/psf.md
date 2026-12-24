@@ -22,7 +22,7 @@ rayweave psf [--ref-surface N] [--psf-grid 64] [--psf-width W]
 
 It reads standard system YAML (a `chief` section is required for the stop
 surface and the fallback fields),
-and writes pipeline-compatible YAML with a lightweight `psf_results[]` summary
+and writes pipeline-compatible YAML with a lightweight canonical `analysis_results` psf entry
 appended. The full intensity grids are written to `--yaml` / `--csv` files so
 the pipeline stream stays small.
 
@@ -143,11 +143,14 @@ psf:
 
 ## Output
 
-The pipeline YAML appends a lightweight `psf_results[]` array, one entry per
+The pipeline YAML appends an `analysis_results` psf entry, one row per
 (field, wavelength, polarization):
 
 ```yaml
-psf_results:
+analysis_results:
+  - id: psf
+    kind: psf
+    psf_results:
   - field_index: 0
     field_angle: 0
     wavelength: 0.00058756

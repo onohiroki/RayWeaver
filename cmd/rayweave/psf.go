@@ -33,9 +33,18 @@ import (
 // effective values are written back into the output's psf: section so the
 // pipeline reflects what was actually computed.
 func runPSF(data []byte) {
+	output, rows := buildPSFOutput(data, os.Args[2:])
+	putPSFResult(&output, rows, os.Args[2:])
+	writeYAML(&output)
+}
+
+// buildPSFOutput is the reusable PSF core. argv holds the psf flags without
+// the subcommand; the caller writes or stores the returned document.
+func buildPSFOutput(data []byte, argv []string) (types.Output, []types.PSFResult) {
+	var rows []types.PSFResult
 	fs := flag.NewFlagSet("psf", flag.ExitOnError)
 	flags := clispec.Bind(clispec.PSF, fs)
-	if err := flags.Parse(os.Args[2:]); err != nil {
+	if err := flags.Parse(argv); err != nil {
 		errExitf("Error: %v", err)
 	}
 	configFlag := flags.String("config")
@@ -385,7 +394,7 @@ func runPSF(data []byte) {
 		if r.SpectralCurve != "" {
 			wl = 0
 		}
-		output.PsfResults = append(output.PsfResults, types.PSFResult{
+		rows = append(rows, types.PSFResult{
 			FieldIndex:        r.FieldIndex,
 			FieldAngle:        r.FieldAngle,
 			Wavelength:        wl,
@@ -414,7 +423,7 @@ func runPSF(data []byte) {
 			MTF:               psfMTFSummary(r.MTF),
 		})
 	}
-	writeYAML(&output)
+	return output, rows
 }
 
 // selectedFieldIndices filters the chief fields by --fields (flag wins) or

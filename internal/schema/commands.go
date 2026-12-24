@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/hiroki/rayweaver/internal/analysis"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -94,12 +95,13 @@ var topics = []Topic{
 	{Name: "chief", Summary: "Chief rays and pupil-grid spot stats for each field"},
 	{Name: "trace", Summary: "Trace rays through the document's configs", Subtopics: []string{"single"}},
 	{Name: "paraxial", Summary: "Paraxial (first-order) analysis"},
+	{Name: "analysis", Summary: "Numeric optical analyses stored in analysis_results", Subtopics: analysis.KindNames()},
 	{Name: "zoom", Summary: "Per-config first-order and spot summary of a multi-config system"},
 	{Name: "tmm", Summary: "Thin-film analysis by the transfer-matrix method"},
 	{Name: "vignette", Summary: "Fit clear diameters and vignetting"},
 	{Name: "plot", Summary: "Draw an SVG/PNG cross-section (no YAML output)"},
 	{Name: "graph", Summary: "Draw spot/ray-fan/longitudinal/MTF/PSF/OPD graphs (no YAML output)",
-		Subtopics:       []string{"spot", "transverse", "longitudinal", "mtf", "psf", "opd", "opd-map", "element-powers", "sheet"},
+		Subtopics:       []string{"spot", "transverse", "longitudinal", "mtf", "psf", "opd", "opd-map", "element-powers", "distortion", "field-curvature", "color", "relative-illumination", "encircled-energy", "seidel", "sheet"},
 		SubtopicAliases: graphAliases},
 	{Name: "spot", Summary: "Spot grids per field and wavelength"},
 	{Name: "scale", Summary: "Scale every length so the EFL equals the target"},
@@ -131,8 +133,8 @@ func init() {
 	allDoc := documentSectionNames()
 	cleanOut := append(append([]string(nil), allInput...), "stop")
 	graphIn := in("metadata", "glass_catalog", "coating_catalog", "spectrum", "configs",
-		"chief", "rays", "chief_rays", "results", "paraxial_result", "psf_results",
-		"spot_result", "wavefront_result", "psf", "focus", "wavefront", "vignette", "plot")
+		"chief", "rays", "chief_rays", "results", "paraxial_result", "analysis_results",
+		"psf", "focus", "wavefront", "vignette", "plot")
 	graphOut := noOutput("graph writes SVG or PNG, not a pipeline document")
 
 	common := []string{"metadata", "glass_catalog", "coating_catalog", "spectrum", "configs"}
@@ -165,7 +167,10 @@ func init() {
 			Output: noOutput("plot writes SVG or PNG, not a pipeline document")},
 		{Topic: "spot", Summary: "Spot grids per field and wavelength",
 			Input:  in(append(append([]string(nil), withChief...), "paraxial", "rays", "chief_rays")...),
-			Output: out("spot_result")},
+			Output: out("analysis_results", "configs")},
+		{Topic: "analysis", Summary: "Numeric optical analyses stored in analysis_results",
+			Input:  in(append(append([]string(nil), withChief...), "configs")...),
+			Output: out("analysis_results", "configs")},
 		{Topic: "scale", Summary: "Scale every length so the EFL equals the target",
 			Input:  in("metadata", "glass_catalog", "coating_catalog", "configs", "chief", "scale"),
 			Output: out("configs", "chief", "scale")},
@@ -246,13 +251,13 @@ func init() {
 			Output: out("asphere_candidate_result")},
 		{Topic: "psf", Summary: "Point-spread function analysis",
 			Input:  in(append(append([]string(nil), withChief...), "psf")...),
-			Output: out("psf_results")},
+			Output: out("analysis_results", "configs")},
 		{Topic: "focus", Summary: "Compare MTF/PSF/spot across focus conventions",
 			Input:  in(append(append([]string(nil), withChief...), "focus", "psf")...),
 			Output: out("focus_comparison")},
 		{Topic: "wavefront", Summary: "Wavefront analysis (paraboloid, sphere, Zernike)",
 			Input:  in(append(append([]string(nil), withChief...), "wavefront")...),
-			Output: out("wavefront_result")},
+			Output: out("analysis_results", "configs")},
 	}
 
 	// The graph kinds share one schema: they all read the same document and

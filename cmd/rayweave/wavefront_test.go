@@ -29,21 +29,27 @@ func TestWavefrontWriteBack(t *testing.T) {
 	if res.Wavefront.BestFocus == nil || !res.Wavefront.BestFocus.Enabled {
 		t.Error("wavefront.best_focus.enabled = false, want true")
 	}
-	if res.WavefrontResults == nil {
-		t.Fatal("wavefront_result missing")
+	var wres *types.WavefrontResult
+	for i := range res.AnalysisResults {
+		if res.AnalysisResults[i].Kind == "wavefront" {
+			wres = res.AnalysisResults[i].Wavefront
+		}
 	}
-	if len(res.WavefrontResults.Fields) == 0 {
-		t.Fatal("wavefront_result.fields empty")
+	if wres == nil {
+		t.Fatal("analysis_results wavefront missing")
 	}
-	f0 := res.WavefrontResults.Fields[0]
+	if len(wres.Fields) == 0 {
+		t.Fatal("wavefront fields empty")
+	}
+	f0 := wres.Fields[0]
 	if f0.Paraboloid.X2 == 0 && f0.Paraboloid.Constant == 0 {
 		t.Error("paraboloid coefficients not filled")
 	}
-	if res.WavefrontResults.BestFocus == nil {
+	if wres.BestFocus == nil {
 		t.Fatal("wavefront_result.best_focus missing")
 	}
-	if !math.IsNaN(res.WavefrontResults.BestFocus.WeightedAverage.ShiftMM) &&
-		res.WavefrontResults.BestFocus.WeightedAverage.ShiftMM == 0 {
+	if !math.IsNaN(wres.BestFocus.WeightedAverage.ShiftMM) &&
+		wres.BestFocus.WeightedAverage.ShiftMM == 0 {
 		t.Error("best_focus weighted shift is zero")
 	}
 	// The image-plane decenter must carry the shift (or a new decenter added).
@@ -72,10 +78,16 @@ func TestWavefrontWriteBack(t *testing.T) {
 	if err := yaml.Unmarshal(out, &res); err != nil {
 		t.Fatalf("unmarshal output: %v", err)
 	}
-	if res.WavefrontResults == nil || res.WavefrontResults.BestFocus == nil {
+	var wres2 *types.WavefrontResult
+	for i := range res.AnalysisResults {
+		if res.AnalysisResults[i].Kind == "wavefront" {
+			wres2 = res.AnalysisResults[i].Wavefront
+		}
+	}
+	if wres2 == nil || wres2.BestFocus == nil {
 		t.Fatal("YAML best_focus not honoured")
 	}
-	if res.WavefrontResults.BestFocus.WeightType != "custom" {
-		t.Errorf("best_focus.weight_type = %q, want custom (from YAML)", res.WavefrontResults.BestFocus.WeightType)
+	if wres2.BestFocus.WeightType != "custom" {
+		t.Errorf("best_focus.weight_type = %q, want custom (from YAML)", wres2.BestFocus.WeightType)
 	}
 }

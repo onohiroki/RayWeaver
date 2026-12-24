@@ -8,6 +8,16 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
+func TestSheetSpotSelectionRequiresComputeWhenMissing(t *testing.T) {
+	sel := &sheetFieldSelection{
+		targets: []sheetFieldTarget{{angle: 0, existing: 0}},
+		fields:  []graph.Field{{Index: 0}},
+	}
+	if _, err := selectSheetSpotResult(nil, 0, nil, nil, sel, false); err == nil {
+		t.Fatal("missing spot_result accepted without --compute")
+	}
+}
+
 func TestSheetFieldTargets(t *testing.T) {
 	mk := func(angles ...float64) []graph.Field {
 		fields := make([]graph.Field, len(angles))

@@ -41,23 +41,24 @@ func sampleOutput() types.Output {
 			},
 			SpotStats: &types.SpotStats{Centroid: types.Vec3{Y: 2}, RMS_X: 0.1, RMS_Y: 0.2, RMS_R: 0.22},
 		}},
-		SpotResult: &types.SpotResult{
-			ReferenceWavelength: 0.00058756,
-			WeightsSpecified:    true,
-			Fields: []types.SpotFieldResult{{
-				FieldIndex:    1,
-				FieldAngle:    16,
-				ImageHeight:   types.Vec3{Y: 2},
-				ParaxialImage: types.Vec3{Y: 2.1},
-				Wavelengths: []types.SpotWavelengthResult{{
-					Value:     0.00058756,
-					Label:     "d",
-					Weight:    1,
-					SpotStats: types.SpotStats{Centroid: types.Vec3{Y: 2}, RMS_R: 0.22},
-					Points:    []types.SpotPoint{{X: 0.1, Y: 2.1}, {X: -0.2, Y: 1.9}},
+		AnalysisResults: []types.AnalysisResult{{
+			ID: "spot", Kind: "spot", Spot: &types.SpotResult{
+				ReferenceWavelength: 0.00058756,
+				WeightsSpecified:    true,
+				Fields: []types.SpotFieldResult{{
+					FieldIndex:    1,
+					FieldAngle:    16,
+					ImageHeight:   types.Vec3{Y: 2},
+					ParaxialImage: types.Vec3{Y: 2.1},
+					Wavelengths: []types.SpotWavelengthResult{{
+						Value:     0.00058756,
+						Label:     "d",
+						Weight:    1,
+						SpotStats: types.SpotStats{Centroid: types.Vec3{Y: 2}, RMS_R: 0.22},
+						Points:    []types.SpotPoint{{X: 0.1, Y: 2.1}, {X: -0.2, Y: 1.9}},
+					}},
 				}},
-			}},
-		},
+			}}},
 	}
 }
 
@@ -109,10 +110,12 @@ func TestEncodeFallbackMatchesYAML(t *testing.T) {
 func TestEncodeEmptyPointSlices(t *testing.T) {
 	doc := types.Output{
 		ChiefRays: []types.ChiefRayResult{{FieldAngle: 0}},
-		SpotResult: &types.SpotResult{
-			ReferenceWavelength: 0.00058756,
-			Fields:              []types.SpotFieldResult{},
-		},
+		AnalysisResults: []types.AnalysisResult{{
+			ID: "spot", Kind: "spot", Spot: &types.SpotResult{
+				ReferenceWavelength: 0.00058756,
+				Fields:              []types.SpotFieldResult{},
+			},
+		}},
 	}
 	out, err := Marshal(&doc)
 	if err != nil {

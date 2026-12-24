@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -42,17 +43,8 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	if w := opts.Float("width"); w != 0 && w < 480 {
 		errExitf("Error: --width must be at least 480 pixels (got %g)", w)
 	}
-	if kind != graph.KindMTF && opts.Set("mtf-file") {
-		errOut("Warning: --mtf-file is only used by 'graph mtf'; ignored")
-	}
-	if kind != graph.KindPSF && opts.Set("psf-file") {
-		errOut("Warning: --psf-file is only used by 'graph psf'; ignored")
-	}
 	if kind != graph.KindPSF && opts.Set("psf-profile") {
 		errOut("Warning: --psf-profile is only used by 'graph psf'; ignored")
-	}
-	if kind != graph.KindOPD && kind != graph.KindOPDMap && opts.Set("wavefront-file") {
-		errOut("Warning: --wavefront-file is only used by 'graph opd' and 'graph opd-map'; ignored")
 	}
 	if kind != graph.KindElementPowers && opts.Set("powers-limit") {
 		errOut("Warning: --powers-limit is only used by 'graph element-powers'; ignored")
@@ -72,19 +64,25 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	default:
 		errExitf("Error: --mtf-x-axis must be frequency or field-angle (got %q)", opts.String("mtf-x-axis"))
 	}
-	mtfFieldAxis := graph.MTFFieldAxisAuto
+	mtfFieldAxis := graph.MTFFieldAxisFieldAngle
 	switch strings.ToLower(strings.TrimSpace(opts.String("mtf-field-axis"))) {
-	case "", "auto":
+	case "", "auto", "field-angle", "angle":
+		mtfFieldAxis = graph.MTFFieldAxisFieldAngle
 	case "image-height", "height":
 		mtfFieldAxis = graph.MTFFieldAxisImageHeight
-	case "field-angle", "angle":
-		mtfFieldAxis = graph.MTFFieldAxisFieldAngle
 	default:
 		errExitf("Error: --mtf-field-axis must be auto, image-height or field-angle (got %q)", opts.String("mtf-field-axis"))
 	}
 	mtfFreqs := opts.Floats("frequencies")
+	mtfMaxFreq := opts.Float("mtf-max-freq")
+	if !opts.Set("mtf-max-freq") {
+		mtfMaxFreq = 100
+	}
+	if mtfMaxFreq <= 0 {
+		errExitf("Error: --mtf-max-freq must be positive")
+	}
 	if kind != graph.KindMTF {
-		for _, name := range []string{"mtf-x-axis", "mtf-field-axis", "frequencies"} {
+		for _, name := range []string{"mtf-x-axis", "mtf-field-axis", "frequencies", "mtf-max-freq"} {
 			if opts.Set(name) {
 				errOut("Warning: --%s is only used by 'graph mtf'; ignored", name)
 			}
@@ -129,17 +127,43 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	// embedded SVG then carry.
 	wanted := opts.Ints("fields")
 	autoComputed := false
-	needsChief := kind != graph.KindMTF && kind != graph.KindPSF && kind != graph.KindOPD && kind != graph.KindOPDMap && kind != graph.KindElementPowers && kind != graph.KindSpot && !graph.IsAnalysisKind(kind) && !hasChiefGraphData(output, idx, kind, wanted)
-	if needsChief && !computeAllowed {
-		errExitf("Error: graph %s needs chief/ray-fan data that the document lacks; run the analysis first or pass --compute", string(kind))
-	}
-	if needsChief {
-		errOut("Warning: %s data missing; computing it with chief from the document", kind)
-		if err := autoComputeChief(&output, kind, idx, opts); err != nil {
-			errExitf("Error: automatic chief: %v", err)
+	var canonRayFan []types.ChiefRayResult
+	var canonSpot *types.SpotResult
+	if kind == graph.KindTransverse || kind == graph.KindLongitudinal || kind == graph.KindSheet {
+		id := opts.String("result")
+		if kind == graph.KindSheet {
+			id = ""
 		}
+		if r := findAnalysisResult(&output, idx, "ray-fan", id); r != nil {
+			canonRayFan = r.ChiefRays
+		}
+	}
+	if kind == graph.KindSpot || kind == graph.KindSheet {
+		id := opts.String("result")
+		if kind == graph.KindSheet {
+			id = ""
+		}
+		if r := findAnalysisResult(&output, idx, "spot", id); r != nil {
+			canonSpot = r.Spot
+		}
+	}
+	useCanonRay := len(canonRayFan) > 0
+	if (kind == graph.KindTransverse || kind == graph.KindLongitudinal || kind == graph.KindSheet) && !useCanonRay {
+		if !computeAllowed {
+			errExitf("Error: graph %s needs a ray-fan analysis; run 'rayweave analysis ray-fan' first or pass --compute", string(kind))
+		}
+		cfgFlag := opts.String("config")
+		allFields := resolveConfigFieldDefs(output.Input, &cfgFlag)
+		rays, err := computeChiefRays(&output, idx, opts, allFields, true, false)
+		if err != nil {
+			errExitf("Error: automatic ray-fan: %v", err)
+		}
+		putAnalysisResult(&output, rayFanAnalysisResult(&output, idx, rays, "ray-fan"))
+		canonRayFan = rays
+		useCanonRay = true
 		autoComputed = true
 	}
+	_ = wanted
 
 	gopts := graph.Options{
 		Width:     int(opts.Float("width")),
@@ -171,18 +195,19 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	var sheet *graph.Sheet
 	switch kind {
 	case graph.KindSpot:
-		if output.SpotResult == nil {
+		spotResult := canonSpot
+		if spotResult == nil {
 			if !computeAllowed {
-				errExitf("Error: graph spot needs spot_result; run 'rayweave spot' first or pass --compute")
+				errExitf("Error: graph spot needs a spot analysis; run 'rayweave analysis spot' (or 'spot') first or pass --compute")
 			}
-			errOut("Warning: spot_result missing; computing per-wavelength spot grids with spot")
-			output.SpotResult, err = computeSpotResult(&output, idx, opts)
+			errOut("Warning: spot analysis missing; computing per-wavelength spot grids")
+			spotResult, err = computeSpotResult(&output, idx, opts)
 			if err != nil {
 				errExitf("Error: automatic spot: %v", err)
 			}
+			putAnalysisResult(&output, spotAnalysisResult(&output, idx, spotResult, "spot"))
 			autoComputed = true
 		}
-		spotResult := output.SpotResult
 		if opts.Set("fields") {
 			spotResult, err = filterSpotResult(spotResult, opts.Ints("fields"))
 			if err != nil {
@@ -195,12 +220,12 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindTransverse, graph.KindLongitudinal:
-		fields, err := graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
+		fields, err := graph.SelectFields(canonRayFan, opts.Ints("fields"))
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
 		if kind == graph.KindLongitudinal {
-			fields, err = longitudinalFieldsForGraph(fields, output, idx, opts, &gopts)
+			fields, err = longitudinalFieldsForGraph(fields, output, idx, opts, &gopts, computeAllowed)
 			if err != nil {
 				errExitf("Error: %v", err)
 			}
@@ -212,39 +237,41 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindSheet:
-		if !computeAllowed && (output.SpotResult == nil || !hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields"))) {
-			errExitf("Error: graph sheet needs spot_result and chief ray-fan data; run spot and chief --ray-fan first, or pass --compute")
+		existingSpot := canonSpot
+		if !computeAllowed && existingSpot == nil {
+			errExitf("Error: graph sheet needs spot and ray-fan analyses; run 'rayweave analysis spot' and 'rayweave analysis ray-fan' first, or pass --compute")
 		}
-		if !hasChiefGraphData(output, idx, graph.KindTransverse, opts.Ints("fields")) {
-			errOut("Warning: ray fan data missing; computing it with chief for the sheet")
-			if err := autoComputeChief(&output, graph.KindTransverse, idx, opts); err != nil {
-				errExitf("Error: automatic chief: %v", err)
-			}
-			autoComputed = true
-		}
-		baseFields, err := graphFieldsForConfig(output, idx, opts.Ints("fields"), opts.String("config") != "", autoComputed)
+		baseFields, err := graph.SelectFields(canonRayFan, opts.Ints("fields"))
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
 		// The sheet draws three field angles (min, middle, max), or the single
 		// field unchanged; missing angles such as the midpoint are computed.
-		sel, err := selectSheetFields(&output, idx, opts, baseFields)
+		sel, err := selectSheetFields(&output, idx, opts, baseFields, computeAllowed)
 		if err != nil {
 			errExitf("Error: sheet fields: %v", err)
 		}
-		fields := sel.fields
-		if output.SpotResult == nil {
-			errOut("Warning: spot_result missing; computing per-wavelength spot grids for the sheet")
+		if computeAllowed {
+			rays := make([]types.ChiefRayResult, len(sel.fields))
+			for i := range sel.fields {
+				rays[i] = sel.fields[i].Chief
+			}
+			putAnalysisResult(&output, rayFanAnalysisResult(&output, idx, rays, "ray-fan"))
+			canonRayFan = rays
 		}
-		spotResult, err := selectSheetSpotResult(&output, idx, opts, output.SpotResult, sel)
+		fields := sel.fields
+		if existingSpot == nil {
+			errOut("Warning: spot analysis missing; computing per-wavelength spot grids for the sheet")
+		}
+		spotResult, err := selectSheetSpotResult(&output, idx, opts, existingSpot, sel, computeAllowed)
 		if err != nil {
 			errExitf("Error: automatic spot: %v", err)
 		}
-		if output.SpotResult == nil {
-			output.SpotResult = spotResult
+		if computeAllowed {
+			putAnalysisResult(&output, spotAnalysisResult(&output, idx, spotResult, "spot"))
 			autoComputed = true
 		}
-		longFields, err := longitudinalFieldsForGraph(fields, output, idx, opts, &gopts)
+		longFields, err := longitudinalFieldsForGraph(fields, output, idx, opts, &gopts, computeAllowed)
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
@@ -293,18 +320,30 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: no sections to draw")
 		}
 	case graph.KindMTF:
-		explicit := opts.Strings("mtf-file")
+		var psfRows []types.PSFResult
+		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil {
+			psfRows = r.PSFResults
+		}
 		var mtf []graph.MTFField
-		if len(explicit) > 0 {
-			mtf, err = loadMTFFields(output, explicit)
-		} else if paths, ok := existingMTFFiles(output); ok {
-			mtf, err = loadMTFFields(output, paths)
+		if paths, ok := existingMTFFiles(psfRows); ok {
+			mtf, err = loadMTFFields(psfRows, paths)
 		} else {
 			if !computeAllowed {
-				errExitf("Error: graph mtf needs psf --yaml MTF data; run psf --yaml first, pass --mtf-file, or pass --compute")
+				errExitf("Error: graph mtf needs a psf analysis with readable MTF map files; run 'rayweave analysis psf --yaml FILE' first or pass --compute")
 			}
-			errOut("Warning: no MTF files; computing MTF from the document with psf (curves stay in memory)")
-			mtf, err = autoComputeMTF(output, opts)
+			errOut("Warning: no MTF files; computing canonical PSF/MTF artefacts in %s", opts.String("artifacts"))
+			if err := computeCanonicalPSFArtifacts(&output, idx, opts); err != nil {
+				errExitf("Error: automatic psf: %v", err)
+			}
+			psfRows = nil
+			if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil {
+				psfRows = r.PSFResults
+			}
+			if paths, ok := existingMTFFiles(psfRows); ok {
+				mtf, err = loadMTFFields(psfRows, paths)
+			} else {
+				err = fmt.Errorf("computed PSF left no readable MTF artefacts")
+			}
 		}
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -323,26 +362,39 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			mtf = attachMTFImageHeights(mtf, output, idx)
 		}
 		g, err = graph.MTF(mtf, gopts, graph.MTFOptions{
-			XAxis:       mtfXAxis,
-			FieldAxis:   mtfFieldAxis,
-			Frequencies: mtfFreqs,
+			XAxis:        mtfXAxis,
+			FieldAxis:    mtfFieldAxis,
+			Frequencies:  mtfFreqs,
+			MaxFrequency: mtfMaxFreq,
 		})
 		if err != nil {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindPSF:
-		explicit := opts.Strings("psf-file")
+		var psfRows []types.PSFResult
+		if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil {
+			psfRows = r.PSFResults
+		}
 		var psfFields []graph.PSFField
-		if len(explicit) > 0 {
-			psfFields, err = loadPSFFields(output, explicit)
-		} else if paths, ok := existingPSFFiles(output); ok {
-			psfFields, err = loadPSFFields(output, paths)
+		if paths, ok := existingPSFFiles(psfRows); ok {
+			psfFields, err = loadPSFFields(psfRows, paths)
 		} else {
 			if !computeAllowed {
-				errExitf("Error: graph psf needs psf --yaml grid files; run psf --yaml first, pass --psf-file, or pass --compute")
+				errExitf("Error: graph psf needs a psf analysis with readable grid files; run 'rayweave analysis psf --yaml FILE' first or pass --compute")
 			}
-			errOut("Warning: no PSF grid files; computing PSF from the document with psf (grids stay in memory)")
-			psfFields, err = autoComputePSF(output, opts)
+			errOut("Warning: no PSF grid files; computing canonical PSF artefacts in %s", opts.String("artifacts"))
+			if err := computeCanonicalPSFArtifacts(&output, idx, opts); err != nil {
+				errExitf("Error: automatic psf: %v", err)
+			}
+			psfRows = nil
+			if r := findAnalysisResult(&output, idx, "psf", opts.String("result")); r != nil {
+				psfRows = r.PSFResults
+			}
+			if paths, ok := existingPSFFiles(psfRows); ok {
+				psfFields, err = loadPSFFields(psfRows, paths)
+			} else {
+				err = fmt.Errorf("computed PSF left no readable grid artefacts")
+			}
 		}
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -361,18 +413,30 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindOPD, graph.KindOPDMap:
-		explicit := opts.Strings("wavefront-file")
+		var wfResult *types.WavefrontResult
+		if r := findAnalysisResult(&output, idx, "wavefront", opts.String("result")); r != nil {
+			wfResult = r.Wavefront
+		}
 		var wf []graph.WavefrontField
-		if len(explicit) > 0 {
-			wf, err = loadWavefrontFields(output, explicit)
-		} else if paths, ok := existingWavefrontFiles(output); ok {
-			wf, err = loadWavefrontFields(output, paths)
+		if paths, ok := existingWavefrontFiles(wfResult); ok {
+			wf, err = loadWavefrontFields(wfResult, paths)
 		} else {
 			if !computeAllowed {
-				errExitf("Error: graph %s needs wavefront --yaml map files; run wavefront --yaml first, pass --wavefront-file, or pass --compute", string(kind))
+				errExitf("Error: graph %s needs a wavefront analysis with readable map files; run 'rayweave analysis wavefront --yaml FILE' first or pass --compute", string(kind))
 			}
-			errOut("Warning: no wavefront map files; computing the wavefront from the document (maps stay in memory)")
-			wf, err = autoComputeWavefront(output, opts)
+			errOut("Warning: no wavefront map files; computing canonical wavefront artefacts in %s", opts.String("artifacts"))
+			if err := computeCanonicalWavefrontArtifacts(&output, idx, opts); err != nil {
+				errExitf("Error: automatic wavefront: %v", err)
+			}
+			wfResult = nil
+			if r := findAnalysisResult(&output, idx, "wavefront", opts.String("result")); r != nil {
+				wfResult = r.Wavefront
+			}
+			if paths, ok := existingWavefrontFiles(wfResult); ok {
+				wf, err = loadWavefrontFields(wfResult, paths)
+			} else {
+				err = fmt.Errorf("computed wavefront left no readable map artefacts")
+			}
 		}
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -424,6 +488,8 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	}
+
+	applyGraphDocumentTitle(g, sheet, output.Metadata)
 
 	attrs := map[string]string{}
 	if g != nil {
@@ -600,10 +666,10 @@ type mtfYAML struct {
 // carries thresholds, so the curves come from the per-result files written by
 // `psf --yaml`; psf_results[].output_file names them unless --mtf-file is
 // given explicitly.
-func loadMTFFields(output types.Output, paths []string) ([]graph.MTFField, error) {
+func loadMTFFields(rows []types.PSFResult, paths []string) ([]graph.MTFField, error) {
 	if len(paths) == 0 {
 		seen := map[string]bool{}
-		for _, r := range output.PsfResults {
+		for _, r := range rows {
 			if r.OutputFile == "" || seen[r.OutputFile] {
 				continue
 			}
@@ -612,7 +678,7 @@ func loadMTFFields(output types.Output, paths []string) ([]graph.MTFField, error
 		}
 	}
 	if len(paths) == 0 {
-		return nil, fmt.Errorf("no MTF curve files: run psf --yaml FILE first (psf_results[].output_file then names them) or pass --mtf-file FILE")
+		return nil, fmt.Errorf("no MTF curve files: run analysis psf --yaml FILE first (the canonical psf result names them) or pass --compute")
 	}
 
 	var out []graph.MTFField
@@ -978,7 +1044,7 @@ func fieldSamplingPlan(n int, explicit bool, requested int) (sample bool, count 
 // as supplied, and an explicit --field-samples N forces N samples (N >= 11).
 // With the image-height axis the sampled angles' chief image heights become
 // the vertical coordinates.
-func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx int, opts *clispec.Options, gopts *graph.Options) ([]graph.Field, error) {
+func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx int, opts *clispec.Options, gopts *graph.Options, allowCompute bool) ([]graph.Field, error) {
 	switch gopts.FieldAxis {
 	case graph.FieldAxisImageHeight:
 		if !graph.HasImageHeight(fields) {
@@ -989,50 +1055,14 @@ func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx i
 			gopts.FieldAxis = graph.FieldAxisFieldAngle
 		}
 	case graph.FieldAxisFieldAngle:
-		// Forced field-angle axis; sampling applies the same way.
 	}
-
-	n := len(fields)
-	explicit := opts.Set("field-samples")
-	if explicit && opts.Int("field-samples") < 11 {
-		return nil, fmt.Errorf("--field-samples must be at least 11 for the longitudinal sheet")
-	}
-	sample, count := fieldSamplingPlan(n, explicit, opts.Int("field-samples"))
-	if !sample {
-		return fields, nil
-	}
-
-	maxAngle := 0.0
-	for _, f := range fields {
-		maxAngle = math.Max(maxAngle, math.Abs(f.Chief.FieldAngle))
-	}
-	if maxAngle <= 0 {
-		return fields, nil
-	}
-
-	defs := make([]types.FieldDef, count)
-	for i := range defs {
-		defs[i] = types.FieldDef{Angle: maxAngle * float64(i) / float64(count-1)}
-	}
-	errOut("Warning: sampling %d field angles from 0 to %.3g deg for the longitudinal sheet (in memory)", count, maxAngle)
-	rays, err := computeChiefRays(&output, idx, opts, defs, true, false)
-	if err != nil {
-		return nil, fmt.Errorf("sample %d field angles: %w", count, err)
-	}
-	sampled := make([]graph.Field, len(rays))
-	for i := range rays {
-		sampled[i] = graph.Field{Index: i, Chief: rays[i]}
-	}
-	return sampled, nil
+	return fields, nil
 }
 
-// existingMTFFiles returns the psf --yaml files named by the document when all
-// of them exist. A recorded path that has been moved is treated as missing data
-// and the MTF is recomputed rather than failing the graph.
-func existingMTFFiles(output types.Output) ([]string, bool) {
+func existingMTFFiles(rows []types.PSFResult) ([]string, bool) {
 	seen := map[string]bool{}
 	var paths []string
-	for _, r := range output.PsfResults {
+	for _, r := range rows {
 		if r.OutputFile == "" || seen[r.OutputFile] {
 			continue
 		}
@@ -1048,6 +1078,82 @@ func existingMTFFiles(output types.Output) ([]string, bool) {
 		}
 	}
 	return paths, true
+}
+
+// applyGraphDocumentTitle shows metadata.title in graph and sheet headings.
+func applyGraphDocumentTitle(g *graph.Graph, sheet *graph.Sheet, meta *types.Metadata) {
+	if meta == nil {
+		return
+	}
+	title := strings.TrimSpace(meta.Title)
+	if title == "" {
+		return
+	}
+	if g != nil {
+		if strings.TrimSpace(g.Subtitle) == "" {
+			g.Subtitle = title
+		} else {
+			g.Subtitle = title + " | " + g.Subtitle
+		}
+	}
+	if sheet != nil {
+		if strings.TrimSpace(sheet.Title) == "" {
+			sheet.Title = title
+		} else {
+			sheet.Title = title + " | " + sheet.Title
+		}
+	}
+}
+
+// computeCanonicalPSFArtifacts runs the canonical PSF/MTF analysis and writes
+// the grid/MTF artefacts under --artifacts, storing the result in the document.
+func computeCanonicalPSFArtifacts(output *types.Output, idx int, opts *clispec.Options) error {
+	dir := opts.String("artifacts")
+	if dir == "" {
+		dir = ".rayweave/artifacts"
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	cfg := &output.Configs[idx]
+	prefix := filepath.Join(dir, "psf_"+analysisSystemFingerprint(&output.Input, cfg)+".yaml")
+	data, err := yaml.Marshal(output)
+	if err != nil {
+		return err
+	}
+	args := []string{"--yaml", prefix}
+	if cfg.ID != "" {
+		args = append([]string{"--config", cfg.ID}, args...)
+	}
+	built, rows := buildPSFOutput(data, args)
+	*output = built
+	putPSFResult(output, rows, args)
+	return nil
+}
+
+// computeCanonicalWavefrontArtifacts is the wavefront counterpart.
+func computeCanonicalWavefrontArtifacts(output *types.Output, idx int, opts *clispec.Options) error {
+	dir := opts.String("artifacts")
+	if dir == "" {
+		dir = ".rayweave/artifacts"
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	cfg := &output.Configs[idx]
+	prefix := filepath.Join(dir, "wavefront_"+analysisSystemFingerprint(&output.Input, cfg)+".yaml")
+	data, err := yaml.Marshal(output)
+	if err != nil {
+		return err
+	}
+	args := []string{"--yaml", prefix}
+	if cfg.ID != "" {
+		args = append([]string{"--config", cfg.ID}, args...)
+	}
+	built, wr := buildWavefrontOutput(data, args)
+	*output = built
+	putWavefrontResult(output, wr, args)
+	return nil
 }
 
 // autoComputeMTF runs psf for the selected fields and returns its MTF curves.

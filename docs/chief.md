@@ -27,7 +27,7 @@ rayweave chief [flags] < system.yaml
 | `--freeze` | with `--clear-aperture`, turn fit-managed surfaces into fixed ones: `computed_diameter` becomes `diameter`, and `computed_diameter` / `max_diameter` are removed (a fixed surface's report is kept) |
 | `--clear-aperture-rays` | ray count for `--clear-aperture` beam tracing (0 = use `chief.num_rays`; use a dense grid for accurate footprints) |
 | `--preserve-rays` | with `--clear-aperture`, keep the existing `rays` section instead of replacing it with chief rays, and omit `chief_rays` from the output (aperture adjustment only) |
-| `--ray-fan` | compute ray fan (transverse aberration) for each field (YZ + XZ planes) |
+| `--ray-fan` | compute ray fan (transverse aberration) for each field (YZ + XZ planes). The pass also appends a canonical `ray-fan` entry to `analysis_results` for each analysed config. |
 | `--fan-plane yz\|xz` | compute only the YZ (meridional) or XZ (sagittal) fan (implies `--ray-fan`) |
 | `--fan-rotation DEG` | compute fans in planes rotated by DEG around Z (0 = XZ, 90 = YZ; implies `--ray-fan`; repeatable or space-separated: `--fan-rotation 0 45 90`) |
 | `--epz Z` | entrance-pupil axial position Z (mm); switches `chief.pupil` to `entrance_pupil_position` (the stop designation is dropped; the surface and its clear diameter stay for clipping). This only rewrites the declaration: to delete the stop surface and repair the references to it, run `rayweave stop remove` |

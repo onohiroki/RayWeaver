@@ -29,9 +29,18 @@ import (
 // Every CLI flag mirrors a wavefront: YAML field; a flag always wins, and the
 // effective values are written back into the output's wavefront: section.
 func runWavefront(data []byte) {
+	output, wr := buildWavefrontOutput(data, os.Args[2:])
+	putWavefrontResult(&output, wr, os.Args[2:])
+	writeYAML(&output)
+}
+
+// buildWavefrontOutput is the reusable wavefront core. argv holds the
+// wavefront flags (without the subcommand); the caller writes or stores the
+// returned document.
+func buildWavefrontOutput(data []byte, argv []string) (types.Output, *types.WavefrontResult) {
 	fs := flag.NewFlagSet("wavefront", flag.ExitOnError)
 	flags := clispec.Bind(clispec.Wavefront, fs)
-	if err := flags.Parse(os.Args[2:]); err != nil {
+	if err := flags.Parse(argv); err != nil {
 		errExitf("Error: %v", err)
 	}
 	configFlag := flags.String("config")
@@ -218,9 +227,7 @@ func runWavefront(data []byte) {
 		}
 		wr.Fields = append(wr.Fields, wavefrontFieldToTypes(&r, outFile))
 	}
-	output.WavefrontResults = wr
-
-	writeYAML(&output)
+	return output, wr
 } // resolveBestFocus builds the engine best-focus configuration from the CLI
 // flags and the wavefront: YAML section (CLI wins). Returns nil when best
 // focus is disabled.

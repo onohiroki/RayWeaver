@@ -79,21 +79,9 @@ func removeComputedResults(output *types.Output) []removedField {
 		removed = append(removed, removedField{Field: "asphere_candidate_result", Count: 1})
 		output.AsphereResult = nil
 	}
-	if n := len(output.PsfResults); n > 0 {
-		removed = append(removed, removedField{Field: "psf_results", Count: n})
-		output.PsfResults = nil
-	}
-	if output.SpotResult != nil {
-		removed = append(removed, removedField{Field: "spot_result", Count: 1})
-		output.SpotResult = nil
-	}
 	if output.FocusComparison != nil {
 		removed = append(removed, removedField{Field: "focus_comparison", Count: 1})
 		output.FocusComparison = nil
-	}
-	if output.WavefrontResults != nil {
-		removed = append(removed, removedField{Field: "wavefront_result", Count: 1})
-		output.WavefrontResults = nil
 	}
 	if n := len(output.AnalysisResults); n > 0 {
 		removed = append(removed, removedField{Field: "analysis_results", Count: n})

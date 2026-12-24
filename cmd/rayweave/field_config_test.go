@@ -96,16 +96,20 @@ func TestReportingCommandsUseSelectedConfigFields(t *testing.T) {
 				args = append(args, "--config", tc.config)
 			}
 			doc := runFieldConfigCLI(t, perConfigFieldsInput, args...)
-			var out struct {
-				PSFResults []types.PSFResult `yaml:"psf_results"`
-			}
+			var out types.Output
 			if err := yaml.Unmarshal([]byte(doc), &out); err != nil {
 				t.Fatalf("unmarshal psf output: %v\n%s", err, doc)
 			}
-			if len(out.PSFResults) != 1 {
-				t.Fatalf("psf --config %q: %d results, want 1\n%s", tc.config, len(out.PSFResults), doc)
+			var rows []types.PSFResult
+			for i := range out.AnalysisResults {
+				if out.AnalysisResults[i].Kind == "psf" {
+					rows = out.AnalysisResults[i].PSFResults
+				}
 			}
-			if got := out.PSFResults[0].FieldAngle; got != tc.want {
+			if len(rows) != 1 {
+				t.Fatalf("psf --config %q: %d results, want 1\n%s", tc.config, len(rows), doc)
+			}
+			if got := rows[0].FieldAngle; got != tc.want {
 				t.Fatalf("psf --config %q: field_angle = %v, want %v\n%s", tc.config, got, tc.want, doc)
 			}
 		}
@@ -113,16 +117,20 @@ func TestReportingCommandsUseSelectedConfigFields(t *testing.T) {
 
 	t.Run("wavefront", func(t *testing.T) {
 		doc := runFieldConfigCLI(t, perConfigFieldsInput, "wavefront", "--config", "tele", "--num-rays", "64")
-		var out struct {
-			Wavefront *types.WavefrontResult `yaml:"wavefront_result"`
-		}
+		var out types.Output
 		if err := yaml.Unmarshal([]byte(doc), &out); err != nil {
 			t.Fatalf("unmarshal wavefront output: %v\n%s", err, doc)
 		}
-		if out.Wavefront == nil || len(out.Wavefront.Fields) != 1 {
+		var wr *types.WavefrontResult
+		for i := range out.AnalysisResults {
+			if out.AnalysisResults[i].Kind == "wavefront" {
+				wr = out.AnalysisResults[i].Wavefront
+			}
+		}
+		if wr == nil || len(wr.Fields) != 1 {
 			t.Fatalf("wavefront --config tele: want 1 field result\n%s", doc)
 		}
-		if got := out.Wavefront.Fields[0].FieldAngle; got != 12 {
+		if got := wr.Fields[0].FieldAngle; got != 12 {
 			t.Fatalf("wavefront --config tele: field_angle = %v, want 12", got)
 		}
 	})

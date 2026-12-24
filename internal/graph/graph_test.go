@@ -628,8 +628,8 @@ func TestMTFGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MTF: %v", err)
 	}
-	if len(g.Panels) != 2 {
-		t.Fatalf("panels = %d", len(g.Panels))
+	if len(g.Panels) != 1 {
+		t.Fatalf("panels = %d, want one overlaid MTF panel", len(g.Panels))
 	}
 	p := g.Panels[0]
 	if p.XAxis.Max != 100 {
@@ -638,11 +638,13 @@ func TestMTFGraph(t *testing.T) {
 	if p.YAxis.Max < 1 || p.YAxis.Min != 0 {
 		t.Errorf("MTF y axis = [%v,%v], want 0..>1", p.YAxis.Min, p.YAxis.Max)
 	}
-	if len(p.Series) != 2 || p.Series[1].Dash == nil {
-		t.Errorf("MTF series = %+v, want solid sagittal + dashed tangential", p.Series)
+	if len(p.Series) != 4 {
+		t.Fatalf("MTF series = %d, want 2 fields x sagittal/tangential", len(p.Series))
 	}
-	if p.Note != "lambda = 587.6 nm" {
-		t.Errorf("note = %q", p.Note)
+	for i, s := range p.Series {
+		if (i%2 == 0) != (s.Dash == nil) {
+			t.Errorf("series %d dash = %v, want alternating solid/dashed", i, s.Dash)
+		}
 	}
 }
 

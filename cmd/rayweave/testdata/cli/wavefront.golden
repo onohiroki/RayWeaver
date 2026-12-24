@@ -1,4 +1,4 @@
 exit: 0
 stderr:
-probe -r wavefront_result.fields[0].statistics.rms: 1.713673413126809e-05
-probe -r wavefront_result.fields[0].statistics.strehl: 0.9668955099371682
+probe -r analysis_results[0].wavefront.fields[0].statistics.rms: 1.713673413126809e-05
+probe -r analysis_results[0].wavefront.fields[0].statistics.strehl: 0.9668955099371682
