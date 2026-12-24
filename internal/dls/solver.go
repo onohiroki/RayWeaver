@@ -202,6 +202,21 @@ func Solve(m Model) Result {
 			break
 		}
 
+		// Refresh the current merit from the base residuals just evaluated with
+		// the freshly settled pupil (UpdatePupils above may have moved grid
+		// centring and a dependent stop diameter). The inherited merit was the
+		// previous iteration's trial value, measured with the previous pupil;
+		// comparing the new trial against that stale scalar made the line
+		// search accept/reject on mismatched geometry and left AfterMerit
+		// disagreeing with the final breakdown.
+		merit = 0
+		for _, ri := range r_opt {
+			merit += ri * ri
+		}
+		if hasConstraints {
+			merit += sumConstraintTerms(c_con, activeIndices, lambdas, muConJ)
+		}
+
 		J, r := J_opt, r_opt
 		if hasConstraints {
 			// Filter to active constraints only for the augmented system.
@@ -546,6 +561,16 @@ func Solve(m Model) Result {
 			}
 		}
 
+		// Local-optimisation policy (the optimize command): once the local
+		// DLS step stops improving for 10 iterations, stop and report the
+		// stalled local minimum. Do not inject a coarse restart kick here:
+		// multistart/global search belongs to optimize's escape/pso/seed
+		// companions, which opt out of this stop policy.
+		if opts.StopOnStall && opts.DisableStallEscape && consecStall >= 10 {
+			status = "converged_stalled"
+			break
+		}
+
 		// Stall escape: when stuck for many iterations, perturb the state and
 		// reset damping. A plateau can be caused by an unsatisfiable constraint
 		// (its penalty dominates the merit with no descent direction), a
@@ -570,6 +595,13 @@ func Solve(m Model) Result {
 
 			xPhys := denormalize(xNorm, variables, scales)
 
+			// The perturbed point is a new base point for the next iteration:
+			// re-settle the dynamic pupil / dependent stop diameter before
+			// measuring its merit, otherwise the jump is scored with the old
+			// iterate's iris (and the next iteration starts from a mismatch).
+			if pu, ok := m.(PupilUpdater); ok {
+				pu.UpdatePupils(xPhys)
+			}
 			meritNew := m.EvaluateMerit(xPhys)
 			if hasConstraints {
 				cNew := m.ComputeConstraints(xPhys)
@@ -621,10 +653,31 @@ func Solve(m Model) Result {
 		iterations = totalIter + 1
 	}
 
+	// Settle the model's dynamic pupil / dependent stop diameter at the best
+	// point that will actually be returned, then re-measure its merit. The
+	// pupil was last settled at the last iterated/trial state; returning the
+	// old bestMerit with bestX already mismatched the saved document once the
+	// aperture/stop was variable-dependent, and a trial merit accepted with the
+	// previous frozen iris can differ from the true merit at bestX.
+	if pu, ok := m.(PupilUpdater); ok {
+		bestXPhys := denormalize(bestXNorm, variables, scales)
+		pu.UpdatePupils(bestXPhys)
+		// Constrained runs keep the augmented-Lagrangian merit recorded by the
+		// solve: recomputing it with the final multipliers can change the
+		// penalty of an already-accepted point (and break the Before/After
+		// contract). Unconstrained merits are the objective itself, so
+		// re-measuring at the settled best point is exact.
+		if !hasConstraints {
+			bestMerit = m.EvaluateMerit(bestXPhys)
+		}
+	}
+
 	diagnostic := ""
-	if status == "max_iterations" {
+	if status == "max_iterations" || (status == "converged_stalled" && opts.StopOnStall) {
 		stalledIters := totalIter - lastImproveIter
 		switch {
+		case status == "converged_stalled":
+			diagnostic = stallDiagnostic(stalledIters, iterations, bestMerit, variables, cond, singularCount)
 		case acceptedSteps == 0 && totalIter >= 5:
 			diagnostic = stallDiagnostic(totalIter, iterations, bestMerit, variables, cond, singularCount)
 		case stalledIters >= stallWindow:

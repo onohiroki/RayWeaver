@@ -412,6 +412,10 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	hullMargin, hullWeight := resolveGlassHull(input.Optimization.GlassHull, &hull, gc)
 
 	opt := optimize.NewMultiOptimizer(configs, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, gridMargin, numRays, input.Optimization.MuConMax, input.Optimization.JacobianWorkers, logger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
+	// `optimize` is the local DLS command: no coarse stall-escape kicks; a
+	// stalled solve ends converged_stalled with the best point. Global search
+	// belongs to escape / pso / seed.
+	opt.SetLocalOnly(true)
 	if maybeListGPUs(optOptimizeGPUList) {
 		return
 	}

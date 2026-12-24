@@ -1,6 +1,8 @@
 package optimize
 
 import (
+	"math"
+
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
@@ -107,11 +109,27 @@ func (o *Optimizer) UpdatePupils(x []float64) {
 			// must not silently centre every field on the axis.
 			continue
 		}
-		// The stop's clear diameter is a dependent quantity: write it into the
-		// config's base surfaces so every later applyVariables call in this
-		// iteration copies the same iris, and the saved document carries it.
+		// The stop's clear diameter is a dependent quantity when the aperture
+		// is stated as F-number / NA. Keep it as optimizer evaluation state
+		// (applyVariables overlays it on every copy) instead of mutating the
+		// declared base surfaces: a stalled/trial iterate must not leave its
+		// stop diameter on the final document. Reject implausible rescalings
+		// (near a front-group magnification pole) so one wild iterate cannot
+		// collapse the iris to a tiny hole and make every off-axis field
+		// degenerate.
 		if resolved.StopSurface > 0 {
-			copyStopDiameter(cfg.surfaces, solved, resolved.StopSurface)
+			if solvedDiam, ok := stopDiameterFor(solved, resolved.StopSurface); ok {
+				if cfg.stopDiameterAnchor <= 0 {
+					if acceptDerivedStopDiameter(0, solvedDiam) {
+						cfg.stopDiameterAnchor = solvedDiam
+						cfg.derivedStopID = resolved.StopSurface
+						cfg.derivedStopDiameter = solvedDiam
+					}
+				} else if acceptDerivedStopDiameter(cfg.stopDiameterAnchor, solvedDiam) {
+					cfg.derivedStopID = resolved.StopSurface
+					cfg.derivedStopDiameter = solvedDiam
+				}
+			}
 		}
 		rp := resolved
 		cfg.pupilModel = &rp
@@ -126,21 +144,33 @@ func (o *Optimizer) UpdatePupils(x []float64) {
 	}
 }
 
-// copyStopDiameter copies the solved stop diameter into the config's base
-// surface list, so a later applyVariables pass sees the realised iris.
-func copyStopDiameter(base, solved []types.Surface, stopID int) {
-	for i := range solved {
-		if solved[i].ID != stopID {
-			continue
+// maxStopDiameterRescale bounds how far a dependent stop diameter may move from
+// its first solved value. Near a front-group magnification pole the solved
+// diameter plunges towards zero or explodes; rejecting such jumps keeps the
+// frozen iris stable instead of collapsing the off-axis beam.
+const maxStopDiameterRescale = 10.0
+
+// stopDiameterFor extracts a stop surface's solved diameter from a solved
+// surface copy.
+func stopDiameterFor(surfaces []types.Surface, stopID int) (float64, bool) {
+	for i := range surfaces {
+		if surfaces[i].ID == stopID {
+			return surfaces[i].Diameter, true
 		}
-		for j := range base {
-			if base[j].ID == stopID {
-				base[j].Diameter = solved[i].Diameter
-				return
-			}
-		}
-		return
 	}
+	return 0, false
+}
+
+// acceptDerivedStopDiameter reports whether a newly solved stop diameter is
+// finite, positive and a plausible rescaling of anchor (when anchor > 0).
+func acceptDerivedStopDiameter(anchor, next float64) bool {
+	if math.IsNaN(next) || math.IsInf(next, 0) || next <= 0 {
+		return false
+	}
+	if anchor > 0 && (next/anchor > maxStopDiameterRescale || anchor/next > maxStopDiameterRescale) {
+		return false
+	}
+	return true
 }
 
 // appliedPupil carries the per-evaluation entrance-pupil values. Pupil

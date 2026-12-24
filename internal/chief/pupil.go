@@ -209,11 +209,15 @@ func SolveStopDiameter(surfaces []types.Surface, stopIdx int, epd float64, wl fl
 		return nil, 0, fmt.Errorf("cannot image the stop surface as an entrance pupil: no usable front-group magnification")
 	}
 	mag := radius / (probe / 2)
-	if mag <= 0 {
-		return nil, 0, fmt.Errorf("stop magnification is not positive")
+	if math.IsNaN(mag) || math.IsInf(mag, 0) || mag <= 0 {
+		return nil, 0, fmt.Errorf("stop magnification is not positive/finite")
+	}
+	solvedDiameter := epd / mag
+	if math.IsNaN(solvedDiameter) || math.IsInf(solvedDiameter, 0) || solvedDiameter <= 0 {
+		return nil, 0, fmt.Errorf("solved stop diameter is not positive/finite")
 	}
 	solved := append([]types.Surface(nil), surfaces...)
-	solved[stopIdx].Diameter = epd / mag
+	solved[stopIdx].Diameter = solvedDiameter
 	surface.Precompute(solved)
 	return solved, loc, nil
 }
