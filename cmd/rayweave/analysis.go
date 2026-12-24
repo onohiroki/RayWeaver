@@ -180,6 +180,9 @@ func runAnalysis(data []byte) {
 		}
 		res.ChiefRays = rays
 	}
+	// Some analyses re-prepare the pupil/stop while computing; stamp the
+	// fingerprint after that work so it matches the document actually written.
+	res.SystemFingerprint = analysisSystemFingerprint(&output.Input, cfg)
 	putAnalysisResult(&output, *res)
 	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
 	writeYAML(&output)
