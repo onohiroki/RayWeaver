@@ -4,14 +4,10 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"sort"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/psf"
-	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -151,146 +147,5 @@ func filterPSFFields(fields []graph.PSFField, wanted []int) ([]graph.PSFField, e
 	if len(out) == 0 {
 		return nil, fmt.Errorf("--fields selected no PSF results")
 	}
-	return out, nil
-}
-
-// autoComputePSF runs psf for the document's fields and returns the full grids
-// in memory (like autoComputeMTF, the document's psf_results are not rewritten).
-func autoComputePSF(output types.Output, opts *clispec.Options) ([]graph.PSFField, error) {
-	input := output.Input
-	if input.Chief == nil {
-		return nil, fmt.Errorf("a 'chief' section is required to compute the PSF")
-	}
-	gc, _ := openGlass(&input, "")
-	configFlag := opts.String("config")
-	allFields := resolveConfigFieldDefs(input, &configFlag)
-	if len(allFields) == 0 {
-		return nil, fmt.Errorf("no fields resolved from the document")
-	}
-	kept := selectedFieldIndices(allFields, input.PSF, opts.IntsString("fields"))
-	fields := applySelectedFields(allFields, kept)
-	if len(fields) == 0 {
-		return nil, fmt.Errorf("no fields selected for the PSF")
-	}
-	wavelength := effectiveReferenceWavelength(input.Chief)
-	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, allFields, wavelength, gc)
-	system := types.System{Surfaces: surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
-
-	optsPSF := psf.Options{
-		NumRays:       400,
-		GridSize:      64,
-		Pupil:         &pupil,
-		RayDefinition: chiefRayDefinition(input),
-	}
-	wavelengths := []float64{wavelength}
-	var weights []float64
-	var pc *types.PSFConfig
-	if input.PSF != nil {
-		pc = input.PSF
-		optsPSF.GridType = pc.GridType
-		optsPSF.ReferenceSurface = pc.ReferenceSurface
-		optsPSF.Workers = pc.Workers
-		optsPSF.BestFocus = pc.BestFocus
-		optsPSF.SpectralCurve = pc.SpectralCurve
-		optsPSF.SpectralEntries = pc.SpectralEntries
-		if pc.Polarization != "" {
-			optsPSF.Polarizations = parsePolLabels(pc.Polarization)
-		}
-		if pc.NumRays > 0 {
-			optsPSF.NumRays = pc.NumRays
-		}
-		if pc.GridSize > 0 {
-			optsPSF.GridSize = pc.GridSize
-		}
-		if pc.HalfWidth > 0 {
-			optsPSF.HalfWidth = pc.HalfWidth
-		}
-		spectralMode := pc.SpectralCurve != "" || len(pc.SpectralEntries) > 0
-		wavelengthSet := pc.WavelengthSet
-		switch {
-		case len(pc.Wavelengths) > 0:
-			wavelengths = append([]float64(nil), pc.Wavelengths...)
-		case wavelengthSet == "design":
-			samples := configWavelengthSamples(input.Configs, &configFlag)
-			if len(samples) > 0 {
-				wavelengths = wavelengths[:0]
-				for _, s := range samples {
-					wavelengths = append(wavelengths, s.Value)
-					weights = append(weights, s.Weight)
-				}
-			}
-		case wavelengthSet == "spectral":
-			if input.Spectrum != nil {
-				samples, err := spectral.SpectralSamples(input.Spectrum, 0)
-				if err != nil {
-					return nil, err
-				}
-				if len(samples) > 0 {
-					wavelengths = wavelengths[:0]
-					for _, s := range samples {
-						wavelengths = append(wavelengths, s.Value)
-					}
-				}
-			}
-		case spectralMode:
-			wavelengths = wavelengths[:0]
-			for wl := 400.0; wl <= 700; wl += 10 {
-				wavelengths = append(wavelengths, wl*1e-6)
-			}
-		default:
-			if vals := configWavelengthValues(input.Configs, &configFlag); len(vals) > 0 {
-				wavelengths = append([]float64(nil), vals...)
-			}
-		}
-	}
-	if len(weights) > 0 {
-		optsPSF.WavelengthWeights = weights
-	}
-
-	results, err := psf.Compute(system, gc, fields, wavelengths, optsPSF)
-	if err != nil {
-		return nil, fmt.Errorf("psf: %w", err)
-	}
-	out := make([]graph.PSFField, 0, len(results))
-	for _, r := range results {
-		if r.Grid == nil {
-			continue
-		}
-		index := r.FieldIndex
-		if index >= 0 && index < len(kept) {
-			index = kept[index]
-		}
-		g := r.Grid
-		out = append(out, graph.PSFField{
-			Index:         index,
-			Angle:         r.FieldAngle,
-			WavelengthMM:  r.Wavelength,
-			SpectralCurve: r.SpectralCurve,
-			Polarization:  r.Polarization,
-			Strehl:        r.Strehl,
-			FWHMX:         r.FWHMX,
-			FWHMY:         r.FWHMY,
-			AiryRadius:    r.AiryRadius,
-			PeakValue:     r.PeakValue,
-			Grid: graph.PSFGrid{
-				NX: g.Spec.NX, NY: g.Spec.NY,
-				X0: g.Spec.X0, Y0: g.Spec.Y0,
-				DX: g.Spec.DX, DY: g.Spec.DY,
-				Intensity: append([]float64(nil), g.Intensity...),
-			},
-		})
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("psf produced no results")
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Index != out[j].Index {
-			return out[i].Index < out[j].Index
-		}
-		if out[i].WavelengthMM != out[j].WavelengthMM {
-			return out[i].WavelengthMM < out[j].WavelengthMM
-		}
-		return out[i].Polarization < out[j].Polarization
-	})
 	return out, nil
 }

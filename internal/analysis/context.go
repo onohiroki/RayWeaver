@@ -8,7 +8,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -84,12 +83,6 @@ func chiefLocal(c Context, r chief.Result) (float64, float64) {
 }
 
 func radial(x, y float64) float64 { return math.Hypot(x, y) }
-
-func copySurfaces(s []types.Surface) []types.Surface {
-	out := append([]types.Surface(nil), s...)
-	surface.Precompute(out)
-	return out
-}
 
 // paraxialAt returns first-order data for one wavelength.
 func (c Context) paraxialAt(wavelength float64) types.ParaxialResult {
