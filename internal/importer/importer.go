@@ -8,6 +8,8 @@ import (
 )
 
 type ParseResult struct {
+	// Title is the optional document/lens title read from the source format.
+	Title        string
 	Surfaces     []types.Surface
 	Wavelengths  []types.WavelengthItem
 	Fields       []types.FieldItem
@@ -211,4 +213,27 @@ func resolveCommonGlass(name string) (nd, vd float64, ok bool) {
 
 func isAir(name string) bool {
 	return name == "" || name == "AIR" || name == "air" || name == "Air"
+}
+
+// unquoteTitle trims surrounding whitespace and one pair of matching double
+// quotes from a source-format title string.
+func unquoteTitle(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
+}
+
+// quotedTitle extracts the first double-quoted string from a source line.
+func quotedTitle(s string) string {
+	first := strings.Index(s, "\"")
+	if first < 0 {
+		return ""
+	}
+	last := strings.LastIndex(s, "\"")
+	if last <= first {
+		return ""
+	}
+	return unquoteTitle(s[first : last+1])
 }

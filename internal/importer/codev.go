@@ -113,6 +113,11 @@ func ParseCodeV(input string) (*ParseResult, error) {
 					continue
 				}
 
+				if strings.HasPrefix(upper, "LEN NEW") || strings.HasPrefix(upper, "LENS NEW") {
+					if title := quotedTitle(stmt); title != "" {
+						result.Title = title
+					}
+				}
 				if parseCodeVHeader(upper, tokens, result, &inchMode, headerState) {
 					continue
 				}

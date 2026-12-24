@@ -400,6 +400,9 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 	}
 
 	result := &ParseResult{ReferenceWavelengthIdx: -1}
+	if doc.Name != nil {
+		result.Title = strings.TrimSpace(*doc.Name)
+	}
 	warn := func(format string, args ...any) {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(format, args...))
 	}

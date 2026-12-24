@@ -147,6 +147,9 @@ func WriteZemax(input *types.Input, configs []int, gc *glass.Catalog, warn Warn)
 }
 
 func configName(input *types.Input, cfg *types.Config) string {
+	if input.Metadata != nil && strings.TrimSpace(input.Metadata.Title) != "" {
+		return strings.TrimSpace(input.Metadata.Title)
+	}
 	if cfg.Name != "" {
 		return cfg.Name
 	}

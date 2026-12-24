@@ -59,6 +59,9 @@ func parseOsloNXT(input string) (*ParseResult, error) {
 		upper := strings.ToUpper(line)
 
 		if strings.HasPrefix(upper, "LEN NEW") {
+			if title := quotedTitle(line); title != "" {
+				result.Title = title
+			}
 			inLens = true
 			continue
 		}
@@ -328,6 +331,9 @@ func parseOsloSRF(input string) (*ParseResult, error) {
 		upper := strings.ToUpper(line)
 
 		if strings.HasPrefix(upper, "LEN NEW") || strings.HasPrefix(upper, "LENS NEW") {
+			if title := quotedTitle(line); title != "" {
+				result.Title = title
+			}
 			inLens = true
 			nextID = 1
 			curSurf = -1

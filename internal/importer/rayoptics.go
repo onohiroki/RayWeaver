@@ -272,6 +272,7 @@ func ParseRayOptics(input string) (*ParseResult, error) {
 	if model.SystemSpec != nil {
 		var spec rayOpticsSystemSpecAttrs
 		if err := json.Unmarshal(model.SystemSpec.Attributes, &spec); err == nil {
+			result.Title = strings.TrimSpace(spec.Title)
 			dim := strings.TrimSpace(spec.Dimensions)
 			if dim == "" {
 				dim = strings.TrimSpace(spec.DimensionsLegacy)
