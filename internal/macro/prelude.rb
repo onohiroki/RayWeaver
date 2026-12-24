@@ -563,73 +563,8 @@ module Rayweave
     res[1]
   end
 
-  def self.encode_yaml_value(v)
-    case v
-    when nil
-      ["null"]
-    when true
-      ["bool", true]
-    when false
-      ["bool", false]
-    when Integer
-      ["int", v.to_s]
-    when Float
-      ["float", v.to_s]
-    when String
-      ["str", v]
-    when Symbol
-      ["str", v.to_s]
-    when Hash
-      pairs = []
-      v.each do |k, val|
-        pairs << [k.to_s, encode_yaml_value(val)]
-      end
-      ["map", pairs]
-    when Array
-      ["seq", v.map { |x| encode_yaml_value(x) }]
-    else
-      raise TypeError.new("unsupported YAML value: #{v.class}")
-    end
-  end
-
-  def self.decode_yaml_value(v)
-    unless v.is_a?(Array) && !v.empty?
-      raise "invalid tagged YAML value"
-    end
-    case v[0]
-    when "null"
-      nil
-    when "bool"
-      v[1]
-    when "str"
-      v[1]
-    when "int"
-      v[1].to_i
-    when "float"
-      s = v[1].to_s
-      case s
-      when "Infinity", "+Infinity", "inf", ".inf"
-        1.0 / 0.0
-      when "-Infinity", "-inf", "-.inf"
-        -1.0 / 0.0
-      when "NaN", "nan", ".nan"
-        0.0 / 0.0
-      else
-        s.to_f
-      end
-    when "seq"
-      v[1].map { |x| decode_yaml_value(x) }
-    when "map"
-      out = {}
-      v[1].each { |pair| out[pair[0].to_s] = decode_yaml_value(pair[1]) }
-      out
-    else
-      raise "unknown tagged YAML kind #{v[0].inspect}"
-    end
-  end
-
-  def self.yaml_signature(obj)
-    JSON.generate(encode_yaml_value(normalize_value(obj)))
+  def self.yaml_digest(obj)
+    RayweaveNative._yaml_digest(obj)
   end
 
   def self.yaml_error_position(message)
@@ -643,24 +578,38 @@ module Rayweave
     [line, column]
   end
 
+  def self.yaml_parse_error(e, path)
+    line, column = yaml_error_position(e.message)
+    msg = "cannot parse YAML"
+    msg += " #{path}" if path
+    msg += ": #{e.message}"
+    DocumentError.new(msg, path, line, column, e.message)
+  end
+
   def self.parse_yaml_data(text, path = nil)
     begin
-      tagged = RayweaveNative._yaml_load_tagged(text.to_s)
-      decode_yaml_value(JSON.parse(tagged))
+      RayweaveNative._yaml_load(text.to_s)
     rescue DocumentError
       raise
     rescue => e
-      line, column = yaml_error_position(e.message)
-      msg = "cannot parse YAML"
-      msg += " #{path}" if path
-      msg += ": #{e.message}"
-      raise DocumentError.new(msg, path, line, column, e.message)
+      raise yaml_parse_error(e, path)
+    end
+  end
+
+  def self.validate_yaml_data(text, path = nil)
+    begin
+      RayweaveNative._yaml_validate(text.to_s)
+      true
+    rescue DocumentError
+      raise
+    rescue => e
+      raise yaml_parse_error(e, path)
     end
   end
 
   def self.dump_yaml_data(obj)
     begin
-      RayweaveNative._yaml_dump_tagged(yaml_signature(obj))
+      RayweaveNative._yaml_dump(obj)
     rescue DocumentError
       raise
     rescue => e
@@ -923,7 +872,7 @@ module Rayweave
   end
 
   class Document
-    attr_reader :root
+    LAZY_DOCUMENT_BYTES = 200000
     def self.load_file(path)
       begin
         src = File.read(path)
@@ -933,34 +882,68 @@ module Rayweave
       parse(src, path)
     end
     def self.parse(yaml, path = nil)
-      Document.new(Rayweave.parse_yaml_data(yaml, path), yaml, path)
+      text = yaml.to_s
+      if text.bytesize > LAZY_DOCUMENT_BYTES
+        Rayweave.validate_yaml_data(text, path)
+        new(nil, text, path, nil, text)
+      else
+        new(Rayweave.parse_yaml_data(text, path), text, path)
+      end
     end
-    def initialize(root = nil, original = nil, path = nil, snapshot = nil)
-      @root = root.nil? ? {} : root
-      @original = original
-      @path = path
-      @snapshot = snapshot.nil? ? Rayweave.yaml_signature(@root) : snapshot
+    # Build a Document for a successful pipeline command's stdout. The YAML
+    # stays as raw text until Ruby actually needs the tree, so unused results
+    # and result-to-command chains pass the child's bytes straight through.
+    def self.__lazy_result(yaml, path = nil)
+      text = yaml.to_s
+      new(nil, text, path, nil, text)
+    end
+    def initialize(root = nil, original = nil, path = nil, snapshot = nil, lazy_text = nil)
+      if !lazy_text.nil?
+        @root = nil
+        @lazy_text = lazy_text
+        @original = lazy_text
+        @path = path
+        @snapshot = snapshot
+      else
+        @root = root.nil? ? {} : root
+        @lazy_text = nil
+        @original = original
+        @path = path
+        @snapshot = snapshot.nil? ? (original.nil? ? nil : Rayweave.yaml_digest(@root)) : snapshot
+      end
+    end
+    def root
+      ensure_root
+    end
+    def ensure_root
+      return @root unless @root.nil?
+      text = @lazy_text
+      @lazy_text = nil
+      @root = Rayweave.parse_yaml_data(text, @path)
+      @snapshot = Rayweave.yaml_digest(@root) if @snapshot.nil?
+      @root
     end
     def [](key)
-      @root[Rayweave.normalize_key(key)]
+      ensure_root[Rayweave.normalize_key(key)]
     end
     def []=(key, value)
-      @root[Rayweave.normalize_key(key)] = Rayweave.normalize_assigned_value(value)
+      ensure_root[Rayweave.normalize_key(key)] = Rayweave.normalize_assigned_value(value)
       value
     end
     def section(key)
+      root = ensure_root
       k = Rayweave.normalize_key(key)
-      unless @root.key?(k)
-        @root[k] = {}
+      unless root.key?(k)
+        root[k] = {}
       end
-      value = @root[k]
+      value = root[k]
       unless value.is_a?(Hash)
         raise TypeError.new("document section #{k} is not a mapping")
       end
       Section.new(value)
     end
     def dig(*path)
-      cur = @root
+      cur = ensure_root
       path.each do |key|
         if cur.is_a?(Hash)
           k = Rayweave.normalize_key(key)
@@ -982,12 +965,17 @@ module Rayweave
       cur
     end
     def to_yaml
-      tagged = Rayweave.yaml_signature(@root)
-      if !@original.nil? && tagged == @snapshot
+      if @root.nil? && !@original.nil?
+        return @original
+      end
+      root = ensure_root
+      if !@original.nil? && Rayweave.yaml_digest(root) == @snapshot
         return @original
       end
       begin
-        RayweaveNative._yaml_dump_tagged(tagged)
+        RayweaveNative._yaml_dump(root)
+      rescue TypeError
+        raise
       rescue => e
         raise DocumentError.new("cannot serialize document: #{e.message}", @path, nil, nil, e.message)
       end
@@ -1001,15 +989,18 @@ module Rayweave
       self
     end
     def clone
-      Document.new(Rayweave.deep_copy(@root), @original, @path, @snapshot)
+      if @root.nil? && !@lazy_text.nil?
+        return Document.new(nil, @original, @path, nil, @lazy_text)
+      end
+      Document.new(Rayweave.deep_copy(ensure_root), @original, @path, @snapshot)
     end
     def configs
-      arr = @root["configs"]
+      arr = ensure_root["configs"]
       return [] unless arr.is_a?(Array)
       arr.map { |c| Config.new(c) }
     end
     def config(id = nil)
-      arr = @root["configs"]
+      arr = ensure_root["configs"]
       return nil unless arr.is_a?(Array) && !arr.empty?
       if id.nil?
         return Config.new(arr[0])
@@ -1265,7 +1256,7 @@ module Rayweave
     opts.each { |k, v| rest[k] = v }
     tokens = ["import"] + build_flags(rest, "import")
     res = run_raw(data, tokens, true, nil)
-    Document.parse(res.stdout)
+    Document.__lazy_result(res.stdout)
   end
 
   PIPELINE_COMMANDS = %w[chief trace paraxial zoom tmm spot vignette optimize escape pso asphere psf focus wavefront scale clean stop cam seed glass]
@@ -1292,7 +1283,7 @@ module Rayweave
     tokens = tokens + build_flags(rest, spec_key_for_tokens(tokens))
     if PIPELINE_COMMANDS.include?(name)
       res = run_raw(doc.to_yaml, tokens, true, stderr_path)
-      Document.parse(res.stdout)
+      Document.__lazy_result(res.stdout)
     else
       run_raw(doc.to_yaml, tokens, check, stderr_path)
     end
