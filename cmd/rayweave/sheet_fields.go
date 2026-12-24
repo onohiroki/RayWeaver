@@ -94,7 +94,7 @@ type sheetFieldSelection struct {
 
 // selectSheetFields normalizes the base fields to the sheet rule and traces
 // any missing angles in memory (the document's field list is not rewritten).
-func selectSheetFields(output *types.Output, idx int, opts *clispec.Options, base []graph.Field) (*sheetFieldSelection, error) {
+func selectSheetFields(output *types.Output, idx int, opts *clispec.Options, base []graph.Field, allowCompute bool) (*sheetFieldSelection, error) {
 	if len(base) == 0 {
 		return nil, fmt.Errorf("no fields to draw")
 	}
@@ -130,6 +130,9 @@ func selectSheetFields(output *types.Output, idx int, opts *clispec.Options, bas
 	}
 	sel.defs = defs
 	if needCompute {
+		if !allowCompute {
+			return nil, fmt.Errorf("sheet needs chief data at the midpoint field; run chief for that field or pass --compute")
+		}
 		rays, err := computeChiefRays(output, idx, opts, defs, true, false)
 		if err != nil {
 			return nil, err
@@ -154,7 +157,7 @@ func selectSheetFields(output *types.Output, idx int, opts *clispec.Options, bas
 
 // selectSheetSpotResult picks the spot fields matching the sheet's field set.
 // Stored fields are reused; missing angles are sampled with the spot kernel.
-func selectSheetSpotResult(output *types.Output, idx int, opts *clispec.Options, existing *types.SpotResult, sel *sheetFieldSelection) (*types.SpotResult, error) {
+func selectSheetSpotResult(output *types.Output, idx int, opts *clispec.Options, existing *types.SpotResult, sel *sheetFieldSelection, allowCompute bool) (*types.SpotResult, error) {
 	if len(sel.targets) == 0 {
 		return nil, fmt.Errorf("no spot fields to draw")
 	}
@@ -164,6 +167,9 @@ func selectSheetSpotResult(output *types.Output, idx int, opts *clispec.Options,
 		dst.FieldIndex = sel.fields[pos].Index
 	}
 	if existing == nil {
+		if !allowCompute {
+			return nil, fmt.Errorf("sheet needs spot_result; run 'rayweave spot' first or pass --compute")
+		}
 		indexes := make([]int, len(sel.fields))
 		for i := range sel.fields {
 			indexes[i] = sel.fields[i].Index
@@ -209,6 +215,9 @@ func selectSheetSpotResult(output *types.Output, idx int, opts *clispec.Options,
 		missing = append(missing, missingField{pos: ti, def: sel.defs[ti], index: sel.fields[ti].Index})
 	}
 	if len(missing) > 0 {
+		if !allowCompute {
+			return nil, fmt.Errorf("sheet needs spot_result at every sheet field; compute the missing fields first or pass --compute")
+		}
 		defs := make([]types.FieldDef, len(missing))
 		indexes := make([]int, len(missing))
 		for i, m := range missing {

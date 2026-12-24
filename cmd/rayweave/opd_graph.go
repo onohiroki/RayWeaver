@@ -7,11 +7,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/types"
-	"github.com/hiroki/rayweaver/internal/wavefront"
 )
 
 // wavefrontGraphYAMLFile is the subset of a `wavefront --yaml` file the OPD
@@ -27,13 +24,13 @@ type wavefrontGraphYAMLFile struct {
 
 // existingWavefrontFiles returns the wavefront --yaml files named by the
 // document when every recorded file exists.
-func existingWavefrontFiles(output types.Output) ([]string, bool) {
-	if output.WavefrontResults == nil {
+func existingWavefrontFiles(wr *types.WavefrontResult) ([]string, bool) {
+	if wr == nil {
 		return nil, false
 	}
 	seen := map[string]bool{}
 	var paths []string
-	for _, r := range output.WavefrontResults.Fields {
+	for _, r := range wr.Fields {
 		if r.OutputFile == "" || seen[r.OutputFile] {
 			continue
 		}
@@ -51,10 +48,10 @@ func existingWavefrontFiles(output types.Output) ([]string, bool) {
 	return paths, true
 }
 
-func loadWavefrontFields(output types.Output, paths []string) ([]graph.WavefrontField, error) {
+func loadWavefrontFields(wr *types.WavefrontResult, paths []string) ([]graph.WavefrontField, error) {
 	if len(paths) == 0 {
-		if output.WavefrontResults != nil {
-			for _, r := range output.WavefrontResults.Fields {
+		if wr != nil {
+			for _, r := range wr.Fields {
 				if r.OutputFile != "" {
 					paths = append(paths, r.OutputFile)
 				}
@@ -62,7 +59,7 @@ func loadWavefrontFields(output types.Output, paths []string) ([]graph.Wavefront
 		}
 	}
 	if len(paths) == 0 {
-		return nil, fmt.Errorf("no wavefront map files: run wavefront --yaml FILE first (wavefront_result.fields[].output_file then names the files) or pass --wavefront-file FILE")
+		return nil, fmt.Errorf("no wavefront map files: run analysis wavefront --yaml FILE first (the canonical wavefront result names the files) or pass --compute")
 	}
 	out := make([]graph.WavefrontField, 0, len(paths))
 	for _, path := range paths {
@@ -146,127 +143,6 @@ func filterWavefrontFields(fields []graph.WavefrontField, wanted []int) ([]graph
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("--fields selected no wavefront results")
-	}
-	return out, nil
-}
-
-// autoComputeWavefront runs the wavefront analysis in memory and returns the
-// interpolated residual-OPD maps for the OPD graphs (the document's
-// wavefront_result is not rewritten).
-func autoComputeWavefront(output types.Output, opts *clispec.Options) ([]graph.WavefrontField, error) {
-	input := output.Input
-	if input.Chief == nil {
-		return nil, fmt.Errorf("a 'chief' section is required to compute the wavefront")
-	}
-	gc, _ := openGlass(&input, "")
-	configFlag := opts.String("config")
-	allFields := resolveConfigFieldDefs(input, &configFlag)
-	if len(allFields) == 0 {
-		return nil, fmt.Errorf("no fields resolved from the document")
-	}
-	fieldFlag := opts.IntsString("fields")
-	kept := selectedFieldIndices(allFields, nil, fieldFlag)
-	if fieldFlag == "" && input.Wavefront != nil && len(input.Wavefront.Fields) > 0 {
-		kept = input.Wavefront.Fields
-	}
-	for _, idx := range kept {
-		if idx < 0 || idx >= len(allFields) {
-			return nil, fmt.Errorf("invalid field index %d", idx)
-		}
-	}
-	fields := applySelectedFields(allFields, kept)
-	if len(fields) == 0 {
-		return nil, fmt.Errorf("no fields selected for the wavefront")
-	}
-
-	var wavelengths []float64
-	var weights []float64
-	wavelengthSet := ""
-	if input.Wavefront != nil {
-		wavelengthSet = input.Wavefront.WavelengthSet
-	}
-	switch {
-	case input.Wavefront != nil && len(input.Wavefront.Wavelengths) > 0:
-		wavelengths = append([]float64(nil), input.Wavefront.Wavelengths...)
-	case wavelengthSet == "design":
-		for _, s := range configWavelengthSamples(input.Configs, &configFlag) {
-			wavelengths = append(wavelengths, s.Value)
-			weights = append(weights, s.Weight)
-		}
-		if len(wavelengths) == 0 {
-			return nil, fmt.Errorf("wavefront.wavelength_set: design has no config wavelengths")
-		}
-	case wavelengthSet == "spectral":
-		samples, err := spectral.SpectralSamples(input.Spectrum, 0)
-		if err != nil {
-			return nil, err
-		}
-		for _, s := range samples {
-			wavelengths = append(wavelengths, s.Value)
-			weights = append(weights, s.Weight)
-		}
-	case wavelengthSet == "custom":
-		return nil, fmt.Errorf("wavefront.wavelength_set: custom needs wavefront.wavelengths")
-	case len(configWavelengthValues(input.Configs, &configFlag)) > 0:
-		for _, s := range configWavelengthSamples(input.Configs, &configFlag) {
-			wavelengths = append(wavelengths, s.Value)
-		}
-	default:
-		wavelengths = []float64{effectiveReferenceWavelength(input.Chief)}
-	}
-	polLabels := []string{string(types.PolRCP)}
-	if input.Wavefront != nil && input.Wavefront.Polarization != "" {
-		polLabels = parsePolLabels(input.Wavefront.Polarization)
-	}
-	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, fields, effectiveReferenceWavelength(input.Chief), gc)
-	system := types.System{Surfaces: surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
-
-	wfOpts := wavefront.Options{
-		WavelengthWeights: weights,
-		Polarizations:     polLabels,
-		Pupil:             &pupil,
-		RayDefinition:     chiefRayDefinition(input),
-	}
-	mapGrid := 64
-	if input.Wavefront != nil {
-		wfOpts.ReferenceSurface = input.Wavefront.ReferenceSurface
-		wfOpts.NumRays = input.Wavefront.NumRays
-		wfOpts.Workers = input.Wavefront.Workers
-		wfOpts.ZernikeMaxOrder = input.Wavefront.ZernikeMaxOrder
-		if input.Wavefront.MapGrid > 0 {
-			mapGrid = input.Wavefront.MapGrid
-		}
-	}
-	result, err := wavefront.Compute(system, gc, fields, wavelengths, wfOpts)
-	if err != nil {
-		return nil, fmt.Errorf("wavefront: %w", err)
-	}
-	out := make([]graph.WavefrontField, 0, len(result.Fields))
-	for i := range result.Fields {
-		r := result.Fields[i]
-		g, opd := wavefront.InterpolateResidual(r.Data, mapGrid)
-		index := r.FieldIndex
-		if index >= 0 && index < len(kept) {
-			index = kept[index]
-		}
-		out = append(out, graph.WavefrontField{
-			Index:        index,
-			Angle:        r.FieldAngle,
-			WavelengthMM: r.Wavelength,
-			Polarization: r.Polarization,
-			RMSMM:        r.Statistics.RMS,
-			PVMM:         r.Statistics.PV,
-			Strehl:       r.Statistics.Strehl,
-			Grid: graph.WavefrontGrid{
-				NX: g.NX, NY: g.NY,
-				X0: g.X0, Y0: g.Y0,
-				DX: g.DX, DY: g.DY,
-				OPD: opd,
-			},
-		})
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("wavefront produced no results")
 	}
 	return out, nil
 }

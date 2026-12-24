@@ -5,6 +5,21 @@ import (
 	"testing"
 )
 
+func TestKindRegistry(t *testing.T) {
+	names := KindNames()
+	if len(names) != len(Kinds) || len(names) == 0 {
+		t.Fatalf("kind names = %v", names)
+	}
+	for _, k := range Kinds {
+		if !IsKind(k.Name) {
+			t.Errorf("IsKind(%q) = false", k.Name)
+		}
+	}
+	if IsKind("bogus") {
+		t.Error("IsKind accepted an unknown kind")
+	}
+}
+
 func TestParseAspect(t *testing.T) {
 	cases := []struct {
 		s    string

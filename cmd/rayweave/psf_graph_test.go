@@ -45,10 +45,17 @@ func TestRunGraphPSFWithFiles(t *testing.T) {
 	doc := `configs:
   - id: c0
     surfaces:
-` + camSurfaceYAML
+` + camSurfaceYAML + fmt.Sprintf(`analysis_results:
+  - id: psf
+    kind: psf
+    config: c0
+    psf_results:
+      - {field_index: 0, field_angle: 0, output_file: %q}
+      - {field_index: 2, field_angle: 24, output_file: %q}
+`, f0, f1)
 	out := filepath.Join(dir, "psf.svg")
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "graph", "psf", "--psf-file", f0, "--psf-file", f1, "-o", out}
+	os.Args = []string{"rayweave", "graph", "psf", "-o", out}
 	defer func() { os.Args = oldArgs }()
 
 	yamlOut := captureStdout(t, func() { runGraph([]byte(doc), "psf", nil) })
@@ -98,10 +105,17 @@ func TestRunGraphPSFProfile(t *testing.T) {
 	doc := `configs:
   - id: c0
     surfaces:
-` + camSurfaceYAML
+` + camSurfaceYAML + fmt.Sprintf(`analysis_results:
+  - id: psf
+    kind: psf
+    config: c0
+    psf_results:
+      - {field_index: 0, field_angle: 0, output_file: %q}
+      - {field_index: 2, field_angle: 24, output_file: %q}
+`, f0, f1)
 	out := filepath.Join(dir, "profiles.svg")
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "graph", "psf", "--psf-profile", "--psf-file", f0, "--psf-file", f1, "-o", out}
+	os.Args = []string{"rayweave", "graph", "psf", "--psf-profile", "-o", out}
 	defer func() { os.Args = oldArgs }()
 	captureStdout(t, func() { runGraph([]byte(doc), "psf", nil) })
 	svgData, err := os.ReadFile(out)

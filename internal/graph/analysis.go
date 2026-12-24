@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/hiroki/rayweaver/internal/types"
 )
@@ -22,6 +24,29 @@ func IsAnalysisKind(k Kind) bool {
 var analysisPalette = []color.NRGBA{
 	{31, 119, 180, 255}, {255, 127, 14, 255}, {44, 160, 44, 255},
 	{214, 39, 40, 255}, {148, 103, 189, 255}, {140, 86, 75, 255},
+}
+
+func aspectRatio(s string) float64 {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	idx := -1
+	for i := 0; i < len(s); i++ {
+		if s[i] == ':' || s[i] == '/' || s[i] == 'x' || s[i] == 'X' {
+			idx = i
+			break
+		}
+	}
+	if idx <= 0 || idx >= len(s)-1 {
+		return 0
+	}
+	w, err1 := strconv.ParseFloat(strings.TrimSpace(s[:idx]), 64)
+	h, err2 := strconv.ParseFloat(strings.TrimSpace(s[idx+1:]), 64)
+	if err1 != nil || err2 != nil || w <= 0 || h <= 0 {
+		return 0
+	}
+	return w / h
 }
 
 func axisFor(values []float64, label, unit string, symmetric bool) Axis {
@@ -64,6 +89,19 @@ func linePanel(title, xLabel, xUnit, yLabel, yUnit string, series []Series) Pane
 		YAxis: axisFor(ys, yLabel, yUnit, false), Series: series}
 }
 
+func fieldAngleAxis(fields []float64) Axis {
+	maxField := 0.0
+	for _, f := range fields {
+		if math.Abs(f) > maxField {
+			maxField = math.Abs(f)
+		}
+	}
+	if maxField <= 0 {
+		maxField = 1
+	}
+	return Axis{Label: "field angle", Unit: "deg", Min: 0, Max: maxField, Ticks: linearTicks(0, maxField, 5)}
+}
+
 func sortedByX(points []Point) []Point {
 	out := append([]Point(nil), points...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].X < out[j].X })
@@ -92,12 +130,18 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		for _, f := range a.Fields {
 			s.Points = append(s.Points, Point{X: f.DistortionPercent, Y: f.FieldAngle})
 		}
-		s = Series{Label: a.Projection, Color: analysisPalette[0], Width: 1.8, Points: sortedByX(s.Points)}
+		sort.SliceStable(s.Points, func(i, j int) bool { return s.Points[i].Y < s.Points[j].Y })
+		s = Series{Label: a.Projection, Color: analysisPalette[0], Width: 1.8, Points: s.Points}
 		note := fmt.Sprintf("max %.3f%% at %.3g deg", a.MaxPercent, a.MaxFieldAngle)
 		if a.TV != nil {
 			note += fmt.Sprintf(" | SMIA-TV %.3f%% | aspect %s", a.TV.SMIA, a.TV.Aspect)
 		}
 		p := linePanel("Distortion", "% distortion", "%", "field angle", "deg", []Series{s})
+		var angles []float64
+		for _, f := range a.Fields {
+			angles = append(angles, f.FieldAngle)
+		}
+		p.YAxis = fieldAngleAxis(angles)
 		p.Note = note
 		g.Panels = []Panel{p}
 		if n := int(math.Round(math.Sqrt(float64(len(a.Grid))))); n >= 2 && n*n == len(a.Grid) {
@@ -144,9 +188,14 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 			}
 			gp := linePanel("Grid distortion", "image x", "mm", "image y", "mm", append(idealRows, realRows...))
 			gp.Note = fmt.Sprintf("%d x %d field grid, aspect %s", n, n, a.Aspect)
+			if ratio := aspectRatio(a.Aspect); ratio > 0 {
+				gp.Aspect = ratio
+			}
 			g.Panels = append(g.Panels, gp)
 		}
-		g.Wide = true
+		if len(g.Panels) == 1 {
+			g.Wide = true
+		}
 	case "color":
 		a := res.Color
 		if a == nil {
@@ -199,12 +248,15 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		}
 		sort.Float64s(order)
 		var series []Series
+		maxFocus, maxField := 0.0, 0.0
 		for i, wl := range order {
 			var tan, sag, best []Point
 			for _, f := range byWL[wl] {
-				tan = append(tan, Point{X: f.FieldAngle, Y: f.TangentialFocus})
-				sag = append(sag, Point{X: f.FieldAngle, Y: f.SagittalFocus})
-				best = append(best, Point{X: f.FieldAngle, Y: f.BestFocus})
+				tan = append(tan, Point{X: f.TangentialFocus, Y: f.FieldAngle})
+				sag = append(sag, Point{X: f.SagittalFocus, Y: f.FieldAngle})
+				best = append(best, Point{X: f.BestFocus, Y: f.FieldAngle})
+				maxFocus = math.Max(maxFocus, math.Max(math.Abs(f.TangentialFocus), math.Abs(f.SagittalFocus)))
+				maxField = math.Max(maxField, math.Abs(f.FieldAngle))
 			}
 			col := analysisPalette[i%len(analysisPalette)]
 			series = append(series,
@@ -213,7 +265,19 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 				Series{Label: fmt.Sprintf("best focus %.1f nm", wl*1e6), Color: col, Width: 1.2, Dash: []float64{1, 3}, Points: best},
 			)
 		}
-		g.Panels = []Panel{linePanel("Focus offset from image plane", "field angle", "deg", "focus offset", "mm", series)}
+		if maxField <= 0 {
+			maxField = 1
+		}
+		yAxis := Axis{Label: "field angle", Unit: "deg", Min: 0, Max: maxField, Ticks: linearTicks(0, maxField, 5)}
+		if maxFocus <= 0 {
+			maxFocus = 1
+		}
+		g.Panels = []Panel{{
+			Title:  "Focus offset from image plane",
+			XAxis:  symmetricAxis(maxFocus, "focus offset", "mm"),
+			YAxis:  yAxis,
+			Series: series,
+		}}
 		g.Wide = true
 	case "relative-illumination":
 		a := res.RelativeIllumination

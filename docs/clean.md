@@ -32,15 +32,13 @@ nothing for the CLI/YAML three-principles rule to apply to.
 | `configs[].chief_rays` | `chief --all-configs` / `chief --configs` |
 | `configs[].results` | `trace` (per-config rays) / `trace --configs` |
 | `paraxial_result` | `paraxial` |
+| `analysis_results` | `analysis` (all kinds), `spot`, `chief --ray-fan`, `wavefront`, `psf` |
 | `opt_results` | `optimize` (including `spot_flatness[]`, `back_focus[]`, `glass_attraction`, `snap`, `constraints`) |
 | `global_result` | `escape` / `pso` |
 | `global_minimum` | `escape --save` / `pso --save` (the index/merit/status provenance block written into each saved minimum file) |
 | `vignetting_result` | `vignette` |
 | `asphere_candidate_result` | `asphere` |
-| `psf_results` | `psf` |
-| `spot_result` | `spot` |
 | `focus_comparison` | `focus mtf` / `focus psf` / `focus spot` |
-| `wavefront_result` | `wavefront` |
 | `stop_insert_result` / `stop_remove_result` | `stop insert` / `stop remove` (the conversion report; the converted surface list and `chief.pupil` stay) |
 | `seed_result` | `seed run` (candidates, families, funnel and parameters) |
 | `seed_sweep_result` | `seed sweep` (campaign totals and `out_dir`) |

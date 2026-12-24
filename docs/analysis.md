@@ -22,6 +22,16 @@ does not recompute the optical quantity.
 | `relative-illumination` | Rimmer direction-cosine-area irradiance, normalized to the maximum field, with an axis-relative value and reliability flag |
 | `encircled-energy` | area-weighted geometric EE50/EE80/EE90/EE95 radii around the energy centroid |
 | `seidel` | signed per-surface third-order Seidel contributions and their algebraic sum |
+| `spot` | per-field, per-wavelength geometric spot grids  |
+| `ray-fan` | chief rays and transverse ray fans per field, stored under the result's `chief_rays`  |
+| `wavefront` | wavefront/OPD summary and per-field map artefact references; accepts the `wavefront` flags (`--yaml`, `--ref-surface`, `--best-focus`, etc.) |
+| `psf` | PSF/MTF summary rows and per-field grid artefact references; accepts the `psf` flags (`--yaml`, `--psf-grid`, `--num-rays`, etc.) |
+
+`graph spot`, `graph transverse`, `graph longitudinal` and `graph sheet` read
+the latest canonical `spot` / `ray-fan` result (or `--result ID`); the legacy `spot_result` / `chief_rays` sections are no longer written or read by these graphs. `chief --ray-fan` now also
+appends a canonical `ray-fan` entry, and `--compute` stores computed spot and
+ray-fan results under `analysis_results` as well. `graph sheet` does not trace
+hidden midpoint fields without `--compute`.
 
 ## Common options
 

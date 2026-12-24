@@ -226,6 +226,9 @@ type Panel struct {
 	References []Reference
 	Heatmap    *Heatmap
 	Square     bool
+	// Aspect, when > 0, constrains the inner plot area to width/height. The
+	// panel box still fills its grid cell; the plot is centred (letterboxed).
+	Aspect     float64
 	Background BackgroundKind
 	Rings      []float64
 	Crosshairs []Crosshair

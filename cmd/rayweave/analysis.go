@@ -20,13 +20,19 @@ import (
 // result once and appends it as analysis_result; graph consumes that section.
 func runAnalysis(data []byte) {
 	if len(os.Args) < 3 {
-		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel")
+		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel | spot | ray-fan | wavefront | psf")
 	}
 	kind := strings.ToLower(os.Args[2])
-	switch kind {
-	case "distortion", "color", "field-curvature", "relative-illumination", "encircled-energy", "seidel":
-	default:
-		errExitf("Error: unknown analysis kind %q", os.Args[2])
+	if !analysis.IsKind(kind) {
+		errExitf("Error: unknown analysis kind %q (want %s)", os.Args[2], strings.Join(analysis.KindNames(), " | "))
+	}
+	if kind == "wavefront" {
+		runAnalysisWavefront(data)
+		return
+	}
+	if kind == "psf" {
+		runAnalysisPSF(data)
+		return
 	}
 
 	fs := flag.NewFlagSet("analysis", flag.ExitOnError)
@@ -55,13 +61,19 @@ func runAnalysis(data []byte) {
 	if len(allFields) == 0 {
 		errExitf("Error: no fields resolved from the document")
 	}
-	fields, _, err := selectSpotFields(allFields, opts.Ints("fields"))
+	fields, fieldIndexes, err := selectSpotFields(allFields, opts.Ints("fields"))
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
 
 	if n := opts.Int("field-samples"); n > 1 {
-		fields = sampleFieldAngles(fields, n)
+		if sampled := sampleFieldAngles(fields, n); len(sampled) != len(fields) {
+			fields = sampled
+			fieldIndexes = make([]int, len(fields))
+			for i := range fieldIndexes {
+				fieldIndexes[i] = i
+			}
+		}
 	}
 
 	ref := effectiveReferenceWavelength(input.Chief)
@@ -155,20 +167,98 @@ func runAnalysis(data []byte) {
 			errExitf("Error: %v", err)
 		}
 		res.Seidel = r
-	}
-	replaced := false
-	for i := range output.AnalysisResults {
-		if output.AnalysisResults[i].ID == res.ID && output.AnalysisResults[i].Config == res.Config {
-			output.AnalysisResults[i] = *res
-			replaced = true
-			break
+	case "spot":
+		r, err := computeSpotResultForFields(&output, idx, opts, fields, fieldIndexes)
+		if err != nil {
+			errExitf("Error: %v", err)
 		}
+		res.Spot = r
+	case "ray-fan":
+		rays, err := computeChiefRays(&output, idx, opts, fields, true, false)
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.ChiefRays = rays
 	}
-	if !replaced {
-		output.AnalysisResults = append(output.AnalysisResults, *res)
-	}
+	putAnalysisResult(&output, *res)
 	withOutputMetadata(&output.Input, "analysis "+kind, subcmdArgs())
 	writeYAML(&output)
+}
+
+// runAnalysisPSF wraps the PSF/MTF computation and stores its summary under
+// analysis_results (kind psf). Grids and MTF curves stay in the artefacts the
+// result rows name.
+func runAnalysisPSF(data []byte) {
+	out, rows := buildPSFOutput(data, os.Args[3:])
+	putPSFResult(&out, rows, os.Args[3:])
+	writeYAML(&out)
+}
+
+// putPSFResult stores computed PSF/MTF summary rows as the canonical
+// analysis_results entry for the selected config.
+func putPSFResult(out *types.Output, rows []types.PSFResult, args []string) {
+	cfgIdx := 0
+	if id := flagValue(args, "--config"); id != "" {
+		for i := range out.Configs {
+			if out.Configs[i].ID == id {
+				cfgIdx = i
+				break
+			}
+		}
+	}
+	cfg := &out.Configs[cfgIdx]
+	ref := types.DefaultWavelength
+	if out.Chief != nil {
+		ref = effectiveReferenceWavelength(out.Chief)
+	}
+	putAnalysisResult(out, types.AnalysisResult{
+		ID: "psf", Kind: "psf", Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(&out.Input, cfg), PSFResults: rows,
+	})
+}
+
+// runAnalysisWavefront wraps the existing wavefront computation and stores its
+// result under analysis_results (kind wavefront). Large maps remain artefacts
+// named by the result's field entries, not graph-specific flags.
+func runAnalysisWavefront(data []byte) {
+	out, wr := buildWavefrontOutput(data, os.Args[3:])
+	putWavefrontResult(&out, wr, os.Args[3:])
+	writeYAML(&out)
+}
+
+// putWavefrontResult stores a computed wavefront payload as the canonical
+// analysis_results entry for the selected config.
+func putWavefrontResult(out *types.Output, wr *types.WavefrontResult, args []string) {
+	cfgIdx := 0
+	if id := flagValue(args, "--config"); id != "" {
+		for i := range out.Configs {
+			if out.Configs[i].ID == id {
+				cfgIdx = i
+				break
+			}
+		}
+	}
+	cfg := &out.Configs[cfgIdx]
+	ref := types.DefaultWavelength
+	if out.Chief != nil {
+		ref = effectiveReferenceWavelength(out.Chief)
+	}
+	putAnalysisResult(out, types.AnalysisResult{
+		ID: "wavefront", Kind: "wavefront", Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(&out.Input, cfg), Wavefront: wr,
+	})
+}
+
+func flagValue(args []string, name string) string {
+	for i := 0; i < len(args); i++ {
+		if args[i] == name && i+1 < len(args) {
+			return args[i+1]
+		}
+		if strings.HasPrefix(args[i], name+"=") {
+			return strings.TrimPrefix(args[i], name+"=")
+		}
+	}
+	return ""
 }
 
 // sampleFieldAngles produces n equally spaced angles from 0 to the largest
@@ -201,6 +291,52 @@ func sampleFieldAngles(fields []types.FieldDef, n int) []types.FieldDef {
 		out[i] = types.FieldDef{Angle: maxAngle * float64(i) / float64(n-1), Direction: dir}
 	}
 	return out
+}
+
+// putAnalysisResult replaces the entry with the same id and config, or
+// appends a new one.
+func putAnalysisResult(output *types.Output, res types.AnalysisResult) {
+	for i := range output.AnalysisResults {
+		if output.AnalysisResults[i].ID == res.ID && output.AnalysisResults[i].Config == res.Config {
+			output.AnalysisResults[i] = res
+			return
+		}
+	}
+	output.AnalysisResults = append(output.AnalysisResults, res)
+}
+
+// spotAnalysisResult wraps a computed spot payload in the canonical result
+// envelope for the selected config.
+func spotAnalysisResult(output *types.Output, idx int, result *types.SpotResult, id string) types.AnalysisResult {
+	cfg := &output.Configs[idx]
+	if id == "" {
+		id = "spot"
+	}
+	ref := result.ReferenceWavelength
+	if ref == 0 {
+		ref = effectiveReferenceWavelength(output.Chief)
+	}
+	return types.AnalysisResult{
+		ID: id, Kind: "spot", Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(&output.Input, cfg), Spot: result,
+	}
+}
+
+// rayFanAnalysisResult wraps chief rays (with ray fans) in the canonical
+// analysis envelope for one config.
+func rayFanAnalysisResult(output *types.Output, idx int, rays []types.ChiefRayResult, id string) types.AnalysisResult {
+	cfg := &output.Configs[idx]
+	if id == "" {
+		id = "ray-fan"
+	}
+	ref := types.DefaultWavelength
+	if output.Chief != nil {
+		ref = effectiveReferenceWavelength(output.Chief)
+	}
+	return types.AnalysisResult{
+		ID: id, Kind: "ray-fan", Config: cfg.ID, ReferenceWavelength: ref,
+		SystemFingerprint: analysisSystemFingerprint(&output.Input, cfg), ChiefRays: rays,
+	}
 }
 
 // findAnalysisResult returns the latest stored result of kind (and optional

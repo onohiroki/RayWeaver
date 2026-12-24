@@ -2004,9 +2004,12 @@ type ToolInfo struct {
 // document. Tool holds the identity fields (name, url, version, schema_version,
 // generator, command). CreatedAt and Notes are top-level convenience fields.
 type Metadata struct {
-	Tool      ToolInfo `yaml:"tool"`
-	CreatedAt string   `yaml:"created_at,omitempty"` // RFC3339, UTC
-	Notes     string   `yaml:"notes,omitempty"`
+	Tool ToolInfo `yaml:"tool"`
+	// Title is the optional lens/document title. Graph headings show it when
+	// present; importers and exporters may populate it separately.
+	Title     string `yaml:"title,omitempty"`
+	CreatedAt string `yaml:"created_at,omitempty"` // RFC3339, UTC
+	Notes     string `yaml:"notes,omitempty"`
 }
 
 // AsphereCandidateConfig configures the asphere candidate selection and initial
@@ -3602,13 +3605,10 @@ type Output struct {
 	GPUAdapters      []GPUAdapterInfo        `yaml:"gpu_adapters,omitempty"`
 	CamResult        *CamResult              `yaml:"cam_result,omitempty"`
 	AsphereResult    *AsphereCandidateResult `yaml:"asphere_candidate_result,omitempty"`
-	PsfResults       []PSFResult             `yaml:"psf_results,omitempty"`
 	FocusComparison  *FocusComparison        `yaml:"focus_comparison,omitempty"`
-	WavefrontResults *WavefrontResult        `yaml:"wavefront_result,omitempty"`
 	Stop             *StopInfo               `yaml:"stop,omitempty"`
 	StopInsertResult *StopInsertResult       `yaml:"stop_insert_result,omitempty"`
 	StopRemoveResult *StopRemoveResult       `yaml:"stop_remove_result,omitempty"`
-	SpotResult       *SpotResult             `yaml:"spot_result,omitempty"`
 	// AnalysisResults is the document's canonical numeric analysis store. Each
 	// result carries its kind, config, system fingerprint and effective
 	// settings; graphs select a matching entry and never recompute the physics

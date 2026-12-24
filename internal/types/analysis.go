@@ -18,6 +18,17 @@ type AnalysisResult struct {
 	RelativeIllumination *RelativeIlluminationAnalysis `yaml:"relative_illumination,omitempty"`
 	EncircledEnergy      *EncircledEnergyAnalysis      `yaml:"encircled_energy,omitempty"`
 	Seidel               *SeidelAnalysis               `yaml:"seidel,omitempty"`
+	// Spot and ChiefRays are the canonical spot/ray-fan analyses. They mirror
+	// the legacy spot_result / chief_rays payloads while living in the shared
+	// result store so graphs and sheets can select them by id.
+	Spot      *SpotResult      `yaml:"spot,omitempty"`
+	ChiefRays []ChiefRayResult `yaml:"chief_rays,omitempty"`
+	// Wavefront is the canonical OPD/wavefront result; its field entries name
+	// the optional map artefacts, so graphs never need a separate file flag.
+	Wavefront *WavefrontResult `yaml:"wavefront,omitempty"`
+	// PSFResults is the canonical PSF/MTF summary list; each row names its
+	// optional grid artefact.
+	PSFResults []PSFResult `yaml:"psf_results,omitempty"`
 }
 
 type DistortionAnalysis struct {

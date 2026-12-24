@@ -45,9 +45,10 @@ const (
 
 // MTFOptions configures the field-axis mode.
 type MTFOptions struct {
-	XAxis       MTFXAxis
-	FieldAxis   MTFFieldAxis
-	Frequencies []float64 // cycles/mm; empty means 10
+	XAxis        MTFXAxis
+	FieldAxis    MTFFieldAxis
+	Frequencies  []float64 // cycles/mm; empty means 10
+	MaxFrequency float64   // frequency-axis maximum; 0 means 100 cycles/mm
 }
 
 // MTF builds the modulation-transfer-function sheet. One panel is drawn per
@@ -61,64 +62,69 @@ func MTF(fields []MTFField, opts Options, mtfOpts MTFOptions) (*Graph, error) {
 	if mtfOpts.XAxis == MTFXField {
 		return mtfFieldSheet(fields, opts, mtfOpts)
 	}
-	return mtfFrequencySheet(fields, opts)
+	return mtfFrequencySheet(fields, opts, mtfOpts)
 }
 
-func mtfFrequencySheet(fields []MTFField, opts Options) (*Graph, error) {
-	maxFreq := 0.0
-	for _, f := range fields {
-		for _, p := range curvePoints(f.Summary.Sagittal.Curve) {
-			maxFreq = math.Max(maxFreq, p.X)
-		}
-		for _, p := range curvePoints(f.Summary.Tangential.Curve) {
-			maxFreq = math.Max(maxFreq, p.X)
-		}
-	}
+func mtfFrequencySheet(fields []MTFField, opts Options, mtfOpts MTFOptions) (*Graph, error) {
+	maxFreq := mtfOpts.MaxFrequency
 	if maxFreq <= 0 {
-		return nil, fmt.Errorf("MTF curves are empty (run psf --yaml FILE and pass --mtf-file, or let psf_results[].output_file point at the files)")
+		maxFreq = 100
 	}
-	maxFreq = niceCeil(maxFreq)
+	haveCurve := false
+	for _, f := range fields {
+		if len(curvePoints(f.Summary.Sagittal.Curve)) > 0 || len(curvePoints(f.Summary.Tangential.Curve)) > 0 {
+			haveCurve = true
+		}
+	}
+	if !haveCurve {
+		return nil, fmt.Errorf("MTF curves are empty (run analysis psf --yaml FILE and let the canonical psf result point at the files)")
+	}
 
 	g := &Graph{
 		Kind:     KindMTF,
 		Title:    "Modulation transfer function",
-		Subtitle: "sagittal solid, tangential dashed | per-panel curves from psf --yaml",
+		Subtitle: "sagittal solid, tangential dashed | fields overlaid",
 		Width:    opts.width(),
-		Legend: []LegendItem{
-			{Label: "sagittal", Color: ColorMTFSag, Symbol: LegendLine},
-			{Label: "tangential", Color: ColorMTFTan, Symbol: LegendLine, Dash: []float64{4, 3}},
-		},
-		Meta: map[string]string{"graph": string(KindMTF)},
+		Wide:     true,
+		Meta:     map[string]string{"graph": string(KindMTF), "mtf-axis": "frequency"},
 	}
-
-	for _, f := range fields {
+	panel := Panel{
+		Title: "MTF vs spatial frequency",
+		XAxis: Axis{
+			Label: "spatial frequency", Unit: "cycles/mm",
+			Min: 0, Max: maxFreq, Ticks: linearTicks(0, maxFreq, 5),
+		},
+		YAxis: Axis{Label: "MTF", Min: 0, Max: 1.05, Ticks: linearTicks(0, 1, 5)},
+	}
+	for i, f := range fields {
 		sag := curvePoints(f.Summary.Sagittal.Curve)
 		tan := curvePoints(f.Summary.Tangential.Curve)
 		if len(sag) == 0 && len(tan) == 0 {
-			return nil, fmt.Errorf("field %d has no MTF curves (run psf --yaml FILE)", f.Index)
+			continue
 		}
-		panel := Panel{
-			Title: fmt.Sprintf("Field %d: %s", f.Index+1, formatAngle(f.Angle)),
-			Note:  mtfNote(f),
-			XAxis: Axis{
-				Label: "spatial frequency", Unit: "cycles/mm",
-				Min: 0, Max: maxFreq, Ticks: linearTicks(0, maxFreq, 4),
-			},
-			YAxis: Axis{Label: "MTF", Min: 0, Max: 1.05, Ticks: linearTicks(0, 1, 5)},
+		col := analysisPalette[i%len(analysisPalette)]
+		lbl := formatAngle(f.Angle)
+		if f.WavelengthMM > 0 {
+			lbl += fmt.Sprintf(" %.1f nm", f.WavelengthMM*1e6)
+		}
+		if f.Polarization != "" && f.Polarization != string(types.PolRCP) {
+			lbl += " " + f.Polarization
 		}
 		if len(sag) > 0 {
-			panel.Series = append(panel.Series, Series{
-				Label: "sagittal", Color: ColorMTFSag, Width: 1.8, Points: sag,
-			})
+			label := lbl + " sagittal"
+			panel.Series = append(panel.Series, Series{Label: label, Color: col, Width: 1.6, Points: sag})
+			g.Legend = append(g.Legend, LegendItem{Label: label, Color: col, Symbol: LegendLine})
 		}
 		if len(tan) > 0 {
-			panel.Series = append(panel.Series, Series{
-				Label: "tangential", Color: ColorMTFTan, Width: 1.8, Dash: []float64{4, 3}, Points: tan,
-			})
+			label := lbl + " tangential"
+			panel.Series = append(panel.Series, Series{Label: label, Color: col, Width: 1.6, Dash: []float64{4, 3}, Points: tan})
+			g.Legend = append(g.Legend, LegendItem{Label: label, Color: col, Symbol: LegendLine, Dash: []float64{4, 3}})
 		}
-		g.Panels = append(g.Panels, panel)
 	}
-
+	if len(panel.Series) == 0 {
+		return nil, fmt.Errorf("MTF curves are empty")
+	}
+	g.Panels = []Panel{panel}
 	return g, nil
 }
 
@@ -128,7 +134,7 @@ func mtfFrequencySheet(fields []MTFField, opts Options) (*Graph, error) {
 func mtfFieldSheet(fields []MTFField, opts Options, mtfOpts MTFOptions) (*Graph, error) {
 	freqs := append([]float64(nil), mtfOpts.Frequencies...)
 	if len(freqs) == 0 {
-		freqs = []float64{10}
+		freqs = []float64{10, 30}
 	}
 	for _, f := range freqs {
 		if f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
@@ -150,6 +156,11 @@ func mtfFieldSheet(fields []MTFField, opts Options, mtfOpts MTFOptions) (*Graph,
 			Label: fmt.Sprintf("%.3g c/mm", f), Color: mtfFreqColor(i), Symbol: LegendLine,
 		})
 	}
+	styleColor := color.NRGBA{105, 105, 105, 255}
+	g.Legend = append(g.Legend,
+		LegendItem{Label: "sagittal", Color: styleColor, Symbol: LegendLine},
+		LegendItem{Label: "tangential", Color: styleColor, Symbol: LegendLine, Dash: []float64{4, 3}},
+	)
 
 	groups := groupMTFFields(fields)
 	any := false

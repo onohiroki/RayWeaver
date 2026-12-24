@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"image/png"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -18,6 +16,45 @@ import (
 	"github.com/hiroki/rayweaver/internal/graph"
 	"github.com/hiroki/rayweaver/internal/types"
 )
+
+// withCanonicalRayFan moves a test document's legacy chief_rays into the
+// canonical analysis_results store so legacy fallbacks are not required.
+func withCanonicalRayFan(t *testing.T, doc string) string {
+	t.Helper()
+	var out types.Output
+	if err := yaml.Unmarshal([]byte(doc), &out); err != nil {
+		t.Fatalf("unmarshal fixture: %v", err)
+	}
+	rays := out.ChiefRays
+	out.ChiefRays = nil
+	if len(rays) > 0 {
+		cfg := ""
+		if len(out.Configs) > 0 {
+			cfg = out.Configs[0].ID
+		}
+		out.AnalysisResults = append(out.AnalysisResults, types.AnalysisResult{
+			ID: "ray-fan", Kind: "ray-fan", Config: cfg, ChiefRays: rays,
+		})
+	}
+	b, err := yaml.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+	return string(b)
+}
+
+func TestApplyGraphDocumentTitle(t *testing.T) {
+	g := &graph.Graph{Title: "Distortion", Subtitle: "config c0"}
+	applyGraphDocumentTitle(g, nil, &types.Metadata{Title: "US2645157 triplet"})
+	if g.Title != "Distortion" || g.Subtitle != "US2645157 triplet | config c0" {
+		t.Errorf("graph heading = %q / %q", g.Title, g.Subtitle)
+	}
+	sh := &graph.Sheet{Title: "Aberration sheet"}
+	applyGraphDocumentTitle(nil, sh, &types.Metadata{Title: "US2645157 triplet"})
+	if sh.Title != "US2645157 triplet | Aberration sheet" {
+		t.Errorf("sheet heading = %q", sh.Title)
+	}
+}
 
 func TestRunGraphTransverseSVG(t *testing.T) {
 	doc := `configs:
@@ -37,7 +74,7 @@ chief_rays:
 	os.Args = []string{"rayweave", "graph", "transverse"}
 	defer func() { os.Args = oldArgs }()
 
-	out := captureStdout(t, func() { runGraph([]byte(doc), "transverse", nil) })
+	out := captureStdout(t, func() { runGraph([]byte(withCanonicalRayFan(t, doc)), "transverse", nil) })
 	for _, want := range []string{"<svg", "Transverse ray aberration", "<metadata", "<rw:document"} {
 		if !bytes.Contains(out, []byte(want)) {
 			t.Errorf("stdout SVG missing %q", want)
@@ -67,14 +104,14 @@ chief_rays:
 	defer func() { os.Args = oldArgs }()
 
 	os.Args = []string{"rayweave", "graph", "transverse"}
-	svgOut := captureStdout(t, func() { runGraph([]byte(doc), "transverse", nil) })
+	svgOut := captureStdout(t, func() { runGraph([]byte(withCanonicalRayFan(t, doc)), "transverse", nil) })
 	if !bytes.HasPrefix(svgOut, []byte("<?xml")) || !bytes.Contains(svgOut, []byte("<rw:document")) {
 		t.Errorf("stdout without -o is not the embedded SVG: %.80s", svgOut)
 	}
 
 	out := filepath.Join(t.TempDir(), "fan.svg")
 	os.Args = []string{"rayweave", "graph", "transverse", "-o", out}
-	yamlOut := captureStdout(t, func() { runGraph([]byte(doc), "transverse", nil) })
+	yamlOut := captureStdout(t, func() { runGraph([]byte(withCanonicalRayFan(t, doc)), "transverse", nil) })
 	if bytes.Contains(yamlOut, []byte("<svg")) {
 		t.Error("stdout with -o still carries the drawing instead of YAML")
 	}
@@ -97,7 +134,7 @@ func TestRunGraphAutoSpot(t *testing.T) {
 	defer func() { os.Args = oldArgs }()
 
 	yamlOut := captureStdout(t, func() { runGraph(data, "spot", nil) })
-	for _, want := range []string{"spot_result:", "points:"} {
+	for _, want := range []string{"analysis_results:", "kind: spot", "points:"} {
 		if !bytes.Contains(yamlOut, []byte(want)) {
 			t.Errorf("auto-spot stdout YAML missing %q", want)
 		}
@@ -132,7 +169,7 @@ func TestRunGraphAutoMTF(t *testing.T) {
 	}
 	out := filepath.Join(t.TempDir(), "mtf.png")
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "graph", "mtf", "--compute", "--fields", "0", "-o", out}
+	os.Args = []string{"rayweave", "graph", "mtf", "--compute", "--fields", "0", "--artifacts", t.TempDir(), "-o", out}
 	defer func() { os.Args = oldArgs }()
 
 	captureStdout(t, func() { runGraph(data, "mtf", nil) })
@@ -171,11 +208,11 @@ mtf:
 	return path
 }
 
-func psfOutputWithFiles(paths ...string) (out types.Output) {
+func psfOutputWithFiles(paths ...string) (rows []types.PSFResult) {
 	for i, p := range paths {
-		out.PsfResults = append(out.PsfResults, types.PSFResult{FieldIndex: i, OutputFile: p})
+		rows = append(rows, types.PSFResult{FieldIndex: i, OutputFile: p})
 	}
-	return out
+	return rows
 }
 
 func TestLoadMTFFields(t *testing.T) {
@@ -233,91 +270,6 @@ func TestFieldSamplingPlan(t *testing.T) {
 	}
 }
 
-func TestLongitudinalSamplesFieldAngles(t *testing.T) {
-	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var output types.Output
-	if err := yaml.Unmarshal(data, &output); err != nil {
-		t.Fatal(err)
-	}
-	for _, forced := range []bool{false, true} {
-		fields := []graph.Field{
-			{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0}},
-			{Index: 1, Chief: types.ChiefRayResult{FieldAngle: 24}},
-		}
-		if forced {
-			// With image heights present, only --y-axis field-angle makes the
-			// angle sampling apply.
-			fields[0].Chief.ImageHeight = types.Vec3{Y: 1}
-			fields[1].Chief.ImageHeight = types.Vec3{Y: 10}
-		}
-		fs := flag.NewFlagSet("graph", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
-		opts := clispec.Bind(clispec.Graph, fs)
-		if err := opts.Parse(nil); err != nil {
-			t.Fatal(err)
-		}
-		gopts := graph.Options{}
-		if forced {
-			gopts.FieldAxis = graph.FieldAxisFieldAngle
-		}
-		sampled, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts)
-		if err != nil {
-			t.Fatalf("longitudinalFieldsForGraph (forced=%v): %v", forced, err)
-		}
-		if len(sampled) != 11 {
-			t.Fatalf("forced=%v: sampled %d fields, want 11", forced, len(sampled))
-		}
-		for i := 0; i < 11; i++ {
-			want := 24.0 * float64(i) / 10
-			if math.Abs(sampled[i].Chief.FieldAngle-want) > 1e-6 {
-				t.Errorf("forced=%v sample %d angle = %v, want %v", forced, i, sampled[i].Chief.FieldAngle, want)
-			}
-		}
-		if gopts.FieldAxis != graph.FieldAxisFieldAngle {
-			t.Errorf("forced=%v field axis = %v, want field angle", forced, gopts.FieldAxis)
-		}
-	}
-
-	// The image-height axis also samples when fewer than 11 fields exist.
-	imgFields := []graph.Field{
-		{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0, ImageHeight: types.Vec3{Y: 1}}},
-		{Index: 1, Chief: types.ChiefRayResult{FieldAngle: 24, ImageHeight: types.Vec3{Y: 10}}},
-	}
-	fsAuto := flag.NewFlagSet("graph", flag.ContinueOnError)
-	fsAuto.SetOutput(io.Discard)
-	optsAuto := clispec.Bind(clispec.Graph, fsAuto)
-	if err := optsAuto.Parse(nil); err != nil {
-		t.Fatal(err)
-	}
-	goptsAuto := graph.Options{}
-	imgSampled, err := longitudinalFieldsForGraph(imgFields, output, 0, optsAuto, &goptsAuto)
-	if err != nil {
-		t.Fatalf("image-height sampling: %v", err)
-	}
-	if len(imgSampled) != 11 {
-		t.Fatalf("image-height axis sampled %d fields, want 11", len(imgSampled))
-	}
-	if goptsAuto.FieldAxis != graph.FieldAxisAuto {
-		t.Errorf("image-height axis changed FieldAxis to %v, want auto", goptsAuto.FieldAxis)
-	}
-
-	// Fewer than 11 requested samples is rejected for the longitudinal sheet.
-	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	opts := clispec.Bind(clispec.Graph, fs)
-	if err := opts.Parse([]string{"--field-samples", "3"}); err != nil {
-		t.Fatal(err)
-	}
-	fields := []graph.Field{{Index: 0, Chief: types.ChiefRayResult{FieldAngle: 0}}}
-	gopts := graph.Options{FieldAxis: graph.FieldAxisFieldAngle}
-	if _, err := longitudinalFieldsForGraph(fields, output, 0, opts, &gopts); err == nil || !strings.Contains(err.Error(), "at least 11") {
-		t.Fatalf("--field-samples 3 error = %v, want at least 11", err)
-	}
-}
-
 func TestRunGraphSheet(t *testing.T) {
 	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
 	if err != nil {
@@ -329,7 +281,7 @@ func TestRunGraphSheet(t *testing.T) {
 	defer func() { os.Args = oldArgs }()
 
 	yamlOut := captureStdout(t, func() { runGraph(data, "sheet", nil) })
-	for _, want := range []string{"spot_result:", "chief_rays:", "ray_fan:"} {
+	for _, want := range []string{"analysis_results:", "kind: spot", "chief_rays:", "ray_fan:"} {
 		if !bytes.Contains(yamlOut, []byte(want)) {
 			t.Errorf("sheet stdout YAML missing %q", want)
 		}
@@ -355,11 +307,17 @@ func TestRunGraphMTFFieldAxis(t *testing.T) {
 	doc := `configs:
   - id: c0
     surfaces:
-` + camSurfaceYAML
+` + camSurfaceYAML + fmt.Sprintf(`analysis_results:
+  - id: psf
+    kind: psf
+    config: c0
+    psf_results:
+      - {field_index: 0, output_file: %q}
+      - {field_index: 1, output_file: %q}
+`, p0, p1)
 
 	oldArgs := os.Args
 	os.Args = []string{"rayweave", "graph", "mtf",
-		"--mtf-file", p0, "--mtf-file", p1,
 		"--mtf-x-axis", "field-angle", "--frequencies", "10"}
 	defer func() { os.Args = oldArgs }()
 

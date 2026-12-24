@@ -45,12 +45,20 @@ func TestRunGraphOPDWithFiles(t *testing.T) {
 	doc := `configs:
   - id: c0
     surfaces:
-` + camSurfaceYAML
+` + camSurfaceYAML + fmt.Sprintf(`analysis_results:
+  - id: wavefront
+    kind: wavefront
+    config: c0
+    wavefront:
+      fields:
+        - {field_index: 0, field_angle: 0, output_file: %q}
+        - {field_index: 2, field_angle: 24, output_file: %q}
+`, f0, f2)
 
 	for _, kind := range []string{"opd", "opd-map"} {
 		out := filepath.Join(dir, kind+".svg")
 		oldArgs := os.Args
-		os.Args = []string{"rayweave", "graph", kind, "--wavefront-file", f0, "--wavefront-file", f2, "-o", out}
+		os.Args = []string{"rayweave", "graph", kind, "-o", out}
 		yamlOut := captureStdout(t, func() { runGraph([]byte(doc), kind, nil) })
 		os.Args = oldArgs
 		if !strings.Contains(string(yamlOut), "configs:") {

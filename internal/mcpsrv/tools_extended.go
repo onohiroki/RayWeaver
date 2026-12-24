@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/hiroki/rayweaver/internal/analysis"
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/exporter"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -225,7 +226,7 @@ func (s *server) addFocus() {
 type analysisIn struct {
 	DocInput
 	settings
-	Kind          string    `json:"kind" jsonschema:"analysis kind: distortion, color, field-curvature, relative-illumination, encircled-energy or seidel"`
+	Kind          string    `json:"kind" jsonschema:"analysis kind: distortion, color, field-curvature, relative-illumination, encircled-energy, seidel, spot, ray-fan, wavefront or psf"`
 	Fields        []int     `json:"fields,omitempty" jsonschema:"field indices to analyse (default all)"`
 	Wavelengths   []float64 `json:"wavelengths,omitempty" jsonschema:"wavelengths in mm"`
 	WavelengthSet string    `json:"wavelength_set,omitempty" jsonschema:"wavelength set: design, spectral or custom"`
@@ -240,7 +241,7 @@ type analysisIn struct {
 
 func (s *server) addAnalysis() {
 	addStage(s, "analysis", "Numeric optical analysis",
-		"Compute distortion (including TV distortion), axial/lateral colour, field curvature and astigmatism, relative illumination, encircled energy, or per-surface Seidel coefficients. The result is appended as analysis_result and can be passed to the graph tools.",
+		"Compute one analysis kind ("+strings.Join(analysis.KindNames(), ", ")+"). The result is appended to analysis_results and can be passed to the graph tools.",
 		"analysis", func(in analysisIn) []string {
 			return append([]string{in.Kind}, clispec.Args(clispec.Analysis, in, nil)...)
 		})
