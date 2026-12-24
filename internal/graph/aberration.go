@@ -43,6 +43,9 @@ type Options struct {
 	// chief ray through the current stop centre (mm). Longitudinal uses it as
 	// the distortion reference; 0 falls back to EFL/field-height reference.
 	ParaxialChiefHeight float64
+	// DistortionScales holds the paraxial image-plane height per unit tanθ for
+	// each wavelength, matching the standalone distortion analysis.
+	DistortionScales map[float64]float64
 	// Canonical analysis result sections, when present, supply the distortion
 	// and field-curvature panels instead of recomputing them in the sheet.
 	Distortion     *types.DistortionAnalysis

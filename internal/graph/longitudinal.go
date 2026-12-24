@@ -227,6 +227,10 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 		}
 
 		if hasImageHeight && refHeightPerTan > 0 {
+			scale := refHeightPerTan
+			if s, ok := opts.DistortionScales[w.value]; ok && s > 0 {
+				scale = s
+			}
 			var distPoints []Point
 			for _, ff := range focuses {
 				h := fieldHeightForWavelength(ff.field, w.value, multi)
@@ -234,7 +238,7 @@ func Longitudinal(fields []Field, paraxial *types.ParaxialResult, opts Options) 
 					distPoints = append(distPoints, Point{X: 0, Y: ff.y})
 					continue
 				}
-				ideal := refHeightPerTan * math.Tan(degToRad(ff.field.Chief.FieldAngle))
+				ideal := scale * math.Tan(degToRad(ff.field.Chief.FieldAngle))
 				if math.Abs(ideal) < 1e-12 {
 					continue
 				}

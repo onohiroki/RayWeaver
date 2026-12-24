@@ -176,6 +176,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	}
 	if kind == graph.KindLongitudinal || kind == graph.KindSheet {
 		gopts.ParaxialChiefHeight = graphDistortionScale(&output, idx, opts)
+		gopts.DistortionScales = graphDistortionScales(&output, idx, opts)
 		if r := findAnalysisResult(&output, idx, "distortion", ""); r != nil {
 			gopts.Distortion = r.Distortion
 		}
@@ -588,6 +589,39 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			})
 		}
 	}
+}
+
+// graphDistortionScales returns the paraxial chief-height slope per tanθ for
+// every config wavelength, so a longitudinal panel without a canonical
+// distortion result still uses each wavelength's own ideal image height.
+func graphDistortionScales(output *types.Output, idx int, opts *clispec.Options) map[float64]float64 {
+	input := &output.Input
+	if input.Chief == nil || len(output.Configs) == 0 || idx < 0 || idx >= len(output.Configs) {
+		return nil
+	}
+	configFlag := opts.String("config")
+	fields := resolveConfigFieldDefs(*input, &configFlag)
+	wavelength := effectiveReferenceWavelength(input.Chief)
+	gc, _ := openGlass(input, "")
+	pupil, surfaces := prepareSelectedSurfaces(input, configFlag, fields, wavelength, gc)
+	if len(surfaces) == 0 || pupil.StopSurface <= 0 {
+		return nil
+	}
+	surface.Precompute(surfaces)
+	scales := map[float64]float64{}
+	add := func(wl float64) {
+		if wl <= 0 {
+			return
+		}
+		if s, ok := paraxial.ChiefImageHeightSlope(surfaces, pupil.StopSurface, wl, gc); ok && math.Abs(s) > 1e-12 {
+			scales[wl] = math.Abs(s)
+		}
+	}
+	add(wavelength)
+	for _, wl := range configWavelengthValues(output.Configs, &configFlag) {
+		add(wl)
+	}
+	return scales
 }
 
 // graphDistortionScale returns the paraxial image-plane height per unit tanθ of
