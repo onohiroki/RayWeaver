@@ -61,13 +61,19 @@ func runAnalysis(data []byte) {
 	if len(allFields) == 0 {
 		errExitf("Error: no fields resolved from the document")
 	}
-	fields, _, err := selectSpotFields(allFields, opts.Ints("fields"))
+	fields, fieldIndexes, err := selectSpotFields(allFields, opts.Ints("fields"))
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
 
 	if n := opts.Int("field-samples"); n > 1 {
-		fields = sampleFieldAngles(fields, n)
+		if sampled := sampleFieldAngles(fields, n); len(sampled) != len(fields) {
+			fields = sampled
+			fieldIndexes = make([]int, len(fields))
+			for i := range fieldIndexes {
+				fieldIndexes[i] = i
+			}
+		}
 	}
 
 	ref := effectiveReferenceWavelength(input.Chief)
@@ -162,7 +168,7 @@ func runAnalysis(data []byte) {
 		}
 		res.Seidel = r
 	case "spot":
-		r, err := computeSpotResult(&output, idx, opts)
+		r, err := computeSpotResultForFields(&output, idx, opts, fields, fieldIndexes)
 		if err != nil {
 			errExitf("Error: %v", err)
 		}

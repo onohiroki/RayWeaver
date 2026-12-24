@@ -57,6 +57,17 @@ func TestAnalysisDistortionAndEnergySample(t *testing.T) {
 	}
 }
 
+func TestAnalysisSpotHonorsFieldSamples(t *testing.T) {
+	doc := runAnalysisFixture(t, "us2645157-input.yaml", "spot", "--num-rays", "16", "--field-samples", "3")
+	if len(doc.AnalysisResults) != 1 || doc.AnalysisResults[0].Spot == nil {
+		t.Fatalf("results = %+v", doc.AnalysisResults)
+	}
+	spot := doc.AnalysisResults[0].Spot
+	if len(spot.Fields) != 3 {
+		t.Fatalf("spot fields = %d, want 3 sampled fields", len(spot.Fields))
+	}
+}
+
 func TestAnalysisColorSeidelAndRI(t *testing.T) {
 	doc := runAnalysisFixture(t, "polychromatic-4wl-input.yaml", "color")
 	c := doc.AnalysisResults[0].Color
