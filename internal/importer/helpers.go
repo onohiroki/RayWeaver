@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -268,6 +269,11 @@ func addGlassEntryNDV(result *ParseResult, mat string, nd, vd float64) {
 	} else if nd, vd, ok := resolveCommonGlass(mat); ok {
 		entry.ND = nd
 		entry.VD = vd
+	}
+	if entry.ND <= 0 {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"glass %q has no built-in nd/vd; supply an AGF catalog with this glass", mat))
+		return
 	}
 	result.GlassEntries = append(result.GlassEntries, entry)
 }
