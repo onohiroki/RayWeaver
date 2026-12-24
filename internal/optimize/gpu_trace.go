@@ -115,11 +115,15 @@ func pointsFromMerit(res []seedgpu.MeritResult, surfaces []types.Surface) ([]dls
 }
 
 func (o *Optimizer) gpuTraceFieldGrid(gc *glass.Catalog, surfaces []types.Surface, cfg *config, angle float64, wavelength float64, gridMargin float64, numRays int, rotationOffset float64, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, p appliedPupil) ([]dls.IPoint, map[int]float64, bool) {
+	return o.gpuTraceFieldGridWithOptions(gc, surfaces, cfg, angle, wavelength, gridMargin, numRays, rotationOffset, epdOverride, vig, gridType, p, o.traceOptions())
+}
+
+func (o *Optimizer) gpuTraceFieldGridWithOptions(gc *glass.Catalog, surfaces []types.Surface, cfg *config, angle float64, wavelength float64, gridMargin float64, numRays int, rotationOffset float64, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, p appliedPupil, opts types.TraceOptions) ([]dls.IPoint, map[int]float64, bool) {
 	sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, angle, wavelength, gridMargin, numRays, rotationOffset, epdOverride, vig, gridType, p)
 	if !ok {
 		return nil, nil, false
 	}
-	res, err := o.gpuDevice.TraceMeritOptions(sys.Surfaces, sys.Rays, false, angle == 0, o.allowSurfaceCrossing)
+	res, err := o.gpuDevice.TraceMeritOptions(sys.Surfaces, sys.Rays, false, angle == 0, opts.AllowSurfaceCrossing)
 	if err != nil || len(res) != len(sys.Rays) {
 		return nil, nil, false
 	}

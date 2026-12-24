@@ -255,10 +255,10 @@ func (o *Optimizer) isDegenerateTermValue(term *meritTerm, val float64) bool {
 
 // measureAutoWeightTerms measures every active scheduled term at x. The
 // returned rows are in deterministic config/source/term order.
-func (o *Optimizer) measureAutoWeightTerms(x []float64) []autoWeightMeasured {
+func (o *Optimizer) measureAutoWeightTerms(x []float64, traceOpts types.TraceOptions) []autoWeightMeasured {
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
-	cache := newEvalGridCache()
+	cache := newEvalGridCacheWithOptions(traceOpts)
 	var out []autoWeightMeasured
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
@@ -361,8 +361,8 @@ func (o *Optimizer) finalizeAutoWeightRows(rows []autoWeightMeasured) []autoWeig
 
 // snapshotAutoWeights measures the active terms at x under the frozen factors
 // and adds the low-contribution skip marker for reporting.
-func (o *Optimizer) snapshotAutoWeights(x []float64) []autoWeightMeasured {
-	rows := o.measureAutoWeightTerms(x)
+func (o *Optimizer) snapshotAutoWeights(x []float64, traceOpts types.TraceOptions) []autoWeightMeasured {
+	rows := o.measureAutoWeightTerms(x, traceOpts)
 	return o.finalizeAutoWeightRows(rows)
 }
 
@@ -372,7 +372,7 @@ func (o *Optimizer) initializeMeritAutoWeights() {
 		return
 	}
 	x0 := o.InitialState()
-	rows := o.measureAutoWeightTerms(x0)
+	rows := o.measureAutoWeightTerms(x0, o.traceOptions())
 	for i := range rows {
 		rows[i].factor = 1
 	}
@@ -458,7 +458,7 @@ func (o *Optimizer) updateMeritAutoWeights(x []float64, iter int) {
 	if iter%interval != 0 {
 		return
 	}
-	rows := o.measureAutoWeightTerms(x)
+	rows := o.measureAutoWeightTerms(x, o.traceOptions())
 	poolTotal := 0.0
 	for i := range rows {
 		r := &rows[i]
@@ -584,7 +584,9 @@ func (o *Optimizer) MeritAutoWeightingResult(x []float64) *types.MeritAutoWeight
 	if o.meritAuto == nil {
 		return nil
 	}
-	rows := o.snapshotAutoWeights(x)
+	// Post-solve report: measure the delivered design physically, not with the
+	// optimisation-only crossing relaxation.
+	rows := o.snapshotAutoWeights(x, types.TraceOptions{})
 	return o.autoWeightResultFromRows(rows)
 }
 

@@ -66,6 +66,15 @@ func TestOptimizerAllowSurfaceCrossing(t *testing.T) {
 	if relaxed == physical {
 		t.Errorf("relaxed and physical merit are both %v; the crossed marginal rays were not traced differently", relaxed)
 	}
+
+	// Post-solve reports are performance evaluations: MeritBreakdown must use
+	// the physical trace even while the optimizer's search relaxation is on.
+	opt.SetAllowSurfaceCrossing(true)
+	bd := opt.MeritBreakdown(x)
+	total := bd["objective_total"]
+	if math.Abs(total-physical) > 1e-12*math.Max(1, physical) {
+		t.Errorf("MeritBreakdown objective_total = %v, want the physical merit %v", total, physical)
+	}
 }
 
 // TestOptimizerSeidelDistortionKind verifies the seidel_distortion merit kind

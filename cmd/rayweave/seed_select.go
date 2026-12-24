@@ -682,7 +682,9 @@ func seedDocumentModel(input *types.Input, gc *glass.Catalog) (dls.Model, error)
 		tuning.maxIter, tuning.mu, tuning.tol, tuning.epsilon, tuning.gridMargin,
 		tuning.numRays, oc.MuConMax, 2, nil, nil, 0, 0, false, false,
 		oc.AdaptiveDamping, oc.RegionActive)
-	applySurfaceCrossing(opt, oc)
+	// The seed handover/selection model is not an optimisation search: keep the
+	// physical forward-only trace.
+	opt.SetAllowSurfaceCrossing(false)
 	return opt, nil
 }
 

@@ -125,10 +125,15 @@ path CODE V/ZEMAX show during optimisation — and its segment length uses
 temporarily self-intersecting, so the optimiser sees the crossed rays and is
 pushed away from the crossing.
 
-The relaxation is a **search-only** rule: merit grids (hard, soft, prescribed),
-optimisation constraints, wavefront/PSF merit traces and the GPU merit kernel
-honour it, while `trace`, `chief`, `zoom`, `plot`, PSF/wavefront reports and all
-delivered-design measurements keep the physical forward-only trace. Set
+The relaxation is a **search-only** rule: it is used for the optimiser's search
+evaluations (DLS/escape/PSO merit, residual and constraint evaluations, schedule
+metrics and automatic-weight updates, including the GPU merit kernel), while
+everything outside that search keeps the physical forward-only trace:
+post-solve reports (`optimize`'s merit breakdown, constraint measurements,
+spot-flatness/wavelength summaries and automatic-weight report),
+`optimize snap` / `glass rank --merit-cost`, clear-aperture fitting
+(`chief --clear-aperture`, `vignette`), and all performance commands (`chief`,
+`zoom`, `trace`, `psf`, `wavefront`, `plot`, ...). Set
 `allow_surface_crossing: false` to restore the pre-relaxation physical rule
 during optimisation (useful for an A/B comparison).
 
@@ -1060,12 +1065,13 @@ rayweave query --jsonl --where 'event=="breakdown"' \
 - `optimization.jacobian_workers` sets the goroutines used for the finite
   difference Jacobian (default `GOMAXPROCS`). The Jacobian is deterministic:
   the result is identical for any worker count.
-- `optimization.allow_surface_crossing` (default `true`) lets optimisation rays
-  hit the vertex-side cap of a surface that lies behind the previous hit when
-  the two surfaces cross at that height (`Z1 > Z2`, e.g. negative edge
+- `optimization.allow_surface_crossing` (default `true`) lets optimisation search
+  rays hit the vertex-side cap of a surface that lies behind the previous hit
+  when the two surfaces cross at that height (`Z1 > Z2`, e.g. negative edge
   thickness); the crossed segment runs backward in Z while the merit stays
-  continuous. Reports and delivered-design traces always keep the physical
-  forward-only rule. Set `false` for the pre-relaxation trace. See
+  continuous. Post-solve reports, `optimize snap` / `glass rank --merit-cost`,
+  clear-aperture fitting and all performance commands always keep the physical
+  forward-only rule. Set `false` for the pre-relaxation search trace. See
   [Surface-crossing relaxation](#surface-crossing-relaxation-optimizationallow_surface_crossing).
 - `optimization.central_diff` switches to central-difference Jacobian
   (2nd-order accurate). Doubles the residual evaluations per iteration but

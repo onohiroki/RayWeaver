@@ -29,7 +29,9 @@ func newSnapOptimizer(run optimizeRun, input *types.Input) *optimize.Optimizer {
 		input.Optimization.MuConMax, input.Optimization.JacobianWorkers, nil,
 		hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS,
 		input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
-	applySurfaceCrossing(opt, input.Optimization)
+	// `optimize snap` / `glass rank --merit-cost` are performance evaluations,
+	// not the optimisation search: keep the physical forward-only trace.
+	opt.SetAllowSurfaceCrossing(false)
 	// Record the field angles the model froze at this start geometry; snap
 	// evaluates the same fields the solve would.
 	freezeFieldReport(input, opt)

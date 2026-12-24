@@ -1251,18 +1251,21 @@ func (o *Optimizer) SetLocalOnly(localOnly bool) {
 	o.localOnly = localOnly
 }
 
-// SetAllowSurfaceCrossing controls the optimisation trace relaxation that lets
-// a sequential ray intersect the vertex-side cap of a crossed surface behind
-// the previous hit (types.TraceOptions.AllowSurfaceCrossing). Optimisers are
-// built with it enabled so a temporarily self-intersecting trial lens keeps a
-// continuous merit; set false to restore the physical forward-only trace.
+// SetAllowSurfaceCrossing controls the optimisation search trace relaxation
+// that lets a sequential ray intersect the vertex-side cap of a crossed surface
+// behind the previous hit (types.TraceOptions.AllowSurfaceCrossing).
+// Optimisers are built with it enabled so a temporarily self-intersecting
+// trial lens keeps a continuous merit during search; post-solve reports and
+// diagnostics always use the physical trace regardless of this setting. Set
+// false to restore the physical forward-only trace during search too.
 func (o *Optimizer) SetAllowSurfaceCrossing(allow bool) {
 	o.allowSurfaceCrossing = allow
 }
 
 // traceOptions returns the non-physical trace relaxations for this optimiser's
-// merit and constraint traces. Reports and delivered-design measurements never
-// read this: they call the dls/constraint entry points with the zero options.
+// search evaluations (DLS/escape/PSO merit and constraints). Post-solve
+// reports and diagnostics create a cache with the zero options instead, and
+// all non-optimiser commands never set them.
 func (o *Optimizer) traceOptions() types.TraceOptions {
 	return types.TraceOptions{AllowSurfaceCrossing: o.allowSurfaceCrossing}
 }

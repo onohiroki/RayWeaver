@@ -25,7 +25,7 @@ type evalPrep struct {
 func (o *Optimizer) prepareEval(x []float64) []evalPrep {
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
-	cache := newEvalGridCache()
+	cache := newEvalGridCacheWithOptions(o.traceOptions())
 	preps := make([]evalPrep, 0, len(o.configs))
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
@@ -77,7 +77,11 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	if len(systems) == 0 {
 		return false
 	}
-	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, o.allowSurfaceCrossing)
+	traceOpts := o.traceOptions()
+	if len(all) > 0 && len(all[0]) > 0 {
+		traceOpts = o.evalTraceOptions(all[0][0].cache)
+	}
+	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, traceOpts.AllowSurfaceCrossing)
 	if err != nil || len(res) != len(systems) {
 		return false
 	}
@@ -89,7 +93,7 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	for _, sl := range pending {
 		prep := &all[sl.particle][sl.config]
 		jb := &prep.jobs[sl.job]
-		prep.cache.spots[jb.key] = o.traceGridJobCPU(prep.cfg, prep.surfaces, prep.gc, prep.p, jb)
+		prep.cache.spots[jb.key] = o.traceGridJobCPU(prep.cfg, prep.surfaces, prep.gc, prep.p, jb, o.evalTraceOptions(prep.cache))
 	}
 	return true
 }

@@ -285,9 +285,9 @@ func (s Surface) Bends() bool {
 	return false
 }
 
-// TraceOptions carries opt-in non-physical relaxations for optimisation traces.
-// The zero value is the physical trace used by reports and delivered-design
-// measurements.
+// TraceOptions carries opt-in non-physical relaxations for optimisation search
+// traces. The zero value is the physical trace used by reports, clear-aperture
+// fitting and performance evaluations.
 type TraceOptions struct {
 	// AllowSurfaceCrossing lets a sequential ray intersect the vertex-side cap
 	// of a surface whose hit lies behind the previous surface hit (the two
@@ -1147,13 +1147,14 @@ type OptimizationConfig struct {
 	LegacyApertureMarginMM float64 `yaml:"aperture_margin_mm,omitempty"`
 	CentralDiff            bool    `yaml:"central_diff,omitempty"`
 	BFGS                   bool    `yaml:"bfgs,omitempty"`
-	// AllowSurfaceCrossing lets optimisation merit traces intersect a surface
-	// that lies behind the previous surface hit when the two surfaces cross at
-	// that height (e.g. a negative edge thickness), keeping the ray in the
-	// sequence instead of losing it or hitting the far side of the sphere. This
-	// is a search relaxation only: report and delivered-trace commands always
-	// keep the physical rule. nil = enabled by default for optimisation
-	// commands; set false to restore the physical trace during optimisation.
+	// AllowSurfaceCrossing lets optimisation search evaluations intersect a
+	// surface that lies behind the previous surface hit when the two surfaces
+	// cross at that height (e.g. a negative edge thickness), keeping the ray in
+	// the sequence instead of losing it or hitting the far side of the sphere.
+	// This is a search relaxation only: post-solve reports, snap/rank cost
+	// evaluation, clear-aperture fitting and all performance commands always
+	// keep the physical rule. nil = enabled by default for optimisation search;
+	// set false to restore the physical trace during search.
 	AllowSurfaceCrossing *bool                  `yaml:"allow_surface_crossing,omitempty"`
 	Variables            []OptimizationVariable `yaml:"variables,omitempty"`
 	SharedVariables      []SharedVariable       `yaml:"shared_variables,omitempty"`
