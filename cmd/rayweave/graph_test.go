@@ -243,33 +243,6 @@ func TestLoadMTFFieldsNeedsFiles(t *testing.T) {
 	}
 }
 
-func TestFieldSamplingPlan(t *testing.T) {
-	cases := []struct {
-		n        int
-		explicit bool
-		count    int
-		want     bool
-		wantN    int
-	}{
-		{1, false, 11, false, 0},
-		{2, false, 11, true, 11},
-		{4, false, 11, true, 11},
-		{10, false, 11, true, 11},
-		{5, false, 11, true, 11},
-		{11, false, 11, false, 0},
-		{3, true, 12, true, 12},
-		{8, true, 13, true, 13},
-		{1, true, 11, true, 11},
-		{3, true, 1, false, 0},
-	}
-	for _, c := range cases {
-		got, gotN := fieldSamplingPlan(c.n, c.explicit, c.count)
-		if got != c.want || gotN != c.wantN {
-			t.Errorf("fieldSamplingPlan(%d,%v,%d) = %v,%d; want %v,%d", c.n, c.explicit, c.count, got, gotN, c.want, c.wantN)
-		}
-	}
-}
-
 func TestRunGraphSheet(t *testing.T) {
 	data, err := os.ReadFile("../../samples/us2645157-input.yaml")
 	if err != nil {

@@ -66,6 +66,9 @@ func TestAnalysisSpotHonorsFieldSamples(t *testing.T) {
 	if len(spot.Fields) != 3 {
 		t.Fatalf("spot fields = %d, want 3 sampled fields", len(spot.Fields))
 	}
+	if got, want := doc.AnalysisResults[0].SystemFingerprint, analysisSystemFingerprint(&doc.Input, &doc.Configs[0]); got != want {
+		t.Fatalf("fingerprint = %q, current document = %q", got, want)
+	}
 }
 
 func TestAnalysisColorSeidelAndRI(t *testing.T) {

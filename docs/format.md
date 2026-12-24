@@ -17,6 +17,7 @@ and records its generation provenance.
 | `Tool.Generator`     | `tool.generator,omitempty` | output-time | The subcommand that produced this document (`chief`, `trace`, …). |
 | `Tool.Command`       | `tool.command,omitempty` | output-time | Subcommand arguments (excluding the binary name), for reproducibility. |
 | `CreatedAt`          | `created_at,omitempty` | output-time     | Generation time, RFC3339 UTC. |
+| `Title`              | `title,omitempty`       | input/round-trip | Optional lens/document title. Importers populate it from source titles, exporters prefer it over config names, and graph headings show it. |
 | `Notes`              | `notes,omitempty`      | input/round-trip | Free-form human annotation. |
 
 Example of a document produced by `rayweaver chief`:

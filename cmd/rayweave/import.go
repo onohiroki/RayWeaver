@@ -284,6 +284,9 @@ func runImport(data []byte) {
 		outputOut.GlassCatalog.ManufacturerOrder = mfrOrder
 	}
 	withOutputMetadata(&outputOut.Input, "import", subcmdArgs())
+	if result.Title != "" {
+		outputOut.Metadata.Title = result.Title
+	}
 
 	// Chief rays are computed on the representative (first) config.
 	chiefSurfaces := configs[0].Surfaces

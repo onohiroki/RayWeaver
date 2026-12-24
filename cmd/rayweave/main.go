@@ -125,15 +125,19 @@ var helpSubcommands = map[string]map[string]bool{
 		"distortion": true, "color": true, "field-curvature": true,
 		"relative-illumination": true, "encircled-energy": true, "seidel": true,
 	},
-	"stop": {"insert": true, "remove": true},
-	"cam":  {"prune": true},
-	"graph": {
-		"spot": true, "transverse": true, "longitudinal": true,
-		"mtf": true, "psf": true, "opd": true, "opd-map": true,
-		"element-powers": true, "distortion": true, "field-curvature": true,
-		"color": true, "relative-illumination": true, "encircled-energy": true,
-		"seidel": true, "sheet": true,
-	},
+	"stop":  {"insert": true, "remove": true},
+	"cam":   {"prune": true},
+	"graph": graphHelpSubcommands(),
+}
+
+// graphHelpSubcommands derives the graph help words from the canonical
+// graph registry.
+func graphHelpSubcommands() map[string]bool {
+	out := make(map[string]bool, len(graph.Kinds))
+	for _, k := range graph.Kinds {
+		out[string(k.Name)] = true
+	}
+	return out
 }
 
 // helpTopic resolves the words after `help` (or before --help) to a help key.

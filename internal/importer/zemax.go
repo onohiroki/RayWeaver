@@ -461,6 +461,7 @@ func parseZemaxHeader(hdr *zemaxHeader, keyword string, args []string) {
 	case "VERS":
 	case "MODE":
 	case "NAME":
+		result.Title = unquoteTitle(strings.Join(args, " "))
 	case "NOTE":
 	case "FNUM":
 		// FNUM <f-number> <flag...> — system F-number for aperture sizing when

@@ -14,9 +14,10 @@ import (
 // IsAnalysisKind reports whether kind is rendered from the canonical
 // analysis_result section rather than legacy chief/spot/psf data.
 func IsAnalysisKind(k Kind) bool {
-	switch k {
-	case KindDistortion, KindFieldCurvature, KindColor, KindRelativeIllumination, KindEncircledEnergy, KindSeidel:
-		return true
+	for _, info := range Kinds {
+		if info.Name == k {
+			return info.Analysis
+		}
 	}
 	return false
 }
@@ -108,6 +109,37 @@ func sortedByX(points []Point) []Point {
 	return out
 }
 
+// spectralColour maps wavelength from the shortest (blue) to the longest
+// (red) across the result set.
+func spectralColour(wl, lo, hi float64) color.NRGBA {
+	t := 0.0
+	if hi > lo {
+		t = (wl - lo) / (hi - lo)
+	}
+	if t < 0 {
+		t = 0
+	}
+	if t > 1 {
+		t = 1
+	}
+	blue := [3]float64{31, 90, 200}
+	green := [3]float64{40, 170, 90}
+	red := [3]float64{214, 39, 40}
+	var c [3]float64
+	if t <= 0.5 {
+		f := t / 0.5
+		for i := 0; i < 3; i++ {
+			c[i] = blue[i] + f*(green[i]-blue[i])
+		}
+	} else {
+		f := (t - 0.5) / 0.5
+		for i := 0; i < 3; i++ {
+			c[i] = green[i] + f*(red[i]-green[i])
+		}
+	}
+	return color.NRGBA{uint8(c[0]), uint8(c[1]), uint8(c[2]), 255}
+}
+
 // AnalysisFromResult renders one canonical analysis result. It performs no
 // optical calculation: every plotted number is read from the result.
 func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
@@ -126,17 +158,29 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		}
 		g.Kind = KindDistortion
 		g.Title = "Distortion"
-		var s Series
+		byWL := map[float64][]Point{}
+		var order []float64
 		for _, f := range a.Fields {
-			s.Points = append(s.Points, Point{X: f.DistortionPercent, Y: f.FieldAngle})
+			if _, ok := byWL[f.Wavelength]; !ok {
+				order = append(order, f.Wavelength)
+			}
+			byWL[f.Wavelength] = append(byWL[f.Wavelength], Point{X: f.DistortionPercent, Y: f.FieldAngle})
 		}
-		sort.SliceStable(s.Points, func(i, j int) bool { return s.Points[i].Y < s.Points[j].Y })
-		s = Series{Label: a.Projection, Color: analysisPalette[0], Width: 1.8, Points: s.Points}
+		sort.Float64s(order)
+		series := make([]Series, 0, len(order))
+		for i, wl := range order {
+			pts := byWL[wl]
+			sort.SliceStable(pts, func(a, b int) bool { return pts[a].Y < pts[b].Y })
+			series = append(series, Series{
+				Label: fmt.Sprintf("%.1f nm", wl*1e6), Color: analysisPalette[i%len(analysisPalette)],
+				Width: 1.8, Points: pts,
+			})
+		}
 		note := fmt.Sprintf("max %.3f%% at %.3g deg", a.MaxPercent, a.MaxFieldAngle)
 		if a.TV != nil {
 			note += fmt.Sprintf(" | SMIA-TV %.3f%% | aspect %s", a.TV.SMIA, a.TV.Aspect)
 		}
-		p := linePanel("Distortion", "% distortion", "%", "field angle", "deg", []Series{s})
+		p := linePanel("Distortion", "% distortion", "%", "field angle", "deg", series)
 		var angles []float64
 		for _, f := range a.Fields {
 			angles = append(angles, f.FieldAngle)
@@ -305,22 +349,56 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		}
 		g.Kind = KindEncircledEnergy
 		g.Title = "Encircled energy"
-		var s50, s80, s90 Series
+		byWL := map[float64][]types.EncircledEnergySample{}
+		var order []float64
 		for _, f := range a.Fields {
 			if !f.Available {
 				continue
 			}
-			s50.Points = append(s50.Points, Point{X: f.FieldAngle, Y: f.EE50})
-			s80.Points = append(s80.Points, Point{X: f.FieldAngle, Y: f.EE80})
-			s90.Points = append(s90.Points, Point{X: f.FieldAngle, Y: f.EE90})
+			if _, ok := byWL[f.Wavelength]; !ok {
+				order = append(order, f.Wavelength)
+			}
+			byWL[f.Wavelength] = append(byWL[f.Wavelength], f)
 		}
-		series := []Series{
-			{Label: "EE50", Color: analysisPalette[0], Width: 1.8, Points: s50.Points},
-			{Label: "EE80", Color: analysisPalette[1], Width: 1.8, Points: s80.Points},
-			{Label: "EE90", Color: analysisPalette[2], Width: 1.8, Points: s90.Points},
+		sort.Float64s(order)
+		if len(order) == 0 {
+			return nil, fmt.Errorf("encircled energy result has no available fields")
 		}
-		g.Panels = []Panel{linePanel("Encircled energy radii", "field angle", "deg", "radius", "mm", series)}
-		g.Wide = true
+		lo, hi := order[0], order[len(order)-1]
+		metrics := []struct {
+			name string
+			get  func(types.EncircledEnergySample) float64
+		}{
+			{"EE50", func(f types.EncircledEnergySample) float64 { return f.EE50 }},
+			{"EE80", func(f types.EncircledEnergySample) float64 { return f.EE80 }},
+			{"EE90", func(f types.EncircledEnergySample) float64 { return f.EE90 }},
+			{"EE95", func(f types.EncircledEnergySample) float64 { return f.EE95 }},
+		}
+		for mi, metric := range metrics {
+			var series []Series
+			for _, wl := range order {
+				rows := append([]types.EncircledEnergySample(nil), byWL[wl]...)
+				sort.SliceStable(rows, func(i, j int) bool { return rows[i].FieldAngle < rows[j].FieldAngle })
+				pts := make([]Point, 0, len(rows))
+				for _, f := range rows {
+					pts = append(pts, Point{X: f.FieldAngle, Y: metric.get(f)})
+				}
+				label := ""
+				if mi == 0 {
+					label = wavelengthNM(wl)
+				}
+				series = append(series, Series{
+					Label: label, Color: spectralColour(wl, lo, hi),
+					Width: 1.8, Points: pts,
+				})
+			}
+			p := linePanel("Encircled energy "+metric.name, "field angle", "deg", "radius", "mm", series)
+			p.Note = "area-weighted geometric EE"
+			g.Panels = append(g.Panels, p)
+		}
+		if len(g.Panels) > 3 {
+			g.Columns = 2
+		}
 	case "seidel":
 		a := res.Seidel
 		if a == nil || len(a.Surfaces) == 0 {

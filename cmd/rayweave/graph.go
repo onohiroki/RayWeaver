@@ -48,12 +48,6 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	if kind != graph.KindElementPowers && opts.Set("powers-limit") {
 		errOut("Warning: --powers-limit is only used by 'graph element-powers'; ignored")
 	}
-	if kind != graph.KindLongitudinal && kind != graph.KindSheet && opts.Set("field-samples") {
-		errOut("Warning: --field-samples is only used by 'graph longitudinal' and 'graph sheet'; ignored")
-	}
-	if (kind == graph.KindLongitudinal || kind == graph.KindSheet) && opts.Set("field-samples") && opts.Int("field-samples") < 2 {
-		errExitf("Error: --field-samples must be at least 2")
-	}
 
 	mtfXAxis := graph.MTFXFrequency
 	switch strings.ToLower(strings.TrimSpace(opts.String("mtf-x-axis"))) {
@@ -182,6 +176,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	}
 	if kind == graph.KindLongitudinal || kind == graph.KindSheet {
 		gopts.ParaxialChiefHeight = graphDistortionScale(&output, idx, opts)
+		gopts.DistortionScales = graphDistortionScales(&output, idx, opts)
 		if r := findAnalysisResult(&output, idx, "distortion", ""); r != nil {
 			gopts.Distortion = r.Distortion
 		}
@@ -224,10 +219,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 		if kind == graph.KindLongitudinal {
-			fields, err = longitudinalFieldsForGraph(fields, output, idx, opts, &gopts, computeAllowed)
-			if err != nil {
-				errExitf("Error: %v", err)
-			}
+			fields = longitudinalFieldsForGraph(fields, &gopts)
 			g, err = graph.Longitudinal(fields, output.ParaxialResult, gopts)
 		} else {
 			g, err = graph.Transverse(fields, gopts)
@@ -270,10 +262,7 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			putAnalysisResult(&output, spotAnalysisResult(&output, idx, spotResult, "spot"))
 			autoComputed = true
 		}
-		longFields, err := longitudinalFieldsForGraph(fields, output, idx, opts, &gopts, computeAllowed)
-		if err != nil {
-			errExitf("Error: %v", err)
-		}
+		longFields := longitudinalFieldsForGraph(fields, &gopts)
 		spotG, err := graph.SpotFromResult(spotResult, gopts)
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -602,6 +591,39 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	}
 }
 
+// graphDistortionScales returns the paraxial chief-height slope per tanθ for
+// every config wavelength, so a longitudinal panel without a canonical
+// distortion result still uses each wavelength's own ideal image height.
+func graphDistortionScales(output *types.Output, idx int, opts *clispec.Options) map[float64]float64 {
+	input := &output.Input
+	if input.Chief == nil || len(output.Configs) == 0 || idx < 0 || idx >= len(output.Configs) {
+		return nil
+	}
+	configFlag := opts.String("config")
+	fields := resolveConfigFieldDefs(*input, &configFlag)
+	wavelength := effectiveReferenceWavelength(input.Chief)
+	gc, _ := openGlass(input, "")
+	pupil, surfaces := prepareSelectedSurfaces(input, configFlag, fields, wavelength, gc)
+	if len(surfaces) == 0 || pupil.StopSurface <= 0 {
+		return nil
+	}
+	surface.Precompute(surfaces)
+	scales := map[float64]float64{}
+	add := func(wl float64) {
+		if wl <= 0 {
+			return
+		}
+		if s, ok := paraxial.ChiefImageHeightSlope(surfaces, pupil.StopSurface, wl, gc); ok && math.Abs(s) > 1e-12 {
+			scales[wl] = math.Abs(s)
+		}
+	}
+	add(wavelength)
+	for _, wl := range configWavelengthValues(output.Configs, &configFlag) {
+		add(wl)
+	}
+	return scales
+}
+
 // graphDistortionScale returns the paraxial image-plane height per unit tanθ of
 // the chief ray through the current stop centre. It is the distortion
 // reference for the longitudinal sheet, keeping the curve zero near the axis
@@ -919,30 +941,10 @@ func computeChiefRays(output *types.Output, idx int, opts *clispec.Options, fiel
 	return rays, nil
 }
 
-// fieldSamplingPlan is the field-angle sampling rule: a single field is
-// centre-only (nothing to draw), fewer than 11 fields are resampled to 11
-// angles (0..max including the centre), 11 or more are used as supplied, and
-// an explicit --field-samples forces that count (at least 11).
-func fieldSamplingPlan(n int, explicit bool, requested int) (sample bool, count int) {
-	if explicit {
-		if requested < 2 {
-			return false, 0
-		}
-		return true, requested
-	}
-	if n >= 2 && n < 11 {
-		return true, 11
-	}
-	return false, 0
-}
-
-// longitudinalFieldsForGraph applies the longitudinal field sampling rule on
-// both axes: one field is centre-only, fewer than 11 fields are resampled to
-// 11 equally spaced angles including 0 and the maximum, 11 or more are drawn
-// as supplied, and an explicit --field-samples N forces N samples (N >= 11).
-// With the image-height axis the sampled angles' chief image heights become
-// the vertical coordinates.
-func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx int, opts *clispec.Options, gopts *graph.Options, allowCompute bool) ([]graph.Field, error) {
+// longitudinalFieldsForGraph adapts the vertical axis to the available
+// canonical results. It never traces extra fields; denser curves come from
+// analysis ray-fan --field-samples.
+func longitudinalFieldsForGraph(fields []graph.Field, gopts *graph.Options) []graph.Field {
 	switch gopts.FieldAxis {
 	case graph.FieldAxisImageHeight:
 		if !graph.HasImageHeight(fields) {
@@ -952,9 +954,8 @@ func longitudinalFieldsForGraph(fields []graph.Field, output types.Output, idx i
 		if !graph.HasImageHeight(fields) {
 			gopts.FieldAxis = graph.FieldAxisFieldAngle
 		}
-	case graph.FieldAxisFieldAngle:
 	}
-	return fields, nil
+	return fields
 }
 
 func existingMTFFiles(rows []types.PSFResult) ([]string, bool) {

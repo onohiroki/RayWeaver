@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/analysis"
+	"github.com/hiroki/rayweaver/internal/graph"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -89,8 +90,6 @@ func noOutput(reason string) SchemaSpec {
 	return SchemaSpec{Absent: reason}
 }
 
-var graphAliases = map[string]string{}
-
 var topics = []Topic{
 	{Name: "chief", Summary: "Chief rays and pupil-grid spot stats for each field"},
 	{Name: "trace", Summary: "Trace rays through the document's configs", Subtopics: []string{"single"}},
@@ -101,8 +100,7 @@ var topics = []Topic{
 	{Name: "vignette", Summary: "Fit clear diameters and vignetting"},
 	{Name: "plot", Summary: "Draw an SVG/PNG cross-section (no YAML output)"},
 	{Name: "graph", Summary: "Draw spot/ray-fan/longitudinal/MTF/PSF/OPD graphs (no YAML output)",
-		Subtopics:       []string{"spot", "transverse", "longitudinal", "mtf", "psf", "opd", "opd-map", "element-powers", "distortion", "field-curvature", "color", "relative-illumination", "encircled-energy", "seidel", "sheet"},
-		SubtopicAliases: graphAliases},
+		Subtopics: graph.KindNames()},
 	{Name: "spot", Summary: "Spot grids per field and wavelength"},
 	{Name: "scale", Summary: "Scale every length so the EFL equals the target"},
 	{Name: "optimize", Summary: "DLS optimisation of lens surfaces", Subtopics: []string{"snap"}},

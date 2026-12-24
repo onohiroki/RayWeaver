@@ -27,11 +27,6 @@ func Distortion(c Context, opts DistortionOptions) (*types.DistortionAnalysis, e
 		opts.Aspect = "3:2"
 	}
 	res := &types.DistortionAnalysis{Projection: opts.Projection, Aspect: opts.Aspect}
-	scale, haveScale := paraxial.ChiefImageHeightSlope(c.System.Surfaces, c.System.StopSurface, c.ReferenceWavelength, c.Glass)
-	if !haveScale || math.Abs(scale) < 1e-15 {
-		scale = c.paraxialAt(c.ReferenceWavelength).FocalLength
-	}
-	scale = math.Abs(scale)
 
 	maxAngle := 0.0
 	for _, f := range c.Fields {
@@ -41,6 +36,14 @@ func Distortion(c Context, opts DistortionOptions) (*types.DistortionAnalysis, e
 	}
 
 	for _, wl := range c.wavelengths() {
+		// The ideal height is the paraxial reference at this same wavelength:
+		// using the reference wavelength's scale here would fold lateral colour
+		// into distortion and fan the curves apart sharply near the axis.
+		scale, haveScale := paraxial.ChiefImageHeightSlope(c.System.Surfaces, c.System.StopSurface, wl, c.Glass)
+		if !haveScale || math.Abs(scale) < 1e-15 {
+			scale = c.paraxialAt(wl).FocalLength
+		}
+		scale = math.Abs(scale)
 		rows := c.chiefs(c.Fields, wl, 1, false, types.GridPolar, nil, 0, 0)
 		if len(rows) != len(c.Fields) {
 			continue
@@ -83,7 +86,11 @@ func Distortion(c Context, opts DistortionOptions) (*types.DistortionAnalysis, e
 			if n < 3 {
 				n = 11
 			}
-			res.Grid = c.distortionGrid(opts.Aspect, maxAngle, opts.Projection, scale, n)
+			gridScale, ok := paraxial.ChiefImageHeightSlope(c.System.Surfaces, c.System.StopSurface, c.ReferenceWavelength, c.Glass)
+			if !ok || math.Abs(gridScale) < 1e-15 {
+				gridScale = c.paraxialAt(c.ReferenceWavelength).FocalLength
+			}
+			res.Grid = c.distortionGrid(opts.Aspect, maxAngle, opts.Projection, math.Abs(gridScale), n)
 		}
 	}
 	return res, nil
