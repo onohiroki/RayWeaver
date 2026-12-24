@@ -40,47 +40,19 @@ const (
 
 // ParseKind accepts one canonical graph sub-command word.
 func ParseKind(s string) (Kind, error) {
-	switch s {
-	case string(KindSpot):
-		return KindSpot, nil
-	case string(KindTransverse):
-		return KindTransverse, nil
-	case string(KindLongitudinal):
-		return KindLongitudinal, nil
-	case string(KindMTF):
-		return KindMTF, nil
-	case string(KindPSF):
-		return KindPSF, nil
-	case string(KindOPD):
-		return KindOPD, nil
-	case string(KindOPDMap):
-		return KindOPDMap, nil
-	case string(KindElementPowers):
-		return KindElementPowers, nil
-	case string(KindDistortion):
-		return KindDistortion, nil
-	case string(KindFieldCurvature):
-		return KindFieldCurvature, nil
-	case string(KindColor):
-		return KindColor, nil
-	case string(KindRelativeIllumination):
-		return KindRelativeIllumination, nil
-	case string(KindEncircledEnergy):
-		return KindEncircledEnergy, nil
-	case string(KindSeidel):
-		return KindSeidel, nil
-	case string(KindSheet):
-		return KindSheet, nil
-	default:
-		return "", &UnknownKindError{Value: s}
+	for _, k := range Kinds {
+		if string(k.Name) == s {
+			return k.Name, nil
+		}
 	}
+	return "", &UnknownKindError{Value: s}
 }
 
 // UnknownKindError reports an unrecognised graph sub-command.
 type UnknownKindError struct{ Value string }
 
 func (e *UnknownKindError) Error() string {
-	return "unknown graph " + e.Value + " (want spot, transverse, longitudinal, mtf, psf, opd, opd-map, element-powers, distortion, field-curvature, color, relative-illumination, encircled-energy, seidel or sheet)"
+	return "unknown graph " + e.Value + " (want " + kindErrorList() + ")"
 }
 
 // Point is one sample in data coordinates.

@@ -14,9 +14,10 @@ import (
 // IsAnalysisKind reports whether kind is rendered from the canonical
 // analysis_result section rather than legacy chief/spot/psf data.
 func IsAnalysisKind(k Kind) bool {
-	switch k {
-	case KindDistortion, KindFieldCurvature, KindColor, KindRelativeIllumination, KindEncircledEnergy, KindSeidel:
-		return true
+	for _, info := range Kinds {
+		if info.Name == k {
+			return info.Analysis
+		}
 	}
 	return false
 }
