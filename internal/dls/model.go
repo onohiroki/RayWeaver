@@ -69,7 +69,12 @@ type Options struct {
 	MuConMax           float64
 	Workers            int
 	DisableStallEscape bool
-	EnableStallDone    bool
+	// StopOnStall is the local-optimisation policy: when stall escape is
+	// disabled and no step improves the merit for 10 consecutive iterations,
+	// stop with status converged_stalled instead of running on or injecting a
+	// coarse restart kick. Global search belongs to escape/pso/seed.
+	StopOnStall     bool
+	EnableStallDone bool
 	// CentralDiff uses central-difference Jacobian (2nd-order accurate) instead
 	// of forward-difference (1st-order). Doubles the number of residual
 	// evaluations per iteration but improves accuracy for tightly-coupled

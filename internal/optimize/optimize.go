@@ -365,10 +365,13 @@ type Optimizer struct {
 	centralDiff     bool
 	bfgs            bool
 	adaptiveDamping *types.AdaptiveDampingConfig
-	hull            *glass.ConvexHull
-	hullMargin      float64
-	hullWeight      float64
-	hullPairs       []glassPair
+	// localOnly selects `optimize`'s local-optimisation contract: no coarse
+	// stall-escape perturbations, and a stalled solve ends converged_stalled.
+	localOnly  bool
+	hull       *glass.ConvexHull
+	hullMargin float64
+	hullWeight float64
+	hullPairs  []glassPair
 	// camLink, when set, re-solves the zoom cam airspaces on every evaluation
 	// (see SetCamCoupling): the linkage is geometry, not a variable.
 	camLink *camCoupling
@@ -1237,21 +1240,32 @@ func (o *Optimizer) primaryConfig() *config {
 	return &o.configs[0]
 }
 
+// SetLocalOnly makes the solve follow the local-optimisation contract used by
+// the `optimize` command: the DLS stall escape perturbation is disabled and a
+// stalled solve stops with status converged_stalled (the best point is
+// returned). Escape/PSO/seed leave this false because their own cycles provide
+// the multistart moves.
+func (o *Optimizer) SetLocalOnly(localOnly bool) {
+	o.localOnly = localOnly
+}
+
 func (o *Optimizer) Options() dls.Options {
 	return dls.Options{
-		MaxIter:         o.maxIter,
-		Mu:              o.mu,
-		Tol:             o.tol,
-		Epsilon:         o.epsilon,
-		NumRays:         o.numRays,
-		ApertureMargin:  o.gridMargin,
-		MuConMax:        o.muConMax,
-		Workers:         o.workers,
-		Logger:          o.logger,
-		Stop:            o.stop,
-		CentralDiff:     o.centralDiff,
-		BFGS:            o.bfgs,
-		AdaptiveDamping: o.adaptiveDamping,
+		MaxIter:            o.maxIter,
+		Mu:                 o.mu,
+		Tol:                o.tol,
+		Epsilon:            o.epsilon,
+		NumRays:            o.numRays,
+		ApertureMargin:     o.gridMargin,
+		MuConMax:           o.muConMax,
+		Workers:            o.workers,
+		Logger:             o.logger,
+		Stop:               o.stop,
+		CentralDiff:        o.centralDiff,
+		BFGS:               o.bfgs,
+		AdaptiveDamping:    o.adaptiveDamping,
+		DisableStallEscape: o.localOnly,
+		StopOnStall:        o.localOnly,
 	}
 }
 

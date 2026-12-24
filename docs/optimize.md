@@ -847,7 +847,7 @@ result:
   before_merit: ...
   after_merit: ...
   iterations: ...
-  status: ...              # converged | converged_gradient | max_iterations
+  status: ...              # converged | converged_gradient | converged_stalled | max_iterations
   variables: [...]         # per-variable before/after values
 ```
 
@@ -943,14 +943,16 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   … deg delivers … mm — the merit measured a field the delivered document does
   not form` for a field the solve broke (a field already unresolvable at the
   start is reported once, before the solve).
-- **A stalled solve says so.** The summary always reports
-  `Accepted: N` — how many iterations actually reduced the merit — so a run that
-  burned its whole budget without moving is visible at a glance. When the solve
-  reaches `max_iterations` with no accepted step (or with no improvement over a
-  long tail), `optimize` also prints a `WARNING: DLS stalled — …` line naming the
-  worst Jacobian conditioning it saw: a near-zero column (a variable the merit
-  barely responds to) or a near-parallel column pair (equal seed curvatures in a
-  cemented group). See
+- **`optimize` is local-only on a stall.** After 10 consecutive iterations with
+  no improvement the local DLS solve stops with status `converged_stalled` and
+  returns the best point without injecting a coarse restart perturbation (the
+  summary prints `WARNING: DLS stalled — …`). Multistart/global escapes belong
+  to `escape`, `pso` and `seed`; those keep their own phase-aware stall-escape
+  behaviour. When the solve reaches `max_iterations` with no accepted step (or
+  with no improvement over a long tail), `optimize` also prints the same
+  `WARNING: DLS stalled — …` line naming the worst Jacobian conditioning it saw:
+  a near-zero column (a variable the merit barely responds to) or a
+  near-parallel column pair (equal seed curvatures in a cemented group). See
   [methods/dls-optimization.md §3](methods/dls-optimization.md).
 - **A dying field is reported.** The merit is evaluated over the rays that
   survive, so a merit without a liveliness guard (a bare `spot_rms`) can be

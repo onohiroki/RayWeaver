@@ -108,6 +108,26 @@ func TestUpdatePupilsRejectsImplausibleStopRescale(t *testing.T) {
 	}
 }
 
+// TestSetLocalOnlyOptions pins optimize's local-optimisation contract: the
+// local-only flag disables stall-escape perturbations and enables the
+// converged_stalled stop. Multistart belongs to escape/pso/seed
+// (localOnly=false), which keep both flags off.
+func TestSetLocalOnlyOptions(t *testing.T) {
+	surfs, gc := stopDiameterFixture()
+	opt := NewOptimizer(stopDiameterConfig(surfs, gc, nil))
+	opt.SetLocalOnly(true)
+	opts := opt.Options()
+	if !opts.DisableStallEscape || !opts.StopOnStall {
+		t.Fatalf("SetLocalOnly(true) options = DisableStallEscape:%v StopOnStall:%v, want both true",
+			opts.DisableStallEscape, opts.StopOnStall)
+	}
+	global := NewOptimizer(stopDiameterConfig(surfs, gc, nil))
+	if gopts := global.Options(); gopts.DisableStallEscape || gopts.StopOnStall {
+		t.Errorf("localOnly=false options = DisableStallEscape:%v StopOnStall:%v, want both false",
+			gopts.DisableStallEscape, gopts.StopOnStall)
+	}
+}
+
 // TestOptimizeSettlesBestStopDiameterAndMerit pins the end-of-solve contract:
 // Optimize re-settles the dependent stop at bestX, FinalConfigs carries that
 // same diameter, and the breakdown total equals Result.AfterMerit.

@@ -561,6 +561,16 @@ func Solve(m Model) Result {
 			}
 		}
 
+		// Local-optimisation policy (the optimize command): once the local
+		// DLS step stops improving for 10 iterations, stop and report the
+		// stalled local minimum. Do not inject a coarse restart kick here:
+		// multistart/global search belongs to optimize's escape/pso/seed
+		// companions, which opt out of this stop policy.
+		if opts.StopOnStall && opts.DisableStallEscape && consecStall >= 10 {
+			status = "converged_stalled"
+			break
+		}
+
 		// Stall escape: when stuck for many iterations, perturb the state and
 		// reset damping. A plateau can be caused by an unsatisfiable constraint
 		// (its penalty dominates the merit with no descent direction), a
@@ -663,9 +673,11 @@ func Solve(m Model) Result {
 	}
 
 	diagnostic := ""
-	if status == "max_iterations" {
+	if status == "max_iterations" || (status == "converged_stalled" && opts.StopOnStall) {
 		stalledIters := totalIter - lastImproveIter
 		switch {
+		case status == "converged_stalled":
+			diagnostic = stallDiagnostic(stalledIters, iterations, bestMerit, variables, cond, singularCount)
 		case acceptedSteps == 0 && totalIter >= 5:
 			diagnostic = stallDiagnostic(totalIter, iterations, bestMerit, variables, cond, singularCount)
 		case stalledIters >= stallWindow:
