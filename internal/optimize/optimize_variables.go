@@ -164,6 +164,12 @@ func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surfa
 			if src.Decenter != nil {
 				cp.Decenter = append([]types.DecenterStep(nil), src.Decenter...)
 			}
+			// Overlay the frozen dependent stop diameter (F-number / NA aperture)
+			// on every evaluation copy. The declared base cfg.surfaces never
+			// carries it, so a stale solve cannot leak into the saved document.
+			if cfg.derivedStopDiameter > 0 && cfg.derivedStopID == cp.ID {
+				cp.Diameter = cfg.derivedStopDiameter
+			}
 			// The solver ignores a fit-managed surface's computed aperture:
 			// only a fixed diameter or max_diameter may clip it. Clearing the
 			// computed value from the evaluation copy is the one place that

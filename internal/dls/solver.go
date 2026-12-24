@@ -202,6 +202,21 @@ func Solve(m Model) Result {
 			break
 		}
 
+		// Refresh the current merit from the base residuals just evaluated with
+		// the freshly settled pupil (UpdatePupils above may have moved grid
+		// centring and a dependent stop diameter). The inherited merit was the
+		// previous iteration's trial value, measured with the previous pupil;
+		// comparing the new trial against that stale scalar made the line
+		// search accept/reject on mismatched geometry and left AfterMerit
+		// disagreeing with the final breakdown.
+		merit = 0
+		for _, ri := range r_opt {
+			merit += ri * ri
+		}
+		if hasConstraints {
+			merit += sumConstraintTerms(c_con, activeIndices, lambdas, muConJ)
+		}
+
 		J, r := J_opt, r_opt
 		if hasConstraints {
 			// Filter to active constraints only for the augmented system.
@@ -570,6 +585,13 @@ func Solve(m Model) Result {
 
 			xPhys := denormalize(xNorm, variables, scales)
 
+			// The perturbed point is a new base point for the next iteration:
+			// re-settle the dynamic pupil / dependent stop diameter before
+			// measuring its merit, otherwise the jump is scored with the old
+			// iterate's iris (and the next iteration starts from a mismatch).
+			if pu, ok := m.(PupilUpdater); ok {
+				pu.UpdatePupils(xPhys)
+			}
 			meritNew := m.EvaluateMerit(xPhys)
 			if hasConstraints {
 				cNew := m.ComputeConstraints(xPhys)
@@ -619,6 +641,25 @@ func Solve(m Model) Result {
 	iterations := totalIter
 	if status == "converged" || status == "converged_gradient" || status == "converged_stalled" {
 		iterations = totalIter + 1
+	}
+
+	// Settle the model's dynamic pupil / dependent stop diameter at the best
+	// point that will actually be returned, then re-measure its merit. The
+	// pupil was last settled at the last iterated/trial state; returning the
+	// old bestMerit with bestX already mismatched the saved document once the
+	// aperture/stop was variable-dependent, and a trial merit accepted with the
+	// previous frozen iris can differ from the true merit at bestX.
+	if pu, ok := m.(PupilUpdater); ok {
+		bestXPhys := denormalize(bestXNorm, variables, scales)
+		pu.UpdatePupils(bestXPhys)
+		// Constrained runs keep the augmented-Lagrangian merit recorded by the
+		// solve: recomputing it with the final multipliers can change the
+		// penalty of an already-accepted point (and break the Before/After
+		// contract). Unconstrained merits are the objective itself, so
+		// re-measuring at the settled best point is exact.
+		if !hasConstraints {
+			bestMerit = m.EvaluateMerit(bestXPhys)
+		}
 	}
 
 	diagnostic := ""

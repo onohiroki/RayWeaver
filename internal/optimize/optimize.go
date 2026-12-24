@@ -213,6 +213,20 @@ type config struct {
 	// (F-number / numerical aperture) makes the stop's clear diameter a
 	// dependent quantity, re-solved in UpdatePupils.
 	aperture *types.ApertureConfig
+	// derivedStopID / derivedStopDiameter hold the last accepted dependent stop
+	// diameter solved from chief.aperture (aperture_stop + F-number / NA). They
+	// are evaluation state, not a mutation of the declared surfaces: every
+	// applyVariables copy overlays this iris, and Optimize re-solves it for the
+	// returned best variables so the saved document and merit breakdown agree.
+	derivedStopID       int
+	derivedStopDiameter float64
+	// stopDiameterAnchor is the first successfully solved dependent stop
+	// diameter for this config. Later solves are accepted only within a sane
+	// factor of it, so a wild iterate near a front-group magnification pole
+	// cannot ratchet the iris down (or up) step by step. The anchor stays valid
+	// when the solver restores the best point, so the final re-solve recovers
+	// the best geometry's true stop diameter.
+	stopDiameterAnchor float64
 	// rayDefinition is the document's chief-ray definition
 	// (chief.chief_ray_definition; "" = the per-system default) passed to
 	// every chief pass this optimisation makes, so the pupil/chief ray the
@@ -1372,6 +1386,12 @@ func (o *Optimizer) Optimize() Result {
 	for i, vs := range dlsResult.Variables {
 		x[i] = vs.After
 	}
+	// Re-settle the pupil (and any dependent clear stop diameter) at the best
+	// point the solver returns. The solver's last UpdatePupils call belongs to
+	// the last iterated/trial state, not necessarily bestX; without this the
+	// saved document and merit breakdown would combine best variables with a
+	// stale stop diameter from a stalled or rejected iterate.
+	o.UpdatePupils(x)
 
 	return Result{
 		BeforeMerit:   dlsResult.BeforeMerit,
