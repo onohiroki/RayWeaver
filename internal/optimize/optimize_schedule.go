@@ -417,9 +417,9 @@ func (o *Optimizer) spotDiffractionRatioRaw(x []float64) (float64, bool) {
 		for _, fe := range fields {
 			p := pupils[cfg.id]
 			pupilZ := o.gridCentring(cfg, p, fe.angle)
-			points, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ,
+			points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 				fe.angle, []float64{0, 1}, wl, o.gridMargin, o.numRays,
-				o.gridRotation, o.gridWorkers(), p.dia, fe.vig)
+				o.gridRotation, o.gridWorkers(), p.dia, fe.vig, types.GridPolar, o.traceOptions())
 
 			rms := dls.ComputeSpotRMS(points)
 			if rms <= 0 || rms >= 1e6 {
@@ -532,9 +532,9 @@ func clearanceTargets(cfg *config) []clearanceTerm {
 func (o *Optimizer) fieldClearanceValidity(cfg *config, surfaces []types.Surface, gc *glass.Catalog, wl float64, p appliedPupil, field int, terms []clearanceTerm, fallback bool) (float64, bool) {
 	angle := o.fieldSizingAngle(cfg, field, surfaces, gc, wl)
 	pupilZ := o.gridCentring(cfg, p, angle)
-	extents := dls.TraceFieldGridExtentsRelaxed(gc, surfaces, cfg.stopSurface, pupilZ,
+	extents := dls.TraceFieldGridExtentsRelaxedOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 		angle, []float64{0, 1}, wl, o.gridMargin, o.numRays, o.gridRotation,
-		o.gridWorkers(), p.dia, cfg.fields[field].Vignetting)
+		o.gridWorkers(), p.dia, cfg.fields[field].Vignetting, o.traceOptions())
 
 	radius := make(map[int]float64, len(surfaces))
 	for i := range surfaces {

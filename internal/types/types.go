@@ -285,6 +285,21 @@ func (s Surface) Bends() bool {
 	return false
 }
 
+// TraceOptions carries opt-in non-physical relaxations for optimisation search
+// traces. The zero value is the physical trace used by reports, clear-aperture
+// fitting and performance evaluations.
+type TraceOptions struct {
+	// AllowSurfaceCrossing lets a sequential ray intersect the vertex-side cap
+	// of a surface whose hit lies behind the previous surface hit (the two
+	// surfaces cross at that height, e.g. a negative edge thickness). The ray
+	// keeps visiting the surface sequence on the backward extension of its line
+	// (as CODE V / ZEMAX draw it) instead of missing the surface or landing on
+	// the sphere's far side. Reports leave this off; optimisation enables it by
+	// default so a temporarily self-intersecting trial lens keeps a continuous
+	// merit and the DLS solve does not stall on lost rays.
+	AllowSurfaceCrossing bool
+}
+
 type RayState struct {
 	Origin    Vec3 `yaml:"origin"`
 	Direction Vec3 `yaml:"direction"`
@@ -343,6 +358,10 @@ type Ray struct {
 	// let the soft_spot_rms merit build a smooth survival weight and progress.
 	// It does not change the physical failure semantics of any other trace.
 	SoftTrace bool `yaml:"-"`
+	// AllowSurfaceCrossing forwards types.TraceOptions.AllowSurfaceCrossing:
+	// the intersection root may lie behind the current ray point when the
+	// sequential surfaces cross (optimiser merit traces enable it).
+	AllowSurfaceCrossing bool `yaml:"-"`
 	// IncludeErrorSurfaces, when true, appends a MISSED SurfaceResult for the
 	// surface where a non-lenient trace stops (aperture, TIR, missed,
 	// glass-path, surface-not-found), so the partial result shows where the ray
@@ -513,6 +532,10 @@ type System struct {
 	// scheduler, and the confirmation of a screen-accepted batch is exactly that
 	// case (the wall time there is scheduling, not rays).
 	GridWorkers int `yaml:"-"`
+	// TraceOptions carries opt-in non-physical relaxations for optimisation
+	// traces (chief grid / wavefront / PSF merit paths forward it to the ray
+	// tracer). Reports leave it at the zero value (physical trace).
+	TraceOptions TraceOptions `yaml:"-"`
 }
 
 // TraceProfile is the measurement profile of one trace. Its zero value keeps
@@ -1120,20 +1143,29 @@ type OptimizationConfig struct {
 	JacobianWorkers int     `yaml:"jacobian_workers,omitempty"`
 	// LegacyApertureMargin / LegacyApertureMarginMM decode the removed margin
 	// keys only to reject them with the rename target.
-	LegacyApertureMargin   float64                `yaml:"aperture_margin,omitempty"`
-	LegacyApertureMarginMM float64                `yaml:"aperture_margin_mm,omitempty"`
-	CentralDiff            bool                   `yaml:"central_diff,omitempty"`
-	BFGS                   bool                   `yaml:"bfgs,omitempty"`
-	Variables              []OptimizationVariable `yaml:"variables,omitempty"`
-	SharedVariables        []SharedVariable       `yaml:"shared_variables,omitempty"`
-	LocalVariables         []LocalVariableDef     `yaml:"local_variables,omitempty"`
-	VariableLinks          []VariableLink         `yaml:"variable_links,omitempty"`
-	Constraints            []ConstraintOperand    `yaml:"constraints,omitempty"`
-	GlassHull              *GlassHullConfig       `yaml:"glass_hull,omitempty"`
-	GlassAttraction        *GlassAttractionConfig `yaml:"glass_attraction,omitempty"`
-	Escape                 *EscapeConfig          `yaml:"escape,omitempty"`
-	PSO                    *PSOConfig             `yaml:"pso,omitempty"`
-	Seed                   *SeedConfig            `yaml:"seed,omitempty"`
+	LegacyApertureMargin   float64 `yaml:"aperture_margin,omitempty"`
+	LegacyApertureMarginMM float64 `yaml:"aperture_margin_mm,omitempty"`
+	CentralDiff            bool    `yaml:"central_diff,omitempty"`
+	BFGS                   bool    `yaml:"bfgs,omitempty"`
+	// AllowSurfaceCrossing lets optimisation search evaluations intersect a
+	// surface that lies behind the previous surface hit when the two surfaces
+	// cross at that height (e.g. a negative edge thickness), keeping the ray in
+	// the sequence instead of losing it or hitting the far side of the sphere.
+	// This is a search relaxation only: post-solve reports, snap/rank cost
+	// evaluation, clear-aperture fitting and all performance commands always
+	// keep the physical rule. nil = enabled by default for optimisation search;
+	// set false to restore the physical trace during search.
+	AllowSurfaceCrossing *bool                  `yaml:"allow_surface_crossing,omitempty"`
+	Variables            []OptimizationVariable `yaml:"variables,omitempty"`
+	SharedVariables      []SharedVariable       `yaml:"shared_variables,omitempty"`
+	LocalVariables       []LocalVariableDef     `yaml:"local_variables,omitempty"`
+	VariableLinks        []VariableLink         `yaml:"variable_links,omitempty"`
+	Constraints          []ConstraintOperand    `yaml:"constraints,omitempty"`
+	GlassHull            *GlassHullConfig       `yaml:"glass_hull,omitempty"`
+	GlassAttraction      *GlassAttractionConfig `yaml:"glass_attraction,omitempty"`
+	Escape               *EscapeConfig          `yaml:"escape,omitempty"`
+	PSO                  *PSOConfig             `yaml:"pso,omitempty"`
+	Seed                 *SeedConfig            `yaml:"seed,omitempty"`
 	// Glass configures the top-level `rayweave glass` family: the ranked
 	// candidate slots, the sweep campaign and the wavelengths it evaluates.
 	Glass              *GlassConfig              `yaml:"glass,omitempty"`

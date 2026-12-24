@@ -450,6 +450,7 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 		opt.SetGlassAttraction(input.Optimization.GlassAttraction, gc)
 	}
 	applyDegenerate(opt, input.Optimization.Degenerate)
+	applySurfaceCrossing(opt, input.Optimization)
 
 	// Validate the conditional merit schedule and the glass_role kind before
 	// running (bad configuration would otherwise silently contribute nothing).

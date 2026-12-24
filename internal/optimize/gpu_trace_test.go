@@ -141,6 +141,27 @@ func TestGPUTraceFieldGridConicAsphereMatchesCPU(t *testing.T) {
 	compareGridPoints(t, cpu, gpu, 3e-3, 3e-2)
 }
 
+func TestGPUTraceFieldGridSurfaceCrossingMatchesCPU(t *testing.T) {
+	dev := openTestGPU(t)
+	gc := glass.NewCatalog()
+	surfs := []types.Surface{
+		{ID: 1, Type: "sphere", Curvature: 0.05, Thickness: 5, Material: types.Material{ND: 1.5168, VD: 64.17}, Diameter: 40, Role: "stop"},
+		{ID: 2, Type: "sphere", Curvature: 0.03, Thickness: 100, Material: types.Material{}, Diameter: 40},
+		{ID: 3, Type: "image", Diameter: 200},
+	}
+	surface.Precompute(surfs)
+	cfg := config{id: "test", surfaces: surfs, stopSurface: 1, pupilResolved: true, pupilZ: 0,
+		pupilZs: map[float64]float64{0: 0}, fields: []types.FieldItem{{AngleDeg: 0}}}
+	o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, gridMargin: 1.0, workers: 1, allowSurfaceCrossing: true}
+	pupilZ := o.gridCentring(&cfg, appliedPupil{}, 0)
+	cpu, _ := dls.TraceFieldGridWithTypeOptions(gc, surfs, 1, pupilZ, 0, []float64{0, 1}, testWavelength, 1.0, 64, 0, 1, 0, nil, types.GridPolar, types.TraceOptions{AllowSurfaceCrossing: true})
+	gpu, _, ok := o.gpuTraceFieldGrid(gc, surfs, &cfg, 0, testWavelength, 1.0, 64, 0, 0, nil, types.GridPolar, appliedPupil{})
+	if !ok {
+		t.Fatalf("gpu trace not used")
+	}
+	compareGridPoints(t, cpu, gpu, 5e-4, 5e-3)
+}
+
 // TestGPUTraceMeritBatchMatchesSingles pins the batching contract: a system
 // traced in a batch must produce exactly the same ray results as the same
 // system traced alone. The kernel is deterministic per ray, and each ray

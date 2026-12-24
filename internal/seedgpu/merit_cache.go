@@ -223,7 +223,7 @@ func (b *meritBuffers) release() {
 
 // runMeritKernel uploads the packed batch, dispatches once, and reads the flat
 // results back. The caller holds meritMu.
-func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int, skipAperture, skipGlassPath, wantHeights bool) ([]MeritResult, error) {
+func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int, skipAperture, skipGlassPath, wantHeights, allowCrossing bool) ([]MeritResult, error) {
 	r, err := d.meritResources()
 	if err != nil {
 		return nil, err
@@ -252,6 +252,9 @@ func (d *Device) runMeritKernel(surfData, rayData []float32, nSys, nS, nRays int
 	putU32(params[20:], meritMaxCoeffs)
 	if wantHeights {
 		putU32(params[24:], 1)
+	}
+	if allowCrossing {
+		putU32(params[28:], 1)
 	}
 
 	dev := d.device

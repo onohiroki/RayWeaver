@@ -1424,3 +1424,14 @@ func applyDegenerate(opt *optimize.Optimizer, dg *types.DegenerateConfig) {
 	}
 	opt.SetDegenerate(dg.SpotValue, dg.OPDValue, dg.WavefrontValue)
 }
+
+// applySurfaceCrossing copies optimization.allow_surface_crossing onto the
+// optimiser. An absent key keeps the optimiser's built-in default (enabled for
+// optimisation traces); an explicit false restores the physical forward-only
+// intersection rule during optimisation.
+func applySurfaceCrossing(opt *optimize.Optimizer, oc *types.OptimizationConfig) {
+	if opt == nil || oc == nil || oc.AllowSurfaceCrossing == nil {
+		return
+	}
+	opt.SetAllowSurfaceCrossing(*oc.AllowSurfaceCrossing)
+}

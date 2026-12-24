@@ -27,8 +27,14 @@ func TraceFieldGrid(gc *glass.Catalog, surfaces []types.Surface, stopSurface int
 // The merit path uses GridPolar; a feasibility gate that must agree with the
 // delivered-design check (`chief` / `zoom`, GridHex) uses GridHex.
 func TraceFieldGridWithType(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, gridType types.GridType) ([]IPoint, map[int]float64) {
+	return TraceFieldGridWithTypeOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, workers, epdOverride, vig, gridType, types.TraceOptions{})
+}
+
+// TraceFieldGridWithTypeOptions is TraceFieldGridWithType with non-physical
+// optimisation trace relaxations (types.TraceOptions).
+func TraceFieldGridWithTypeOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, opts types.TraceOptions) ([]IPoint, map[int]float64) {
 	skipGlassPath := fieldAngle == 0
-	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, skipGlassPath, false, workers, gridType, epdOverride, vig, 0, 0, 0, 0)
+	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, skipGlassPath, false, workers, gridType, epdOverride, vig, 0, 0, 0, 0, opts)
 }
 
 // TraceFieldSoftGrid traces one field's optical merit grid in soft mode: every
@@ -39,11 +45,17 @@ func TraceFieldGridWithType(gc *glass.Catalog, surfaces []types.Surface, stopSur
 // TraceFieldGrid (polar, vignetting-masked, grid_margin) so the soft and hard
 // spot terms sample the same pupil.
 func TraceFieldSoftGrid(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, softAperture float64) ([]IPoint, map[int]float64) {
+	return TraceFieldSoftGridOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, workers, epdOverride, vig, softAperture, types.TraceOptions{})
+}
+
+// TraceFieldSoftGridOptions is TraceFieldSoftGrid with non-physical
+// optimisation trace relaxations (types.TraceOptions).
+func TraceFieldSoftGridOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, softAperture float64, opts types.TraceOptions) ([]IPoint, map[int]float64) {
 	skipGlassPath := fieldAngle == 0
 	if !(softAperture > 0) {
 		softAperture = DefaultSoftAperture
 	}
-	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, skipGlassPath, false, workers, types.GridPolar, epdOverride, vig, 0, 0, 0, 0, true, softAperture)
+	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, skipGlassPath, false, workers, types.GridPolar, epdOverride, vig, 0, 0, 0, 0, true, softAperture, opts)
 }
 
 // TraceFieldFan is TraceFieldGridWithType with a meridional fan of fanRays
@@ -53,7 +65,7 @@ func TraceFieldSoftGrid(gc *glass.Catalog, surfaces []types.Surface, stopSurface
 // GPU fixed-angle fan launch in glass sweep.
 func TraceFieldFan(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, fanRays int, fanInset float64, workers int, epdOverride float64, vig *types.VignettingDef) ([]IPoint, map[int]float64) {
 	skipGlassPath := fieldAngle == 0
-	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, 0, 0, false, false, skipGlassPath, false, workers, types.GridPolar, epdOverride, vig, fanRays, fanInset, 0, 0)
+	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, 0, 0, false, false, skipGlassPath, false, workers, types.GridPolar, epdOverride, vig, fanRays, fanInset, 0, 0, types.TraceOptions{})
 }
 
 // TraceFieldPolarGrid is TraceFieldGrid with an explicit mid-ring polar grid
@@ -62,7 +74,7 @@ func TraceFieldFan(gc *glass.Catalog, surfaces []types.Surface, stopSurface int,
 // fixed-angle explicit-grid launch in glass sweep.
 func TraceFieldPolarGrid(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, rings, spokes int, workers int, epdOverride float64, vig *types.VignettingDef) ([]IPoint, map[int]float64) {
 	skipGlassPath := fieldAngle == 0
-	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, 0, 0, false, false, skipGlassPath, false, workers, types.GridPolar, epdOverride, vig, 0, 0, rings, spokes)
+	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, 0, 0, false, false, skipGlassPath, false, workers, types.GridPolar, epdOverride, vig, 0, 0, rings, spokes, types.TraceOptions{})
 }
 
 // PrescribedSurvival returns the fraction of the field's full prescribed
@@ -76,14 +88,26 @@ func TraceFieldPolarGrid(gc *glass.Catalog, surfaces []types.Surface, stopSurfac
 // and the escape throughput check all use it; a spot or wavefront term keeps
 // using TraceFieldGrid with the field's ellipse.
 func PrescribedSurvival(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ, fieldAngle float64, fieldDir []float64, wavelength float64, numRays int, rotationOffset float64, workers int, epdOverride float64) float64 {
-	ratio, _ := PrescribedSurvivalPoints(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, numRays, rotationOffset, workers, epdOverride)
+	return PrescribedSurvivalOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, numRays, rotationOffset, workers, epdOverride, types.TraceOptions{})
+}
+
+// PrescribedSurvivalOptions is PrescribedSurvival with non-physical
+// optimisation trace relaxations.
+func PrescribedSurvivalOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ, fieldAngle float64, fieldDir []float64, wavelength float64, numRays int, rotationOffset float64, workers int, epdOverride float64, opts types.TraceOptions) float64 {
+	ratio, _ := PrescribedSurvivalPointsOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, numRays, rotationOffset, workers, epdOverride, opts)
 	return ratio
 }
 
 // PrescribedSurvivalPoints is PrescribedSurvival with the number of launched
 // grid points, so a caller can report the sample size next to the fraction.
 func PrescribedSurvivalPoints(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ, fieldAngle float64, fieldDir []float64, wavelength float64, numRays int, rotationOffset float64, workers int, epdOverride float64) (float64, int) {
-	points, _ := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, 1.0, numRays, rotationOffset, false, false, false, false, workers, types.GridHex, epdOverride, nil, 0, 0, 0, 0)
+	return PrescribedSurvivalPointsOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, numRays, rotationOffset, workers, epdOverride, types.TraceOptions{})
+}
+
+// PrescribedSurvivalPointsOptions is PrescribedSurvivalPoints with
+// non-physical optimisation trace relaxations.
+func PrescribedSurvivalPointsOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ, fieldAngle float64, fieldDir []float64, wavelength float64, numRays int, rotationOffset float64, workers int, epdOverride float64, opts types.TraceOptions) (float64, int) {
+	points, _ := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, 1.0, numRays, rotationOffset, false, false, false, false, workers, types.GridHex, epdOverride, nil, 0, 0, 0, 0, opts)
 	return SurvivingFraction(points), len(points)
 }
 
@@ -129,7 +153,13 @@ func TraceFieldGridExtents(gc *glass.Catalog, surfaces []types.Surface, stopSurf
 // actually traces. Measuring a deliberately vignetted field against the full
 // aperture would report the prescription itself as clipping.
 func TraceFieldGridExtentsVignetted(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef) map[int]float64 {
-	return traceFieldGridExtents(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, workers, epdOverride, vig, false)
+	return TraceFieldGridExtentsVignettedOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, workers, epdOverride, vig, types.TraceOptions{})
+}
+
+// TraceFieldGridExtentsVignettedOptions is TraceFieldGridExtentsVignetted with
+// non-physical optimisation trace relaxations.
+func TraceFieldGridExtentsVignettedOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, opts types.TraceOptions) map[int]float64 {
+	return traceFieldGridExtents(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, workers, epdOverride, vig, false, opts)
 }
 
 // TraceFieldGridExtentsRelaxed is TraceFieldGridExtentsVignetted with a
@@ -141,11 +171,17 @@ func TraceFieldGridExtentsVignetted(gc *glass.Catalog, surfaces []types.Surface,
 // a ray that misses a surface entirely is not part of the delivered beam, and
 // extending it can only inflate the envelope.
 func TraceFieldGridExtentsRelaxed(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef) map[int]float64 {
-	return traceFieldGridExtents(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, workers, epdOverride, vig, true)
+	return TraceFieldGridExtentsRelaxedOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, workers, epdOverride, vig, types.TraceOptions{})
 }
 
-func traceFieldGridExtents(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, virtualMiss bool) map[int]float64 {
-	_, perSurfMax := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, true, false, virtualMiss, workers, types.GridHex, epdOverride, vig, 0, 0, 0, 0)
+// TraceFieldGridExtentsRelaxedOptions is TraceFieldGridExtentsRelaxed with
+// non-physical optimisation trace relaxations.
+func TraceFieldGridExtentsRelaxedOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, opts types.TraceOptions) map[int]float64 {
+	return traceFieldGridExtents(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, workers, epdOverride, vig, true, opts)
+}
+
+func traceFieldGridExtents(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, virtualMiss bool, opts types.TraceOptions) map[int]float64 {
+	_, perSurfMax := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, true, false, virtualMiss, workers, types.GridHex, epdOverride, vig, 0, 0, 0, 0, opts)
 	return perSurfMax
 }
 
@@ -380,11 +416,11 @@ func initialPath(s pupil.Sample, path []int) []types.Vec3 {
 	return out
 }
 
-func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int) ([]IPoint, map[int]float64) {
-	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss, workers, gridType, epdOverride, vig, fanRays, fanInset, gridRings, gridSpokes, false, 0)
+func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int, opts types.TraceOptions) ([]IPoint, map[int]float64) {
+	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss, workers, gridType, epdOverride, vig, fanRays, fanInset, gridRings, gridSpokes, false, 0, opts)
 }
 
-func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int, soft bool, softAperture float64) ([]IPoint, map[int]float64) {
+func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, skipGlassPathCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int, soft bool, softAperture float64, opts types.TraceOptions) ([]IPoint, map[int]float64) {
 	engine := ray.NewEngine(gc, nil)
 	p := BuildPath(surfaces)
 
@@ -418,6 +454,7 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 		SkipComputedApertureCheck: skipComputedApertureCheck,
 		VirtualMiss:               virtualMiss,
 		SoftTrace:                 soft,
+		TraceOptions:              opts,
 		Vig:                       vig,
 	}
 	if fanRays > 0 {

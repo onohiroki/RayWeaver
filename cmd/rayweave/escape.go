@@ -654,6 +654,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		cfgCopy.Variables = append([]optimize.Variable{}, cfg.Variables...)
 		cfgCopy.Surfaces = append([]types.Surface{}, cfg.Surfaces...)
 		opt := optimize.NewOptimizer(cfgCopy)
+		applySurfaceCrossing(opt, input.Optimization)
 		// Start with the power-preserving solve off; the cycle's dedicated
 		// glass phase (EnterGlassPhase) toggles it on per solve and restores it
 		// after, so the escape/clean phases keep full curvature freedom.
@@ -879,6 +880,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 		copy(configsCopy, configs)
 		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, gridMargin, numRays, muConMax, jacobianWorkers, dlsLogger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
 		applyDegenerate(opt, input.Optimization.Degenerate)
+		applySurfaceCrossing(opt, input.Optimization)
 		if input.Optimization.BackFocusSolve != nil && input.Optimization.BackFocusSolve.Enabled {
 			opt.SetBackFocusSolve(input.Optimization.BackFocusSolve)
 		}

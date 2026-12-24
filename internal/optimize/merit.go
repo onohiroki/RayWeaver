@@ -231,7 +231,7 @@ func (o *Optimizer) evaluateKindTerm(cfg *config, term *meritTerm, surfaces []ty
 	case MeritPolychromaticStrehl, MeritPolychromaticMTFSag, MeritPolychromaticMTFTan:
 		return o.evaluateWhiteDiffraction(cfg, term, surfaces, gc, cache, p)
 	case MeritBeamClearance:
-		return o.evaluateBeamClearanceTerm(cfg, term, surfaces, gc, p)
+		return o.evaluateBeamClearanceTerm(cfg, term, surfaces, gc, p, o.evalTraceOptions(cache))
 	default:
 		if isGridKind(term.kind) {
 			return o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
@@ -277,7 +277,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 	refSurface := wavefrontRefSurface(cfg, surfaces)
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	fd := meritFieldDef(cfg, term, angle)
-	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.evalTraceOptions(cache)}
 
 	// Pupil Z for the term's own field: the per-call entrance-pupil position
 	// when active, else the frozen per-field entrance pupil. Stop-free
@@ -456,8 +456,9 @@ func wavefrontRefSurface(cfg *config, surfaces []types.Surface) int {
 // evaluation, so a sag+tan term pair on the same field shares one pupil trace
 // and one Huygens integration through the per-evaluation cache.
 func (o *Optimizer) diffractionMTFValues(cfg *config, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) (float64, float64) {
+	opts := o.evalTraceOptions(cache)
 	if cache == nil {
-		return o.computeDiffractionMTF(cfg, term, surfaces, gc, p)
+		return o.computeDiffractionMTF(cfg, term, surfaces, gc, p, opts)
 	}
 	key := diffractionMTFKey{
 		gridKey: gridKey{
@@ -471,7 +472,7 @@ func (o *Optimizer) diffractionMTFValues(cfg *config, term *meritTerm, surfaces 
 	if v, ok := cache.diffraction[key]; ok {
 		return v.sag, v.tan
 	}
-	sag, tan := o.computeDiffractionMTF(cfg, term, surfaces, gc, p)
+	sag, tan := o.computeDiffractionMTF(cfg, term, surfaces, gc, p, opts)
 	cache.diffraction[key] = diffractionMTFValue{sag: sag, tan: tan}
 	return sag, tan
 }
@@ -519,11 +520,11 @@ func vignettedNumRays(target int, vig *types.VignettingDef) int {
 // hinge that is the full target deficit, so the solver is pushed toward a
 // state where a PSF can be formed at all instead of being fed a fabricated
 // number.
-func (o *Optimizer) computeDiffractionMTF(cfg *config, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil) (float64, float64) {
+func (o *Optimizer) computeDiffractionMTF(cfg *config, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil, traceOpts types.TraceOptions) (float64, float64) {
 	sampling := o.diffractionSampling()
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	fd := meritFieldDef(cfg, term, angle)
-	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: traceOpts}
 	frozenZ := o.gridCentring(cfg, p, angle)
 	opts := psf.DiffractionMTFOptions{
 		Wavelength:       term.wavelength,
@@ -650,7 +651,7 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 		Workers:           o.gridWorkers(),
 		IntensityOnly:     true,
 	}
-	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.evalTraceOptions(cache)}
 	res, err := psf.Compute(sys, gc, []types.FieldDef{fd}, vals, opts)
 	if err != nil || len(res) == 0 {
 		if cache != nil {
@@ -910,7 +911,7 @@ func pupilFillValue(ratio float64) float64 {
 // ray paths, so a point that already fails later in the system still
 // contributes the surfaces it reached — the gradient this term provides in the
 // infeasible region.
-func (o *Optimizer) evaluateBeamClearanceTerm(cfg *config, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil) float64 {
+func (o *Optimizer) evaluateBeamClearanceTerm(cfg *config, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil, traceOpts types.TraceOptions) float64 {
 	if len(term.surfaceSet) == 0 {
 		return term.target
 	}
@@ -919,10 +920,10 @@ func (o *Optimizer) evaluateBeamClearanceTerm(cfg *config, term *meritTerm, surf
 		wl = effectiveReferenceWavelength(cfg.referenceWavelength)
 	}
 	pupilZ := o.gridCentring(cfg, p, term.fieldAngle)
-	extents := dls.TraceFieldGridExtentsRelaxed(
+	extents := dls.TraceFieldGridExtentsRelaxedOptions(
 		gc, surfaces, cfg.stopSurface, pupilZ, term.fieldAngle, []float64{0, 1},
 		wl, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia,
-		o.fieldVignetting(cfg, term),
+		o.fieldVignetting(cfg, term), traceOpts,
 	)
 	clearance, reached := dls.BeamClearance(extents, surfaces, term.surfaceSet[0])
 	if !reached {

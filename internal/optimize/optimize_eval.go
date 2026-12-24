@@ -249,8 +249,12 @@ type gridKey struct {
 // on the Optimizer) to stay race-free; the cached traces are pure functions of
 // the evaluation's surfaces and frozen pupil.
 type evalGridCache struct {
-	spots     map[gridKey][]dls.IPoint
-	wavefront map[wfKey]*wavefront.Entry
+	// traceOptions are the trace relaxations this evaluation uses: the search
+	// evaluation sets the optimiser's options (crossed-surface rays allowed),
+	// while post-solve reports and diagnostics leave the zero value (physical).
+	traceOptions types.TraceOptions
+	spots        map[gridKey][]dls.IPoint
+	wavefront    map[wfKey]*wavefront.Entry
 	// diffraction caches the diffraction-MTF sagittal/tangential pair per
 	// (field, wavelength, frequency): one trace + Huygens integration feeds a
 	// sag+tan term pair.
@@ -324,17 +328,34 @@ func newEvalGridCache() *evalGridCache {
 	}
 }
 
+func newEvalGridCacheWithOptions(opts types.TraceOptions) *evalGridCache {
+	c := newEvalGridCache()
+	c.traceOptions = opts
+	return c
+}
+
+// evalTraceOptions returns the trace options of one evaluation. A nil cache
+// falls back to the optimiser's search options; report paths always pass a
+// cache whose options are the zero (physical) value.
+func (o *Optimizer) evalTraceOptions(cache *evalGridCache) types.TraceOptions {
+	if cache != nil {
+		return cache.traceOptions
+	}
+	return o.traceOptions()
+}
+
 // gridForTerm returns the cached (or freshly traced) pupil grid for a grid
 // merit term. A nil cache disables caching. p carries the per-call
 // virtual-entrance-pupil values (see applyVariables).
 func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
+	opts := o.evalTraceOptions(cache)
 	trace := func() []dls.IPoint {
-		if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, angle, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, p.dia, o.fieldVignetting(cfg, term), types.GridPolar, p); ok {
+		if pts, _, ok := o.gpuTraceFieldGridWithOptions(gc, surfaces, cfg, angle, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, p.dia, o.fieldVignetting(cfg, term), types.GridPolar, p, opts); ok {
 			return pts
 		}
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term))
+		points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), types.GridPolar, opts)
 		return points
 	}
 	if cache == nil {
@@ -358,9 +379,10 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 	if !(width > 0) {
 		width = dls.DefaultSoftAperture
 	}
+	opts := o.evalTraceOptions(cache)
 	trace := func() []dls.IPoint {
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldSoftGrid(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width)
+		points, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width, opts)
 		return points
 	}
 	if cache == nil {
@@ -383,12 +405,13 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 // the field.
 func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
+	opts := o.evalTraceOptions(cache)
 	trace := func() []dls.IPoint {
-		if pts, _, ok := o.gpuTraceFieldGrid(gc, surfaces, cfg, angle, term.wavelength, 1.0, o.numRays, o.gridRotation, p.dia, nil, types.GridHex, p); ok {
+		if pts, _, ok := o.gpuTraceFieldGridWithOptions(gc, surfaces, cfg, angle, term.wavelength, 1.0, o.numRays, o.gridRotation, p.dia, nil, types.GridHex, p, opts); ok {
 			return pts
 		}
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, 1.0, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, nil, types.GridHex)
+		points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, 1.0, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, nil, types.GridHex, opts)
 		return points
 	}
 	if cache == nil {
@@ -535,7 +558,7 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 	if len(systems) == 0 {
 		return pending
 	}
-	res, err := o.gpuDevice.TraceMeritBatch(systems, false, false)
+	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, o.evalTraceOptions(cache).AllowSurfaceCrossing)
 	if err != nil || len(res) != len(systems) {
 		return jobs
 	}
@@ -556,6 +579,7 @@ func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []type
 	if workers < 1 {
 		workers = 1
 	}
+	opts := o.evalTraceOptions(cache)
 	ch := make(chan gridJob, len(jobs))
 	for _, j := range jobs {
 		ch <- j
@@ -569,7 +593,7 @@ func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []type
 		go func() {
 			defer wg.Done()
 			for job := range ch {
-				points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job)
+				points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job, opts)
 				mu.Lock()
 				cache.spots[job.key] = points
 				mu.Unlock()
@@ -580,19 +604,19 @@ func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []type
 }
 
 // traceGridJobCPU traces one grid on the CPU under the global trace semaphore.
-func (o *Optimizer) traceGridJobCPU(cfg *config, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil, job *gridJob) []dls.IPoint {
+func (o *Optimizer) traceGridJobCPU(cfg *config, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil, job *gridJob, opts types.TraceOptions) []dls.IPoint {
 	gridTraceSem <- struct{}{}
 	defer func() { <-gridTraceSem }()
 	pupilZ := o.gridCentring(cfg, p, job.angle)
 	if job.soft {
-		pts, _ := dls.TraceFieldSoftGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, job.softAperture)
+		pts, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, job.softAperture, opts)
 		return pts
 	}
 	if job.prescribed {
-		pts, _ := dls.TraceFieldGridWithType(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex)
+		pts, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex, opts)
 		return pts
 	}
-	pts, _ := dls.TraceFieldGrid(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig)
+	pts, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, types.GridPolar, opts)
 	return pts
 }
 
@@ -976,7 +1000,7 @@ func (o *Optimizer) EvaluateMerit(x []float64) float64 {
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
 	merit := 0.0
-	cache := newEvalGridCache()
+	cache := newEvalGridCacheWithOptions(o.traceOptions())
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
@@ -1219,7 +1243,7 @@ func (o *Optimizer) ComputeResiduals(x []float64) []float64 {
 	gc := effectiveGC(o.gc, tempGC)
 
 	var allR []float64
-	cache := newEvalGridCache()
+	cache := newEvalGridCacheWithOptions(o.traceOptions())
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]

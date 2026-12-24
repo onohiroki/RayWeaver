@@ -218,6 +218,22 @@ func TestIntersectAsphereOffAxisMatchesSphere(t *testing.T) {
 	}
 }
 
+func TestIntersectAsphereModeSurfaceCrossing(t *testing.T) {
+	const radius = 100.0
+	sag := func(h float64) float64 {
+		return h * h / (radius * (1 + math.Sqrt(1-h*h/(radius*radius))))
+	}
+	origin := types.Vec3{Z: 5}
+	dir := types.Vec3{Z: 1}
+	if _, ok := IntersectAsphere(origin, dir, sag, radius, 30, 1e-12); ok {
+		t.Fatal("physical IntersectAsphere found a root behind the ray, want miss")
+	}
+	tCross, ok := IntersectAsphereMode(origin, dir, sag, radius, 30, 1e-12, true)
+	if !ok || math.Abs(tCross+5) > 1e-6 {
+		t.Fatalf("IntersectAsphereMode(crossing) = (%v, %v), want vertex-side -5", tCross, ok)
+	}
+}
+
 func TestPolynomialAsphereSagSpherical(t *testing.T) {
 	h := 10.0
 	R := 100.0
@@ -292,6 +308,27 @@ func TestIntersectSpherePlaneBehind(t *testing.T) {
 	tHit, ok := IntersectSphere(types.Vec3{Z: 5}, types.Vec3{Z: 1}, 0)
 	if !ok || math.Abs(tHit+5) > 1e-9 {
 		t.Errorf("IntersectSphere plane behind: t = %v, ok = %v, want -5", tHit, ok)
+	}
+}
+
+// TestIntersectSphereModeSurfaceCrossing pins the optimisation relaxation: when
+// the surface lies behind the ray (the previous surface crossed it), the
+// vertex-side cap is returned with a negative t, while the default physical
+// rule keeps rejecting that root and lands on the far side of the sphere.
+func TestIntersectSphereModeSurfaceCrossing(t *testing.T) {
+	const radius = 100.0
+	// A ray starting 5 mm past the vertex, travelling +Z: the vertex-side cap
+	// is 5 mm behind (t = -5); the far side of the sphere is 195 mm ahead.
+	origin := types.Vec3{Z: 5}
+	dir := types.Vec3{Z: 1}
+
+	tDefault, ok := IntersectSphere(origin, dir, radius)
+	if !ok || math.Abs(tDefault-195) > 1e-9 {
+		t.Fatalf("physical IntersectSphere = (%v, %v), want far-side 195", tDefault, ok)
+	}
+	tCross, ok := IntersectSphereMode(origin, dir, radius, true)
+	if !ok || math.Abs(tCross+5) > 1e-9 {
+		t.Fatalf("IntersectSphereMode(crossing) = (%v, %v), want vertex-side -5", tCross, ok)
 	}
 }
 

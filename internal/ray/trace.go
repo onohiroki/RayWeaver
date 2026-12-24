@@ -274,7 +274,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		// polarization s/p frame.
 		incidentGlobal := state.Direction
 
-		t, ok := intersect(currentSurf, localOrigin, localDir)
+		t, ok := intersect(currentSurf, localOrigin, localDir, ray.AllowSurfaceCrossing)
 		if !ok {
 			margin, hasMargin := 0.0, false
 			if soft {
@@ -810,8 +810,8 @@ func indexOfSurface(surfaces []types.Surface, id int) int {
 	return -1
 }
 
-func intersect(surf *types.Surface, origin, dir types.Vec3) (float64, bool) {
-	return surface.Intersect(*surf, origin, dir)
+func intersect(surf *types.Surface, origin, dir types.Vec3, allowSurfaceCrossing bool) (float64, bool) {
+	return surface.IntersectWithMode(*surf, origin, dir, allowSurfaceCrossing)
 }
 
 func computeNormal(surf *types.Surface, p types.Vec3) types.Vec3 {

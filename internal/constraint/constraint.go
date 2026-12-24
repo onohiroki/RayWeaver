@@ -18,15 +18,21 @@ import (
 // entrance pupil). It only feeds the edge_thickness measure, which needs to
 // know where the beam actually reaches the element.
 func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle float64, gc *glass.Catalog, numRays int, apertureMargin float64, stopSurface int, pupilZ float64, epd float64) float64 {
+	return EvaluateWithOptions(op, surfaces, fieldAngle, gc, numRays, apertureMargin, stopSurface, pupilZ, epd, types.TraceOptions{})
+}
+
+// EvaluateWithOptions is Evaluate with non-physical optimisation trace
+// relaxations. The reported/gate measurements keep calling Evaluate (physical).
+func EvaluateWithOptions(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle float64, gc *glass.Catalog, numRays int, apertureMargin float64, stopSurface int, pupilZ float64, epd float64, opts types.TraceOptions) float64 {
 	if !op.Active {
 		return 0
 	}
 
 	switch op.Measure {
 	case types.MeasureImageHeight:
-		return evaluateImageHeight(surfaces, fieldAngle, op.Wavelength, gc)
+		return evaluateImageHeight(surfaces, fieldAngle, op.Wavelength, gc, opts)
 	case types.MeasureIncidentAngle:
-		return evaluateIncidentAngle(surfaces, fieldAngle, op.Wavelength, op.Surface, gc)
+		return evaluateIncidentAngle(surfaces, fieldAngle, op.Wavelength, op.Surface, gc, opts)
 	case types.MeasureThickness:
 		return evaluateThickness(surfaces, op.Surface)
 	case types.MeasureEFL:
@@ -64,9 +70,9 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 	case types.MeasureFNumber:
 		return evaluateFNumber(surfaces, op.Wavelength, gc, stopSurface, epd)
 	case types.MeasureBeamClearance:
-		return evaluateBeamClearance(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd)
+		return evaluateBeamClearance(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd, opts)
 	case types.MeasureVignettingFactor:
-		return evaluateVignettingFactor(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, numRays, apertureMargin, epd)
+		return evaluateVignettingFactor(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, numRays, apertureMargin, epd, opts)
 	case types.MeasureRimGap:
 		if op.BackSurface != 0 {
 			return evaluateRimGap(surfaces, op.Surface, op.BackSurface)
@@ -74,7 +80,7 @@ func Evaluate(op types.ConstraintOperand, surfaces []types.Surface, fieldAngle f
 		backID, acrossStop := nextMechanicalSurface(surfaces, op.Surface)
 		return evaluateRimGap(surfaces, op.Surface, backID) + acrossStop
 	case types.MeasureBeamDiameter:
-		return evaluateBeamDiameter(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd)
+		return evaluateBeamDiameter(surfaces, stopSurface, pupilZ, fieldAngle, op.Wavelength, gc, op.Surface, numRays, apertureMargin, epd, opts)
 	default:
 		return 0
 	}
@@ -150,7 +156,7 @@ func ComputeError(kind types.ConstraintKind, value float64, op types.ConstraintO
 	}
 }
 
-func traceChiefRay(surfaces []types.Surface, fieldAngle, wavelength float64, gc *glass.Catalog) types.RayResult {
+func traceChiefRay(surfaces []types.Surface, fieldAngle, wavelength float64, gc *glass.Catalog, opts types.TraceOptions) types.RayResult {
 	engine := ray.NewEngine(gc, nil)
 
 	thetaRad := raymath.DegToRad(fieldAngle)
@@ -166,20 +172,21 @@ func traceChiefRay(surfaces []types.Surface, fieldAngle, wavelength float64, gc 
 	path := dls.BuildPath(surfaces)
 
 	r := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: origin, Direction: rayDir},
-		Path:       path,
-		Jones:      types.NewCircularJones(true),
+		Wavelength:           wavelength,
+		Initial:              types.RayState{Origin: origin, Direction: rayDir},
+		Path:                 path,
+		Jones:                types.NewCircularJones(true),
+		AllowSurfaceCrossing: opts.AllowSurfaceCrossing,
 	}
 
 	return engine.TraceRay(r, surfaces, false)
 }
 
-func evaluateImageHeight(surfaces []types.Surface, fieldAngle, wavelength float64, gc *glass.Catalog) float64 {
+func evaluateImageHeight(surfaces []types.Surface, fieldAngle, wavelength float64, gc *glass.Catalog, opts types.TraceOptions) float64 {
 	if wavelength == 0 {
 		wavelength = types.DefaultWavelength
 	}
-	result := traceChiefRay(surfaces, fieldAngle, wavelength, gc)
+	result := traceChiefRay(surfaces, fieldAngle, wavelength, gc, opts)
 	if result.Error != "" || len(result.Surfaces) == 0 {
 		return 0
 	}
@@ -187,14 +194,14 @@ func evaluateImageHeight(surfaces []types.Surface, fieldAngle, wavelength float6
 	return last.Position.Y
 }
 
-func evaluateIncidentAngle(surfaces []types.Surface, fieldAngle, wavelength float64, targetSurface int, gc *glass.Catalog) float64 {
+func evaluateIncidentAngle(surfaces []types.Surface, fieldAngle, wavelength float64, targetSurface int, gc *glass.Catalog, opts types.TraceOptions) float64 {
 	if targetSurface == 0 {
 		return 0
 	}
 	if wavelength == 0 {
 		wavelength = types.DefaultWavelength
 	}
-	result := traceChiefRay(surfaces, fieldAngle, wavelength, gc)
+	result := traceChiefRay(surfaces, fieldAngle, wavelength, gc, opts)
 	if result.Error != "" || len(result.Surfaces) == 0 {
 		return 0
 	}
@@ -277,11 +284,11 @@ func evaluateDiameter(surfaces []types.Surface, id int) float64 {
 // document declares an aperture), so the constraint sees the same beam
 // `chief --clear-aperture` reports. Passing no stop fell back to the
 // stop-free beam-aware cap, i.e. a different pupil from every other grid.
-func evaluateBeamClearance(surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle, wavelength float64, gc *glass.Catalog, surfaceID int, numRays int, apertureMargin, epd float64) float64 {
+func evaluateBeamClearance(surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle, wavelength float64, gc *glass.Catalog, surfaceID int, numRays int, apertureMargin, epd float64, opts types.TraceOptions) float64 {
 	if wavelength == 0 {
 		wavelength = types.DefaultWavelength
 	}
-	perSurfMax := dls.TraceFieldGridExtents(gc, surfaces, stopSurface, pupilZ, fieldAngle, []float64{0, 1}, wavelength, apertureMargin, numRays, 0, 1, epd)
+	perSurfMax := dls.TraceFieldGridExtentsVignettedOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, []float64{0, 1}, wavelength, apertureMargin, numRays, 0, 1, epd, nil, opts)
 	return beamClearanceFromExtents(perSurfMax, surfaces, surfaceID)
 }
 
@@ -299,11 +306,11 @@ func beamClearanceFromExtents(extents map[int]float64, surfaces []types.Surface,
 	return clearance
 }
 
-func evaluateBeamDiameter(surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle, wavelength float64, gc *glass.Catalog, surfaceID int, numRays int, apertureMargin, epd float64) float64 {
+func evaluateBeamDiameter(surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle, wavelength float64, gc *glass.Catalog, surfaceID int, numRays int, apertureMargin, epd float64, opts types.TraceOptions) float64 {
 	if wavelength == 0 {
 		wavelength = types.DefaultWavelength
 	}
-	perSurfMax := dls.TraceFieldGridExtents(gc, surfaces, stopSurface, pupilZ, fieldAngle, []float64{0, 1}, wavelength, apertureMargin, numRays, 0, 1, epd)
+	perSurfMax := dls.TraceFieldGridExtentsVignettedOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, []float64{0, 1}, wavelength, apertureMargin, numRays, 0, 1, epd, nil, opts)
 	if perSurfMax == nil {
 		return 0
 	}
@@ -315,7 +322,7 @@ func evaluateBeamDiameter(surfaces []types.Surface, stopSurface int, pupilZ floa
 	return 0
 }
 
-func evaluateVignettingFactor(surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle, wavelength float64, gc *glass.Catalog, numRays int, apertureMargin, epd float64) float64 {
+func evaluateVignettingFactor(surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle, wavelength float64, gc *glass.Catalog, numRays int, apertureMargin, epd float64, opts types.TraceOptions) float64 {
 	if wavelength == 0 {
 		wavelength = types.DefaultWavelength
 	}
@@ -330,7 +337,7 @@ func evaluateVignettingFactor(surfaces []types.Surface, stopSurface int, pupilZ 
 	// the zoom study read 0.34 on a polar/full-pupil grid where the prescribed
 	// hex survival was 0.18).
 	_ = apertureMargin
-	return dls.PrescribedSurvival(gc, surfaces, stopSurface, pupilZ, fieldAngle, []float64{0, 1}, wavelength, numRays, 0, 1, epd)
+	return dls.PrescribedSurvivalOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, []float64{0, 1}, wavelength, numRays, 0, 1, epd, opts)
 }
 
 // Sagitta returns the surface sag at a semi-diameter: R − copysign(sqrt(R² − h²), R),

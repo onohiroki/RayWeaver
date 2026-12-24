@@ -50,6 +50,23 @@ polynomial coefficients (or the odd/even radial polynomial coefficients), and
 surface `diameter`, the ray is rejected with `aperture_stop` (unless aperture
 checks are skipped).
 
+### Surface-crossing relaxation (optimisation only)
+
+The physical trace selects the vertex-side cap only among forward roots
+(`t >= 0`). During optimisation, a trial lens can have `Z1 > Z2` at the rim
+because surface 1 is more strongly curved than surface 2; the next surface then
+lies behind the previous hit. `types.TraceOptions.AllowSurfaceCrossing`
+(enabled by default for optimiser merit and constraint traces, disabled for
+reports and delivered-design measurements) selects the vertex-side cap by its
+distance from the vertex plane among both roots, even when `t < 0`, for spheres
+(`IntersectSphereMode`) and aspheres (`IntersectAsphereMode`). The ray keeps
+visiting the surface sequence on the backward extension of its line — the
+segment from surface 1 to surface 2 goes backward in Z, matching the
+backward-drawn path CODE V/ZEMAX display during optimisation — refracts with
+the path-order media, records the signed `t`, and continues to the next surface
+using `|t|` as the segment length (OPL). The same rule is implemented in the
+GPU merit kernel (`allowCrossing` uniform) so CPU and GPU traces agree.
+
 **Thin lens** (`type: thin_lens`): an ideal phase element on a plane. Its
 `focal_length` (mm) and `design_wavelength` (mm) give the angular deflection
 at the hit height; the construction wavelength makes the power scale with

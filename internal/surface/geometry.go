@@ -48,10 +48,18 @@ func Normal(s types.Surface, p types.Vec3) types.Vec3 {
 // Intersect returns the ray parameter t at which the ray (origin, dir)
 // intersects the surface, or false on a miss.
 func Intersect(s types.Surface, origin, dir types.Vec3) (float64, bool) {
+	return IntersectWithMode(s, origin, dir, false)
+}
+
+// IntersectWithMode is Intersect with the optional surface-crossing relaxation
+// used by optimisation traces (see raymath.IntersectSphereMode): when
+// allowSurfaceCrossing is true the vertex-side cap may be returned with a
+// negative t when the surface lies behind the ray.
+func IntersectWithMode(s types.Surface, origin, dir types.Vec3, allowSurfaceCrossing bool) (float64, bool) {
 	switch s.Type {
 	case types.AspherePolynomial, types.RadialPolynomial, types.AsphereZernike, types.PhaseFresnel:
-		return raymath.IntersectAsphere(origin, dir, SagFunc(s), s.Radius(), 50, 1e-12)
+		return raymath.IntersectAsphereMode(origin, dir, SagFunc(s), s.Radius(), 50, 1e-12, allowSurfaceCrossing)
 	default:
-		return raymath.IntersectSphere(origin, dir, s.Radius())
+		return raymath.IntersectSphereMode(origin, dir, s.Radius(), allowSurfaceCrossing)
 	}
 }

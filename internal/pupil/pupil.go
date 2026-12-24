@@ -81,6 +81,9 @@ type LaunchSpec struct {
 	// SoftTrace forwards types.Ray.SoftTrace: every surface failure is recorded
 	// as a signed margin instead of ending the trace.
 	SoftTrace bool
+	// TraceOptions carries non-physical relaxations for optimisation traces
+	// (forwarded to types.Ray).
+	TraceOptions types.TraceOptions
 	// HeightOrigin, when non-nil, launches a finite-conjugate bundle from the
 	// object point: every sample origin is HeightOrigin and its direction
 	// points from there through the grid sample. No OPL delta is applied.
@@ -116,6 +119,8 @@ type Sample struct {
 	// SoftTrace traces through every failure recording signed margins
 	// (types.Ray.SoftTrace).
 	SoftTrace bool
+	// TraceOptions forwards non-physical optimisation relaxations to the ray.
+	TraceOptions types.TraceOptions
 	// Filled by Trace.
 	OK        bool
 	Err       string
@@ -213,6 +218,7 @@ func Launch(spec LaunchSpec) []Sample {
 			SkipGlassPathCheck:        spec.SkipGlassPath,
 			VirtualMiss:               spec.VirtualMiss,
 			SoftTrace:                 spec.SoftTrace,
+			TraceOptions:              spec.TraceOptions,
 		}
 		if spec.HeightOrigin != nil {
 			s.Origin = *spec.HeightOrigin
@@ -310,6 +316,7 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 			SkipGlassPathCheck:        s.SkipGlassPathCheck,
 			VirtualMiss:               s.VirtualMiss,
 			SoftTrace:                 s.SoftTrace,
+			AllowSurfaceCrossing:      s.TraceOptions.AllowSurfaceCrossing,
 		}
 		s.Surfaces, s.ErrorCode = engine.TraceRayInto(r, surfaces, false, s.Surfaces)
 

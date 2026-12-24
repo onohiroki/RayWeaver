@@ -105,6 +105,32 @@ func TestTraceFieldGridExtentsRelaxedExtendsPastMiss(t *testing.T) {
 	}
 }
 
+// TestTraceFieldGridExtentsOptionsAllowSurfaceCrossing pins the option
+// propagation from the dls grid tracer into the ray tracer: the same singlet
+// whose surface 1 is more strongly curved than surface 2 (crossing at the rim)
+// measures a different surface-2 envelope with the optimisation relaxation.
+// The physical trace rejects the crossed rays or hits the far side; the relaxed
+// trace takes the vertex-side cap behind surface 1.
+func TestTraceFieldGridExtentsOptionsAllowSurfaceCrossing(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.05, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 40.0, Role: "stop"},
+		{ID: 2, Type: types.Sphere, Curvature: 0.03, Thickness: 100.0, Material: types.Material{}, Diameter: 40.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 200.0},
+	}
+	surface.Precompute(surfaces)
+
+	physical := TraceFieldGridExtentsVignetted(gc, surfaces, 1, 0, 0, []float64{0, 1}, 0.00058756, 1.0, 64, 0, 1, 0, nil)
+	relaxed := TraceFieldGridExtentsVignettedOptions(gc, surfaces, 1, 0, 0, []float64{0, 1}, 0.00058756, 1.0, 64, 0, 1, 0, nil, types.TraceOptions{AllowSurfaceCrossing: true})
+	if physical[2] == relaxed[2] {
+		t.Fatalf("AllowSurfaceCrossing option did not change the grid trace: physical=%v relaxed=%v", physical[2], relaxed[2])
+	}
+	if relaxed[2] <= 0 || math.IsNaN(relaxed[2]) {
+		t.Errorf("relaxed surface-2 extent = %v, want a finite positive envelope", relaxed[2])
+	}
+}
+
 func TestSolveMissedNodesReplacesVirtualPath(t *testing.T) {
 	gc := glass.NewCatalog()
 	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
