@@ -152,6 +152,53 @@ func (m *pupilRecordingModel) UpdatePupils(x []float64) {
 	m.updates = append(m.updates, append([]float64{}, x...))
 }
 
+// stallTrapModel returns a positive nonzero gradient at its initial point and
+// a higher merit at every other point, so every DLS trial step is rejected
+// with a nonzero step norm: the solver stalls without converging on gradient
+// or step size. It exercises the local-only StopOnStall policy.
+type stallTrapModel struct {
+	stopOnStall bool
+}
+
+func (m stallTrapModel) Variables() []VariableInfo {
+	return []VariableInfo{{Name: "x", Min: 0, Max: 1}}
+}
+func (m stallTrapModel) InitialState() []float64 { return []float64{0.5} }
+func (m stallTrapModel) Options() Options {
+	return Options{MaxIter: 50, Tol: 1e-9, DisableStallEscape: m.stopOnStall, StopOnStall: m.stopOnStall}
+}
+func (m stallTrapModel) EvaluateMerit(x []float64) float64 {
+	r := m.ComputeResiduals(x)
+	return r[0] * r[0]
+}
+func (m stallTrapModel) ComputeResiduals(x []float64) []float64 {
+	if len(x) == 1 && x[0] == 0.5 {
+		return []float64{1}
+	}
+	return []float64{2}
+}
+func (m stallTrapModel) ComputeConstraints([]float64) []float64 { return nil }
+
+// TestSolveLocalOnlyStopsOnStall pins optimize's local-only stall contract:
+// ten consecutive rejected iterations end converged_stalled with the starting
+// point unchanged and the stall diagnostic populated, while the multistart
+// mode (stopOnStall=false) keeps the deterministic stall-escape kick.
+func TestSolveLocalOnlyStopsOnStall(t *testing.T) {
+	local := Solve(stallTrapModel{stopOnStall: true})
+	if local.Status != "converged_stalled" {
+		t.Fatalf("local Status = %q, want converged_stalled", local.Status)
+	}
+	if local.AfterMerit != local.BeforeMerit {
+		t.Errorf("local merit moved: before %v after %v, want unchanged", local.BeforeMerit, local.AfterMerit)
+	}
+	if len(local.Variables) != 1 || local.Variables[0].After != 0.5 {
+		t.Errorf("local variables = %+v, want the untouched start 0.5", local.Variables)
+	}
+	if local.Diagnostic == "" {
+		t.Error("local converged_stalled has empty Diagnostic, want the stall explanation")
+	}
+}
+
 // TestSolveCallsPupilUpdaterPerIteration verifies that a Model implementing
 // PupilUpdater has UpdatePupils invoked at the top of every DLS iteration with
 // the physical (denormalised) variable vector.
@@ -163,9 +210,10 @@ func TestSolveCallsPupilUpdaterPerIteration(t *testing.T) {
 		t.Fatalf("UpdatePupils never called")
 	}
 	// One extra call settles the pupil at the start point before the baseline
-	// merit is measured, so the reference is once per iteration plus that.
-	if len(m.updates) != res.Iterations+1 && len(m.updates) != res.Iterations {
-		t.Errorf("UpdatePupils called %d times, want %d or %d (once per iteration plus the start-point settle)", len(m.updates), res.Iterations+1, res.Iterations)
+	// merit is measured, and one more settles it at the returned best point, so
+	// the reference is once per iteration plus those two settles.
+	if len(m.updates) < res.Iterations || len(m.updates) > res.Iterations+2 {
+		t.Errorf("UpdatePupils called %d times, want %d..%d (once per iteration plus start/final settles)", len(m.updates), res.Iterations, res.Iterations+2)
 	}
 	for _, x := range m.updates {
 		for _, xi := range x {

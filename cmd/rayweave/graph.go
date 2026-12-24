@@ -17,7 +17,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/graph"
 	"github.com/hiroki/rayweaver/internal/graph/ggrender"
 	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/psf"
 	"github.com/hiroki/rayweaver/internal/spectral"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/svgmeta"
@@ -630,28 +629,6 @@ func graphDistortionScale(output *types.Output, idx int, opts *clispec.Options) 
 	return math.Abs(scale)
 }
 
-// graphFieldsForConfig returns the selected chief fields for one config. A
-// document made by `chief --all-configs` uses its per-config copy; a legacy
-// single-config document falls back to the top-level chief_rays. configGiven
-// only controls the warning: without per-config rays, --config cannot change
-// whose rays are drawn.
-func graphFieldsForConfig(output types.Output, idx int, wanted []int, configGiven, autoComputed bool) ([]graph.Field, error) {
-	perConfig := hasPerConfigRays(output.Configs)
-	if configGiven && !autoComputed && !perConfig && len(output.Configs) > 1 {
-		// No per-config rays: the top-level copy describes only one position.
-		// Say so rather than silently drawing the same fields for every config.
-		errOut("Warning: this document carries only top-level chief_rays; --config selects the drawn system but the rays describe one position (run chief --all-configs)")
-	}
-	_, chiefRays := plotPanelRays(output, idx, false, perConfig)
-	if len(chiefRays) == 0 {
-		if perConfig {
-			return nil, fmt.Errorf("config %q has no chief_rays (run chief --all-configs; add --ray-fan for fan graphs)", configLabel(output.Configs, idx))
-		}
-		return nil, fmt.Errorf("no chief_rays to draw (run chief; add --ray-fan for fan graphs)")
-	}
-	return graph.SelectFields(chiefRays, wanted)
-}
-
 // mtfYAML is the subset of the `psf --yaml` file the MTF graph needs.
 type mtfYAML struct {
 	FieldIndex    int                  `yaml:"field_index"`
@@ -744,85 +721,6 @@ func mtfIndexes(fields []graph.MTFField) string {
 		}
 	}
 	return fmt.Sprint(idx)
-}
-
-// hasChiefGraphData reports whether the selected config already carries the
-// data the graph kind needs. An invalid --fields index is left for the later
-// selection to report; it must not trigger a needless chief run.
-func hasChiefGraphData(output types.Output, idx int, kind graph.Kind, wanted []int) bool {
-	_, rays := plotPanelRays(output, idx, false, hasPerConfigRays(output.Configs))
-	if len(rays) == 0 {
-		return false
-	}
-	for _, i := range wanted {
-		if i < 0 || i >= len(rays) {
-			return true
-		}
-	}
-	fields, err := graph.SelectFields(rays, wanted)
-	if err != nil || len(fields) == 0 {
-		return true
-	}
-	for _, f := range fields {
-		switch kind {
-		case graph.KindSpot:
-			if !hasImagePoints(f.Chief.GridPoints) {
-				return false
-			}
-		case graph.KindTransverse:
-			if !hasFanData(f.Chief.RayFan, false) {
-				return false
-			}
-		case graph.KindLongitudinal:
-			if !hasFanData(f.Chief.RayFan, true) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func hasImagePoints(points []types.GridPoint) bool {
-	for _, p := range points {
-		if p.ImageX != nil && p.ImageY != nil {
-			return true
-		}
-	}
-	return false
-}
-
-func hasFanData(fan *types.RayFan, both bool) bool {
-	if fan == nil {
-		return false
-	}
-	if both {
-		return len(fan.Meridional) > 0 && len(fan.Sagittal) > 0
-	}
-	return len(fan.Meridional) > 0 || len(fan.Sagittal) > 0 || len(fan.Rotated) > 0
-}
-
-// autoComputeChief runs the same chief core the chief command uses, for the
-// selected config, and stores the result in the document. The fan (and the
-// pupil grid) are kept so a later graph of another kind can reuse them.
-func autoComputeChief(output *types.Output, kind graph.Kind, idx int, opts *clispec.Options) error {
-	configFlag := opts.String("config")
-	fields := resolveConfigFieldDefs(output.Input, &configFlag)
-	if len(fields) == 0 {
-		return fmt.Errorf("no fields resolved from the document")
-	}
-	rays, err := computeChiefRays(output, idx, opts, fields, kind != graph.KindSpot, true)
-	if err != nil {
-		return err
-	}
-	perConfig := hasPerConfigRays(output.Configs)
-	if perConfig {
-		output.Configs[idx].ChiefRays = rays
-	}
-	if idx == 0 || !perConfig {
-		output.ChiefRays = rays
-	}
-	output.Chief.DumpMap = true
-	return nil
 }
 
 // attachSpotImageHeights fills the chief image height on stored spot results
@@ -1154,100 +1052,4 @@ func computeCanonicalWavefrontArtifacts(output *types.Output, idx int, opts *cli
 	*output = built
 	putWavefrontResult(output, wr, args)
 	return nil
-}
-
-// autoComputeMTF runs psf for the selected fields and returns its MTF curves.
-// The curves stay in memory: unlike psf --yaml, graph mtf does not write
-// per-result files, so the pipeline document keeps its original sections.
-func autoComputeMTF(output types.Output, opts *clispec.Options) ([]graph.MTFField, error) {
-	input := output.Input
-	if input.Chief == nil {
-		return nil, fmt.Errorf("a 'chief' section is required to compute MTF")
-	}
-	gc, _ := openGlass(&input, "")
-	configFlag := opts.String("config")
-	allFields := resolveConfigFieldDefs(input, &configFlag)
-	if len(allFields) == 0 {
-		return nil, fmt.Errorf("no fields resolved from the document")
-	}
-	kept := selectedFieldIndices(allFields, input.PSF, opts.IntsString("fields"))
-	fields := applySelectedFields(allFields, kept)
-	if len(fields) == 0 {
-		return nil, fmt.Errorf("no fields selected for MTF")
-	}
-	wavelength := effectiveReferenceWavelength(input.Chief)
-	pupil, surfaces := prepareSelectedSurfaces(&input, configFlag, allFields, wavelength, gc)
-	system := types.System{Surfaces: surfaces, StopSurface: pupil.StopSurface, Pupil: &pupil}
-
-	wavelengths := []float64{wavelength}
-	optsPSF := psf.Options{
-		NumRays:       400,
-		GridSize:      64,
-		Pupil:         &pupil,
-		RayDefinition: chiefRayDefinition(input),
-	}
-	if input.PSF != nil {
-		if input.PSF.MTFCfg != nil {
-			cfg := *input.PSF.MTFCfg
-			optsPSF.MTFCfg = &cfg
-		}
-		optsPSF.GridType = input.PSF.GridType
-		optsPSF.ReferenceSurface = input.PSF.ReferenceSurface
-		optsPSF.Workers = input.PSF.Workers
-		if input.PSF.Polarization != "" {
-			optsPSF.Polarizations = parsePolLabels(input.PSF.Polarization)
-		}
-		if input.PSF.NumRays > 0 {
-			optsPSF.NumRays = input.PSF.NumRays
-		}
-		if input.PSF.GridSize > 0 {
-			optsPSF.GridSize = input.PSF.GridSize
-		}
-		if input.PSF.HalfWidth > 0 {
-			optsPSF.HalfWidth = input.PSF.HalfWidth
-		}
-		if len(input.PSF.Wavelengths) > 0 {
-			wavelengths = append([]float64(nil), input.PSF.Wavelengths...)
-		} else if input.PSF.WavelengthSet == "design" {
-			if vals := configWavelengthValues(input.Configs, &configFlag); len(vals) > 0 {
-				wavelengths = vals
-			}
-		}
-	}
-	// The PSF grid's Nyquist frequency can be thousands of cycles/mm and make
-	// the sheet unreadable. 200 c/mm is the demo/report default; a document's
-	// psf.mtf_config.max_frequency still wins.
-	if optsPSF.MTFCfg == nil {
-		optsPSF.MTFCfg = &types.PSFMTFConfig{}
-	}
-	if optsPSF.MTFCfg.MaxFrequency <= 0 {
-		optsPSF.MTFCfg.MaxFrequency = 200
-	}
-
-	results, err := psf.Compute(system, gc, fields, wavelengths, optsPSF)
-	if err != nil {
-		return nil, fmt.Errorf("psf: %w", err)
-	}
-	out := make([]graph.MTFField, 0, len(results))
-	for _, r := range results {
-		if r.MTF == nil {
-			continue
-		}
-		index := r.FieldIndex
-		if index >= 0 && index < len(kept) {
-			index = kept[index]
-		}
-		out = append(out, graph.MTFField{
-			Index:         index,
-			Angle:         r.FieldAngle,
-			WavelengthMM:  r.Wavelength,
-			SpectralCurve: r.SpectralCurve,
-			Polarization:  r.Polarization,
-			Summary:       *r.MTF,
-		})
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("psf produced no MTF curves")
-	}
-	return out, nil
 }

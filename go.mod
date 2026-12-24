@@ -12,7 +12,7 @@ require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/onohiroki/go-mrbc v0.3.5
-	github.com/onohiroki/go-mrbvm v0.3.5
+	github.com/onohiroki/go-mrbvm v0.3.6
 	golang.org/x/image v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
 )

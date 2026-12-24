@@ -202,11 +202,16 @@ The diagnostic is advisory only: it changes no merit value and no step.
 
 ## 4. Stall escape
 
-If the merit stalls for many iterations (30), the solver resets to the best
-known state and applies a **deterministic pseudo-random perturbation** of ±1%
-of the normalized range, then resets the damping. This is disabled when the
-escape-function wrapper runs (`optimization.escape`), because the escape cycle
-provides its own restart mechanism.
+After 10 consecutive iterations without improvement the multistart solver
+resets to the best known state and applies a **deterministic pseudo-random
+perturbation** of ±10% of the normalized range, then resets the damping. This
+is disabled when the escape-function wrapper runs (`optimization.escape`),
+because the escape cycle provides its own restart mechanism.
+
+The local `optimize` command opts out of this coarse perturbation
+(`Optimizer.SetLocalOnly(true)`): it stops with status `converged_stalled`
+after those 10 stalled iterations and returns the best point, leaving
+multistart/global exploration to `escape`, `pso` and `seed`.
 
 ## 5. Constraints (augmented Lagrangian)
 

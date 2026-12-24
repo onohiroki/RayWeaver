@@ -213,6 +213,20 @@ type config struct {
 	// (F-number / numerical aperture) makes the stop's clear diameter a
 	// dependent quantity, re-solved in UpdatePupils.
 	aperture *types.ApertureConfig
+	// derivedStopID / derivedStopDiameter hold the last accepted dependent stop
+	// diameter solved from chief.aperture (aperture_stop + F-number / NA). They
+	// are evaluation state, not a mutation of the declared surfaces: every
+	// applyVariables copy overlays this iris, and Optimize re-solves it for the
+	// returned best variables so the saved document and merit breakdown agree.
+	derivedStopID       int
+	derivedStopDiameter float64
+	// stopDiameterAnchor is the first successfully solved dependent stop
+	// diameter for this config. Later solves are accepted only within a sane
+	// factor of it, so a wild iterate near a front-group magnification pole
+	// cannot ratchet the iris down (or up) step by step. The anchor stays valid
+	// when the solver restores the best point, so the final re-solve recovers
+	// the best geometry's true stop diameter.
+	stopDiameterAnchor float64
 	// rayDefinition is the document's chief-ray definition
 	// (chief.chief_ray_definition; "" = the per-system default) passed to
 	// every chief pass this optimisation makes, so the pupil/chief ray the
@@ -351,10 +365,13 @@ type Optimizer struct {
 	centralDiff     bool
 	bfgs            bool
 	adaptiveDamping *types.AdaptiveDampingConfig
-	hull            *glass.ConvexHull
-	hullMargin      float64
-	hullWeight      float64
-	hullPairs       []glassPair
+	// localOnly selects `optimize`'s local-optimisation contract: no coarse
+	// stall-escape perturbations, and a stalled solve ends converged_stalled.
+	localOnly  bool
+	hull       *glass.ConvexHull
+	hullMargin float64
+	hullWeight float64
+	hullPairs  []glassPair
 	// camLink, when set, re-solves the zoom cam airspaces on every evaluation
 	// (see SetCamCoupling): the linkage is geometry, not a variable.
 	camLink *camCoupling
@@ -1223,21 +1240,32 @@ func (o *Optimizer) primaryConfig() *config {
 	return &o.configs[0]
 }
 
+// SetLocalOnly makes the solve follow the local-optimisation contract used by
+// the `optimize` command: the DLS stall escape perturbation is disabled and a
+// stalled solve stops with status converged_stalled (the best point is
+// returned). Escape/PSO/seed leave this false because their own cycles provide
+// the multistart moves.
+func (o *Optimizer) SetLocalOnly(localOnly bool) {
+	o.localOnly = localOnly
+}
+
 func (o *Optimizer) Options() dls.Options {
 	return dls.Options{
-		MaxIter:         o.maxIter,
-		Mu:              o.mu,
-		Tol:             o.tol,
-		Epsilon:         o.epsilon,
-		NumRays:         o.numRays,
-		ApertureMargin:  o.gridMargin,
-		MuConMax:        o.muConMax,
-		Workers:         o.workers,
-		Logger:          o.logger,
-		Stop:            o.stop,
-		CentralDiff:     o.centralDiff,
-		BFGS:            o.bfgs,
-		AdaptiveDamping: o.adaptiveDamping,
+		MaxIter:            o.maxIter,
+		Mu:                 o.mu,
+		Tol:                o.tol,
+		Epsilon:            o.epsilon,
+		NumRays:            o.numRays,
+		ApertureMargin:     o.gridMargin,
+		MuConMax:           o.muConMax,
+		Workers:            o.workers,
+		Logger:             o.logger,
+		Stop:               o.stop,
+		CentralDiff:        o.centralDiff,
+		BFGS:               o.bfgs,
+		AdaptiveDamping:    o.adaptiveDamping,
+		DisableStallEscape: o.localOnly,
+		StopOnStall:        o.localOnly,
 	}
 }
 
@@ -1372,6 +1400,12 @@ func (o *Optimizer) Optimize() Result {
 	for i, vs := range dlsResult.Variables {
 		x[i] = vs.After
 	}
+	// Re-settle the pupil (and any dependent clear stop diameter) at the best
+	// point the solver returns. The solver's last UpdatePupils call belongs to
+	// the last iterated/trial state, not necessarily bestX; without this the
+	// saved document and merit breakdown would combine best variables with a
+	// stale stop diameter from a stalled or rejected iterate.
+	o.UpdatePupils(x)
 
 	return Result{
 		BeforeMerit:   dlsResult.BeforeMerit,

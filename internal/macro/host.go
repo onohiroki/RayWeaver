@@ -170,6 +170,40 @@ func registerHost(state *mrbvm.State, rt *Runtime) {
 		return mrbvm.StringValue(cliSpecJSON()), nil
 	})
 
+	mod.DefineClassMethod("_yaml_load", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		src, err := argString(s, args, 0, "yaml source")
+		if err != nil {
+			return mrbvm.Nil, err
+		}
+		v, err := yamlToMRBVM(ctx, s, []byte(src))
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.RuntimeErrorClass, err.Error())
+		}
+		return v, nil
+	})
+
+	mod.DefineClassMethod("_yaml_dump", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		if len(args) < 1 {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "missing YAML value")
+		}
+		out, err := mrbvmToYAML(ctx, s, args[0])
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.TypeErrorClass, err.Error())
+		}
+		return mrbvm.StringValue(out), nil
+	})
+
+	mod.DefineClassMethod("_yaml_digest", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
+		if len(args) < 1 {
+			return mrbvm.Nil, s.Raise(s.ArgumentErrorClass, "missing YAML value")
+		}
+		sum, err := mrbvmYAMLDigest(ctx, s, args[0])
+		if err != nil {
+			return mrbvm.Nil, s.Raise(s.TypeErrorClass, err.Error())
+		}
+		return mrbvm.StringValue(sum), nil
+	})
+
 	mod.DefineClassMethod("_yaml_load_tagged", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
 		src, err := argString(s, args, 0, "yaml source")
 		if err != nil {
