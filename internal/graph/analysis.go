@@ -318,22 +318,41 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		}
 		g.Kind = KindEncircledEnergy
 		g.Title = "Encircled energy"
-		var s50, s80, s90 Series
+		byWL := map[float64][]types.EncircledEnergySample{}
+		var order []float64
 		for _, f := range a.Fields {
 			if !f.Available {
 				continue
 			}
-			s50.Points = append(s50.Points, Point{X: f.FieldAngle, Y: f.EE50})
-			s80.Points = append(s80.Points, Point{X: f.FieldAngle, Y: f.EE80})
-			s90.Points = append(s90.Points, Point{X: f.FieldAngle, Y: f.EE90})
+			if _, ok := byWL[f.Wavelength]; !ok {
+				order = append(order, f.Wavelength)
+			}
+			byWL[f.Wavelength] = append(byWL[f.Wavelength], f)
 		}
-		series := []Series{
-			{Label: "EE50", Color: analysisPalette[0], Width: 1.8, Points: s50.Points},
-			{Label: "EE80", Color: analysisPalette[1], Width: 1.8, Points: s80.Points},
-			{Label: "EE90", Color: analysisPalette[2], Width: 1.8, Points: s90.Points},
+		sort.Float64s(order)
+		for _, wl := range order {
+			rows := byWL[wl]
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].FieldAngle < rows[j].FieldAngle })
+			var s50, s80, s90, s95 []Point
+			for _, f := range rows {
+				s50 = append(s50, Point{X: f.FieldAngle, Y: f.EE50})
+				s80 = append(s80, Point{X: f.FieldAngle, Y: f.EE80})
+				s90 = append(s90, Point{X: f.FieldAngle, Y: f.EE90})
+				s95 = append(s95, Point{X: f.FieldAngle, Y: f.EE95})
+			}
+			series := []Series{
+				{Label: "EE50", Color: analysisPalette[0], Width: 1.8, Points: s50},
+				{Label: "EE80", Color: analysisPalette[1], Width: 1.8, Points: s80},
+				{Label: "EE90", Color: analysisPalette[2], Width: 1.8, Points: s90},
+				{Label: "EE95", Color: analysisPalette[3], Width: 1.8, Points: s95},
+			}
+			p := linePanel(fmt.Sprintf("Encircled energy %.1f nm", wl*1e6), "field angle", "deg", "radius", "mm", series)
+			p.Note = "area-weighted geometric EE"
+			g.Panels = append(g.Panels, p)
 		}
-		g.Panels = []Panel{linePanel("Encircled energy radii", "field angle", "deg", "radius", "mm", series)}
-		g.Wide = true
+		if len(g.Panels) == 1 {
+			g.Wide = true
+		}
 	case "seidel":
 		a := res.Seidel
 		if a == nil || len(a.Surfaces) == 0 {
