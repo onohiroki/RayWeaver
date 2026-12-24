@@ -109,8 +109,9 @@ SVG like the source document when sharing it.
 | `--psf-profile` | with `graph psf`, draw 1D peak-row intensity profiles instead of the 2D pseudo-colour maps |
 | `--powers-limit N` | maximum element-powers series to plot for `graph element-powers` (default 20; `0` = all; best N by merit/score are kept) |
 | `--mtf-x-axis frequency\|field-angle` | MTF horizontal axis (default `frequency`) |
-| `--mtf-field-axis auto\|image-height\|field-angle` | field coordinate for `--mtf-x-axis field-angle` (default `auto`: image height when available) |
-| `--frequencies "10,20"` | spatial frequencies in cycles/mm for the field-angle mode (default 10; repeatable/comma-separated) |
+| `--mtf-field-axis field-angle\|image-height` | field coordinate for `--mtf-x-axis field-angle` (default `field-angle`) |
+| `--frequencies "10,20"` | spatial frequencies in cycles/mm for the field-angle mode (default 10,30; repeatable/comma-separated) |
+| `--mtf-max-freq F` | maximum frequency on the MTF frequency axis (default 100 cycles/mm) |
 | `--width 1100` | canvas width in pixels (minimum 480); `graph sheet` defaults to 1400 and follows the A4 landscape ratio |
 | `--scale 1` | PNG pixel scale (2 = retina; ignored for SVG) |
 | `--embed-document` | embed the input document in a file SVG (stdout SVG always embeds it) |
@@ -381,10 +382,10 @@ height in mm, or field angle in degrees when no image height is available):
 - one panel per wavelength (or spectral curve/polarization group);
 - one sagittal (solid) and one tangential (dashed) curve per requested
   spatial frequency, coloured by frequency;
-- `--frequencies` selects the frequencies (default `10` cycles/mm; repeat or
+- `--frequencies` selects the frequencies (default `10,30` cycles/mm; repeat or
   comma-separate for more);
-- `--mtf-field-axis image-height|field-angle` forces the coordinate. `auto`
-  uses image height when the document/chief data provides it, else angle;
+- `--mtf-field-axis image-height|field-angle` forces the coordinate (default
+  field angle);
 - the image height is taken from `chief_rays[]` (or computed with a chief pass
   when `--mtf-field-axis image-height` needs it).
 

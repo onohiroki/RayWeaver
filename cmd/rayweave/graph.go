@@ -64,19 +64,25 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 	default:
 		errExitf("Error: --mtf-x-axis must be frequency or field-angle (got %q)", opts.String("mtf-x-axis"))
 	}
-	mtfFieldAxis := graph.MTFFieldAxisAuto
+	mtfFieldAxis := graph.MTFFieldAxisFieldAngle
 	switch strings.ToLower(strings.TrimSpace(opts.String("mtf-field-axis"))) {
-	case "", "auto":
+	case "", "auto", "field-angle", "angle":
+		mtfFieldAxis = graph.MTFFieldAxisFieldAngle
 	case "image-height", "height":
 		mtfFieldAxis = graph.MTFFieldAxisImageHeight
-	case "field-angle", "angle":
-		mtfFieldAxis = graph.MTFFieldAxisFieldAngle
 	default:
 		errExitf("Error: --mtf-field-axis must be auto, image-height or field-angle (got %q)", opts.String("mtf-field-axis"))
 	}
 	mtfFreqs := opts.Floats("frequencies")
+	mtfMaxFreq := opts.Float("mtf-max-freq")
+	if !opts.Set("mtf-max-freq") {
+		mtfMaxFreq = 100
+	}
+	if mtfMaxFreq <= 0 {
+		errExitf("Error: --mtf-max-freq must be positive")
+	}
 	if kind != graph.KindMTF {
-		for _, name := range []string{"mtf-x-axis", "mtf-field-axis", "frequencies"} {
+		for _, name := range []string{"mtf-x-axis", "mtf-field-axis", "frequencies", "mtf-max-freq"} {
 			if opts.Set(name) {
 				errOut("Warning: --%s is only used by 'graph mtf'; ignored", name)
 			}
@@ -356,9 +362,10 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			mtf = attachMTFImageHeights(mtf, output, idx)
 		}
 		g, err = graph.MTF(mtf, gopts, graph.MTFOptions{
-			XAxis:       mtfXAxis,
-			FieldAxis:   mtfFieldAxis,
-			Frequencies: mtfFreqs,
+			XAxis:        mtfXAxis,
+			FieldAxis:    mtfFieldAxis,
+			Frequencies:  mtfFreqs,
+			MaxFrequency: mtfMaxFreq,
 		})
 		if err != nil {
 			errExitf("Error: %v", err)
@@ -1149,6 +1156,9 @@ func computeCanonicalWavefrontArtifacts(output *types.Output, idx int, opts *cli
 	return nil
 }
 
+// autoComputeMTF runs psf for the selected fields and returns its MTF curves.
+// The curves stay in memory: unlike psf --yaml, graph mtf does not write
+// per-result files, so the pipeline document keeps its original sections.
 func autoComputeMTF(output types.Output, opts *clispec.Options) ([]graph.MTFField, error) {
 	input := output.Input
 	if input.Chief == nil {

@@ -2603,7 +2603,7 @@ output_file entries. When no readable file is available, errors unless
 By default the horizontal axis is spatial frequency (cycles/mm), one panel per
 loaded result. --mtf-x-axis field-angle instead plots MTF against image height
 (or field angle when no image height is available); --frequencies selects the
-spatial frequencies for those curves (comma-separated; default 10 c/mm).
+spatial frequencies for those curves (comma-separated; default 10,30 c/mm).
 --mtf-field-axis image-height|field-angle forces the field coordinate.
 
   rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
@@ -2725,8 +2725,10 @@ const graphCommonHelp = `Options:
   --powers-limit N             element-powers series limit (default 20; 0 = all)
   --mtf-x-axis MODE            graph mtf horizontal axis: frequency (default)
                                or field-angle
-  --mtf-field-axis MODE        field-angle x axis: auto | image-height | field-angle
-  --frequencies LIST           cycles/mm for field-angle mode (default 10)
+  --mtf-field-axis MODE        field-angle x axis: field-angle (default) | image-height
+  --frequencies LIST           cycles/mm for field-angle mode (default 10,30)
+  --mtf-max-freq F             maximum frequency on the MTF frequency axis
+                               (default 100 cycles/mm)
   --width 1100                 canvas width in pixels
   --scale 1                    PNG pixel scale (2 = retina; SVG ignores it)
   --embed-document             embed the input document in a file SVG
