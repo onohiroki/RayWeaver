@@ -127,17 +127,29 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		}
 		g.Kind = KindDistortion
 		g.Title = "Distortion"
-		var s Series
+		byWL := map[float64][]Point{}
+		var order []float64
 		for _, f := range a.Fields {
-			s.Points = append(s.Points, Point{X: f.DistortionPercent, Y: f.FieldAngle})
+			if _, ok := byWL[f.Wavelength]; !ok {
+				order = append(order, f.Wavelength)
+			}
+			byWL[f.Wavelength] = append(byWL[f.Wavelength], Point{X: f.DistortionPercent, Y: f.FieldAngle})
 		}
-		sort.SliceStable(s.Points, func(i, j int) bool { return s.Points[i].Y < s.Points[j].Y })
-		s = Series{Label: a.Projection, Color: analysisPalette[0], Width: 1.8, Points: s.Points}
+		sort.Float64s(order)
+		series := make([]Series, 0, len(order))
+		for i, wl := range order {
+			pts := byWL[wl]
+			sort.SliceStable(pts, func(a, b int) bool { return pts[a].Y < pts[b].Y })
+			series = append(series, Series{
+				Label: fmt.Sprintf("%.1f nm", wl*1e6), Color: analysisPalette[i%len(analysisPalette)],
+				Width: 1.8, Points: pts,
+			})
+		}
 		note := fmt.Sprintf("max %.3f%% at %.3g deg", a.MaxPercent, a.MaxFieldAngle)
 		if a.TV != nil {
 			note += fmt.Sprintf(" | SMIA-TV %.3f%% | aspect %s", a.TV.SMIA, a.TV.Aspect)
 		}
-		p := linePanel("Distortion", "% distortion", "%", "field angle", "deg", []Series{s})
+		p := linePanel("Distortion", "% distortion", "%", "field angle", "deg", series)
 		var angles []float64
 		for _, f := range a.Fields {
 			angles = append(angles, f.FieldAngle)
