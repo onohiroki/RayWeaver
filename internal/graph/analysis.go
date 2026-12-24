@@ -109,6 +109,37 @@ func sortedByX(points []Point) []Point {
 	return out
 }
 
+// spectralColour maps wavelength from the shortest (blue) to the longest
+// (red) across the result set.
+func spectralColour(wl, lo, hi float64) color.NRGBA {
+	t := 0.0
+	if hi > lo {
+		t = (wl - lo) / (hi - lo)
+	}
+	if t < 0 {
+		t = 0
+	}
+	if t > 1 {
+		t = 1
+	}
+	blue := [3]float64{31, 90, 200}
+	green := [3]float64{40, 170, 90}
+	red := [3]float64{214, 39, 40}
+	var c [3]float64
+	if t <= 0.5 {
+		f := t / 0.5
+		for i := 0; i < 3; i++ {
+			c[i] = blue[i] + f*(green[i]-blue[i])
+		}
+	} else {
+		f := (t - 0.5) / 0.5
+		for i := 0; i < 3; i++ {
+			c[i] = green[i] + f*(red[i]-green[i])
+		}
+	}
+	return color.NRGBA{uint8(c[0]), uint8(c[1]), uint8(c[2]), 255}
+}
+
 // AnalysisFromResult renders one canonical analysis result. It performs no
 // optical calculation: every plotted number is read from the result.
 func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
@@ -330,28 +361,43 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 			byWL[f.Wavelength] = append(byWL[f.Wavelength], f)
 		}
 		sort.Float64s(order)
-		for _, wl := range order {
-			rows := byWL[wl]
-			sort.SliceStable(rows, func(i, j int) bool { return rows[i].FieldAngle < rows[j].FieldAngle })
-			var s50, s80, s90, s95 []Point
-			for _, f := range rows {
-				s50 = append(s50, Point{X: f.FieldAngle, Y: f.EE50})
-				s80 = append(s80, Point{X: f.FieldAngle, Y: f.EE80})
-				s90 = append(s90, Point{X: f.FieldAngle, Y: f.EE90})
-				s95 = append(s95, Point{X: f.FieldAngle, Y: f.EE95})
+		if len(order) == 0 {
+			return nil, fmt.Errorf("encircled energy result has no available fields")
+		}
+		lo, hi := order[0], order[len(order)-1]
+		metrics := []struct {
+			name string
+			get  func(types.EncircledEnergySample) float64
+		}{
+			{"EE50", func(f types.EncircledEnergySample) float64 { return f.EE50 }},
+			{"EE80", func(f types.EncircledEnergySample) float64 { return f.EE80 }},
+			{"EE90", func(f types.EncircledEnergySample) float64 { return f.EE90 }},
+			{"EE95", func(f types.EncircledEnergySample) float64 { return f.EE95 }},
+		}
+		for mi, metric := range metrics {
+			var series []Series
+			for _, wl := range order {
+				rows := append([]types.EncircledEnergySample(nil), byWL[wl]...)
+				sort.SliceStable(rows, func(i, j int) bool { return rows[i].FieldAngle < rows[j].FieldAngle })
+				pts := make([]Point, 0, len(rows))
+				for _, f := range rows {
+					pts = append(pts, Point{X: f.FieldAngle, Y: metric.get(f)})
+				}
+				label := ""
+				if mi == 0 {
+					label = wavelengthNM(wl)
+				}
+				series = append(series, Series{
+					Label: label, Color: spectralColour(wl, lo, hi),
+					Width: 1.8, Points: pts,
+				})
 			}
-			series := []Series{
-				{Label: "EE50", Color: analysisPalette[0], Width: 1.8, Points: s50},
-				{Label: "EE80", Color: analysisPalette[1], Width: 1.8, Points: s80},
-				{Label: "EE90", Color: analysisPalette[2], Width: 1.8, Points: s90},
-				{Label: "EE95", Color: analysisPalette[3], Width: 1.8, Points: s95},
-			}
-			p := linePanel(fmt.Sprintf("Encircled energy %.1f nm", wl*1e6), "field angle", "deg", "radius", "mm", series)
+			p := linePanel("Encircled energy "+metric.name, "field angle", "deg", "radius", "mm", series)
 			p.Note = "area-weighted geometric EE"
 			g.Panels = append(g.Panels, p)
 		}
-		if len(g.Panels) == 1 {
-			g.Wide = true
+		if len(g.Panels) > 3 {
+			g.Columns = 2
 		}
 	case "seidel":
 		a := res.Seidel
