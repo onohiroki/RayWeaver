@@ -85,6 +85,50 @@ func TestPreparePupilSolvesStopDiameterFromFNumber(t *testing.T) {
 	}
 }
 
+func TestPreparePupilStopReferenceLeavesStopUnclipped(t *testing.T) {
+	surfaces, gc := pupilFixture()
+	surface.Precompute(surfaces)
+	probe := append([]types.Surface(nil), surfaces...)
+	probe[1].Diameter = probeStopDiameter
+	surface.Precompute(probe)
+	wantLoc, _, ok := paraxial.EntrancePupil(probe, 2, pupilTestWL, gc)
+	if !ok {
+		t.Fatal("fixture: no paraxial entrance pupil")
+	}
+	p := stopPupil()
+	p.StopReference = true
+	got, solved, err := PreparePupil(PupilRequest{
+		Chief:      &types.ChiefInput{Pupil: p},
+		Aperture:   &types.ApertureConfig{EntrancePupilDiameter: 6},
+		Surfaces:   surfaces,
+		Wavelength: pupilTestWL, Glass: gc,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StopSurface != 2 || got.Diameter != 6 || math.Abs(got.AxialPosition-wantLoc) > 1e-9 {
+		t.Errorf("pupil = %+v, want stop 2 / EPD 6 / loc %v", got, wantLoc)
+	}
+	if len(solved) != len(surfaces) || solved[1].Diameter != 0 {
+		t.Errorf("solved stop diameter = %v, want 0 (reference only)", solved[1].Diameter)
+	}
+	if surfaces[1].Diameter != 12.0 {
+		t.Errorf("request surfaces mutated: stop diameter %v", surfaces[1].Diameter)
+	}
+}
+
+func TestPreparePupilStopReferenceNeedsAperture(t *testing.T) {
+	surfaces, gc := pupilFixture()
+	p := stopPupil()
+	p.StopReference = true
+	if _, _, err := PreparePupil(PupilRequest{
+		Chief: &types.ChiefInput{Pupil: p}, Surfaces: surfaces,
+		Wavelength: pupilTestWL, Glass: gc,
+	}); err == nil {
+		t.Fatal("stop_reference without an aperture must fail")
+	}
+}
+
 func TestPreparePupilNumericalAperture(t *testing.T) {
 	surfaces, gc := pupilFixture()
 	const na = 0.25

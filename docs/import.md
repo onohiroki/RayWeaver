@@ -88,6 +88,14 @@ RayWeaver fold mirrors: the fold step flips the beam frame for the following
 surfaces, while the absolute pose of every surface (including absolute-
 coordinate folded layouts with zero thicknesses) is still reproduced.
 
+Optiland's system aperture (`EPD`, `imageFNO`, `objectNA`) limits the entrance
+pupil; when the stop surface has no aperture of its own, the import marks
+`chief.pupil.stop_reference: true` and uses `paraxial_entrance_pupil` chief rays
+so that the stop remains an aiming reference rather than an extra clipping
+iris. Named `Material` glasses carry no dispersion coefficients in the JSON;
+supply an AGF catalog with `--glass-dir` / `--glass-file` for exact dispersion,
+otherwise the built-in nd/vd approximation is used.
+
 Other unsupported features are reported on stderr and imported best-effort
 rather than silently approximated: other geometry types (freeform, toroidal,
 NURBS, Zernike, grating/other phase profiles, …) are imported as a sphere when a

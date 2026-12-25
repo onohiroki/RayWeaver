@@ -16,7 +16,7 @@ var Chief = Spec{Command: "chief", Flags: []Flag{
 		Help: "constrain the chief ray to pass through (0,0) centre of surface N"},
 	{Name: "chief-ray", Kind: String, Role: RoleSetting,
 		YAML: "chief.chief_ray_definition",
-		Help: "chief-ray definition: entrance_pupil_centre | centroid | vignetting_centre (empty = chief.chief_ray_definition)"},
+		Help: "chief-ray definition: paraxial_entrance_pupil | entrance_pupil_centre | centroid | vignetting_centre (empty = chief.chief_ray_definition)"},
 	{Name: "clear-aperture", Kind: Bool, Role: RoleAction,
 		Help: "fit the clear diameters: write computed_diameter on every surface except the stop (a report on fixed surfaces, the realised aperture on fit surfaces)"},
 	{Name: "clearance-mm", Kind: Float, Default: 0.2, Role: RoleAction,

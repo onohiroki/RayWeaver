@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"fmt"
 	"math"
 	"sort"
 
@@ -12,15 +13,24 @@ import (
 // represents a uniformly illuminated pupil.
 func EncircledEnergy(c Context, opts RIOptions) (*types.EncircledEnergyAnalysis, error) {
 	if opts.Rings <= 0 {
-		opts.Rings = 16
+		opts.Rings = 32
 	}
 	if opts.Spokes <= 0 {
-		opts.Spokes = 64
+		opts.Spokes = 128
+	}
+	reference := opts.Reference
+	if reference == "" {
+		reference = "centroid"
+	}
+	if reference != "centroid" && reference != "chief" {
+		return nil, fmt.Errorf("encircled-energy reference must be centroid or chief (got %q)", reference)
 	}
 	R, S := opts.Rings, opts.Spokes
-	out := &types.EncircledEnergyAnalysis{}
+	cc := c
+	cc.System.Profile.OuterRim = true
+	out := &types.EncircledEnergyAnalysis{Reference: reference}
 	for _, wl := range c.wavelengths() {
-		rows := c.chiefs(c.Fields, wl, 0, true, types.GridPolar, nil, R, S)
+		rows := cc.chiefs(c.Fields, wl, 0, true, types.GridPolar, nil, R, S)
 		for i, r := range rows {
 			s := types.EncircledEnergySample{
 				FieldIndex: i, FieldAngle: r.FieldAngle, Wavelength: wl,
@@ -56,8 +66,14 @@ func EncircledEnergy(c Context, opts RIOptions) (*types.EncircledEnergyAnalysis,
 				}
 				if totalW > 0 {
 					cx, cy := totalX/totalW, totalY/totalW
+					rx, ry := cx, cy
+					if reference == "chief" {
+						if x, y := chiefLocal(c, r); r.ChiefRayReached {
+							rx, ry = x, y
+						}
+					}
 					for k := range pts {
-						pts[k].r = math.Hypot(pts[k].x-cx, pts[k].y-cy)
+						pts[k].r = math.Hypot(pts[k].x-rx, pts[k].y-ry)
 					}
 					sort.SliceStable(pts, func(a, b int) bool { return pts[a].r < pts[b].r })
 					weights := make([]float64, len(pts))
@@ -65,6 +81,7 @@ func EncircledEnergy(c Context, opts RIOptions) (*types.EncircledEnergyAnalysis,
 						weights[k] = pts[k].w
 					}
 					s.CentroidX, s.CentroidY = cx, cy
+					s.ReferenceX, s.ReferenceY = rx, ry
 					s.EE50 = eeQuantile(pts, weights, 0.50)
 					s.EE80 = eeQuantile(pts, weights, 0.80)
 					s.EE90 = eeQuantile(pts, weights, 0.90)
@@ -80,52 +97,41 @@ func EncircledEnergy(c Context, opts RIOptions) (*types.EncircledEnergyAnalysis,
 	return out, nil
 }
 
-func eeCenterCut(R int) float64 {
-	if R <= 1 {
-		return 1.0
-	}
-	return 0.5 * (1.0/float64(R+1) + 2.0/float64(R+1))
-}
-
+// eeTotalWeight is the total pupil-disk area represented by the polar grid:
+// a centre cell plus R rings whose samples sit at i/R (the outer ring on the
+// rim). Cell boundaries are the midpoints between neighbouring rings; the
+// centre and outer rim use the half cell.
 func eeTotalWeight(R, S int) float64 {
-	cut := eeCenterCut(R)
-	total := math.Pi * cut * cut
-	prev := cut
-	for i := 0; i < R; i++ {
-		outer := 1.0
-		if i < R-1 {
-			c0 := float64(i+1) / float64(R+1)
-			c1 := float64(i+2) / float64(R+1)
-			outer = 0.5 * (c0 + c1)
-		}
-		total += math.Pi * (outer*outer - prev*prev)
-		prev = outer
-	}
-	return total
+	return math.Pi
 }
 
+// eeAreaWeight returns the area represented by one sample of the outer-rim
+// polar grid: the centre sample covers radius 0..0.5/R, ring i (1..R) covers
+// [i-0.5, i+0.5]/R with the outermost ring capped at the pupil rim.
 func eeAreaWeight(rNorm float64, R, S int) float64 {
+	if R <= 0 {
+		return 0
+	}
+	area := 0.0
 	if rNorm < 1e-9 {
-		cut := eeCenterCut(R)
+		cut := 0.5 / float64(R)
 		return math.Pi * cut * cut
+	} else {
+		ri := int(math.Round(rNorm * float64(R)))
+		if ri < 1 {
+			ri = 1
+		}
+		if ri > R {
+			ri = R
+		}
+		rlo := (float64(ri) - 0.5) / float64(R)
+		rhi := (float64(ri) + 0.5) / float64(R)
+		if ri == R {
+			rhi = 1.0
+		}
+		area = math.Pi * (rhi*rhi - rlo*rlo)
 	}
-	ri := int(math.Round(rNorm*float64(R+1))) - 1
-	if ri < 0 {
-		ri = 0
-	}
-	if ri >= R {
-		ri = R - 1
-	}
-	center := func(i int) float64 { return float64(i+1) / float64(R+1) }
-	rlo := eeCenterCut(R)
-	if ri > 0 {
-		rlo = 0.5 * (center(ri-1) + center(ri))
-	}
-	rhi := 1.0
-	if ri < R-1 {
-		rhi = 0.5 * (center(ri) + center(ri+1))
-	}
-	return math.Pi * (rhi*rhi - rlo*rlo) / float64(S)
+	return area / float64(S)
 }
 
 type eeSample struct{ x, y, w, r float64 }

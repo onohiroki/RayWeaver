@@ -281,8 +281,9 @@ Options:
                          (comma-separated; implies --all-configs)
   --pass-through N     constrain chief ray to pass through (0,0) centre of
                          surface N (overrides YAML pass_through.surface)
-  --chief-ray NAME     chief-ray definition: entrance_pupil_centre | centroid |
-                         vignetting_centre (empty = chief.chief_ray_definition)
+  --chief-ray NAME     chief-ray definition: paraxial_entrance_pupil |
+                         entrance_pupil_centre | centroid | vignetting_centre
+                         (empty = chief.chief_ray_definition)
   --clear-aperture     trace grid rays (all fields) through every surface and
                          write computed_diameter = 2x max radial extent +
                          2x --clearance-mm on every surface except the stop
@@ -475,6 +476,9 @@ Options:
   --num-rays N       pupil rays for spot-based sampling
   --rings N          polar pupil rings (relative illumination / EE)
   --spokes N         polar pupil spokes (relative illumination / EE)
+  --ee-reference NAME encircled-energy origin: centroid (default) | chief
+  --chief-ray NAME   chief-ray definition: paraxial_entrance_pupil |
+                     entrance_pupil_centre | centroid | vignetting_centre
   --aspect W:H       TV distortion field aspect (default 3:2, 35mm film 36x24)
   --projection P     distortion reference: f-tan (default) | f-theta
   --grid             include the rectangular distortion grid in distortion

@@ -27,11 +27,19 @@ func PupilAberration(c Context, opts PupilAberrationOptions) (*types.PupilAberra
 	}
 	fan := &types.RayFanConfig{Angles: []float64{0, 90}, NumRays: fanRays}
 	out := &types.PupilAberrationAnalysis{StopSurfaceID: stopID}
+	// The paraxial reference is defined at the system reference (primary)
+	// wavelength: the on-axis paraxial stop radius and the paraxial stop
+	// intersection for every wavelength use that same scale, matching the
+	// standard pupil-aberration definition.
+	refWl := c.ReferenceWavelength
+	if refWl <= 0 {
+		refWl = c.wavelengths()[0]
+	}
+	refHeights := paraxial.MarginalRayHeights(c.System.Surfaces, refWl, c.Glass)
+	if stopIdx >= len(refHeights) {
+		return nil, fmt.Errorf("stop surface %d is outside the paraxial trace", stopID)
+	}
 	for _, wl := range c.wavelengths() {
-		heights := paraxial.MarginalRayHeights(c.System.Surfaces, wl, c.Glass)
-		if stopIdx >= len(heights) {
-			continue
-		}
 		rows := c.chiefs(c.Fields, wl, 1, false, types.GridPolar, fan, 0, 0)
 		for i, res := range rows {
 			apRadius := 0.0
@@ -40,7 +48,7 @@ func PupilAberration(c Context, opts PupilAberrationOptions) (*types.PupilAberra
 			} else if c.System.Pupil != nil {
 				apRadius = c.System.Pupil.Diameter / 2
 			}
-			d := math.Abs(heights[stopIdx]) * apRadius
+			d := math.Abs(refHeights[stopIdx]) * apRadius
 			if d <= 0 {
 				d = apRadius
 			}

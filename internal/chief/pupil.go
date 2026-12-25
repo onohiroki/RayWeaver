@@ -124,6 +124,34 @@ func PreparePupil(req PupilRequest) (types.ResolvedPupil, []types.Surface, error
 		if idx < 0 {
 			return types.ResolvedPupil{}, nil, fmt.Errorf("chief.pupil.stop_surface %d is not present in this config", stopID)
 		}
+		if p.StopReference {
+			if aperture == nil {
+				return types.ResolvedPupil{}, nil, fmt.Errorf("chief.pupil.stop_reference requires chief.aperture to define the entrance-pupil diameter")
+			}
+			epd, err := ApertureDiameter(aperture, surfaces, wl, req.Glass)
+			if err != nil {
+				return types.ResolvedPupil{}, nil, err
+			}
+			// The stop is only an aiming/aberration reference. Its location is
+			// the paraxial image of a probe at the stop plane; its clear
+			// diameter is deliberately cleared so the trace does not clip there.
+			probe := append([]types.Surface(nil), surfaces...)
+			probe[idx].Diameter = probeStopDiameter
+			surface.Precompute(probe)
+			loc, _, ok := paraxial.EntrancePupil(probe, stopID, wl, req.Glass)
+			if !ok {
+				return types.ResolvedPupil{}, nil, fmt.Errorf("cannot locate the entrance pupil for chief.pupil.stop_surface %d", stopID)
+			}
+			solved := append([]types.Surface(nil), surfaces...)
+			solved[idx].Diameter = 0
+			surface.Precompute(solved)
+			return types.ResolvedPupil{
+				Mode:          types.PupilModeApertureStop,
+				StopSurface:   stopID,
+				AxialPosition: loc,
+				Diameter:      epd,
+			}, solved, nil
+		}
 		if surfaces[idx].Diameter <= 0 {
 			return types.ResolvedPupil{}, nil, fmt.Errorf("chief.pupil.stop_surface %d has no fixed diameter: a stop needs a fixed clear diameter (a surface without one is fit-managed)", stopID)
 		}

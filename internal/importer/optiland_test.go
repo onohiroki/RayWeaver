@@ -765,3 +765,37 @@ func TestParseOptilandStopSizeAndFieldKind(t *testing.T) {
 		t.Errorf("float_by_stop_size should not set a brightness aperture: %+v", result)
 	}
 }
+
+func TestParseOptilandEPDStopIsReference(t *testing.T) {
+	input := `{
+  "version": 1.0,
+  "aperture": {"type": "EPD", "value": 10.0},
+  "fields": {"fields": [{"x": 0, "y": 0, "vx": 0, "vy": 0, "weight": 1}],
+             "field_definition": {"field_type": "AngleField"}},
+  "wavelengths": {"wavelengths": [{"value": 0.587, "is_primary": true, "unit": "um", "weight": 1}], "polarization": "ignore"},
+  "surface_group": {"surfaces": [
+    {"type": "ObjectSurface", "geometry": {"type": "Plane", "cs": {"z": -Infinity}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0}},
+    {"type": "Surface", "thickness": 5.0,
+     "geometry": {"type": "Plane", "cs": {"z": 0}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0},
+     "is_stop": true, "aperture": null,
+     "interaction_model": {"type": "RefractiveReflectiveModel", "is_reflective": false}},
+    {"type": "Surface", "thickness": 0.0,
+     "geometry": {"type": "Plane", "cs": {"z": 5}, "radius": Infinity},
+     "material_post": {"type": "IdealMaterial", "index": 1.0, "absorp": 0.0},
+     "aperture": null,
+     "interaction_model": {"type": "RefractiveReflectiveModel", "is_reflective": false}}
+  ]}
+}`
+	result, err := ParseOptiland(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.StopReference {
+		t.Error("EPD stop with no surface aperture should be marked StopReference")
+	}
+	if result.StopSurface != 1 || result.Surfaces[0].Diameter != 0 {
+		t.Errorf("stop=%d diameter=%g, want 1 / 0", result.StopSurface, result.Surfaces[0].Diameter)
+	}
+}

@@ -21,11 +21,11 @@ type SeidelSurfaceTerm struct {
 // of every surface plus their signed sum, evaluated at fieldAngleDeg and
 // wavelength. Unlike ComputeSeidel (the optimiser-facing normalised sum), the
 // per-surface terms keep their signs so cancellations remain visible.
-func ComputeSeidelSurfaceTerms(surfaces []types.Surface, fieldAngleDeg, wavelength float64, gc *glass.Catalog) ([]SeidelSurfaceTerm, SeidelSurfaceTerm) {
+func ComputeSeidelSurfaceTerms(surfaces []types.Surface, stopSurface int, fieldAngleDeg, wavelength float64, gc *glass.Catalog) ([]SeidelSurfaceTerm, SeidelSurfaceTerm) {
 	nIndex := resolveIndices(surfaces, wavelength, gc)
 	fieldSlope := math.Tan(raymath.DegToRad(fieldAngleDeg))
 	margVerts, _ := traceForward(surfaces, nIndex, 1.0, 0.0)
-	chiefVerts := traceChiefForward(surfaces, nIndex, fieldSlope)
+	chiefVerts := traceChiefForwardThroughStop(surfaces, nIndex, stopSurface, fieldSlope)
 	n := len(surfaces)
 	if len(margVerts) < n {
 		n = len(margVerts)
@@ -86,9 +86,42 @@ type SeidelCoefficients struct {
 }
 
 func traceChiefForward(surfaces []types.Surface, nIndex []float64, fieldSlope float64) []rayState {
+	return traceChiefForwardFrom(surfaces, nIndex, 0, fieldSlope)
+}
+
+// traceChiefForwardThroughStop returns the paraxial chief ray for a field
+// whose object-space slope is fieldSlope and which crosses the stop surface on
+// the axis. Without a valid stop (0 or absent), it falls back to a ray launched
+// from the axis at the first surface, preserving the stop-free convention.
+func traceChiefForwardThroughStop(surfaces []types.Surface, nIndex []float64, stopSurface int, fieldSlope float64) []rayState {
+	y0 := 0.0
+	if stopSurface > 0 {
+		stopIdx := -1
+		for i := range surfaces {
+			if surfaces[i].ID == stopSurface {
+				stopIdx = i
+				break
+			}
+		}
+		if stopIdx >= 0 {
+			vertsA, _ := traceForward(surfaces, nIndex, 1.0, 0.0)
+			vertsB, _ := traceForward(surfaces, nIndex, 0.0, 1.0)
+			if stopIdx < len(vertsA) && stopIdx < len(vertsB) {
+				a := vertsA[stopIdx].Y
+				b := vertsB[stopIdx].Y
+				if math.Abs(a) > 1e-15 {
+					y0 = -b * fieldSlope / a
+				}
+			}
+		}
+	}
+	return traceChiefForwardFrom(surfaces, nIndex, y0, fieldSlope)
+}
+
+func traceChiefForwardFrom(surfaces []types.Surface, nIndex []float64, y0, fieldSlope float64) []rayState {
 	vertices := make([]rayState, 0, len(surfaces))
 	z := 0.0
-	y, u := 0.0, fieldSlope
+	y, u := y0, fieldSlope
 	for i := 0; i < len(surfaces); i++ {
 		nBefore := 1.0
 		if i > 0 {
@@ -111,13 +144,13 @@ func traceChiefForward(surfaces []types.Surface, nIndex []float64, fieldSlope fl
 	return vertices
 }
 
-func ComputeSeidel(surfaces []types.Surface, fieldAngleDeg float64, wavelength float64, gc *glass.Catalog) SeidelCoefficients {
+func ComputeSeidel(surfaces []types.Surface, stopSurface int, fieldAngleDeg float64, wavelength float64, gc *glass.Catalog) SeidelCoefficients {
 	nIndex := resolveIndices(surfaces, wavelength, gc)
 
 	fieldSlope := math.Tan(raymath.DegToRad(fieldAngleDeg))
 
 	margVerts, _ := traceForward(surfaces, nIndex, 1.0, 0.0)
-	chiefVerts := traceChiefForward(surfaces, nIndex, fieldSlope)
+	chiefVerts := traceChiefForwardThroughStop(surfaces, nIndex, stopSurface, fieldSlope)
 
 	n := len(surfaces)
 	if len(margVerts) < n {

@@ -28,7 +28,7 @@ does not recompute the optical quantity.
 | `psf` | PSF/MTF summary rows and per-field grid artefact references; accepts the `psf` flags (`--yaml`, `--psf-grid`, `--num-rays`, etc.) |
 | `footprint` | local ray footprint on a selected surface (`--surface ID`), with clipped points and aperture radius |
 | `pupil-aberration` | real-vs-paraxial stop-surface intersection error vs normalized pupil coordinate |
-| `angle-vs-height` | ray height vs incident angle on a selected surface; supports `--mode field\|pupil`, `--axis x\|y`, and records DOE diffraction order |
+| `angle-vs-height` | ray height vs incident and outgoing angle on a selected surface; supports `--mode field\|pupil`, `--axis x\|y`, and records DOE diffraction order |
 
 `graph spot`, `graph transverse`, `graph longitudinal` and `graph sheet` read
 the latest canonical `spot` / `ray-fan` result (or `--result ID`); the legacy `spot_result` / `chief_rays` sections are no longer written or read by these graphs. `chief --ray-fan` now also
@@ -48,6 +48,8 @@ hidden midpoint fields without `--compute`.
 --wl MM                     reference wavelength
 --num-rays N                spot sampling
 --rings N --spokes N        polar pupil grid for RI and EE
+--ee-reference NAME         encircled-energy origin: centroid (default) | chief
+--chief-ray NAME            chief-ray definition (empty = chief.chief_ray_definition)
 --surface ID                target surface for footprint / angle-vs-height
 --mode field|pupil          angle-vs-height scan mode
 --axis x|y                  angle-vs-height coordinate
@@ -97,16 +99,21 @@ intensity. A sign change in the mapped cell areas marks a caustic and sets
 `reliable: false` for that field. Values are normalized to the maximum field
 (`relative_illumination`); `relative_to_axis` is also reported.
 
-Transmission losses and geometric throughput are kept separately:
-`transmitted_fraction` is the fraction of the full pupil grid that reached the
-image surface, and `mean_transmission` is the mean intensity of those rays.
+The polar grid includes the pupil rim, so the direction-cosine area covers the
+full pupil disk. Transmission losses and geometric throughput are kept
+separately: `transmitted_fraction` is the fraction of the full pupil grid that
+reached the image surface with positive intensity, and `mean_transmission` is
+the mean intensity of those rays.
 
 ## Encircled energy
 
-Rays are sampled on a polar pupil grid with annulus-area weights. Blocked
-rays contribute no energy. The centroid and quantile radii are weighted by
-area and intensity. EE levels are read from the sorted weighted radial
-distribution, not from histogram bins, so no bin-width choice enters EE50/80.
+Rays are sampled on a polar pupil grid with annulus-area weights (including
+the rim). Blocked rays contribute no energy. The centroid and quantile radii
+are weighted by area and intensity. EE levels are read from the sorted weighted
+radial distribution, not from histogram bins, so no bin-width choice enters
+EE50/80. `--ee-reference centroid` (default) centres on the energy centroid;
+`--ee-reference chief` centres on the chief-ray image point for Optiland-style
+comparison.
 
 ## Seidel coefficients
 

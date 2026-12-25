@@ -29,7 +29,7 @@ func TestOptimizerSeidelDistortionKind(t *testing.T) {
 	surfaces := singletSurfaces()
 	surface.Precompute(surfaces)
 
-	s5 := paraxial.ComputeSeidel(surfaces, 10, 0.00058756, gc).Distortion
+	s5 := paraxial.ComputeSeidel(surfaces, 0, 10, 0.00058756, gc).Distortion
 
 	cfg := Config{
 		Surfaces:  surfaces,

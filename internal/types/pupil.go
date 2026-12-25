@@ -290,6 +290,9 @@ func validatePupilConfig(p *PupilConfig, where string) error {
 		if p.StopSurface > 0 {
 			return fmt.Errorf("%s.mode is entrance_pupil_position: stop_surface is only for aperture_stop", where)
 		}
+		if p.StopReference {
+			return fmt.Errorf("%s.stop_reference is only for aperture_stop", where)
+		}
 	case "virtual_entrance_pupil":
 		return fmt.Errorf("%s.mode virtual_entrance_pupil was renamed: use entrance_pupil_position with axial_position", where)
 	case "dynamic":

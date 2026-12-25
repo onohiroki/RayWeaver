@@ -433,7 +433,11 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 				})
 			}
 			p := linePanel("Encircled energy "+metric.name, "field angle", "deg", "radius", "mm", series)
-			p.Note = "area-weighted geometric EE"
+			ref := a.Reference
+			if ref == "" {
+				ref = "centroid"
+			}
+			p.Note = "area-weighted geometric EE (" + ref + " centre)"
 			g.Panels = append(g.Panels, p)
 		}
 		if len(g.Panels) > 3 {
@@ -652,8 +656,9 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 			}
 		}
 		p := linePanel(fmt.Sprintf("Surface %d incident angle vs height", a.SurfaceID), "height", "mm", "incident angle", "deg", series)
+		p.Note = "incident AOI to local normal"
 		if a.Diffractive {
-			p.Note = fmt.Sprintf("diffractive surface | order %d", a.DiffractionOrder)
+			p.Note = fmt.Sprintf("diffractive surface | order %d | incident AOI to local normal", a.DiffractionOrder)
 		}
 		g.Panels = []Panel{p}
 		g.Wide = true

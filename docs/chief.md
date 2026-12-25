@@ -20,7 +20,7 @@ rayweave chief [flags] < system.yaml
 | `--wavelength-set S` | per-wavelength stats set: `design` (config table), `spectral` (document `spectrum`) or `custom` |
 | `--wavelengths W1,...` | explicit per-wavelength stats list in mm (custom set; equal weights) |
 | `--pass-through N` | constrain the chief ray to pass through `(0,0,0)` (centre) of surface N; overrides the YAML `pass_through.surface` |
-| `--chief-ray MODE` | chief-ray definition `entrance_pupil_centre` \| `centroid` \| `vignetting_centre` (empty = `chief.chief_ray_definition`); written back into the output when given. A document with no declared pupil is prepared as a derived entrance pupil, so every definition is honoured; an unknown name exits 1 |
+| `--chief-ray MODE` | chief-ray definition `entrance_pupil_centre` \| `paraxial_entrance_pupil` \| `centroid` \| `vignetting_centre` (empty = `chief.chief_ray_definition`); written back into the output when given. A document with no declared pupil is prepared as a derived entrance pupil, so every definition is honoured; an unknown name exits 1 |
 | `--marginal-rays` | extract marginal (max/min) rays and append them to `rays[]` (also traced into `results[]`). Default: on, except when `--ray-fan` / `--fan-plane` / `--fan-rotation` is given without an explicit `--marginal-rays` flag. Use `--marginal-rays=false` for chief-ray-only output. |
 | `--clear-aperture` | trace the chief pupil grid through every surface and **write** `computed_diameter = 2 × max radial extent + 2 × clearance` on every surface except the stop. A surface without a `diameter` (fit-managed) gets its realised clear aperture, capped at `max_diameter`; a fixed surface gets a report capped at its `diameter`, and both grow and shrink to the beam. The envelope is taken over the reference and every declared/evaluated wavelength (design table, `--wavelength-set`, or `chief.wavelengths`), so an off-design beam does not get clipped. The footprint comes from `chief.BeamEnvelope`, traced with the computed aperture and cap opened on fit surfaces, so a stale report never truncates the measurement; the extent is the **surface-local** radial height (the quantity the tracer clips on, not a global `max(\|X\|,\|Y\|)` bounding box, which under-reads an off-axis footprint by up to √2), and a ray that fails later in the system still contributes the surfaces it did reach (dropping the whole ray let one undersized aperture downstream starve the envelope of every surface before it). The stop surface is skipped (it defines the beam); the reference/image surface gets a footprint report. The optimiser never writes a clear aperture, so this pass (or `vignette`) is what fills in a fit-managed surface |
 | `--clearance-mm` | with `--clear-aperture`, clearance added to each side of the fitted clear diameter (mm, default 0.2) |
@@ -58,7 +58,7 @@ chief:
   wavelength_set: design       # per-wavelength stats: design | spectral | custom
   num_rays: 512                # pupil samples (≈ √n × √n)
   chief_ray_definition: vignetting_centre  # optional: chief-ray definition
-                                           #   entrance_pupil_centre | centroid | vignetting_centre
+                                           #   paraxial_entrance_pupil | entrance_pupil_centre | centroid | vignetting_centre
   grid_type: polar             # pupil grid: polar | square | hex
   dump_map: false              # output per-ray spot data (grid_points)
   wavelength: 0.00058756       # reference wavelength (mm); overridden by --wl
@@ -133,8 +133,9 @@ over it.
 | Definition | The chief ray passes through |
 |---|---|
 | `centroid` | the intensity-weighted centroid of the surviving pupil grid at the reference surface (root-solved origin; use it when the bundle centre, not the prescribed pupil, is wanted) |
-| `entrance_pupil_centre` | the entrance-pupil centre `(0, 0, z_EP)` — the textbook object-space chief ray of a prescribed pupil (analytic, no search) |
-| `vignetting_centre` | the centre of the field's vignetting ellipse (`fields[].vignetting` decenter); without a vignetting specification it coincides with `entrance_pupil_centre` |
+| `paraxial_entrance_pupil` | the paraxial entrance-pupil centre `(0, 0, z_EP)` — the Optiland-compatible `Px=Py=0` ray (analytic, no search) |
+| `entrance_pupil_centre` | the physical stop centre for a prescribed stop (legacy stop-centred definition; also tried by the vignetting-centre path) |
+| `vignetting_centre` | the centre of the field's vignetting ellipse (`fields[].vignetting` decenter); without a vignetting specification it is the stop centre |
 
 The default depends on whether the document **prescribes the pupil**:
 
@@ -368,3 +369,10 @@ tracing ray definitions from another source.
 The numerical details (pupil grids, centroid weighting, spot statistics, ray
 fans, beam footprint) are described in
 [methods/chief-rays-and-spot.md](methods/chief-rays-and-spot.md).
+
+`paraxial_entrance_pupil` launches the chief ray through the paraxial
+entrance-pupil centre (0, 0, zEP) rather than steering it to the physical stop
+centre; use it to match Optiland's `Px=Py=0` convention. An `aperture_stop`
+may also declare `stop_reference: true` when its surface is only an aiming /
+aberration reference: the entrance-pupil aperture limits the bundle and the
+stop surface does not clip it.

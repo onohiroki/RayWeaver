@@ -88,6 +88,7 @@ type AngleVsHeightPoint struct {
 	PupilY           float64 `yaml:"pupil_y,omitempty"`
 	HeightMM         float64 `yaml:"height_mm"`
 	IncidentAngleDeg float64 `yaml:"incident_angle_deg"`
+	OutgoingAngleDeg float64 `yaml:"outgoing_angle_deg,omitempty"`
 }
 
 type DistortionAnalysis struct {
@@ -184,7 +185,8 @@ type RelativeIlluminationSample struct {
 }
 
 type EncircledEnergyAnalysis struct {
-	Fields []EncircledEnergySample `yaml:"fields"`
+	Reference string                  `yaml:"reference,omitempty"`
+	Fields    []EncircledEnergySample `yaml:"fields"`
 }
 
 type EncircledEnergySample struct {
@@ -193,6 +195,8 @@ type EncircledEnergySample struct {
 	Wavelength       float64 `yaml:"wavelength"`
 	CentroidX        float64 `yaml:"centroid_x"`
 	CentroidY        float64 `yaml:"centroid_y"`
+	ReferenceX       float64 `yaml:"reference_x"`
+	ReferenceY       float64 `yaml:"reference_y"`
 	EE50             float64 `yaml:"ee50_mm"`
 	EE80             float64 `yaml:"ee80_mm"`
 	EE90             float64 `yaml:"ee90_mm"`

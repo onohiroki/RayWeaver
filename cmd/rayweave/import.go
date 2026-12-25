@@ -109,6 +109,7 @@ func runImport(data []byte) {
 	if stopSurface <= 0 {
 		stopSurface = surfaces[0].ID
 	}
+	stopReference := result.StopReference
 
 	// Brightness: a file that states an F-number or an entrance-pupil diameter
 	// is imported as that specification (chief.aperture), so the stop diameter
@@ -129,19 +130,23 @@ func runImport(data []byte) {
 			pr := paraxial.Compute(types.System{Surfaces: surfaces}, wl, gc, 0, nil)
 			if pr.FocalLength > 0 {
 				epDiam := pr.FocalLength / result.FNO
-				for i := range surfaces {
-					if surfaces[i].ID == stopSurface {
-						surfaces[i].Diameter = epDiam
-						break
+				if !stopReference {
+					for i := range surfaces {
+						if surfaces[i].ID == stopSurface {
+							surfaces[i].Diameter = epDiam
+							break
+						}
 					}
 				}
 				importedAperture = &types.ApertureConfig{FNumber: result.FNO}
 			}
 		case result.EntrancePupilDiameter > 0:
-			for i := range surfaces {
-				if surfaces[i].ID == stopSurface {
-					surfaces[i].Diameter = result.EntrancePupilDiameter
-					break
+			if !stopReference {
+				for i := range surfaces {
+					if surfaces[i].ID == stopSurface {
+						surfaces[i].Diameter = result.EntrancePupilDiameter
+						break
+					}
 				}
 			}
 			importedAperture = &types.ApertureConfig{EntrancePupilDiameter: result.EntrancePupilDiameter}
@@ -150,14 +155,27 @@ func runImport(data []byte) {
 			pr := paraxial.Compute(types.System{Surfaces: surfaces}, wl, gc, 0, nil)
 			if efl := math.Abs(pr.FocalLength); efl > 0 {
 				epDiam := 2 * efl * result.NumericalAperture
-				for i := range surfaces {
-					if surfaces[i].ID == stopSurface {
-						surfaces[i].Diameter = epDiam
-						break
+				if !stopReference {
+					for i := range surfaces {
+						if surfaces[i].ID == stopSurface {
+							surfaces[i].Diameter = epDiam
+							break
+						}
 					}
 				}
 				importedAperture = &types.ApertureConfig{NumericalAperture: result.NumericalAperture}
 			}
+		}
+	}
+
+	if stopReference && importedAperture == nil {
+		switch {
+		case result.EntrancePupilDiameter > 0:
+			importedAperture = &types.ApertureConfig{EntrancePupilDiameter: result.EntrancePupilDiameter}
+		case result.FNO > 0:
+			importedAperture = &types.ApertureConfig{FNumber: result.FNO}
+		case result.NumericalAperture > 0:
+			importedAperture = &types.ApertureConfig{NumericalAperture: result.NumericalAperture}
 		}
 	}
 
@@ -202,7 +220,7 @@ func runImport(data []byte) {
 			if a := importer.ApertureFor(result, c); a != nil {
 				cfgAperture = a
 			}
-			if cfgAperture != nil && !hasSurfaceDiameter(cfgSurfaces) {
+			if cfgAperture != nil && !hasSurfaceDiameter(cfgSurfaces) && !stopReference {
 				applyImportedApertureDiameter(cfgSurfaces, cfgStop, cfgAperture,
 					referenceWavelengthFor(result, c), gc)
 			}
@@ -264,12 +282,14 @@ func runImport(data []byte) {
 		Chief: &types.ChiefInput{
 			ReferenceSurface: lastID,
 			Pupil: &types.PupilConfig{
-				Mode:        types.PupilModeApertureStop,
-				StopSurface: stopSurface,
+				Mode:          types.PupilModeApertureStop,
+				StopSurface:   stopSurface,
+				StopReference: stopReference,
 			},
 			Aperture:            importedAperture,
 			NumRays:             128,
 			ReferenceWavelength: importedReferenceWavelength(result),
+			ChiefRayDefinition:  chiefRayDefinitionForImport(stopReference),
 		},
 		Configs: configs,
 	}
@@ -306,15 +326,28 @@ func runImport(data []byte) {
 		wavelength := importedReferenceWavelength(result)
 		pol := types.NewCircularJones(true)
 
-		pt := &types.PassThroughTarget{
-			Surface:    stopSurface,
-			Coordinate: types.Vec3{},
+		var pt *types.PassThroughTarget
+		var prepared *types.ResolvedPupil
+		rayDefinition := ""
+		if stopReference {
+			p := prepareConfigPupil(&outputOut.Input, &outputOut.Configs[0], chiefFields, wavelength, gc)
+			prepared = &p
+			chiefSurfaces = outputOut.Configs[0].Surfaces
+			rayDefinition = chief.RayDefinitionParaxialEntrancePupil
+		} else {
+			pt = &types.PassThroughTarget{
+				Surface:    stopSurface,
+				Coordinate: types.Vec3{},
+			}
+			surface.Precompute(chiefSurfaces)
 		}
 
-		selectedSys := types.System{Surfaces: chiefSurfaces}
-		surface.Precompute(chiefSurfaces)
+		selectedSys := types.System{Surfaces: chiefSurfaces, StopSurface: stopSurface}
+		if prepared != nil {
+			selectedSys.Pupil = prepared
+		}
 
-		chiefResults := chief.DetermineChiefRaysGrid(
+		chiefResults := chief.DetermineChiefRaysGridMode(
 			selectedSys,
 			chiefFields,
 			lastID,
@@ -327,8 +360,9 @@ func runImport(data []byte) {
 			pt,
 			nil,
 			nil,
-			nil,
+			prepared,
 			0, 0,
+			rayDefinition,
 		)
 
 		outputOut.ChiefRays = make([]types.ChiefRayResult, 0, len(chiefResults))
@@ -370,16 +404,25 @@ func runImport(data []byte) {
 
 		outputOut.Chief.ReferenceSurface = lastID
 		outputOut.Chief.Pupil = &types.PupilConfig{
-			Mode:        types.PupilModeApertureStop,
-			StopSurface: stopSurface,
+			Mode:          types.PupilModeApertureStop,
+			StopSurface:   stopSurface,
+			StopReference: stopReference,
 		}
 		outputOut.Chief.Aperture = importedAperture
 		outputOut.Chief.NumRays = 128
 		outputOut.Chief.Fields = chiefFields
 		outputOut.Chief.PassThrough = pt
+		outputOut.Chief.ChiefRayDefinition = chiefRayDefinitionForImport(stopReference)
 	}
 
 	writeYAML(&outputOut)
+}
+
+func chiefRayDefinitionForImport(stopReference bool) string {
+	if stopReference {
+		return chief.RayDefinitionParaxialEntrancePupil
+	}
+	return ""
 }
 
 func hasSurfaceDiameter(surfaces []types.Surface) bool {

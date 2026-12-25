@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/analysis"
+	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
@@ -76,6 +77,13 @@ func runAnalysis(data []byte) {
 		}
 	}
 
+	if opts.Set("chief-ray") {
+		def := opts.String("chief-ray")
+		if err := chief.ValidateRayDefinition(0, nil, def); err != nil {
+			errExitf("Error: %v", err)
+		}
+		input.Chief.ChiefRayDefinition = def
+	}
 	ref := effectiveReferenceWavelength(input.Chief)
 	if opts.Set("wl") && opts.Float("wl") > 0 {
 		ref = opts.Float("wl")
@@ -118,7 +126,7 @@ func runAnalysis(data []byte) {
 	if res.ID == "" {
 		res.ID = kind
 	}
-	riOpts := analysis.RIOptions{Rings: opts.Int("rings"), Spokes: opts.Int("spokes")}
+	riOpts := analysis.RIOptions{Rings: opts.Int("rings"), Spokes: opts.Int("spokes"), Reference: opts.String("ee-reference")}
 	switch kind {
 	case "distortion":
 		r, err := analysis.Distortion(ctx, analysis.DistortionOptions{

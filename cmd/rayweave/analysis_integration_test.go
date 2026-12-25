@@ -55,6 +55,14 @@ func TestAnalysisDistortionAndEnergySample(t *testing.T) {
 	if f.CapturedFraction <= 0 || f.CapturedFraction > 1.0001 {
 		t.Errorf("captured fraction = %g", f.CapturedFraction)
 	}
+	if ee.Reference != "centroid" {
+		t.Errorf("default EE reference = %q, want centroid", ee.Reference)
+	}
+	eeChiefDoc := runAnalysisFixture(t, "us2645157-input.yaml", "encircled-energy", "--fields", "0", "--rings", "4", "--spokes", "12", "--ee-reference", "chief")
+	eeChief := eeChiefDoc.AnalysisResults[0].EncircledEnergy
+	if eeChief == nil || eeChief.Reference != "chief" || len(eeChief.Fields) != 1 {
+		t.Fatalf("chief-referenced EE = %+v", eeChief)
+	}
 }
 
 func TestAnalysisSpotHonorsFieldSamples(t *testing.T) {
@@ -86,8 +94,25 @@ func TestAnalysisFootprintPupilAberrationAndAngleVsHeight(t *testing.T) {
 	}
 
 	avh := runAnalysisFixture(t, "us2645157-input.yaml", "angle-vs-height", "--surface", "3", "--mode", "field")
-	if avh.AnalysisResults[0].AngleVsHeight == nil || len(avh.AnalysisResults[0].AngleVsHeight.Points) == 0 {
-		t.Fatalf("angle vs height = %+v", avh.AnalysisResults[0].AngleVsHeight)
+	avhRes := avh.AnalysisResults[0].AngleVsHeight
+	if avhRes == nil || len(avhRes.Points) == 0 {
+		t.Fatalf("angle vs height = %+v", avhRes)
+	}
+	if avhRes.Diffractive || avhRes.DiffractionOrder != 0 {
+		t.Errorf("non-DOE surface reported diffractive=%v order=%d", avhRes.Diffractive, avhRes.DiffractionOrder)
+	}
+	sawAngle := false
+	for _, pt := range avhRes.Points {
+		if pt.FieldAngle != 0 {
+			sawAngle = true
+			if pt.IncidentAngleDeg <= 0 || pt.OutgoingAngleDeg <= 0 {
+				t.Errorf("angle-vs-height point missing incident/outgoing angle: %+v", pt)
+			}
+			break
+		}
+	}
+	if !sawAngle {
+		t.Error("angle-vs-height result had no off-axis point")
 	}
 }
 
@@ -126,6 +151,9 @@ func TestAnalysisColorSeidelAndRI(t *testing.T) {
 		}
 		if math.IsNaN(f.Irradiance) || math.IsInf(f.Irradiance, 0) {
 			t.Errorf("non-finite irradiance: %+v", f)
+		}
+		if f.TransmittedFraction < 0 || f.TransmittedFraction > 1 {
+			t.Errorf("transmitted fraction out of range: %+v", f)
 		}
 	}
 }

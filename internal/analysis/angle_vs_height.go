@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
@@ -47,35 +48,38 @@ func AngleVsHeight(c Context, opts AngleVsHeightOptions) (*types.AngleVsHeightAn
 		return nil, fmt.Errorf("angle-vs-height axis must be x or y (got %q)", axis)
 	}
 	surf := c.System.Surfaces[idx]
+	diffractive := surf.Holographic != nil || len(surf.PhaseCoefficients) > 0 || surf.Type == types.PhaseFresnel
+	order := 0
+	if diffractive {
+		order = surf.DiffractionOrder
+		if order == 0 {
+			order = 1
+		}
+	}
 	out := &types.AngleVsHeightAnalysis{
 		SurfaceID: targetID, Mode: mode, Axis: axis,
-		Diffractive:      surf.Holographic != nil || len(surf.PhaseCoefficients) > 0 || surf.DiffractionOrder != 0,
-		DiffractionOrder: surf.DiffractionOrder,
+		Diffractive: diffractive, DiffractionOrder: order,
 	}
-	addPoint := func(wl, fieldAngle, px, py, height, aoi float64) {
+	addPoint := func(wl, fieldAngle, px, py, height, aoi, outgoing float64) {
 		out.Points = append(out.Points, types.AngleVsHeightPoint{
 			FieldAngle: fieldAngle, Wavelength: wl, PupilX: px, PupilY: py,
-			HeightMM: height, IncidentAngleDeg: aoi,
+			HeightMM: height, IncidentAngleDeg: aoi, OutgoingAngleDeg: outgoing,
 		})
 	}
 	for _, wl := range c.wavelengths() {
 		if mode == "field" {
 			rows := c.chiefs(c.Fields, wl, 1, false, types.GridPolar, nil, 0, 0)
-			for i, res := range rows {
+			for _, res := range rows {
 				if !res.ChiefRayReached {
 					continue
 				}
 				tr, _ := c.traceDetail(wl, res.ChiefRay.Initial.Origin, res.ChiefRay.Initial.Direction)
-				if x, y, aoi, ok := hitAtSurface(tr, c, targetID); ok {
+				if x, y, aoi, outgoing, ok := hitAtSurface(tr, c, targetID); ok {
 					h := y
 					if axis == "x" {
 						h = x
 					}
-					px, py := 0.0, 0.0
-					if i < len(c.Fields) && len(c.Fields[i].Direction) >= 2 {
-						px, py = c.Fields[i].Direction[0], c.Fields[i].Direction[1]
-					}
-					addPoint(wl, res.FieldAngle, px, py, h, aoi)
+					addPoint(wl, res.FieldAngle, 0, 0, h, aoi, outgoing)
 				}
 			}
 			continue
@@ -111,12 +115,12 @@ func AngleVsHeight(c Context, opts AngleVsHeightOptions) (*types.AngleVsHeightAn
 					continue
 				}
 				tr, _ := c.traceDetail(wl, gp.Origin, gp.Direction)
-				if x, y, aoi, ok := hitAtSurface(tr, c, targetID); ok {
+				if x, y, aoi, outgoing, ok := hitAtSurface(tr, c, targetID); ok {
 					h := y
 					if axis == "x" {
 						h = x
 					}
-					addPoint(wl, res.FieldAngle, gp.PupilX/aperture, gp.PupilY/aperture, h, aoi)
+					addPoint(wl, res.FieldAngle, gp.PupilX/aperture, gp.PupilY/aperture, h, aoi, outgoing)
 				}
 			}
 		}
@@ -124,19 +128,32 @@ func AngleVsHeight(c Context, opts AngleVsHeightOptions) (*types.AngleVsHeightAn
 	return out, nil
 }
 
-func hitAtSurface(tr types.RayResult, c Context, surfaceID int) (x, y, aoi float64, ok bool) {
+func hitAtSurface(tr types.RayResult, c Context, surfaceID int) (x, y, aoi, outgoing float64, ok bool) {
 	for _, sr := range tr.Surfaces {
 		if sr.SurfaceID != surfaceID {
 			continue
 		}
 		if sr.AngleOfIncidence == nil {
-			return 0, 0, 0, false
+			return 0, 0, 0, 0, false
 		}
 		lx, ly := c.localAt(surfaceID, sr.Position)
 		if math.IsNaN(lx) || math.IsNaN(ly) {
-			return 0, 0, 0, false
+			return 0, 0, 0, 0, false
 		}
-		return lx, ly, *sr.AngleOfIncidence, true
+		idx := surfaceIndexByID(c.System.Surfaces, surfaceID)
+		if idx < 0 {
+			return lx, ly, *sr.AngleOfIncidence, 0, true
+		}
+		s := c.System.Surfaces[idx]
+		localPos := s.GlobalToLocal.MultiplyPoint(sr.Position)
+		localDir := s.GlobalToLocal.MultiplyVector(sr.Direction).Normalize()
+		normal := surface.Normal(s, localPos).Normalize()
+		cos := math.Abs(localDir.Dot(normal))
+		if cos > 1 {
+			cos = 1
+		}
+		outgoing = math.Acos(cos) * 180 / math.Pi
+		return lx, ly, *sr.AngleOfIncidence, outgoing, true
 	}
-	return 0, 0, 0, false
+	return 0, 0, 0, 0, false
 }
