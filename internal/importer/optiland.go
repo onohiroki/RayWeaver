@@ -532,6 +532,7 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 	// other Optiland surface (including the image plane) gets a RayWeaver ID
 	// starting at 1.
 	stopID := 0
+	stopHasAperture := false
 	// Maintain the same beam frame RayWeaver's Precompute walks: frameOrigin /
 	// frameRot change only at a fold mirror (scope: both), currentZ advances
 	// by each surface's thickness. Optiland stores every surface pose as an
@@ -712,6 +713,9 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 
 		if src.IsStop {
 			stopID = id
+			if src.Aperture != nil {
+				stopHasAperture = true
+			}
 		}
 
 		if src.Aperture != nil {
@@ -807,6 +811,12 @@ func parseOptilandOptic(doc *optilandDocument) (*ParseResult, error) {
 	}
 
 	result.StopSurface = stopID
+	if stopID > 0 && !stopHasAperture && doc.Aperture != nil && doc.Aperture.Type != "float_by_stop_size" {
+		switch doc.Aperture.Type {
+		case "EPD", "imageFNO", "objectNA":
+			result.StopReference = true
+		}
+	}
 	if stopSizeDiameter > 0 {
 		if stopID <= 0 {
 			warn("float_by_stop_size aperture has no stop surface; diameter %g ignored", stopSizeDiameter)

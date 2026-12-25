@@ -10,7 +10,7 @@ import (
 
 func TestComputeSeidelPerSurfaceSum(t *testing.T) {
 	sys, gc := singletSystem()
-	terms, sum := ComputeSeidelSurfaceTerms(sys.Surfaces, 10, 0.00058756, gc)
+	terms, sum := ComputeSeidelSurfaceTerms(sys.Surfaces, sys.StopSurface, 10, 0.00058756, gc)
 	var check SeidelSurfaceTerm
 	for _, term := range terms {
 		check.Spherical += term.Spherical
@@ -31,9 +31,23 @@ func TestComputeSeidelPerSurfaceSum(t *testing.T) {
 	}
 }
 
+func TestSeidelChiefRayPassesThroughStop(t *testing.T) {
+	sys, gc := singletSystem()
+	sys.StopSurface = sys.Surfaces[len(sys.Surfaces)-1].ID
+	nIndex := resolveIndices(sys.Surfaces, 0.00058756, gc)
+	chief := traceChiefForwardThroughStop(sys.Surfaces, nIndex, sys.StopSurface, math.Tan(10*math.Pi/180))
+	stopIdx := len(sys.Surfaces) - 1
+	if math.Abs(chief[stopIdx].Y) > 1e-12 {
+		t.Errorf("chief height at stop = %v, want 0", chief[stopIdx].Y)
+	}
+	if chief[0].Y == 0 {
+		t.Error("chief ray through a downstream stop should start off axis at the first surface")
+	}
+}
+
 func TestComputeSeidelAxis(t *testing.T) {
 	sys, gc := singletSystem()
-	res := ComputeSeidel(sys.Surfaces, 0, 0.00058756, gc)
+	res := ComputeSeidel(sys.Surfaces, sys.StopSurface, 0, 0.00058756, gc)
 
 	if res.Coma != 0 || res.Astigmatism != 0 || res.Distortion != 0 {
 		t.Errorf("off-axis coefficients must vanish on axis: %+v", res)
@@ -45,8 +59,8 @@ func TestComputeSeidelAxis(t *testing.T) {
 
 func TestComputeSeidelDistortionOddInField(t *testing.T) {
 	sys, gc := singletSystem()
-	pos := ComputeSeidel(sys.Surfaces, 10, 0.00058756, gc)
-	neg := ComputeSeidel(sys.Surfaces, -10, 0.00058756, gc)
+	pos := ComputeSeidel(sys.Surfaces, sys.StopSurface, 10, 0.00058756, gc)
+	neg := ComputeSeidel(sys.Surfaces, sys.StopSurface, -10, 0.00058756, gc)
 
 	if pos.Distortion == 0 {
 		t.Error("expected non-zero distortion for an off-axis field")
@@ -60,7 +74,7 @@ func TestComputeSeidelDistortionOddInField(t *testing.T) {
 // (c=0.01 / N-BK7 / 10mm / c=-0.01) at a 10 degree field.
 func TestComputeSeidelDistortionRegression(t *testing.T) {
 	sys, gc := singletSystem()
-	res := ComputeSeidel(sys.Surfaces, 10, 0.00058756, gc)
+	res := ComputeSeidel(sys.Surfaces, sys.StopSurface, 10, 0.00058756, gc)
 	want := -0.0007097250783
 	if math.Abs(res.Distortion-want) > 1e-10 {
 		t.Errorf("S5 = %v, want %v", res.Distortion, want)
@@ -75,7 +89,7 @@ func TestSeidelDistortionSignMatchesGeometricDistortion(t *testing.T) {
 	const thetaDeg = 10.0
 	thetaRad := thetaDeg * math.Pi / 180.0
 
-	seidel := ComputeSeidel(sys.Surfaces, thetaDeg, 0.00058756, gc)
+	seidel := ComputeSeidel(sys.Surfaces, sys.StopSurface, thetaDeg, 0.00058756, gc)
 
 	engine := ray.NewEngine(gc, nil)
 	path := []int{0, 1, 2}

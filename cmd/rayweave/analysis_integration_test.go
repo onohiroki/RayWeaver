@@ -55,6 +55,14 @@ func TestAnalysisDistortionAndEnergySample(t *testing.T) {
 	if f.CapturedFraction <= 0 || f.CapturedFraction > 1.0001 {
 		t.Errorf("captured fraction = %g", f.CapturedFraction)
 	}
+	if ee.Reference != "centroid" {
+		t.Errorf("default EE reference = %q, want centroid", ee.Reference)
+	}
+	eeChiefDoc := runAnalysisFixture(t, "us2645157-input.yaml", "encircled-energy", "--fields", "0", "--rings", "4", "--spokes", "12", "--ee-reference", "chief")
+	eeChief := eeChiefDoc.AnalysisResults[0].EncircledEnergy
+	if eeChief == nil || eeChief.Reference != "chief" || len(eeChief.Fields) != 1 {
+		t.Fatalf("chief-referenced EE = %+v", eeChief)
+	}
 }
 
 func TestAnalysisSpotHonorsFieldSamples(t *testing.T) {
@@ -68,6 +76,43 @@ func TestAnalysisSpotHonorsFieldSamples(t *testing.T) {
 	}
 	if got, want := doc.AnalysisResults[0].SystemFingerprint, analysisSystemFingerprint(&doc.Input, &doc.Configs[0]); got != want {
 		t.Fatalf("fingerprint = %q, current document = %q", got, want)
+	}
+}
+
+func TestAnalysisFootprintPupilAberrationAndAngleVsHeight(t *testing.T) {
+	fp := runAnalysisFixture(t, "us2645157-input.yaml", "footprint", "--surface", "3", "--num-rays", "16")
+	if fp.AnalysisResults[0].Footprint == nil || len(fp.AnalysisResults[0].Footprint.Fields) == 0 {
+		t.Fatalf("footprint = %+v", fp.AnalysisResults[0].Footprint)
+	}
+	if fp.AnalysisResults[0].Footprint.MaxRadiusMM <= 0 {
+		t.Error("footprint max radius is zero")
+	}
+
+	pa := runAnalysisFixture(t, "us2645157-input.yaml", "pupil-aberration", "--num-rays", "16")
+	if pa.AnalysisResults[0].PupilAberration == nil || len(pa.AnalysisResults[0].PupilAberration.Fields) == 0 {
+		t.Fatalf("pupil aberration = %+v", pa.AnalysisResults[0].PupilAberration)
+	}
+
+	avh := runAnalysisFixture(t, "us2645157-input.yaml", "angle-vs-height", "--surface", "3", "--mode", "field")
+	avhRes := avh.AnalysisResults[0].AngleVsHeight
+	if avhRes == nil || len(avhRes.Points) == 0 {
+		t.Fatalf("angle vs height = %+v", avhRes)
+	}
+	if avhRes.Diffractive || avhRes.DiffractionOrder != 0 {
+		t.Errorf("non-DOE surface reported diffractive=%v order=%d", avhRes.Diffractive, avhRes.DiffractionOrder)
+	}
+	sawAngle := false
+	for _, pt := range avhRes.Points {
+		if pt.FieldAngle != 0 {
+			sawAngle = true
+			if pt.IncidentAngleDeg <= 0 || pt.OutgoingAngleDeg <= 0 {
+				t.Errorf("angle-vs-height point missing incident/outgoing angle: %+v", pt)
+			}
+			break
+		}
+	}
+	if !sawAngle {
+		t.Error("angle-vs-height result had no off-axis point")
 	}
 }
 
@@ -106,6 +151,9 @@ func TestAnalysisColorSeidelAndRI(t *testing.T) {
 		}
 		if math.IsNaN(f.Irradiance) || math.IsInf(f.Irradiance, 0) {
 			t.Errorf("non-finite irradiance: %+v", f)
+		}
+		if f.TransmittedFraction < 0 || f.TransmittedFraction > 1 {
+			t.Errorf("transmitted fraction out of range: %+v", f)
 		}
 	}
 }

@@ -28,7 +28,67 @@ type AnalysisResult struct {
 	Wavefront *WavefrontResult `yaml:"wavefront,omitempty"`
 	// PSFResults is the canonical PSF/MTF summary list; each row names its
 	// optional grid artefact.
-	PSFResults []PSFResult `yaml:"psf_results,omitempty"`
+	PSFResults      []PSFResult              `yaml:"psf_results,omitempty"`
+	Footprint       *FootprintAnalysis       `yaml:"footprint,omitempty"`
+	PupilAberration *PupilAberrationAnalysis `yaml:"pupil_aberration,omitempty"`
+	AngleVsHeight   *AngleVsHeightAnalysis   `yaml:"angle_vs_height,omitempty"`
+}
+
+type FootprintAnalysis struct {
+	SurfaceID        int              `yaml:"surface_id"`
+	ApertureRadiusMM float64          `yaml:"aperture_radius_mm,omitempty"`
+	MaxRadiusMM      float64          `yaml:"max_radius_mm"`
+	Fields           []FootprintField `yaml:"fields"`
+}
+
+type FootprintField struct {
+	FieldAngle float64          `yaml:"field_angle"`
+	Wavelength float64          `yaml:"wavelength"`
+	Points     []FootprintPoint `yaml:"points"`
+}
+
+type FootprintPoint struct {
+	X         float64 `yaml:"x"`
+	Y         float64 `yaml:"y"`
+	Intensity float64 `yaml:"intensity,omitempty"`
+	Clipped   bool    `yaml:"clipped,omitempty"`
+}
+
+type PupilAberrationAnalysis struct {
+	StopSurfaceID int                    `yaml:"stop_surface_id"`
+	StopRadiusMM  float64                `yaml:"stop_radius_mm"`
+	Fields        []PupilAberrationField `yaml:"fields"`
+}
+
+type PupilAberrationField struct {
+	FieldAngle float64                `yaml:"field_angle"`
+	Wavelength float64                `yaml:"wavelength"`
+	X          []PupilAberrationPoint `yaml:"x"`
+	Y          []PupilAberrationPoint `yaml:"y"`
+}
+
+type PupilAberrationPoint struct {
+	PupilCoordinate   float64 `yaml:"pupil_coordinate"`
+	AberrationPercent float64 `yaml:"aberration_percent"`
+}
+
+type AngleVsHeightAnalysis struct {
+	SurfaceID        int                  `yaml:"surface_id"`
+	Mode             string               `yaml:"mode"`
+	Axis             string               `yaml:"axis"`
+	Diffractive      bool                 `yaml:"diffractive,omitempty"`
+	DiffractionOrder int                  `yaml:"diffraction_order,omitempty"`
+	Points           []AngleVsHeightPoint `yaml:"points"`
+}
+
+type AngleVsHeightPoint struct {
+	FieldAngle       float64 `yaml:"field_angle"`
+	Wavelength       float64 `yaml:"wavelength"`
+	PupilX           float64 `yaml:"pupil_x,omitempty"`
+	PupilY           float64 `yaml:"pupil_y,omitempty"`
+	HeightMM         float64 `yaml:"height_mm"`
+	IncidentAngleDeg float64 `yaml:"incident_angle_deg"`
+	OutgoingAngleDeg float64 `yaml:"outgoing_angle_deg,omitempty"`
 }
 
 type DistortionAnalysis struct {
@@ -125,7 +185,8 @@ type RelativeIlluminationSample struct {
 }
 
 type EncircledEnergyAnalysis struct {
-	Fields []EncircledEnergySample `yaml:"fields"`
+	Reference string                  `yaml:"reference,omitempty"`
+	Fields    []EncircledEnergySample `yaml:"fields"`
 }
 
 type EncircledEnergySample struct {
@@ -134,6 +195,8 @@ type EncircledEnergySample struct {
 	Wavelength       float64 `yaml:"wavelength"`
 	CentroidX        float64 `yaml:"centroid_x"`
 	CentroidY        float64 `yaml:"centroid_y"`
+	ReferenceX       float64 `yaml:"reference_x"`
+	ReferenceY       float64 `yaml:"reference_y"`
 	EE50             float64 `yaml:"ee50_mm"`
 	EE80             float64 `yaml:"ee80_mm"`
 	EE90             float64 `yaml:"ee90_mm"`

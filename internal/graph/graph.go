@@ -24,6 +24,9 @@ const (
 	KindRelativeIllumination Kind = "relative-illumination"
 	KindEncircledEnergy      Kind = "encircled-energy"
 	KindSeidel               Kind = "seidel"
+	KindFootprint            Kind = "footprint"
+	KindPupilAberration      Kind = "pupil-aberration"
+	KindAngleVsHeight        Kind = "angle-vs-height"
 	KindSheet                Kind = "sheet"
 	KindPlot                 Kind = "plot"
 )

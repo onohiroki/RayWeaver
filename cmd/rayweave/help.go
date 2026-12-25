@@ -281,8 +281,9 @@ Options:
                          (comma-separated; implies --all-configs)
   --pass-through N     constrain chief ray to pass through (0,0) centre of
                          surface N (overrides YAML pass_through.surface)
-  --chief-ray NAME     chief-ray definition: entrance_pupil_centre | centroid |
-                         vignetting_centre (empty = chief.chief_ray_definition)
+  --chief-ray NAME     chief-ray definition: paraxial_entrance_pupil |
+                         entrance_pupil_centre | centroid | vignetting_centre
+                         (empty = chief.chief_ray_definition)
   --clear-aperture     trace grid rays (all fields) through every surface and
                          write computed_diameter = 2x max radial extent +
                          2x --clearance-mm on every surface except the stop
@@ -460,7 +461,8 @@ Examples:
 
 Computes one numeric analysis and appends analysis_result to the document.
 Kinds: distortion | color | field-curvature | relative-illumination |
-       encircled-energy | seidel | spot | ray-fan | wavefront | psf
+       encircled-energy | seidel | spot | ray-fan | wavefront | psf |
+       footprint | pupil-aberration | angle-vs-height
        (wavefront and psf accept those commands' flags, e.g. --yaml FILE)
 
 Options:
@@ -474,11 +476,17 @@ Options:
   --num-rays N       pupil rays for spot-based sampling
   --rings N          polar pupil rings (relative illumination / EE)
   --spokes N         polar pupil spokes (relative illumination / EE)
+  --ee-reference NAME encircled-energy origin: centroid (default) | chief
+  --chief-ray NAME   chief-ray definition: paraxial_entrance_pupil |
+                     entrance_pupil_centre | centroid | vignetting_centre
   --aspect W:H       TV distortion field aspect (default 3:2, 35mm film 36x24)
   --projection P     distortion reference: f-tan (default) | f-theta
   --grid             include the rectangular distortion grid in distortion
   --grid-n N         distortion grid divisions per axis (default 11)
   --field-angle DEG  Seidel evaluation field (default: maximum declared field)
+  --surface ID       target surface for footprint / angle-vs-height (default last)
+  --mode MODE        angle-vs-height scan: field (default) | pupil
+  --axis AXIS        angle-vs-height coordinate: y (default) | x
   --glass-dir DIR    AGF glass catalog directory
   --glass-file FILE  AGF glass catalog file (repeatable)
 

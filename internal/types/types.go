@@ -1329,6 +1329,10 @@ type PupilConfig struct {
 	// AxialPosition is a pointer so an entrance pupil at Z = 0 is
 	// distinguishable from an omitted position.
 	AxialPosition *float64 `yaml:"axial_position,omitempty"`
+	// StopReference marks an aperture_stop whose surface is an aiming /
+	// aberration reference rather than a clipping iris: the entrance-pupil
+	// aperture defines the bundle and the stop surface is not used to clip it.
+	StopReference bool `yaml:"stop_reference,omitempty"`
 }
 
 // ApertureConfig is the brightness specification: how much light the system

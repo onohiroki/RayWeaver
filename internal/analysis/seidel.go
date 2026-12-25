@@ -12,7 +12,7 @@ func Seidel(c Context, fieldAngle, wavelength float64) (*types.SeidelAnalysis, e
 	if wavelength <= 0 {
 		wavelength = c.ReferenceWavelength
 	}
-	terms, sum := paraxial.ComputeSeidelSurfaceTerms(c.System.Surfaces, fieldAngle, wavelength, c.Glass)
+	terms, sum := paraxial.ComputeSeidelSurfaceTerms(c.System.Surfaces, c.System.StopSurface, fieldAngle, wavelength, c.Glass)
 	out := &types.SeidelAnalysis{FieldAngle: fieldAngle, Wavelength: wavelength}
 	for _, t := range terms {
 		out.Surfaces = append(out.Surfaces, types.SeidelSurfaceTerm{

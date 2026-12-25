@@ -45,8 +45,8 @@ func TestEEAreaWeightsSumToTotal(t *testing.T) {
 	const R, S = 8, 32
 	total := eeTotalWeight(R, S)
 	sum := eeAreaWeight(0, R, S)
-	for i := 0; i < R; i++ {
-		r := float64(i+1) / float64(R+1)
+	for i := 1; i <= R; i++ {
+		r := float64(i) / float64(R)
 		sum += float64(S) * eeAreaWeight(r, R, S)
 	}
 	if math.Abs(sum-total) > 1e-9 {

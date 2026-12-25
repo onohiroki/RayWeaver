@@ -162,6 +162,10 @@ const (
 	// prescribed pupil passes through that point by definition, so this is
 	// the textbook construction.
 	RayDefinitionEntrancePupilCentre = "entrance_pupil_centre"
+	// RayDefinitionParaxialEntrancePupil launches the chief ray through the
+	// paraxial entrance-pupil centre (0, 0, zEP) without redirecting it to the
+	// physical stop. This matches Optiland's Px=Py=0 chief-ray convention.
+	RayDefinitionParaxialEntrancePupil = "paraxial_entrance_pupil"
 	// RayDefinitionCentroid aims the chief ray at the intensity-weighted
 	// centroid of the surviving pupil grid at the reference surface. It is an
 	// explicit choice; the default is the prescribed-pupil definition.
@@ -188,11 +192,11 @@ func PrescribedPupil(stopSurface int, pupil *types.ResolvedPupil) bool {
 // there too; they refer to the derived entrance pupil.
 func ValidateRayDefinition(stopSurface int, pupilModel *types.ResolvedPupil, requested string) error {
 	switch requested {
-	case "", RayDefinitionCentroid, RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
+	case "", RayDefinitionCentroid, RayDefinitionEntrancePupilCentre, RayDefinitionParaxialEntrancePupil, RayDefinitionVignettingCentre:
 		return nil
 	default:
-		return fmt.Errorf("unknown chief-ray definition %q (want %s | %s | %s)",
-			requested, RayDefinitionEntrancePupilCentre, RayDefinitionCentroid, RayDefinitionVignettingCentre)
+		return fmt.Errorf("unknown chief-ray definition %q (want %s | %s | %s | %s)",
+			requested, RayDefinitionEntrancePupilCentre, RayDefinitionParaxialEntrancePupil, RayDefinitionCentroid, RayDefinitionVignettingCentre)
 	}
 }
 
@@ -204,7 +208,7 @@ func ValidateRayDefinition(stopSurface int, pupilModel *types.ResolvedPupil, req
 // ValidateRayDefinition.
 func resolveRayDefinition(stopSurface int, pupilModel *types.ResolvedPupil, requested string) string {
 	switch requested {
-	case RayDefinitionEntrancePupilCentre, RayDefinitionCentroid, RayDefinitionVignettingCentre:
+	case RayDefinitionEntrancePupilCentre, RayDefinitionParaxialEntrancePupil, RayDefinitionCentroid, RayDefinitionVignettingCentre:
 		return requested
 	}
 	return RayDefinitionVignettingCentre
@@ -676,7 +680,8 @@ func traceFields(
 		// its centroid aim.
 		fieldPassThrough := passThrough
 		derivedStopTarget := false
-		if fieldPassThrough == nil && system.StopSurface > 0 && rayDefinition != RayDefinitionCentroid {
+		if fieldPassThrough == nil && system.StopSurface > 0 && rayDefinition != RayDefinitionCentroid &&
+			rayDefinition != RayDefinitionParaxialEntrancePupil {
 			fieldPassThrough = physicalStopChiefTarget(system, apertureRadius, fd.Vignetting, rayDefinition)
 			derivedStopTarget = true
 		}
@@ -1362,7 +1367,7 @@ func computeChiefRayAngleGrid(
 
 	var origin types.Vec3
 	switch rayDefinition {
-	case RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
+	case RayDefinitionEntrancePupilCentre, RayDefinitionParaxialEntrancePupil, RayDefinitionVignettingCentre:
 		origin = raymath.WavefrontGridCenter(chiefRayAim(rayDefinition, pupilZ, apertureRadius, vig), rayDir, zStart)
 	default:
 		originY := searchOriginForTarget(rayDir.Y, rayDir, types.Vec3{Z: zStart}, zStart, refSurfaceID, cy,
@@ -1926,7 +1931,7 @@ func computeChiefRayHeightGrid(
 	// is involved.
 	var refinedDir types.Vec3
 	switch rayDefinition {
-	case RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
+	case RayDefinitionEntrancePupilCentre, RayDefinitionParaxialEntrancePupil, RayDefinitionVignettingCentre:
 		aim := chiefRayAim(rayDefinition, pupilZ, apertureRadius, vig)
 		refinedDir = types.Vec3{
 			X: aim.X - objectPoint.X,
@@ -2968,7 +2973,7 @@ func imageHeightForAngle(
 	// bundle dies entirely is still rejected, by the grid's own ray verdict after
 	// the aim instead of by its absence here.
 	switch rayDefinition {
-	case RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre:
+	case RayDefinitionEntrancePupilCentre, RayDefinitionParaxialEntrancePupil, RayDefinitionVignettingCentre:
 		origin := raymath.WavefrontGridCenter(chiefRayAim(rayDefinition, pupilZ, apertureRadius, vig), rayDir, zStart)
 		tr := engine.TraceRayReuse(types.Ray{
 			Wavelength: wavelength,

@@ -1159,6 +1159,34 @@ func TestChiefRayDefinitionModes(t *testing.T) {
 	}
 }
 
+// TestParaxialEntrancePupilChiefDefinition verifies the Optiland-compatible
+// chief ray passes through the paraxial entrance-pupil centre, not the physical
+// stop centre used by the legacy prescribed-pupil definitions.
+func TestParaxialEntrancePupilChiefDefinition(t *testing.T) {
+	sys, gc := passThroughTripletSystem()
+	sys.StopSurface = 2
+	const wl = 0.00058756
+	zEP := paraxial.EntrancePupilLocation(sys.Surfaces, sys.StopSurface, wl, gc)
+	if zEP == 0 {
+		t.Fatal("fixture has no paraxial entrance pupil")
+	}
+	fd := types.FieldDef{Angle: 10.0, Direction: []float64{0, 1}}
+	def := chiefRayForDefinition(t, sys, gc, fd, "")
+	parax := chiefRayForDefinition(t, sys, gc, fd, RayDefinitionParaxialEntrancePupil)
+	if math.Abs(parax.ChiefRay.Initial.Origin.Y-def.ChiefRay.Initial.Origin.Y) < 1e-6 {
+		t.Fatal("paraxial entrance-pupil and stop-centre chief rays unexpectedly coincide")
+	}
+	o, d := parax.ChiefRay.Initial.Origin, parax.ChiefRay.Initial.Direction
+	tt := (zEP - o.Z) / d.Z
+	yAtEP := o.Y + tt*d.Y
+	if math.Abs(yAtEP) > 1e-6 {
+		t.Errorf("paraxial chief ray height at zEP = %v, want 0", yAtEP)
+	}
+	if at := chiefRayAtSurface(t, sys, gc, parax, sys.StopSurface); math.Abs(at.Y) < 1e-6 {
+		t.Errorf("paraxial chief ray unexpectedly crosses stop centre (y=%v)", at.Y)
+	}
+}
+
 // TestImageHeightFollowsDefinition checks that an image_height field is solved
 // so that its own chief ray lands on the target height under a prescribed-pupil
 // definition (the centroid definition instead targets the bundle centroid).
@@ -1178,7 +1206,7 @@ func TestImageHeightFollowsDefinition(t *testing.T) {
 // default for a stop-free document (the preparation pass supplies it).
 func TestValidateRayDefinition(t *testing.T) {
 	virtual := &types.ResolvedPupil{Mode: "virtual_entrance_pupil", Diameter: 10}
-	all := []string{"", RayDefinitionCentroid, RayDefinitionEntrancePupilCentre, RayDefinitionVignettingCentre}
+	all := []string{"", RayDefinitionCentroid, RayDefinitionEntrancePupilCentre, RayDefinitionParaxialEntrancePupil, RayDefinitionVignettingCentre}
 	for _, def := range all {
 		if err := ValidateRayDefinition(2, nil, def); err != nil {
 			t.Errorf("stop-specified system rejected %q: %v", def, err)

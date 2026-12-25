@@ -36,6 +36,10 @@ type ParseResult struct {
 	// ReferenceWavelengthIdx is the 0-based index of the reference wavelength
 	// selected by the source format, or -1 when absent.
 	ReferenceWavelengthIdx int
+	// StopReference reports that the stop surface is an aiming/aberration
+	// reference rather than a physical clipping iris (e.g. an Optiland stop
+	// with no surface aperture, where the aperture is the entrance EPD).
+	StopReference bool
 
 	// FieldType is the ZEMAX system field type (FTYP code) controlling how the
 	// YFLN/XFLN values are interpreted: 0 = angle (deg), 1 = object height,

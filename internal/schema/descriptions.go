@@ -43,7 +43,7 @@ var enumByType = map[reflect.Type][]string{
 // fieldEnums constrains plain string fields that carry a closed vocabulary.
 var fieldEnums = map[string][]string{
 	"FieldItem.image_height_kind":            {"paraxial", "real"},
-	"ChiefInput.chief_ray_definition":        {"entrance_pupil_centre", "centroid", "vignetting_centre"},
+	"ChiefInput.chief_ray_definition":        {"entrance_pupil_centre", "paraxial_entrance_pupil", "centroid", "vignetting_centre"},
 	"ChiefInput.wavelength_set":              {"design", "spectral", "custom"},
 	"MeritTerm.wavelength_set":               {"design", "spectral", "custom"},
 	"MeritAutoWeightingConfig.mode":          {"off", "initial", "adaptive"},
@@ -82,7 +82,7 @@ var typeDescriptions = map[string]string{
 	"RayPath":                  "Named surface path (object/image/stop surface IDs) used by rays.",
 	"ChiefInput":               "Chief-ray and pupil-grid settings (the chief section).",
 	"FieldDef":                 "One chief field: angle, image height, object height or direction.",
-	"PupilConfig":              "Where the entrance pupil is: aperture_stop (the stop's paraxial image) or entrance_pupil_position (a stated plane).",
+	"PupilConfig":              "Where the entrance pupil is: aperture_stop (the stop's paraxial image, optionally a non-clipping stop_reference) or entrance_pupil_position (a stated plane).",
 	"ApertureConfig":           "Brightness specification: exactly one of entrance_pupil_diameter, f_number or numerical_aperture.",
 	"PassThroughTarget":        "Constrain the chief ray to pass through a coordinate on a surface.",
 	"RayInput":                 "Explicit ray list and trace options (the rays section).",
@@ -252,7 +252,7 @@ var fieldDescriptions = map[string]string{
 	"ChiefInput.reference_wavelength": "Reference wavelength in mm.",
 	"ChiefInput.wavelength_set":       "Per-wavelength stats set: design, spectral or custom.",
 	"ChiefInput.wavelengths":          "Explicit wavelength list when wavelength_set is custom.",
-	"ChiefInput.chief_ray_definition": "Chief-ray definition: entrance_pupil_centre, centroid or vignetting_centre.",
+	"ChiefInput.chief_ray_definition": "Chief-ray definition: entrance_pupil_centre, paraxial_entrance_pupil, centroid or vignetting_centre.",
 	"ChiefInput.pass_through":         "Constrain the chief ray through a surface coordinate.",
 	"ChiefInput.num_rings":            "Polar grid radial rings (optional override).",
 	"ChiefInput.num_spokes":           "Polar grid angular sectors (optional override).",
@@ -260,6 +260,7 @@ var fieldDescriptions = map[string]string{
 	// PupilConfig / ApertureConfig
 	"PupilConfig.mode":                       "aperture_stop (pupil is the stop's paraxial image) or entrance_pupil_position (stated plane).",
 	"PupilConfig.stop_surface":               "Stop surface ID when mode is aperture_stop.",
+	"PupilConfig.stop_reference":             "With aperture_stop: the stop is an aiming/aberration reference only; chief.aperture limits the bundle and the stop surface does not clip.",
 	"PupilConfig.axial_position":             "Entrance-pupil Z (mm) when mode is entrance_pupil_position.",
 	"ApertureConfig.entrance_pupil_diameter": "Entrance-pupil diameter (mm).",
 	"ApertureConfig.f_number":                "F-number; EPD = |EFL| / f_number.",

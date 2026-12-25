@@ -738,13 +738,13 @@ func evaluateKindValue(kind string, term *meritTerm, surfaces []types.Surface, g
 		}
 		return glassRoleForSurface(surfaces, gc, term.surfaceSet[0], frozen)
 	case MeritSeidelSpherical:
-		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc).Spherical
+		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc, cfg.stopSurface).Spherical
 	case MeritSeidelComa:
-		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc).Coma
+		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc, cfg.stopSurface).Coma
 	case MeritSeidelAstigmatism:
-		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc).Astigmatism
+		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc, cfg.stopSurface).Astigmatism
 	case MeritSeidelDistortion:
-		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc).Distortion
+		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc, cfg.stopSurface).Distortion
 	case MeritPupilPosition:
 		return evaluatePupilPosition(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition)
 	case MeritPupilDiameter:
@@ -1086,8 +1086,8 @@ func glassRoleForSurface(surfaces []types.Surface, gc *glass.Catalog, id int, fr
 	return -mag
 }
 
-func evaluateSeidel(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog) paraxial.SeidelCoefficients {
-	return paraxial.ComputeSeidel(surfaces, fieldAngle, wavelength, gc)
+func evaluateSeidel(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, stopSurface int) paraxial.SeidelCoefficients {
+	return paraxial.ComputeSeidel(surfaces, stopSurface, fieldAngle, wavelength, gc)
 }
 
 // traceChiefImageHeight returns the image height of the field's chief ray at

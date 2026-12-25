@@ -8,10 +8,12 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// RIOptions chooses the polar pupil grid used by relative illumination.
+// RIOptions chooses the polar pupil grid used by relative illumination and
+// encircled energy, plus the reference point for encircled energy.
 type RIOptions struct {
-	Rings  int
-	Spokes int
+	Rings     int
+	Spokes    int
+	Reference string // encircled energy origin: centroid (default) or chief
 }
 
 type riSample struct {
@@ -26,21 +28,26 @@ type riSample struct {
 // whose mapping folds (a caustic) mark the field unreliable.
 func RelativeIllumination(c Context, opts RIOptions) (*types.RelativeIlluminationAnalysis, error) {
 	if opts.Rings <= 0 {
-		opts.Rings = 8
+		opts.Rings = 16
 	}
 	if opts.Spokes <= 0 {
-		opts.Spokes = 32
+		opts.Spokes = 64
 	}
 	R, S := opts.Rings, opts.Spokes
+	// Relative illumination integrates cells in direction-cosine space. Put
+	// the outermost ring on the pupil rim ((i+1)/R) so the full disk is
+	// covered; the legacy inner-rim grid left the outer annulus unsampled.
+	cc := c
+	cc.System.Profile.OuterRim = true
 	out := &types.RelativeIlluminationAnalysis{}
 	for _, wl := range c.wavelengths() {
-		rows := c.chiefs(c.Fields, wl, 0, true, types.GridPolar, nil, R, S)
+		rows := cc.chiefs(c.Fields, wl, 0, true, types.GridPolar, nil, R, S)
 		series := types.RelativeIlluminationSeries{
 			Wavelength: wl, Normalization: "max",
 		}
 		var peak, axis float64
 		for i, r := range rows {
-			irr, rel, reliable, traced, trans, meanT := c.riField(r, R, S, wl)
+			irr, rel, reliable, traced, trans, meanT := cc.riField(r, R, S, wl)
 			s := types.RelativeIlluminationSample{
 				FieldAngle: r.FieldAngle, Irradiance: irr, Reliable: reliable,
 				TransmittedFraction: trans, MeanTransmission: meanT,
@@ -93,12 +100,13 @@ func (c Context) riField(r chief.Result, R, S int, wl float64) (irradiance float
 		path[i] = i
 	}
 	ref := c.refIndex()
-	filled := 0
+	reached := 0
 	for _, gp := range grid {
 		ox, oy := gp.PupilX-centerX, gp.PupilY-centerY
 		rNorm := math.Hypot(ox, oy) / aperture
 		sm := riSample{}
 		if gp.ImageX != nil && gp.ImageY != nil && gp.Intensity > 0 {
+			reached++
 			sm.intensity = gp.Intensity
 			res := engine.TraceRay(types.Ray{
 				Wavelength: wl,
@@ -115,7 +123,12 @@ func (c Context) riField(r chief.Result, R, S int, wl float64) (irradiance float
 			center = sm
 			continue
 		}
-		ri := int(math.Round(rNorm*float64(R+1))) - 1
+		ri := 0
+		if c.System.Profile.OuterRim {
+			ri = int(math.Round(rNorm*float64(R))) - 1
+		} else {
+			ri = int(math.Round(rNorm*float64(R+1))) - 1
+		}
 		if ri < 0 {
 			ri = 0
 		}
@@ -132,7 +145,6 @@ func (c Context) riField(r chief.Result, R, S int, wl float64) (irradiance float
 			j += S
 		}
 		samples[ri+1][j] = sm
-		filled++
 	}
 	get := func(level, j int) riSample {
 		j %= S
@@ -173,7 +185,7 @@ func (c Context) riField(r chief.Result, R, S int, wl float64) (irradiance float
 	irradiance = math.Abs(weightedArea) * corr
 	reliable = !(pos > 1e-12 && neg < -1e-12)
 	if expected > 0 {
-		transmittedFraction = float64(filled) / float64(expected)
+		transmittedFraction = float64(reached) / float64(expected)
 	}
 	var sumI float64
 	count := 0
@@ -186,5 +198,5 @@ func (c Context) riField(r chief.Result, R, S int, wl float64) (irradiance float
 	if count > 0 {
 		meanTransmission = sumI / float64(count)
 	}
-	return irradiance, 0, reliable, filled, transmittedFraction, meanTransmission
+	return irradiance, 0, reliable, reached, transmittedFraction, meanTransmission
 }

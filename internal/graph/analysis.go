@@ -140,6 +140,46 @@ func spectralColour(wl, lo, hi float64) color.NRGBA {
 	return color.NRGBA{uint8(c[0]), uint8(c[1]), uint8(c[2]), 255}
 }
 
+func minWavelength(fields []types.PupilAberrationField) float64 {
+	lo := 0.0
+	for _, f := range fields {
+		if lo == 0 || (f.Wavelength > 0 && f.Wavelength < lo) {
+			lo = f.Wavelength
+		}
+	}
+	return lo
+}
+
+func maxWavelength(fields []types.PupilAberrationField) float64 {
+	hi := 0.0
+	for _, f := range fields {
+		if f.Wavelength > hi {
+			hi = f.Wavelength
+		}
+	}
+	return hi
+}
+
+func minWavelengthPoints(points []types.AngleVsHeightPoint) float64 {
+	lo := 0.0
+	for _, p := range points {
+		if lo == 0 || (p.Wavelength > 0 && p.Wavelength < lo) {
+			lo = p.Wavelength
+		}
+	}
+	return lo
+}
+
+func maxWavelengthPoints(points []types.AngleVsHeightPoint) float64 {
+	hi := 0.0
+	for _, p := range points {
+		if p.Wavelength > hi {
+			hi = p.Wavelength
+		}
+	}
+	return hi
+}
+
 // AnalysisFromResult renders one canonical analysis result. It performs no
 // optical calculation: every plotted number is read from the result.
 func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
@@ -393,7 +433,11 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 				})
 			}
 			p := linePanel("Encircled energy "+metric.name, "field angle", "deg", "radius", "mm", series)
-			p.Note = "area-weighted geometric EE"
+			ref := a.Reference
+			if ref == "" {
+				ref = "centroid"
+			}
+			p.Note = "area-weighted geometric EE (" + ref + " centre)"
 			g.Panels = append(g.Panels, p)
 		}
 		if len(g.Panels) > 3 {
@@ -432,6 +476,190 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		p := linePanel("Per-surface contributions", "surface id", "", "coefficient", "mm", series)
 		p.Note = fmt.Sprintf("field %.3g deg | sum S1=%.4g S2=%.4g S3=%.4g S4=%.4g S5=%.4g",
 			a.FieldAngle, a.Sum.Spherical, a.Sum.Coma, a.Sum.Astigmatism, a.Sum.Petzval, a.Sum.Distortion)
+		g.Panels = []Panel{p}
+		g.Wide = true
+	case "footprint":
+		a := res.Footprint
+		if a == nil || len(a.Fields) == 0 {
+			return nil, fmt.Errorf("footprint result missing")
+		}
+		g.Kind = KindFootprint
+		g.Title = "Footprint"
+		maxR := a.MaxRadiusMM * 1.1
+		if a.ApertureRadiusMM > maxR {
+			maxR = a.ApertureRadiusMM * 1.1
+		}
+		if maxR <= 0 {
+			maxR = 1
+		}
+		ax := symmetricAxis(maxR, "local x", "mm")
+		ay := symmetricAxis(maxR, "local y", "mm")
+		panel := Panel{
+			Title: fmt.Sprintf("Footprint, surface %d", a.SurfaceID),
+			XAxis: ax, YAxis: ay, Square: true,
+		}
+		byField := map[float64][]types.FootprintPoint{}
+		var order []float64
+		for _, f := range a.Fields {
+			if _, ok := byField[f.FieldAngle]; !ok {
+				order = append(order, f.FieldAngle)
+			}
+			byField[f.FieldAngle] = append(byField[f.FieldAngle], f.Points...)
+		}
+		sort.Float64s(order)
+		var clipped []Point
+		for i, angle := range order {
+			var passed []Point
+			for _, p := range byField[angle] {
+				pt := Point{X: p.X, Y: p.Y}
+				if p.Clipped {
+					clipped = append(clipped, pt)
+				} else {
+					passed = append(passed, pt)
+				}
+			}
+			if len(passed) > 0 {
+				panel.Points = append(panel.Points, PointSeries{
+					Label: formatAngle(angle), Color: analysisPalette[i%len(analysisPalette)],
+					Radius: 2, Shape: MarkerCircle, Points: passed,
+				})
+			}
+		}
+		if len(clipped) > 0 {
+			panel.Points = append(panel.Points, PointSeries{
+				Label: "clipped", Color: color.NRGBA{130, 130, 130, 255},
+				Radius: 3, Shape: MarkerCross, Points: clipped,
+			})
+		}
+		if a.ApertureRadiusMM > 0 {
+			panel.References = append(panel.References, Reference{
+				Kind: ReferenceCircle, Center: Point{}, Radius: a.ApertureRadiusMM,
+				Color: color.NRGBA{120, 120, 120, 255}, Width: 1,
+			})
+		}
+		g.Panels = []Panel{panel}
+	case "pupil-aberration":
+		a := res.PupilAberration
+		if a == nil || len(a.Fields) == 0 {
+			return nil, fmt.Errorf("pupil aberration result missing")
+		}
+		g.Kind = KindPupilAberration
+		g.Title = "Pupil aberration"
+		g.Columns = 2
+		type fieldGroup struct {
+			x, y []Series
+		}
+		groups := map[float64]*fieldGroup{}
+		var order []float64
+		for _, f := range a.Fields {
+			grp, ok := groups[f.FieldAngle]
+			if !ok {
+				grp = &fieldGroup{}
+				groups[f.FieldAngle] = grp
+				order = append(order, f.FieldAngle)
+			}
+			col := spectralColour(f.Wavelength, minWavelength(a.Fields), maxWavelength(a.Fields))
+			label := wavelengthNM(f.Wavelength)
+			var xp, yp []Point
+			for _, p := range f.X {
+				xp = append(xp, Point{X: p.PupilCoordinate, Y: p.AberrationPercent})
+			}
+			for _, p := range f.Y {
+				yp = append(yp, Point{X: p.PupilCoordinate, Y: p.AberrationPercent})
+			}
+			grp.x = append(grp.x, Series{Label: label, Color: col, Width: 1.6, Points: xp})
+			grp.y = append(grp.y, Series{Label: label, Color: col, Width: 1.6, Points: yp})
+		}
+		sort.Float64s(order)
+		for _, angle := range order {
+			grp := groups[angle]
+			for _, spec := range []struct {
+				axis string
+				s    []Series
+			}{{"X (Px)", grp.x}, {"Y (Py)", grp.y}} {
+				var ys []float64
+				for _, s := range spec.s {
+					for _, p := range s.Points {
+						ys = append(ys, p.Y)
+					}
+				}
+				maxAbs := 0.0
+				for _, v := range ys {
+					if math.Abs(v) > maxAbs {
+						maxAbs = math.Abs(v)
+					}
+				}
+				if maxAbs < 1e-9 {
+					maxAbs = 1
+				}
+				panel := Panel{
+					Title:  fmt.Sprintf("%s | field %.3g deg", spec.axis, angle),
+					XAxis:  Axis{Label: "normalized pupil", Min: -1, Max: 1, Ticks: linearTicks(-1, 1, 5)},
+					YAxis:  symmetricAxis(maxAbs, "pupil aberration", "%"),
+					Series: spec.s,
+				}
+				g.Panels = append(g.Panels, panel)
+			}
+		}
+	case "angle-vs-height":
+		a := res.AngleVsHeight
+		if a == nil || len(a.Points) == 0 {
+			return nil, fmt.Errorf("angle-vs-height result missing")
+		}
+		g.Kind = KindAngleVsHeight
+		g.Title = "Incident angle vs height"
+		lo, hi := minWavelengthPoints(a.Points), maxWavelengthPoints(a.Points)
+		var series []Series
+		if a.Mode == "field" {
+			byWL := map[float64][]Point{}
+			var order []float64
+			for _, p := range a.Points {
+				if _, ok := byWL[p.Wavelength]; !ok {
+					order = append(order, p.Wavelength)
+				}
+				byWL[p.Wavelength] = append(byWL[p.Wavelength], Point{X: p.HeightMM, Y: p.IncidentAngleDeg})
+			}
+			sort.Float64s(order)
+			for _, wl := range order {
+				pts := byWL[wl]
+				sort.SliceStable(pts, func(i, j int) bool { return pts[i].X < pts[j].X })
+				series = append(series, Series{
+					Label: wavelengthNM(wl), Color: spectralColour(wl, lo, hi), Width: 1.8,
+					Points: pts, ShowPoints: len(pts) <= 8, Marker: MarkerCircle, MarkerRadius: 2.5,
+				})
+			}
+		} else {
+			type key struct{ field, wl float64 }
+			groups := map[key][]Point{}
+			var keys []key
+			for _, p := range a.Points {
+				k := key{p.FieldAngle, p.Wavelength}
+				if _, ok := groups[k]; !ok {
+					keys = append(keys, k)
+				}
+				groups[k] = append(groups[k], Point{X: p.HeightMM, Y: p.IncidentAngleDeg})
+			}
+			sort.SliceStable(keys, func(i, j int) bool {
+				if keys[i].field != keys[j].field {
+					return keys[i].field < keys[j].field
+				}
+				return keys[i].wl < keys[j].wl
+			})
+			for _, k := range keys {
+				pts := groups[k]
+				sort.SliceStable(pts, func(i, j int) bool { return pts[i].X < pts[j].X })
+				label := fmt.Sprintf("%s %s", formatAngle(k.field), wavelengthNM(k.wl))
+				series = append(series, Series{
+					Label: label, Color: spectralColour(k.wl, lo, hi), Width: 1.6,
+					Points: pts, ShowPoints: len(pts) <= 8, Marker: MarkerCircle, MarkerRadius: 2.2,
+				})
+			}
+		}
+		p := linePanel(fmt.Sprintf("Surface %d incident angle vs height", a.SurfaceID), "height", "mm", "incident angle", "deg", series)
+		p.Note = "incident AOI to local normal"
+		if a.Diffractive {
+			p.Note = fmt.Sprintf("diffractive surface | order %d | incident AOI to local normal", a.DiffractionOrder)
+		}
 		g.Panels = []Panel{p}
 		g.Wide = true
 	default:
