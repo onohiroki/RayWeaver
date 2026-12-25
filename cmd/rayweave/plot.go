@@ -288,6 +288,10 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 			// sections.
 			cfg.Results, cfg.ChiefRays = plotPanelRays(output, idx, false, false)
 		}
+		if ids := render.FallbackApertureSurfaceIDs(cfg); len(ids) > 0 {
+			errOut("Warning: config %q: surface(s) %s have no clear aperture; drawn from traced ray heights (run chief --clear-aperture for the fitted clear aperture)",
+				configLabel(output.Configs, idx), intList(ids))
+		}
 		panels = append(panels, render.Panel{
 			Config:      cfg,
 			ImagePlaneZ: referenceSurfaceZ(surfaces, refSurface),
@@ -422,6 +426,15 @@ Note: PNG output uses golang.org/x/image/vector for rasterization
 			return render.DrawLensPanelsContext(dc, panels)
 		})
 	}
+}
+
+// intList renders surface IDs as a comma-separated list for warnings.
+func intList(ids []int) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = fmt.Sprintf("%d", id)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // plotPanelRays returns the rays one panel draws. A document with per-config

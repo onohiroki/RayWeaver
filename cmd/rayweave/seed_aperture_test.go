@@ -57,3 +57,14 @@ func TestApplySavedAperturesRejectsMissingBeamAtStop(t *testing.T) {
 		t.Fatalf("the missing-beam case changed the diameter to %g", surfaces[0].Diameter)
 	}
 }
+
+func TestApplyBeamDiametersClearsStaleComputedReport(t *testing.T) {
+	surfaces := []types.Surface{{ID: 1, ComputedDiameter: 50}}
+	applyBeamDiameters(surfaces, map[int]float64{1: 10}, 0)
+	if math.Abs(surfaces[0].Diameter-26) > 1e-9 {
+		t.Fatalf("diameter = %g, want 26", surfaces[0].Diameter)
+	}
+	if surfaces[0].ComputedDiameter != 0 {
+		t.Errorf("stale computed_diameter %g survived the fixed diameter write", surfaces[0].ComputedDiameter)
+	}
+}

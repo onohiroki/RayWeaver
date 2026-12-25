@@ -203,6 +203,7 @@ func materializeSingleInput(input types.Input, surfaces []types.Surface, variabl
 		gcCopy.Entries = append(append([]types.Glass{}, out.GlassCatalog.Entries...), newGlasses...)
 		out.GlassCatalog = &gcCopy
 	}
+	finalizeSavedApertures(&out, catalogView(gc, newGlasses), saveCommandLabel())
 	return out
 }
 
@@ -221,6 +222,7 @@ func materializeMultiInput(input types.Input, opt *types.OptimizationConfig, x [
 		}
 	}
 	applyPupilVariablesMulti(&out, opt, x)
+	finalizeSavedApertures(&out, gc, saveCommandLabel())
 	return out
 }
 

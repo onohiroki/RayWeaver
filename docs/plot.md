@@ -176,6 +176,16 @@ All warnings are emitted to stderr, the run continues normally (exit 0), and t
 rendering proceeds with the effective (merged) values. The YAML output carries
 the merged element/asphere colors that were actually used.
 
+A surface with no clear aperture (`diameter`, `computed_diameter` or
+`max_diameter`) is still drawn coherently: its height falls back to the maximum
+surface-local radial height of the rays actually drawn in that panel (capped by
+`max_diameter`, then the element partner and the largest resolved height if the
+rays do not reach it). This is display-only and is never written back to the
+document. The run prints a warning naming the surfaces and suggesting
+`chief --clear-aperture` (or `vignette`) when the fitted clear aperture is
+wanted; documents saved by `escape`/`pso`/`optimize`/`seed` already carry
+resolved apertures where they can be fitted.
+
 ## Invalid rays
 
 A ray whose path records an error code on any surface (e.g. `aperture_stop`,

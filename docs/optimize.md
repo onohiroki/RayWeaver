@@ -1112,9 +1112,12 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   The saved minimum is otherwise the declared prescription. Report commands
   (`trace`, `analysis psf`, `analysis wavefront`) clip at the document's `computed_diameter`,
   while the optimizer's terms run on the solver prescription (a fit report is
-  ignored; only `max_diameter` binds), so the two can differ by the last fitted
-  report. Run `vignette` (or `chief --clear-aperture`) afterwards to fit the
-  surfaces without a diameter, and `--freeze` when the result becomes hardware.
+  ignored; only `max_diameter` binds). When `optimize` / `optimize snap` writes
+  its output document, it clears stale template reports and runs the vignette
+  fit on the solved geometry for any surface without a fixed `diameter`, writing
+  the fresh `computed_diameter`; fixed `diameter` hardware is unchanged. This is
+  a save-time report only and never enters the merit. Use `vignette --freeze`
+  when the fitted diameter should become hardware.
 - `optimization.grid_margin` is clamped to ≥ 1.0; smaller values make the
   pupil grid smaller than the aperture and stall DLS. It inflates the
   **launch** only; it does **not** enter the vig denominator —

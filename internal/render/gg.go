@@ -126,11 +126,10 @@ func drawSceneGG(dc *gg.Context, sc scene, vp viewport) {
 		// Mirror surfaces above rays.
 		for i := 0; i < len(cfg.Surfaces); i++ {
 			s := cfg.Surfaces[i]
-			d := s.ReportDiameter()
-			if !s.Reflects() || d <= 0 {
+			h := sc.semi[i]
+			if !s.Reflects() || h <= 0 {
 				continue
 			}
-			h := d / 2
 			path := fmt.Sprintf("M %.6f,%.6f", sc.zPos[i]+globalSag(s, h), h)
 			n := 20
 			for j := 1; j <= n; j++ {
@@ -147,9 +146,8 @@ func drawSceneGG(dc *gg.Context, sc scene, vp viewport) {
 		}
 
 		// Lens bodies, then aspheric edge overlays.
-		globalH := globalMaxSemiDiameter(cfg.Surfaces)
 		outlineCol := color.NRGBA{180, 180, 180, 191} // .lens-body opacity 0.75
-		for _, e := range findElements(cfg.Surfaces, globalH) {
+		for _, e := range sc.elements {
 			z1 := sc.zPos[e.r1Idx]
 			z2 := sc.zPos[e.r2Idx]
 			path := buildElemPath(e, z1, z2)

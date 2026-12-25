@@ -63,9 +63,11 @@ func isGlassSurface(s types.Surface) bool {
 	return !s.Material.IsAir() && s.Material.Key != "1"
 }
 
-func findElements(surfaces []types.Surface, globalMaxH float64) []element {
-	var elems []element
-	elemIdx := 1
+// findElementPairs returns the surface index pairs (front, rear) of the glass
+// elements in an optical axis order. A glass surface (exit side is glass)
+// starts an element at its rear surface.
+func findElementPairs(surfaces []types.Surface) [][2]int {
+	var pairs [][2]int
 	for i := 0; i < len(surfaces); {
 		if !isGlassSurface(surfaces[i]) {
 			i++
@@ -76,6 +78,17 @@ func findElements(surfaces []types.Surface, globalMaxH float64) []element {
 		if r2 >= len(surfaces) {
 			break
 		}
+		pairs = append(pairs, [2]int{r1, r2})
+		i = r2
+	}
+	return pairs
+}
+
+func findElements(surfaces []types.Surface, globalMaxH float64) []element {
+	elems := make([]element, 0)
+	elemIdx := 1
+	for _, pair := range findElementPairs(surfaces) {
+		r1, r2 := pair[0], pair[1]
 		elems = append(elems, element{
 			Index:      elemIdx,
 			r1Idx:      r1,
@@ -88,7 +101,36 @@ func findElements(surfaces []types.Surface, globalMaxH float64) []element {
 			r2Cemented: r2 < len(surfaces) && isGlassSurface(surfaces[r2]),
 		})
 		elemIdx++
-		i = r2
+	}
+	return elems
+}
+
+// findElementsWithHeights builds the drawn elements with the resolved display
+// semi-diameters from the scene (see resolveDisplayAperture).
+func findElementsWithHeights(surfaces []types.Surface, semi []float64) []element {
+	elems := make([]element, 0)
+	elemIdx := 1
+	for _, pair := range findElementPairs(surfaces) {
+		r1, r2 := pair[0], pair[1]
+		h1, h2 := 1.0, 1.0
+		if r1 < len(semi) && semi[r1] > 0 {
+			h1 = semi[r1]
+		}
+		if r2 < len(semi) && semi[r2] > 0 {
+			h2 = semi[r2]
+		}
+		elems = append(elems, element{
+			Index:      elemIdx,
+			r1Idx:      r1,
+			r2Idx:      r2,
+			r1Surf:     surfaces[r1],
+			r2Surf:     surfaces[r2],
+			h1:         h1,
+			h2:         h2,
+			r1Cemented: r1 > 0 && isGlassSurface(surfaces[r1-1]),
+			r2Cemented: r2 < len(surfaces) && isGlassSurface(surfaces[r2]),
+		})
+		elemIdx++
 	}
 	return elems
 }

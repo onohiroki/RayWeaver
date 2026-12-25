@@ -3258,6 +3258,14 @@ type savedLens struct {
 // lens cannot be saved is a `beam:`/`rim:` key, the same keys the gates report.
 func (c *seedContext) savedGeometry(opt *optimize.Optimizer, x []float64, cam *solvedCam) savedLens {
 	geo, glasses, stopID := c.candidateSurfaces(opt, x, cam)
+	// The saved lens is rebuilt from the optimised geometry, so any
+	// computed_diameter report carried by the template is stale. The seed
+	// writes fixed diameters from the saved beam instead (applyBeamDiameters).
+	for id := range geo {
+		for i := range geo[id] {
+			geo[id][i].ComputedDiameter = 0
+		}
+	}
 	// A zoom shares one piece of glass: size every config from the wide
 	// position's beam so no surface gets a per-config diameter.
 	shared := c.savedApertureHeights(geo, stopID, x)

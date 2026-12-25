@@ -77,11 +77,10 @@ func drawScene(ras *vector.Rasterizer, img *image.RGBA, sc scene, vp viewport) {
 	// Mirror surfaces (drawn as curved lines above the rays)
 	for i := 0; i < len(cfg.Surfaces); i++ {
 		s := cfg.Surfaces[i]
-		d := s.ReportDiameter()
-		if !s.Reflects() || d <= 0 {
+		h := sc.semi[i]
+		if !s.Reflects() || h <= 0 {
 			continue
 		}
-		h := d / 2
 		var path strings.Builder
 		path.WriteString("M ")
 		path.WriteString(f64str(sc.zPos[i] + globalSag(s, h)))
@@ -112,9 +111,8 @@ func drawScene(ras *vector.Rasterizer, img *image.RGBA, sc scene, vp viewport) {
 	if lw <= 0 {
 		lw = 0.1
 	}
-	globalH := globalMaxSemiDiameter(cfg.Surfaces)
 	outlineCol := color.NRGBA{180, 180, 180, 191}
-	for _, e := range findElements(cfg.Surfaces, globalH) {
+	for _, e := range sc.elements {
 		mat := e.r1Surf.Material
 		var fill color.NRGBA
 

@@ -1172,6 +1172,7 @@ func applyBeamDiameters(surfaces []types.Surface, heights map[int]float64, stopI
 			d = surfaces[i].MaxDiameter
 		}
 		surfaces[i].Diameter = d
+		surfaces[i].ComputedDiameter = 0
 	}
 }
 

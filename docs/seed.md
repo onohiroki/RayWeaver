@@ -286,7 +286,9 @@ already the next stage's input:
 - **Sized clear apertures.** Every fit-managed surface (the elements and the
   air gaps between them) gets a fixed `diameter` from the saved beam envelope,
   not only grown from the template; a surface whose input already declares a
-  diameter and the materialized stop keep their declared diameters.
+  diameter and the materialized stop keep their declared diameters. Stale
+  `computed_diameter` reports from the template are cleared from the saved
+  surfaces, so the written fixed diameters are the only clear-aperture state.
 
 ## Families: the element-power pattern
 

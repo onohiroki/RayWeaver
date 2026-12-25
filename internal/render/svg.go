@@ -160,11 +160,10 @@ func writeSVGBody(b *strings.Builder, sc scene) {
 	// Mirror surfaces (drawn as curved lines above the rays)
 	for i := 0; i < len(cfg.Surfaces); i++ {
 		s := cfg.Surfaces[i]
-		d := s.ReportDiameter()
-		if !s.Reflects() || d <= 0 {
+		h := sc.semi[i]
+		if !s.Reflects() || h <= 0 {
 			continue
 		}
-		h := d / 2
 		var path strings.Builder
 		path.WriteString("M ")
 		path.WriteString(f64str(sc.zPos[i] + globalSag(s, h)))
@@ -188,8 +187,7 @@ func writeSVGBody(b *strings.Builder, sc scene) {
 	}
 
 	// Lens bodies (colored by glass type, drawn on top of rays)
-	globalH := globalMaxSemiDiameter(cfg.Surfaces)
-	for _, e := range findElements(cfg.Surfaces, globalH) {
+	for _, e := range sc.elements {
 		mat := e.r1Surf.Material
 		var fill string
 		if c, ok := cfg.ElementColors[e.Index]; ok {

@@ -680,6 +680,7 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 		input.GlassCatalog = &types.GlassCatalog{}
 	}
 	input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, newGlasses...)
+	finalizeSavedApertures(&input, catalogView(gc, newGlasses), "optimize")
 
 	output := types.Output{
 		Input: input,
@@ -797,6 +798,7 @@ func runOptimizeSnap(data []byte, glassDir string, glassFiles []string) {
 		input.GlassCatalog = &types.GlassCatalog{}
 	}
 	input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, cost.NewGlasses...)
+	finalizeSavedApertures(&input, catalogView(run.gc, cost.NewGlasses), "optimize")
 
 	output := types.Output{Input: input}
 	withOutputMetadata(&output.Input, "optimize", subcmdArgs())

@@ -26,6 +26,8 @@ func (v viewport) pt(z, y float64) (float32, float32) {
 type scene struct {
 	cfg       Config
 	zPos      []float64
+	semi      []float64
+	elements  []element
 	rayPaths  []rayRenderData
 	minZ      float64
 	maxZ      float64
@@ -66,6 +68,8 @@ func buildScene(cfg Config) scene {
 	sc.zPos = computeZPositions(cfg.Surfaces)
 	sc.maxSurfZ = maxSurfaceZ(cfg.Surfaces)
 	sc.rayPaths = buildRayPaths(cfg.Results, cfg.ChiefRays, cfg.MaxFanRays, cfg.InvalidRays)
+	sc.semi = resolveDisplayAperture(cfg).semi
+	sc.elements = findElementsWithHeights(cfg.Surfaces, sc.semi)
 
 	// Object-side display span: cap the extent to min(lens length, back focal
 	// length), the rule the single-config diagram has always used.

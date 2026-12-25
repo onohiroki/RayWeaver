@@ -2,7 +2,6 @@ package render
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -220,11 +219,5 @@ func surfaceSemiDiameter(surf types.Surface, globalMaxH float64) float64 {
 	if d := surf.ReportDiameter(); d > 0 {
 		h = d / 2
 	}
-	if r := math.Abs(surf.Radius()); r > 0 && h > r {
-		h = r
-	}
-	if h <= 0 {
-		h = 1.0
-	}
-	return h
+	return clampDrawSemi(surf, h)
 }

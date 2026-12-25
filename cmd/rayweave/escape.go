@@ -737,6 +737,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		// focus (the same order materializeSingleInput uses), so
 		// `escape extract` agrees with the --save file for the same index.
 		applySavedBackFocusSolve(input, outCfg, surf, gc, pupilModelForX(&input, variables, p.X))
+		surf = fitSavedMinimumSingle(input, variables, p.X, outCfg, surf, catalogView(gc, newGlasses), command)
 		m := types.GlobalMinimum{
 			Index:     position,
 			Merit:     p.Merit,
@@ -761,6 +762,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		view := catalogView(gc, newGlasses)
 		powers := paraxial.ElementPowers(surf, paraxial.DLine, view)
 		applySavedBackFocusSolve(input, outCfg, surf, gc, pupilModelForX(&input, variables, p.X))
+		surf = fitSavedMinimumSingle(input, variables, p.X, outCfg, surf, catalogView(gc, newGlasses), command)
 		return types.GlobalMinimum{
 			Index:         position,
 			Merit:         p.Merit,
@@ -853,6 +855,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 			}
 
 			input.GlassCatalog.Entries = append(input.GlassCatalog.Entries, bestGlasses...)
+			finalizeSavedApertures(input, catalogView(gc, bestGlasses), command)
 		},
 	})
 }
@@ -967,6 +970,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 				})
 			}
 		}
+		cfgs = fitSavedMinimumMulti(input, input.Optimization, p.X, cfgs, gc, command)
 		return cfgs, features
 	}
 
@@ -1076,6 +1080,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 				}
 				applyPupilVariablesMulti(input, input.Optimization, best.X)
 			}
+			finalizeSavedApertures(input, gc, command)
 		},
 	})
 }
