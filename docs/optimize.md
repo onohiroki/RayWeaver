@@ -999,16 +999,21 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   A config is skipped unless `chief.reference_surface`
   is set **and** it declares fields (`chief.fields` / `configs[].fields`).
 - **Paraxial image-height fields follow the current EFL.** A field declared by
-  `image_height` with `image_height_mode: paraxial` is not frozen: its angle is
-  `atan(H / |EFL_paraxial|)` from the current paraxial EFL on every evaluation
-  (and all merit/constraint/throughput consumers share that angle). Pair it
-  with an `image_height_target` merit term (`target: H`) to drive the real
-  stop-centre chief-ray height to the declared image height and recover the
-  field when its rays do not yet pass; the same evaluation is available as the
-  `chief_image_height` / `chief_ray_margin` constraints. At the final geometry
-  `opt_results.image_height_targets[]` reports the paraxial angle, delivered
-  height, chief-ray margin/progress and whether the target is satisfied. The
-  default `image_height_mode: real` keeps the legacy behaviour below.
+  `image_height` with `image_height_mode: paraxial` — or with an
+  `image_height_target` merit term, which implies paraxial resolution — is not
+  frozen: its angle is `atan(H / |EFL_paraxial|)` from the current paraxial EFL
+  on every evaluation (and all merit/constraint/throughput consumers share
+  that angle). Pair it with an `image_height_target` merit term (`target: H`,
+  or omitted to use the field's `image_height`) to drive the real stop-centre
+  chief-ray height to the target and recover the field when its rays do not yet
+  pass; the same evaluation is available as the `chief_image_height` /
+  `chief_ray_margin` constraints. An angle-declared field with
+  `image_height_target` and no `target` uses its current paraxial image height
+  (`≈ |EFL|·tan θ`) as the target, aiming at zero distortion at that field. At
+  the final geometry `opt_results.image_height_targets[]` reports the paraxial
+  angle, target/delivered height, chief-ray margin/progress and whether the
+  target is satisfied. A field with no target term and no paraxial mode keeps
+  the legacy `real` behaviour below.
 - **Image-height fields are frozen at the start geometry.** A field declared by
   `image_height` (rather than `angle`) is converted to a field angle once, when
   the model is built: `optimize` launches a single probe ray **through the

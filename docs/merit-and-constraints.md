@@ -495,13 +495,20 @@ optimization:
       - {kind: image_height_target, field: 2, target: 16.0, weight: 100}
 ```
 
-- `target` is the requested real image height `H` (mm); omitted/0 uses the
-  field's declared `image_height`.
-- With `image_height_mode: paraxial` the field angle is
-  `atan(H / |EFL_paraxial|)` recomputed from the **current** paraxial EFL on
-  every evaluation, so the field stays defined even while the real chief ray
-  is blocked. (The default `real` mode keeps the legacy freeze of the traced
-  height/angle inversion.)
+- `target` is the requested real image height `H` (mm). When it is omitted/0:
+  - a field declared by `image_height` uses that declared height;
+  - an angle-declared field (or a finite-conjugate object-height field) uses
+    its **paraxial image height** at the current geometry — the paraxial
+    chief-ray height through the stop at the image plane (`≈ |EFL|·tan θ` when
+    the image plane is at the paraxial focus; the paraxial magnification times
+    the object height for a finite conjugate). This aims the real chief height
+    at the paraxial height, i.e. zero distortion at that field.
+- An `image_height` field carrying an `image_height_target` term resolves its
+  angle paraxially (`atan(H / |EFL_paraxial|)` from the **current** paraxial
+  EFL) without needing `image_height_mode: paraxial`; the term implies it.
+  `image_height_mode: paraxial` remains useful for a fixed paraxial
+  image-height field without a target term. Fields with neither keep the
+  legacy `real` freeze of the traced height/angle inversion.
 - The term's value is
   `hypot(h_virtual − H, max(0, −m_min))`, where the chief ray is constructed
   through the stop centre and soft-traced: `h_virtual` is the image height on

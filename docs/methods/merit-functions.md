@@ -225,7 +225,11 @@ real image height while keeping it passing:
 value = hypot(h_virtual − H, max(0, −m_min))
 ```
 
-- `H = target` (0 uses the field's declared `image_height`).
+- `H = target`; when omitted/0, an `image_height` field uses its declared
+  height, while an angle-declared field uses its current paraxial image
+  height (the stop-centre paraxial chief height at the image plane, `≈
+  |EFL|·tan θ` at the paraxial focus) — i.e. a zero-distortion target at that
+  field. Finite-conjugate object-height fields use the paraxial magnification.
 - The chief ray is constructed through the stop centre and soft-traced
   (`TraceStopCentreChiefRay`). `h_virtual` is the image height on the soft
   continued path — an aperture clip does not bend that path, so clipping
@@ -233,13 +237,13 @@ value = hypot(h_virtual − H, max(0, −m_min))
   (mm aperture/miss, rad TIR). The margin deficit is linear outside the
   `soft_aperture` width, so a ray far outside an aperture still has a
   recovery gradient.
-- With `image_height_mode: paraxial` the field angle is `atan(H/|EFL|)` from
-  the **current** paraxial EFL on each evaluation; the field stays defined
-  even when the real ray is blocked. The same evaluation is exposed as the
-  `chief_image_height` / `chief_ray_margin` / `chief_ray_progress`
-  constraints. Beam survival remains the job of the existing throughput
-  guards (`min_throughput_ratio`, `vignetting_factor`, `field_alive`,
-  `pupil_fill`).
+- An `image_height` field carrying this term resolves its angle paraxially
+  (`atan(H/|EFL|)` from the **current** paraxial EFL) without needing
+  `image_height_mode: paraxial`; the term implies it. An angle field keeps its
+  fixed angle. The same evaluation is exposed as the `chief_image_height` /
+  `chief_ray_margin` / `chief_ray_progress` constraints. Beam survival remains
+  the job of the existing throughput guards (`min_throughput_ratio`,
+  `vignetting_factor`, `field_alive`, `pupil_fill`).
 
 ### wavefront paraboloid coefficients
 
