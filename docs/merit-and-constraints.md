@@ -414,7 +414,10 @@ trace the vignetted pupil), not a second definition of vig, so a field that
 declares `compression_x/y: 0.2` reports its physical delivery here (≈0.8 when
 the declared pupil is fully delivered), not 1.0. `optimization.grid_margin`
 does not enter the denominator either: it inflates the merit's launch, but vig
-is measured at the physical pupil.
+is measured at the physical pupil. The `field_alive` / `pupil_fill` guard
+traces are physical even during search: a reference/image-surface aperture
+clips their survival exactly as it clips `FieldThroughputs` and `zoom`, while
+the smooth spot/OPD merit may ignore that aperture for continuity.
 
 `field_alive` is a guardrail; its `target` is the **threshold only** and the
 residual target is always 0, so a high threshold penalises any fill below it and
@@ -466,12 +469,16 @@ Every active config and each of its fields then receives a generated
 The generated constraint participates in DLS augmented-Lagrangian/active-set
 handling, escape clean/phase DLS, PSO constraint penalty (and, when PSO's
 `gbest` is unset, PSO ranks its global best on the penalised fitness), and the
-final feasibility validation. It is search-only and is never serialised into
-the saved input document; `opt_results.constraints` reports its measured value
-and residual so it can be compared directly with `FieldThroughputs` / `zoom`.
-A manual stricter `vignetting_factor` lower bound on the same field is kept
-without duplication. The existing `optimization.escape.min_throughput_ratio`
-and `optimization.pso.min_throughput_ratio` keys feed the same generated search
+final feasibility validation. It is measured on the **physical** prescribed
+pupil (the same reference-wavelength number `FieldThroughputs`, `zoom`, `chief`
+and escape validation use), not on the merit search relaxation: a
+reference/image-surface diameter clips both the constraint and the report
+identically. It is search-only and is never serialised into the saved input
+document; `opt_results.constraints` reports its measured value and residual so
+it can be compared directly with `FieldThroughputs` / `zoom`. A manual stricter
+`vignetting_factor` lower bound on the same field is kept without duplication.
+The existing `optimization.escape.min_throughput_ratio` and
+`optimization.pso.min_throughput_ratio` keys feed the same generated search
 constraint when the top-level key is unset; the top-level key wins when both
 are present. Post-solve reports, `optimize snap` / `glass rank --merit-cost`,
 clear-aperture fitting and performance commands remain physical.
@@ -514,8 +521,11 @@ optimization:
   through the stop centre and soft-traced: `h_virtual` is the image height on
   the continued path (an aperture clip does not bend it, so clipping cannot
   erase the height error) and `m_min` is the worst signed soft margin
-  (aperture/miss in mm, TIR in rad). `soft_aperture` (default 0.05) sets the
-  soft survival transition width. The residual target is always 0.
+  (aperture/miss in mm, TIR in rad). The height residual uses the merit-search
+  relaxation, while `m_min` and the diagnostics' `Reached` flag are measured
+  physically, so a reference-surface clip contributes the margin deficit and
+  agrees with `ImageHeightTargetDiagnostics`. `soft_aperture` (default 0.05)
+  sets the soft survival transition width. The residual target is always 0.
 - The margin deficit is linear outside the smoothstep width, so a ray far
   outside an aperture still has a recovery gradient. Use existing
   `min_throughput_ratio` / `vignetting_factor` / `field_alive` to keep the
@@ -718,10 +728,11 @@ constraint-based EFL preference); the sign is preserved, so a flipped
 (negative-EFL) system receives a large penalty. `pupil_position`,
 `pupil_diameter` and `clear_aperture` run a chief pass mirroring the document's
 own stop and chief-ray definition, so they measure what `chief` reports.
-During optimisation search, merit traces ignore a clear aperture declared on the
-reference/image surface (see
-[optimize.md](optimize.md#reference-surface-aperture-exemption-search-only));
-post-solve reports and analysis keep the physical clip.
+The smooth `spot_rms` / wavefront / OPD merit traces ignore a clear aperture
+declared on the reference/image surface during search (see
+[optimize.md](optimize.md#reference-surface-aperture-exemption-merit-search-only));
+the guard terms (`field_alive`, `pupil_fill`, `soft_spot_rms`), constraints,
+reports and analysis keep the physical clip.
 
 `beam_clearance` is the merit-side twin of the constraint of the same name: it
 measures the same kind of beam envelope (the field's prescribed pupil, with the
@@ -1205,8 +1216,9 @@ reported with a warning rather than freezing the solve.
 | `chief_ray_margin` | Worst signed soft margin of the stop-centre chief ray (mm aperture/miss, rad TIR; positive passes; linear outside the soft width) | `field`, `wavelength` |
 | `chief_ray_progress` | Soft cumulative progress of the stop-centre chief ray (0..1; 1 when every condition passes) | `field`, `wavelength` |
 
-The three chief-ray measures share one stop-centre soft trace and are the
-constraint twin of the `image_height_target` merit kind: for example
+The three chief-ray measures share one stop-centre **physical** soft trace
+(constraints never inherit the merit search relaxation) and are the constraint
+twin of the `image_height_target` merit kind: for example
 
 ```yaml
 constraints:

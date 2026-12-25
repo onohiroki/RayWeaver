@@ -332,7 +332,7 @@ var fieldDescriptions = map[string]string{
 	"OptimizationConfig.local_variables":       "Variables local to one config.",
 	"OptimizationConfig.variable_links":        "Variables derived from other variables.",
 	"OptimizationConfig.constraints":           "Constraint declarations.",
-	"OptimizationConfig.min_throughput_ratio":  "Minimum prescribed-pupil survival per config field during optimisation search (0 = off).",
+	"OptimizationConfig.min_throughput_ratio":  "Minimum physical prescribed-pupil survival per config field during optimisation search (same definition as FieldThroughputs/zoom/escape validation; 0 = off).",
 	"OptimizationConfig.min_throughput_weight": "Weight of the generated min_throughput constraints (0 = built-in default).",
 	"OptimizationConfig.merit_schedule":        "Smooth merit blend between named modes.",
 	"OptimizationConfig.merit_normalization":   "Automatic per-term scale normalisation.",

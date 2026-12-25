@@ -193,7 +193,9 @@ type chiefTargetEvaluation struct {
 }
 
 // evaluateFieldChiefTarget constructs and soft-traces the chief ray of one
-// field through the stop centre using the optimizer's search trace options.
+// field through the stop centre with the supplied trace options. Callers pass
+// the search options for the smooth height target and the physical options for
+// the survival margin / diagnostics.
 func (o *Optimizer) evaluateFieldChiefTarget(cfg *config, surfaces []types.Surface, gc *glass.Catalog, angleDeg, dx, dy, wavelength, softWidth float64, opts types.TraceOptions) (chiefTargetEvaluation, bool) {
 	if len(surfaces) == 0 {
 		return chiefTargetEvaluation{}, false
@@ -274,14 +276,22 @@ func (o *Optimizer) evaluateImageHeightTargetTerm(cfg *config, term *meritTerm, 
 	if dx == 0 && dy == 0 {
 		dx, dy = 0, 1
 	}
-	eval, ok := o.evaluateFieldChiefTarget(cfg, surfaces, gc, angle, dx, dy, wl, width, o.searchTraceOptionsFor(cfg, surfaces))
+	// Split the term's two roles: the height residual keeps the merit-search
+	// relaxation so a crossed/edge ray still has a continuous target, while the
+	// survival margin is measured physically so a reference-surface aperture
+	// clip contributes its deficit and agrees with ImageHeightTargetDiagnostics.
+	searchEval, ok := o.evaluateFieldChiefTarget(cfg, surfaces, gc, angle, dx, dy, wl, width, o.searchTraceOptionsFor(cfg, surfaces))
 	if !ok {
 		return o.spotDegenerate
 	}
-	heightErr := eval.ImageHeightMM - target
+	physicalEval, ok := o.evaluateFieldChiefTarget(cfg, surfaces, gc, angle, dx, dy, wl, width, types.TraceOptions{})
+	if !ok {
+		return o.spotDegenerate
+	}
+	heightErr := searchEval.ImageHeightMM - target
 	deficit := 0.0
-	if eval.HasMargin && eval.MinMargin < 0 {
-		deficit = -eval.MinMargin
+	if physicalEval.HasMargin && physicalEval.MinMargin < 0 {
+		deficit = -physicalEval.MinMargin
 	}
 	value := math.Hypot(heightErr, deficit)
 	if math.IsNaN(value) || math.IsInf(value, 0) {

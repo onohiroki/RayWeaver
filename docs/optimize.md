@@ -125,17 +125,25 @@ path CODE V/ZEMAX show during optimisation — and its segment length uses
 temporarily self-intersecting, so the optimiser sees the crossed rays and is
 pushed away from the crossing.
 
-The relaxation is a **search-only** rule: it is used for the optimiser's search
-evaluations (DLS/escape/PSO merit, residual and constraint evaluations, schedule
-metrics and automatic-weight updates, including the GPU merit kernel), while
-everything outside that search keeps the physical forward-only trace:
-post-solve reports (`optimize`'s merit breakdown, constraint measurements,
+The relaxation is a **merit-smoothness rule only**: it is used for the smooth
+objective terms and the search machinery that measures them (DLS/escape/PSO
+merit residuals, merit-schedule metrics, automatic-weight updates and
+back-focus solves, including the GPU merit kernel). Ray-survival guards always
+use the physical forward-only trace regardless of this setting: constraints
+(including `vignetting_factor`, generated `min_throughput`, `chief_ray_margin`
+and `beam_clearance`), the guard merit terms (`field_alive`, `pupil_fill`,
+`soft_spot_rms`), the `image_height_target` survival margin, field resolution,
+`max_field_recovery`, schedule physical survival gates and escape/PSO
+feasibility validation.
+
+Everything outside the merit search also keeps the physical trace: post-solve
+reports (`optimize`'s merit breakdown, constraint measurements,
 spot-flatness/wavelength summaries and automatic-weight report),
 `optimize snap` / `glass rank --merit-cost`, clear-aperture fitting
 (`chief --clear-aperture`, `vignette`), and all performance commands (`chief`,
 `zoom`, `trace`, `psf`, `wavefront`, `plot`, ...). Set
 `allow_surface_crossing: false` to restore the pre-relaxation physical rule
-during optimisation (useful for an A/B comparison).
+for the merit objective too (useful for an A/B comparison).
 
 ### Outermost-field recovery (`optimization.max_field_recovery`)
 
@@ -164,8 +172,11 @@ declared `[min, max]` bounds, so recovery never leaves the variable box and
 makes a local move rather than jumping to a special target geometry. The
 objective is the worst signed soft margin: the chief ray's minimum margin, plus
 — when `min_survival > 0` — the quantile margin of the outermost field's soft
-grid needed for that fraction of rays to pass. The returned point is applied at
-the current iterate/trial point and the normal DLS step resumes.
+grid needed for that fraction of rays to pass. Recovery traces the **physical**
+geometry and clear apertures (it does not inherit the merit search relaxation),
+so a reference/image-surface clip is a lost field that recovery can restore.
+The returned point is applied at the current iterate/trial point and the normal
+DLS step resumes.
 `opt_results.max_field_recovery` reports `attempts`, `repairs`, `steps` and
 `failed` (`steps` counts the local recovery iterations tried).
 
@@ -181,31 +192,42 @@ other field/curvature combinations the local move can enter a worse basin, so
 compare against a run without it. Use `min_survival` when the whole outermost
 grid, not just the chief ray, must be restored.
 
-### Reference-surface aperture exemption (search only)
+### Reference-surface aperture exemption (merit search only)
 
-The reference/image surface is where the merit measures the image, so a
-declared sensor diameter (or `max_diameter` cap) must not act as a
-clear-aperture limiter during the optimisation search. Search traces therefore
-ignore the clear aperture — `diameter`, `max_diameter` and `computed_diameter` —
-on the config's reference surface (`chief.reference_surface` when declared and
-present), or on the last/image surface when no reference surface is declared.
-This applies to every search path: DLS/escape/PSO merit, residual and constraint
-evaluations, schedule metrics, automatic-weight updates, back-focus solves, the
-grid launch aperture radius (a tiny image-surface diameter cannot shrink the
-launch grid), field-angle probes, and the GPU merit kernel (per-surface exempt
-bit). It is independent of `allow_surface_crossing` and is on by default during
-optimisation search.
+The reference/image surface is where the smooth merit measures the image, so a
+declared sensor diameter (or `max_diameter` cap) does not act as a
+clear-aperture limiter for the **smooth merit objective** (spot / OPD /
+wavefront / PSF / MTF terms). Those search traces ignore the clear aperture —
+`diameter`, `max_diameter` and `computed_diameter` — on the config's reference
+surface (`chief.reference_surface` when declared and present), or on the
+last/image surface when no reference surface is declared. The same exemption
+keeps a tiny image-surface diameter from shrinking the merit grid's launch
+aperture radius; it is independent of `allow_surface_crossing` and is on by
+default during optimisation search.
 
-The exemption is **search-only**: post-solve reports and analysis
-(`MeritBreakdown`, `WavelengthBreakdown`, `SpotFlatnessDiagnostics`,
-`FinalConstraintMeasurements`, `FieldThroughputs`/`WarnFieldThroughput`,
-`MeritAutoWeightingResult`, `WarnBeamClipping`), saved results, `optimize snap`
-/ `glass rank --merit-cost`, seed handover/selection, clear-aperture fitting
-(`chief --clear-aperture`, `vignette`) and all performance commands keep the
-physical trace and still clip at the declared image-surface diameter. This
-matches the diagnostics, which already treat the image surface as exempt from
-clear-aperture clipping; the search no longer disagrees with them by clipping
-merit rays at the sensor.
+Ray-survival guards and reports are **physical** and still clip at the declared
+image-surface diameter:
+
+- constraints (`vignetting_factor`, generated `min_throughput`,
+  `chief_ray_margin`, `beam_clearance`, ...), including the search constraint
+  residuals and `FeasibilityConstraintViolations`;
+- guard merit terms (`field_alive`, `pupil_fill`, `soft_spot_rms`) and the
+  `image_height_target` survival margin;
+- field resolution, `max_field_recovery`, and the schedule's physical survival
+  gate;
+- `FieldThroughputs` / `WarnFieldThroughput`, escape/PSO feasibility validation,
+  `zoom` / `chief`, post-solve reports (`MeritBreakdown`,
+  `WavelengthBreakdown`, `SpotFlatnessDiagnostics`,
+  `FinalConstraintMeasurements`, `MeritAutoWeightingResult`,
+  `WarnBeamClipping`), saved results, `optimize snap` /
+  `glass rank --merit-cost`, seed handover/selection, clear-aperture fitting
+  (`chief --clear-aperture`, `vignette`) and all performance commands.
+
+Thus the delivered-throughput definition is one physical number everywhere: a
+reference-surface clip lowers `FieldThroughputs`, the throughput/chief-margin
+constraints and the escape throughput verdict together. Increase the sensor
+diameter (or remove the cap) when the field is meant to fit; the smooth merit
+does not by itself hide the clip from the guards.
 
 ### Variable targets
 
@@ -1141,13 +1163,13 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   throughput check all measure at margin 1.0, the physical pupil.
 - `optimization.min_throughput_ratio` (default unset/0 = off) makes a minimum
   field throughput an explicit search constraint. When set, every config field
-  gets a generated `vignetting_factor >= ratio` inequality (the full
-  prescribed-pupil survival used by `FieldThroughputs`, `zoom` and the
-  `vignetting_factor` constraint measure) for DLS, escape and PSO search. A
-  spot/OPD merit therefore cannot improve by retaining only a few clipped rays;
-  the generated constraint is search-only (not written back to the document)
-  and its final physical value/residual is reported in `opt_results.constraints`
-  as `min_throughput:<config>:<field>`. `optimization.min_throughput_weight`
+  gets a generated `vignetting_factor >= ratio` inequality using the **physical**
+  full prescribed-pupil survival (the same number `FieldThroughputs`, `zoom`,
+  `chief` and escape validation use; a reference/image-surface diameter clips
+  it) for DLS, escape and PSO search. A spot/OPD merit therefore cannot improve
+  by retaining only a few clipped rays; the generated constraint is search-only
+  (not written back to the document) and its final physical value/residual is
+  reported in `opt_results.constraints` as `min_throughput:<config>:<field>`. `optimization.min_throughput_weight`
   sets the generated constraint weight (0 uses the strong built-in default).
   An existing stronger explicit `vignetting_factor` lower bound on the same
   field is kept instead of duplicated. Escape/PSO's
@@ -1171,27 +1193,30 @@ rayweave query --jsonl --where 'event=="breakdown"' \
 - `optimization.jacobian_workers` sets the goroutines used for the finite
   difference Jacobian (default `GOMAXPROCS`). The Jacobian is deterministic:
   the result is identical for any worker count.
-- `optimization.allow_surface_crossing` (default `true`) lets optimisation search
-  rays hit the vertex-side cap of a surface that lies behind the previous hit
+- `optimization.allow_surface_crossing` (default `true`) lets the smooth merit
+  trace hit the vertex-side cap of a surface that lies behind the previous hit
   when the two surfaces cross at that height (`Z1 > Z2`, e.g. negative edge
   thickness); the crossed segment runs backward in Z while the merit stays
-  continuous. Post-solve reports, `optimize snap` / `glass rank --merit-cost`,
-  clear-aperture fitting and all performance commands always keep the physical
-  forward-only rule. Set `false` for the pre-relaxation search trace. See
+  continuous. Constraints, ray-survival guards, recovery, field resolution,
+  escape/PSO feasibility and all reports/performance commands always keep the
+  physical forward-only rule. Set `false` for the pre-relaxation merit trace. See
   [Surface-crossing relaxation](#surface-crossing-relaxation-optimizationallow_surface_crossing).
 - `optimization.max_field_recovery` (opt-in, default off) raises the outermost
   field's worst signed soft-ray margin locally within the declared variable
   bounds when its rays stop passing during optimisation search, then resumes
   normal optimisation. Enable it with `max_field_recovery: {enabled: true}`. See
   [Outermost-field recovery](#outermost-field-recovery-optimizationmax_field_recovery).
-- **Reference-surface aperture exemption (search only).** Optimisation search
-  ignores a clear aperture (`diameter` / `max_diameter`) on the config's
-  reference surface, or the last/image surface when none is declared, so an
-  explicit sensor diameter cannot clip merit rays or shrink the grid launch.
-  Post-solve reports, saved results, `optimize snap` / `glass rank --merit-cost`,
-  seed handover/selection, clear-aperture fitting and all performance commands
-  stay physical. See
-  [Reference-surface aperture exemption](#reference-surface-aperture-exemption-search-only).
+- **Reference-surface aperture exemption (merit search only).** The smooth
+  merit objective ignores a clear aperture (`diameter` / `max_diameter`) on the
+  config's reference surface, or the last/image surface when none is declared,
+  so an explicit sensor diameter cannot distort the merit or shrink the merit
+  grid launch. Constraints and survival guards (`min_throughput` / `chief_ray_margin` /
+  `field_alive` / `pupil_fill` / `soft_spot_rms` / `image_height_target`'s
+  margin / recovery / escape validation) and all reports, saved results,
+  `FieldThroughputs`, `zoom`, `optimize snap` / `glass rank --merit-cost`, seed
+  handover/selection, clear-aperture fitting and performance commands stay
+  physical. See
+  [Reference-surface aperture exemption](#reference-surface-aperture-exemption-merit-search-only).
 - `optimization.central_diff` switches to central-difference Jacobian
   (2nd-order accurate). Doubles the residual evaluations per iteration but
   improves gradient accuracy for tightly-coupled variables. **Strongly

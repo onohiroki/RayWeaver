@@ -86,7 +86,9 @@ func (o *Optimizer) UpdateRegionActiveSet(x []float64) {
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, o.searchTraceOptionsFor(cfg, surfaces))
+			// Constraints are guards: they always measure the physical trace,
+			// never the merit-search relaxation.
+			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, types.TraceOptions{})
 			err := constraint.ComputeError(c.Kind, value, c)
 			violations[i] = err // raw violation (before weighting)
 		}
@@ -187,7 +189,9 @@ func (o *Optimizer) ComputeConstraints(x []float64) []float64 {
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, o.searchTraceOptionsFor(cfg, surfaces))
+			// Constraints are guards: they always measure the physical trace,
+			// matching FinalConstraintMeasurements and escape validation.
+			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, types.TraceOptions{})
 			err := constraint.ComputeError(c.Kind, value, c)
 			w := c.Weight
 			if w <= 0 {
@@ -285,7 +289,9 @@ func (o *Optimizer) FeasibilityConstraintViolations(x []float64) []ConstraintVio
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, o.searchTraceOptionsFor(cfg, surfaces))
+			// Feasibility is the physical gate: a constraint satisfied only by
+			// the search relaxation must not certify a minimum.
+			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, types.TraceOptions{})
 			err := constraint.ComputeError(c.Kind, value, c)
 			scale := constraint.Scale(c)
 			if scale <= 0 {

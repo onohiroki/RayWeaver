@@ -2,11 +2,14 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/escape"
 	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/optimize"
+	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -31,6 +34,50 @@ func TestBadField(t *testing.T) {
 	}
 	if got := badField(bad); got != 1 {
 		t.Fatalf("one unresolved = %d, want 1", got)
+	}
+}
+
+// TestEscapeValidationAgreesWithSearchThroughputGuard checks the full escape
+// boundary on a lens whose reference/image surface clips the off-axis field:
+// the generated min_throughput search constraint must see the physical clip,
+// and the escape validator rejects the same point with the same physical
+// definition (no search-feasible / validation-infeasible mismatch).
+func TestEscapeValidationAgreesWithSearchThroughputGuard(t *testing.T) {
+	doc := strings.Replace(apertureExemptionDoc("5.0"),
+		"  grid_margin: 1.0\n",
+		"  grid_margin: 1.0\n  min_throughput_ratio: 0.9\n", 1)
+	var input types.Input
+	if err := yaml.Unmarshal([]byte(doc), &input); err != nil {
+		t.Fatal(err)
+	}
+	gc, _ := openGlass(&input, "")
+	surfaces := input.Configs[0].Surfaces
+	surface.Precompute(surfaces)
+	variables := buildOptimizeVariables(input.Optimization, gc)
+	meritTerms := buildMeritTerms(input)
+	gctx := buildGlassPhaseContext(&input)
+	cfg := singleEscapeConfig(input, surfaces, variables, meritTerms, gc, gctx, validationNopLogger{})
+	cfg.MinThroughputRatio = input.Optimization.MinThroughputRatio
+	opt := optimize.NewOptimizer(cfg)
+	x := opt.InitialState()
+
+	vals := opt.ComputeConstraints(x)
+	if len(vals) != 2 {
+		t.Fatalf("ComputeConstraints returned %d values, want 2 generated min_throughput constraints", len(vals))
+	}
+	if vals[1] == 0 {
+		t.Fatalf("min_throughput constraint for the clipped field is 0; the search guard did not see the reference aperture clip")
+	}
+	if vs := opt.FeasibilityConstraintViolations(x); len(vs) == 0 {
+		t.Fatal("FeasibilityConstraintViolations accepted the reference aperture clip")
+	}
+
+	settings := globalSettings{config: &types.GlobalConfig{}}
+	fallback := func([]float64) ([]types.Surface, *glass.Catalog) { return surfaces, gc }
+	validate := escapeValidator(input, settings, gc, "config1", fallback)
+	st, reason := validate(x, 0, opt)
+	if st != escape.MinStatusInfeasibleBasin || reason != escape.ReasonInsufficientFieldThroughput {
+		t.Fatalf("escape validation verdict = (%v, %v), want infeasible / insufficient_field_throughput", st, reason)
 	}
 }
 

@@ -61,6 +61,10 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 			opts := o.evalTraceOptionsFor(prep.cache, prep.cfg, prep.surfaces)
 			for ji := range prep.jobs {
 				jb := &prep.jobs[ji]
+				if jb.soft || jb.physical {
+					pending = append(pending, slot{pi, ci, ji})
+					continue
+				}
 				margin, vig, gridType := o.gridMargin, jb.vig, types.GridPolar
 				if jb.prescribed {
 					margin, vig, gridType = 1.0, nil, types.GridHex
@@ -94,7 +98,7 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	for _, sl := range pending {
 		prep := &all[sl.particle][sl.config]
 		jb := &prep.jobs[sl.job]
-		prep.cache.spots[jb.key] = o.traceGridJobCPU(prep.cfg, prep.surfaces, prep.gc, prep.p, jb, o.evalTraceOptionsFor(prep.cache, prep.cfg, prep.surfaces))
+		prep.cache.spots[jb.key] = o.traceGridJobCPU(prep.cfg, prep.surfaces, prep.gc, prep.p, jb, o.gridTraceOptionsFor(prep.cache, prep.cfg, prep.surfaces, jb.physical))
 	}
 	return true
 }

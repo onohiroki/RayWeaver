@@ -372,11 +372,10 @@ type Optimizer struct {
 	centralDiff          bool
 	bfgs                 bool
 	allowSurfaceCrossing bool
-	// exemptReferenceAperture makes search traces ignore a clear aperture
-	// declared on the reference/image surface, matching the diagnostics, which
-	// already treat the image surface as exempt. Post-solve reports and
-	// physical modes (optimize snap, glass rank --merit-cost, seed selection)
-	// disable it.
+	// exemptReferenceAperture makes smooth merit-search traces ignore a clear
+	// aperture declared on the reference/image surface. Constraints, survival
+	// guards, recovery, validation, reports and physical modes (optimize snap,
+	// glass rank --merit-cost, seed selection) keep the physical clip.
 	exemptReferenceAperture bool
 	adaptiveDamping         *types.AdaptiveDampingConfig
 	// Outermost-field feasibility recovery (optimisation search only): when the
@@ -585,7 +584,7 @@ func NewOptimizer(cfg Config) *Optimizer {
 		spectrum:            cfg.Spectrum,
 		referenceWavelength: cfg.ReferenceWavelength,
 		constraints: withMinThroughputConstraints("config1", cfg.Fields, cfg.Constraints,
-			cfg.MinThroughputRatio, cfg.MinThroughputWeight),
+			cfg.MinThroughputRatio, cfg.MinThroughputWeight, cfg.ReferenceWavelength),
 		pupilModel:    cfg.Pupil,
 		aperture:      cfg.Aperture,
 		rayDefinition: cfg.RayDefinition,
@@ -792,7 +791,7 @@ func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable,
 			wavelengths:   ci.Wavelengths,
 			spectrum:      ci.Spectrum,
 			constraints: withMinThroughputConstraints(ci.ID, ci.Fields, ci.Constraints,
-				ci.MinThroughputRatio, ci.MinThroughputWeight),
+				ci.MinThroughputRatio, ci.MinThroughputWeight, 0),
 			pupilModel:    ci.Pupil,
 			aperture:      ci.Aperture,
 			rayDefinition: ci.RayDefinition,
@@ -1282,30 +1281,33 @@ func (o *Optimizer) SetLocalOnly(localOnly bool) {
 	o.localOnly = localOnly
 }
 
-// SetAllowSurfaceCrossing controls the optimisation search trace relaxation
-// that lets a sequential ray intersect the vertex-side cap of a crossed surface
-// behind the previous hit (types.TraceOptions.AllowSurfaceCrossing).
-// Optimisers are built with it enabled so a temporarily self-intersecting
-// trial lens keeps a continuous merit during search; post-solve reports and
-// diagnostics always use the physical trace regardless of this setting. Set
-// false to restore the physical forward-only trace during search too.
+// SetAllowSurfaceCrossing controls the merit-search trace relaxation that lets
+// a sequential ray intersect the vertex-side cap of a crossed surface behind
+// the previous hit (types.TraceOptions.AllowSurfaceCrossing). Optimisers are
+// built with it enabled so a temporarily self-intersecting trial lens keeps a
+// continuous merit objective; constraints, ray-survival guards, recovery,
+// field resolution, feasibility validation and reports always use the physical
+// trace regardless of this setting. Set false to restore the physical
+// forward-only trace for the merit objective too.
 func (o *Optimizer) SetAllowSurfaceCrossing(allow bool) {
 	o.allowSurfaceCrossing = allow
 }
 
-// SetExemptReferenceAperture controls whether optimisation search traces
+// SetExemptReferenceAperture controls whether the smooth merit-search traces
 // ignore a clear aperture declared on the reference/image surface. It is on by
-// default so an explicit sensor diameter does not clip merit rays during
-// search; physical modes (optimize snap, glass rank --merit-cost, seed
-// selection) turn it off. Reports never use the search options regardless.
+// default so an explicit sensor diameter does not distort the smooth merit
+// objective; constraints, ray-survival guards, recovery, feasibility validation
+// and all physical modes (optimize snap, glass rank --merit-cost, seed
+// selection, reports) keep the physical clip regardless.
 func (o *Optimizer) SetExemptReferenceAperture(exempt bool) {
 	o.exemptReferenceAperture = exempt
 }
 
 // traceOptions returns the non-physical trace relaxations for this optimiser's
-// search evaluations (DLS/escape/PSO merit and constraints). Post-solve
-// reports and diagnostics create a cache with the zero options instead, and
-// all non-optimiser commands never set them.
+// smooth merit evaluations (DLS/escape/PSO objective terms). Constraints,
+// ray-survival guards, recovery, validation, post-solve reports and diagnostics
+// use the physical zero options instead, and all non-optimiser commands never
+// set them.
 func (o *Optimizer) traceOptions() types.TraceOptions {
 	return types.TraceOptions{AllowSurfaceCrossing: o.allowSurfaceCrossing}
 }
@@ -1380,8 +1382,10 @@ func referenceApertureSurface(cfg *config, surfaces []types.Surface) int {
 	return surfaces[len(surfaces)-1].ID
 }
 
-// searchTraceOptionsFor returns the search trace options (crossing relaxation
-// plus the reference-surface aperture exemption) for one configuration.
+// searchTraceOptionsFor returns the smooth-merit search trace options (crossing
+// relaxation plus the reference-surface aperture exemption) for one
+// configuration. Ray-survival guards must not call this; they use the physical
+// zero types.TraceOptions.
 func (o *Optimizer) searchTraceOptionsFor(cfg *config, surfaces []types.Surface) types.TraceOptions {
 	opts := o.traceOptions()
 	if o.exemptReferenceAperture && cfg != nil {

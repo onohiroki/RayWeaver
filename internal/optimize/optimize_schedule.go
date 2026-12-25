@@ -573,7 +573,7 @@ func (o *Optimizer) fieldClearanceValidity(cfg *config, surfaces []types.Surface
 	// margin-1.0 grid `zoom` reports — so the gate and the report agree.
 	phys := dls.PrescribedSurvivalOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 		angle, []float64{0, 1}, wl, o.numRays, o.gridRotation,
-		o.gridWorkers(), p.dia, o.searchTraceOptionsFor(cfg, surfaces))
+		o.gridWorkers(), p.dia, types.TraceOptions{})
 	if phys < validity {
 		validity = phys
 	}
