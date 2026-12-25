@@ -1179,17 +1179,23 @@ type OptimizationConfig struct {
 	// evaluation, clear-aperture fitting and all performance commands always
 	// keep the physical rule. nil = enabled by default for optimisation search;
 	// set false to restore the physical trace during search.
-	AllowSurfaceCrossing *bool                  `yaml:"allow_surface_crossing,omitempty"`
-	Variables            []OptimizationVariable `yaml:"variables,omitempty"`
-	SharedVariables      []SharedVariable       `yaml:"shared_variables,omitempty"`
-	LocalVariables       []LocalVariableDef     `yaml:"local_variables,omitempty"`
-	VariableLinks        []VariableLink         `yaml:"variable_links,omitempty"`
-	Constraints          []ConstraintOperand    `yaml:"constraints,omitempty"`
-	GlassHull            *GlassHullConfig       `yaml:"glass_hull,omitempty"`
-	GlassAttraction      *GlassAttractionConfig `yaml:"glass_attraction,omitempty"`
-	Escape               *EscapeConfig          `yaml:"escape,omitempty"`
-	PSO                  *PSOConfig             `yaml:"pso,omitempty"`
-	Seed                 *SeedConfig            `yaml:"seed,omitempty"`
+	AllowSurfaceCrossing *bool `yaml:"allow_surface_crossing,omitempty"`
+	// MaxFieldRecovery controls the opt-in optimisation search recovery that,
+	// when the outermost field's rays stop passing, raises the worst signed
+	// soft-ray margin locally within the variable bounds until the rays pass
+	// again, then resumes normal optimisation. Absent or enabled: false leaves
+	// it off; a present block enables it unless enabled is false.
+	MaxFieldRecovery *MaxFieldRecoveryConfig `yaml:"max_field_recovery,omitempty"`
+	Variables        []OptimizationVariable  `yaml:"variables,omitempty"`
+	SharedVariables  []SharedVariable        `yaml:"shared_variables,omitempty"`
+	LocalVariables   []LocalVariableDef      `yaml:"local_variables,omitempty"`
+	VariableLinks    []VariableLink          `yaml:"variable_links,omitempty"`
+	Constraints      []ConstraintOperand     `yaml:"constraints,omitempty"`
+	GlassHull        *GlassHullConfig        `yaml:"glass_hull,omitempty"`
+	GlassAttraction  *GlassAttractionConfig  `yaml:"glass_attraction,omitempty"`
+	Escape           *EscapeConfig           `yaml:"escape,omitempty"`
+	PSO              *PSOConfig              `yaml:"pso,omitempty"`
+	Seed             *SeedConfig             `yaml:"seed,omitempty"`
 	// Glass configures the top-level `rayweave glass` family: the ranked
 	// candidate slots, the sweep campaign and the wavelengths it evaluates.
 	Glass              *GlassConfig              `yaml:"glass,omitempty"`
@@ -1263,6 +1269,38 @@ type FieldResolution struct {
 	// (within the same tolerance `chief` accepts). A false entry means the run
 	// optimised the closest reachable field, not the declared one.
 	Resolved bool `yaml:"resolved"`
+}
+
+// MaxFieldRecoveryConfig configures the optimisation search recovery for a
+// lost outermost field: when its rays stop passing, a local soft-margin search
+// raises the worst signed ray margin within the declared variable bounds until
+// the normal hard trace passes, then normal optimisation resumes. It is a
+// search-only mechanism (post-solve reports and aperture/performance commands
+// keep the physical trace) and is opt-in: omitting the block (or enabled:
+// false) leaves it off.
+type MaxFieldRecoveryConfig struct {
+	// Enabled turns the recovery on (nil = on when the block is present,
+	// explicit false = off).
+	Enabled *bool `yaml:"enabled,omitempty"`
+	// Step is the initial trust-region step in normalised variable coordinates
+	// per recovery iteration (default 0.1, clamped to (0,1]).
+	Step float64 `yaml:"step,omitempty"`
+	// MaxSteps bounds the local recovery iterations tried per failure
+	// (default 10).
+	MaxSteps int `yaml:"max_steps,omitempty"`
+	// MinSurvival is the outermost-field surviving-grid fraction that counts
+	// as passing in addition to the chief ray (default 0.0 = only the chief
+	// ray is checked; 1.0 = the full grid must pass).
+	MinSurvival *float64 `yaml:"min_survival,omitempty"`
+}
+
+// MaxFieldRecoveryResult reports what the optimisation search recovery did
+// during a solve (present only when it was attempted).
+type MaxFieldRecoveryResult struct {
+	Attempts int `yaml:"attempts,omitempty"`
+	Repairs  int `yaml:"repairs,omitempty"`
+	Steps    int `yaml:"steps,omitempty"`
+	Failed   int `yaml:"failed,omitempty"`
 }
 
 // AdaptiveDampingConfig configures per-variable adaptive damping for the DLS
@@ -1774,6 +1812,9 @@ type OptimizationResult struct {
 	// MeritAutoWeighting reports the final automatic merit-weight state
 	// (present only when optimization.merit_auto_weighting is active).
 	MeritAutoWeighting *MeritAutoWeightingResult `yaml:"merit_auto_weighting,omitempty"`
+	// MaxFieldRecovery reports the outermost-field feasibility recovery counts
+	// (present only when recovery was attempted during the solve).
+	MaxFieldRecovery *MaxFieldRecoveryResult `yaml:"max_field_recovery,omitempty"`
 }
 
 // MeritAutoWeightingResult is the final automatic merit-weight report: the

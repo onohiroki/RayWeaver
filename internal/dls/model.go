@@ -181,6 +181,16 @@ type PupilUpdater interface {
 	UpdatePupils(x []float64)
 }
 
+// FeasibilityRepairer is an optional Model capability: when the outermost
+// field's rays no longer pass at x, return a repaired variable vector whose
+// rays pass (changed=true). The solver calls it on the initial point, the
+// current iterate at the top of each iteration, and each trial point before
+// scoring; a repaired trial point becomes the accepted point when the line
+// search accepts it. Models without this capability keep their normal search.
+type FeasibilityRepairer interface {
+	RepairFeasibility(x []float64) ([]float64, bool)
+}
+
 // MeritScheduleUpdater is an optional Model capability: recompute the smooth
 // merit-blend weights at the current variable state before the next Jacobian
 // column sweep. Like PupilUpdater, the solver calls it once per iteration at

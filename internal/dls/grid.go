@@ -478,22 +478,25 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 				continue
 			}
 			survival, progress := SoftSurvivalAndProgress(s.Surfaces, softAperture)
+			margin, hasMargin := SoftRayMargin(s.Surfaces)
 			if s.ErrorCode != "" {
 				survival, progress = 0, 0
 			}
 			last := s.Surfaces[len(s.Surfaces)-1]
 			points[i] = IPoint{
-				X:            last.Position.X,
-				Y:            last.Position.Y,
-				OPL:          s.OPL,
-				OK:           s.ErrorCode == "",
-				Area:         s.Area,
-				Intensity:    s.Intensity,
-				PupilX:       s.PupilX,
-				PupilY:       s.PupilY,
-				Soft:         true,
-				SoftSurvival: survival,
-				SoftProgress: progress,
+				X:             last.Position.X,
+				Y:             last.Position.Y,
+				OPL:           s.OPL,
+				OK:            s.ErrorCode == "",
+				Area:          s.Area,
+				Intensity:     s.Intensity,
+				PupilX:        s.PupilX,
+				PupilY:        s.PupilY,
+				Soft:          true,
+				SoftSurvival:  survival,
+				SoftProgress:  progress,
+				SoftMinMargin: margin,
+				HasSoftMargin: hasMargin,
 			}
 			continue
 		}

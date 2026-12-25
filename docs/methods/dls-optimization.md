@@ -100,6 +100,14 @@ for any worker count as well.
 
 ## 3. Gauss–Newton step with damping
 
+The DLS solver also accepts an optional model capability,
+`dls.FeasibilityRepairer`: before scoring a trial/current point it may return a
+repaired variable vector when the outermost field's rays stop passing. The
+optimiser implements this as the opt-in local soft-ray-margin recovery
+described in
+[optimize.md](../optimize.md#outermost-field-recovery-optimizationmax_field_recovery):
+it is search-only and does not alter the residual algebra or any report path.
+
 At each iteration the solver forms the normal equations
 
 ```

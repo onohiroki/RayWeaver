@@ -712,6 +712,7 @@ func runSeedWith(data []byte, args []string, logDevice bool) {
 			input.Optimization.RegionActive)
 		applyDegenerate(opt, input.Optimization.Degenerate)
 		applySurfaceCrossing(opt, input.Optimization)
+		applyMaxFieldRecovery(opt, input.Optimization)
 		if input.Optimization.BackFocusSolve != nil && input.Optimization.BackFocusSolve.Enabled {
 			opt.SetBackFocusSolve(input.Optimization.BackFocusSolve)
 		}

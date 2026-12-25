@@ -58,6 +58,42 @@ func Solve(m Model) Result {
 		xNorm[i] = (xPhys0[i] - variables[i].Min) / scales[i]
 	}
 
+	repairer, _ := m.(FeasibilityRepairer)
+	repairPoint := func(xPhys []float64) ([]float64, []float64, bool) {
+		if repairer == nil {
+			return xPhys, nil, false
+		}
+		rx, changed := repairer.RepairFeasibility(xPhys)
+		if !changed || len(rx) != nVars {
+			return xPhys, nil, false
+		}
+		rxCopy := make([]float64, nVars)
+		rn := make([]float64, nVars)
+		for j := 0; j < nVars; j++ {
+			if variables[j].Max <= variables[j].Min {
+				rn[j] = 0
+				rxCopy[j] = variables[j].Min
+				continue
+			}
+			n := (rx[j] - variables[j].Min) / scales[j]
+			if math.IsNaN(n) || math.IsInf(n, 0) {
+				return xPhys, nil, false
+			}
+			if n < 0 {
+				n = 0
+			} else if n > 1 {
+				n = 1
+			}
+			rn[j] = n
+			rxCopy[j] = denormValue(j, n, variables, scales)
+		}
+		return rxCopy, rn, true
+	}
+	if rx, rn, ok := repairPoint(xPhys0); ok {
+		xPhys0 = rx
+		copy(xNorm, rn)
+	}
+
 	hasConstraints := hasModelConstraints(m)
 	var c0 []float64
 	if hasConstraints {
@@ -167,11 +203,16 @@ func Solve(m Model) Result {
 			status = StatusInterrupted
 			break
 		}
+		xPhys := denormalize(xNorm, variables, scales)
+		if rx, rn, ok := repairPoint(xPhys); ok {
+			xPhys = rx
+			copy(xNorm, rn)
+		}
 		if pu, ok := m.(PupilUpdater); ok {
-			pu.UpdatePupils(denormalize(xNorm, variables, scales))
+			pu.UpdatePupils(xPhys)
 		}
 		if msu, ok := m.(MeritScheduleUpdater); ok {
-			msu.UpdateMeritWeights(denormalize(xNorm, variables, scales), totalIter)
+			msu.UpdateMeritWeights(xPhys, totalIter)
 		}
 		// Region active set update: let the model decide which inequality
 		// constraints are active at the current x. The active set is frozen
@@ -185,7 +226,7 @@ func Solve(m Model) Result {
 			}
 		}
 		if ra, ok := m.(RegionActiveUpdater); ok {
-			ra.UpdateRegionActiveSet(denormalize(xNorm, variables, scales))
+			ra.UpdateRegionActiveSet(xPhys)
 			if aci, ok := m.(ActiveConstraintIndices); ok {
 				if idx := aci.ActiveConstraintIndices(); len(idx) > 0 {
 					activeIndices = idx
@@ -372,6 +413,10 @@ func Solve(m Model) Result {
 		}
 
 		xPhysNew := denormalize(xNormNew, variables, scales)
+		if rx, rn, ok := repairPoint(xPhysNew); ok {
+			xPhysNew = rx
+			copy(xNormNew, rn)
+		}
 
 		meritNew := m.EvaluateMerit(xPhysNew)
 		var cNew []float64
@@ -410,6 +455,10 @@ func Solve(m Model) Result {
 				}
 
 				xTestPhys := denormalize(xTestNorm, variables, scales)
+				if rx, rn, ok := repairPoint(xTestPhys); ok {
+					xTestPhys = rx
+					copy(xTestNorm, rn)
+				}
 				meritTest := m.EvaluateMerit(xTestPhys)
 				var cTest []float64
 				if hasConstraints {
@@ -594,6 +643,10 @@ func Solve(m Model) Result {
 			}
 
 			xPhys := denormalize(xNorm, variables, scales)
+			if rx, rn, ok := repairPoint(xPhys); ok {
+				xPhys = rx
+				copy(xNorm, rn)
+			}
 
 			// The perturbed point is a new base point for the next iteration:
 			// re-settle the dynamic pupil / dependent stop diameter before

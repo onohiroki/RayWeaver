@@ -26,6 +26,11 @@ type IPoint struct {
 	Soft         bool
 	SoftSurvival float64
 	SoftProgress float64
+	// SoftMinMargin is the smallest signed soft margin recorded on the ray
+	// (aperture/glass/miss in mm, TIR in rad; positive = passes). HasSoftMargin
+	// is false when the trace recorded no aperture/glass/TIR/miss condition.
+	SoftMinMargin float64
+	HasSoftMargin bool
 }
 
 func Centroid(points []IPoint) (cx, cy float64, count int) {

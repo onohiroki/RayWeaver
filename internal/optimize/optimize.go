@@ -171,6 +171,9 @@ type Result struct {
 	// Diagnostic explains a stalled solve ("" when it made progress or
 	// converged) — flat merit plus the worst Jacobian conditioning seen.
 	Diagnostic string
+	// MaxFieldRecovery reports outermost-field feasibility recovery counts
+	// (nil when no recovery was attempted).
+	MaxFieldRecovery *types.MaxFieldRecoveryResult
 }
 
 // config is the internal per-configuration state of the unified Optimizer.
@@ -376,6 +379,17 @@ type Optimizer struct {
 	// disable it.
 	exemptReferenceAperture bool
 	adaptiveDamping         *types.AdaptiveDampingConfig
+	// Outermost-field feasibility recovery (optimisation search only): when the
+	// outermost field's rays stop passing, a local soft-ray-margin search moves
+	// variables within their bounds until the hard trace passes again.
+	maxFieldRecoveryEnabled     bool
+	maxFieldRecoveryStep        float64
+	maxFieldRecoveryMaxSteps    int
+	maxFieldRecoveryMinSurvival float64
+	recoveryAttempts            int
+	recoveryRepairs             int
+	recoverySteps               int
+	recoveryFailed              int
 	// localOnly selects `optimize`'s local-optimisation contract: no coarse
 	// stall-escape perturbations, and a stalled solve ends converged_stalled.
 	localOnly  bool
@@ -1189,33 +1203,37 @@ func newOptimizer(configs []config, variables []Variable, linkedVars []LinkedVar
 	hullPairs := buildHullPairs(variablesCopy)
 
 	opt := &Optimizer{
-		configs:                 configs,
-		variables:               variablesCopy,
-		gc:                      gc,
-		maxIter:                 maxIter,
-		mu:                      mu,
-		tol:                     tol,
-		epsilon:                 epsilon,
-		numRays:                 numRays,
-		baseNumRays:             numRays,
-		gridMargin:              gridMargin,
-		muConMax:                muConMax,
-		workers:                 workers,
-		logger:                  logger,
-		centralDiff:             centralDiff,
-		bfgs:                    bfgs,
-		allowSurfaceCrossing:    true,
-		exemptReferenceAperture: true,
-		adaptiveDamping:         adaptiveDamping,
-		hull:                    hull,
-		hullMargin:              hullMargin,
-		hullWeight:              hullWeight,
-		hullPairs:               hullPairs,
-		spotDegenerate:          0.1,
-		opdDegenerate:           0.01,
-		wavefrontDegenerate:     0.01,
-		linkedVariables:         linkedVars,
-		varNameIndex:            varNameIndex,
+		configs:                     configs,
+		variables:                   variablesCopy,
+		gc:                          gc,
+		maxIter:                     maxIter,
+		mu:                          mu,
+		tol:                         tol,
+		epsilon:                     epsilon,
+		numRays:                     numRays,
+		baseNumRays:                 numRays,
+		gridMargin:                  gridMargin,
+		muConMax:                    muConMax,
+		workers:                     workers,
+		logger:                      logger,
+		centralDiff:                 centralDiff,
+		bfgs:                        bfgs,
+		allowSurfaceCrossing:        true,
+		exemptReferenceAperture:     true,
+		maxFieldRecoveryEnabled:     false,
+		maxFieldRecoveryStep:        0.1,
+		maxFieldRecoveryMaxSteps:    10,
+		maxFieldRecoveryMinSurvival: 0.0,
+		adaptiveDamping:             adaptiveDamping,
+		hull:                        hull,
+		hullMargin:                  hullMargin,
+		hullWeight:                  hullWeight,
+		hullPairs:                   hullPairs,
+		spotDegenerate:              0.1,
+		opdDegenerate:               0.01,
+		wavefrontDegenerate:         0.01,
+		linkedVariables:             linkedVars,
+		varNameIndex:                varNameIndex,
 	}
 
 	// Build the flattened region-active constraint states (all configs).
@@ -1290,6 +1308,58 @@ func (o *Optimizer) SetExemptReferenceAperture(exempt bool) {
 // all non-optimiser commands never set them.
 func (o *Optimizer) traceOptions() types.TraceOptions {
 	return types.TraceOptions{AllowSurfaceCrossing: o.allowSurfaceCrossing}
+}
+
+// SetMaxFieldRecovery configures the opt-in outermost-field feasibility
+// recovery for optimisation search. A nil config leaves it off; a non-nil
+// config enables it unless Enabled is explicitly false. Step is the initial
+// trust-region step in normalised variable coordinates (default 0.1),
+// max_steps bounds local iterations (default 10), and min_survival is the
+// outermost-field grid fraction required in addition to the chief ray (default
+// 0: chief ray only). Recovery runs a local soft-ray-margin search inside the
+// declared variable bounds; reports and physical commands are unaffected.
+func (o *Optimizer) SetMaxFieldRecovery(cfg *types.MaxFieldRecoveryConfig) {
+	if cfg == nil {
+		return
+	}
+	if cfg.Enabled != nil {
+		o.maxFieldRecoveryEnabled = *cfg.Enabled
+	} else {
+		o.maxFieldRecoveryEnabled = true
+	}
+	if cfg.Step > 0 {
+		o.maxFieldRecoveryStep = cfg.Step
+		if o.maxFieldRecoveryStep > 1 {
+			o.maxFieldRecoveryStep = 1
+		}
+	}
+	if cfg.MaxSteps > 0 {
+		o.maxFieldRecoveryMaxSteps = cfg.MaxSteps
+	}
+	if cfg.MinSurvival != nil {
+		v := *cfg.MinSurvival
+		if v < 0 {
+			v = 0
+		}
+		if v > 1 {
+			v = 1
+		}
+		o.maxFieldRecoveryMinSurvival = v
+	}
+}
+
+// MaxFieldRecoveryStats returns the recovery counters accumulated by this
+// optimizer, or nil when no recovery was attempted.
+func (o *Optimizer) MaxFieldRecoveryStats() *types.MaxFieldRecoveryResult {
+	if o.recoveryAttempts == 0 {
+		return nil
+	}
+	return &types.MaxFieldRecoveryResult{
+		Attempts: o.recoveryAttempts,
+		Repairs:  o.recoveryRepairs,
+		Steps:    o.recoverySteps,
+		Failed:   o.recoveryFailed,
+	}
 }
 
 // referenceApertureSurface resolves the surface whose clear aperture search
@@ -1496,13 +1566,14 @@ func (o *Optimizer) Optimize() Result {
 	o.UpdatePupils(x)
 
 	return Result{
-		BeforeMerit:   dlsResult.BeforeMerit,
-		AfterMerit:    dlsResult.AfterMerit,
-		Iterations:    dlsResult.Iterations,
-		Status:        dlsResult.Status,
-		Variables:     o.buildVariableStates(x),
-		AcceptedSteps: dlsResult.AcceptedSteps,
-		Diagnostic:    dlsResult.Diagnostic,
+		BeforeMerit:      dlsResult.BeforeMerit,
+		AfterMerit:       dlsResult.AfterMerit,
+		Iterations:       dlsResult.Iterations,
+		Status:           dlsResult.Status,
+		Variables:        o.buildVariableStates(x),
+		AcceptedSteps:    dlsResult.AcceptedSteps,
+		Diagnostic:       dlsResult.Diagnostic,
+		MaxFieldRecovery: o.MaxFieldRecoveryStats(),
 	}
 }
 

@@ -455,6 +455,7 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	}
 	applyDegenerate(opt, input.Optimization.Degenerate)
 	applySurfaceCrossing(opt, input.Optimization)
+	applyMaxFieldRecovery(opt, input.Optimization)
 
 	// Validate the conditional merit schedule and the glass_role kind before
 	// running (bad configuration would otherwise silently contribute nothing).
@@ -579,6 +580,10 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	}
 	if result.Diagnostic != "" {
 		fmt.Fprintf(os.Stderr, "  WARNING: DLS stalled — %s\n", result.Diagnostic)
+	}
+	if mr := result.MaxFieldRecovery; mr != nil {
+		fmt.Fprintf(os.Stderr, "  Max-field recovery: %d attempt(s), %d repair(s), %d step(s), %d failed\n",
+			mr.Attempts, mr.Repairs, mr.Steps, mr.Failed)
 	}
 
 	finalX := finalXFromStates(result.Variables)
@@ -719,6 +724,9 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 		optResults.MeritAutoWeighting = autoWeightResult
 	}
 	output.OptResults = optResults
+	if result.MaxFieldRecovery != nil {
+		optResults.MaxFieldRecovery = result.MaxFieldRecovery
+	}
 
 	writeYAML(&output)
 }

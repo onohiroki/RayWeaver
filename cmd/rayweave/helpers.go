@@ -1436,6 +1436,15 @@ func applySurfaceCrossing(opt *optimize.Optimizer, oc *types.OptimizationConfig)
 	opt.SetAllowSurfaceCrossing(*oc.AllowSurfaceCrossing)
 }
 
+// applyMaxFieldRecovery copies optimization.max_field_recovery onto the
+// optimiser. Absent keeps the default (opt-in: off).
+func applyMaxFieldRecovery(opt *optimize.Optimizer, oc *types.OptimizationConfig) {
+	if opt == nil || oc == nil || oc.MaxFieldRecovery == nil {
+		return
+	}
+	opt.SetMaxFieldRecovery(oc.MaxFieldRecovery)
+}
+
 // minThroughputSettings resolves the threshold and weight of the generated
 // min-throughput search constraint. optimization.min_throughput_ratio is the
 // general knob for every optimiser command; for escape / pso a legacy

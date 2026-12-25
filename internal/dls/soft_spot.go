@@ -93,6 +93,39 @@ func surfaceSoftFactor(sr types.SurfaceResult, width float64) float64 {
 	return f
 }
 
+// SoftRayMargin returns the smallest signed soft margin recorded on one
+// soft-traced ray across all surfaces: aperture/miss margins in mm and
+// TIR margins in rad, where a positive value is a pass, zero is the boundary
+// and negative is a violation. ok is false when the ray recorded no such
+// condition (it passed without a bounded aperture or interface margin).
+func SoftRayMargin(results []types.SurfaceResult) (margin float64, ok bool) {
+	best := math.Inf(1)
+	consider := func(v float64) {
+		if v < best {
+			best = v
+		}
+	}
+	for i := range results {
+		sr := &results[i]
+		if sr.HasApertureMargin {
+			consider(sr.ApertureMargin)
+			ok = true
+		}
+		if sr.HasTIRMargin {
+			consider(sr.TIRMargin)
+			ok = true
+		}
+		if sr.HasMissMargin {
+			consider(sr.MissMargin)
+			ok = true
+		}
+	}
+	if !ok {
+		return math.Inf(1), false
+	}
+	return best, true
+}
+
 // SoftSurvivalAndProgress reduces one soft-traced ray's per-surface results to
 // its final survival weight S_i = Π_k s_k and its mean cumulative progress
 //

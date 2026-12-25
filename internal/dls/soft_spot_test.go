@@ -277,3 +277,44 @@ func TestTraceFieldSoftGridDeterminismAndContinuity(t *testing.T) {
 		t.Errorf("soft spot adjacent jump = %g, want small", maxSoftJump)
 	}
 }
+
+func TestSoftRayMargin(t *testing.T) {
+	results := []types.SurfaceResult{
+		{HasApertureMargin: true, ApertureMargin: 0.4},
+		{HasTIRMargin: true, TIRMargin: 0.02},
+		{HasMissMargin: true, MissMargin: -1.0},
+	}
+	got, ok := SoftRayMargin(results)
+	if !ok || got != -1.0 {
+		t.Fatalf("SoftRayMargin = (%v, %v), want (-1, true)", got, ok)
+	}
+	if _, ok := SoftRayMargin([]types.SurfaceResult{{SurfaceID: 1}}); ok {
+		t.Fatal("SoftRayMargin reported a margin for a ray with no bounded condition")
+	}
+}
+
+func TestTraceFieldSoftGridRecordsMinMargin(t *testing.T) {
+	const wl = 0.00058756
+	gc, surfaces := softGridTestSystem(17.5)
+	pts, _ := TraceFieldSoftGrid(gc, surfaces, 1, 0, 0, []float64{0, 1}, wl, 1.0, 32, 0, 1, 0, nil, 0.05)
+	sawMargins, sawNegative := false, false
+	for _, p := range pts {
+		if p.HasSoftMargin {
+			sawMargins = true
+			if p.SoftMinMargin < 0 {
+				sawNegative = true
+			}
+		}
+	}
+	if !sawMargins || !sawNegative {
+		t.Fatalf("clipped soft grid margins: has=%v negative=%v, want both true", sawMargins, sawNegative)
+	}
+
+	gcOpen, openSurfaces := softGridTestSystem(100.0)
+	openPts, _ := TraceFieldSoftGrid(gcOpen, openSurfaces, 1, 0, 0, []float64{0, 1}, wl, 1.0, 32, 0, 1, 0, nil, 0.05)
+	for _, p := range openPts {
+		if !p.HasSoftMargin || p.SoftMinMargin <= 0 {
+			t.Fatalf("open soft grid point margin = (%v, %v), want positive", p.SoftMinMargin, p.HasSoftMargin)
+		}
+	}
+}

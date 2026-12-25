@@ -556,6 +556,16 @@ func (w *Wrapper) EndJacobian() {
 	}
 }
 
+// RepairFeasibility implements dls.FeasibilityRepairer by forwarding to the
+// inner model (the Optimizer), so outermost-field recovery is active in the
+// DLS solves run by escape/PSO as well as in a direct optimize solve.
+func (w *Wrapper) RepairFeasibility(x []float64) ([]float64, bool) {
+	if fr, ok := w.inner.(dls.FeasibilityRepairer); ok {
+		return fr.RepairFeasibility(x)
+	}
+	return x, false
+}
+
 // UpdatePupils implements dls.PupilUpdater by forwarding to the inner model
 // (the Optimizer), so the dynamic pupil grid is recomputed at the current
 // variable state during each DLS iteration inside escape.

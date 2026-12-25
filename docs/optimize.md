@@ -137,6 +137,50 @@ spot-flatness/wavelength summaries and automatic-weight report),
 `allow_surface_crossing: false` to restore the pre-relaxation physical rule
 during optimisation (useful for an A/B comparison).
 
+### Outermost-field recovery (`optimization.max_field_recovery`)
+
+When the outermost field (largest |field angle|) loses its rays during the
+optimisation search, the solver can pause the normal step and run a local
+soft-margin recovery: the search trace of that field is run with `SoftTrace`,
+which records a signed margin for every clear-aperture, TIR and
+missed-surface condition, and recovery raises the worst signed margin by a
+bounded pattern/projected-ascent search over the free variables. Each iteration
+probes the variables inside a trust region, combines the improving directions,
+and stops at the first point where the normal hard search trace passes again.
+It is **opt-in**: absent from the config (or `enabled: false`) leaves the search
+unchanged. Present a block to enable it.
+
+```yaml
+optimization:
+  max_field_recovery:
+    enabled: true        # default when the block is present
+    step: 0.1            # trust-region step in normalised variable coordinates per iteration
+    max_steps: 10        # local recovery iterations tried per failure
+    min_survival: 0.0    # 0 = only the chief ray is checked; >0 also requires this grid fraction
+```
+
+All active free variables are eligible and every candidate is clamped to the
+declared `[min, max]` bounds, so recovery never leaves the variable box and
+makes a local move rather than jumping to a special target geometry. The
+objective is the worst signed soft margin: the chief ray's minimum margin, plus
+— when `min_survival > 0` — the quantile margin of the outermost field's soft
+grid needed for that fraction of rays to pass. The returned point is applied at
+the current iterate/trial point and the normal DLS step resumes.
+`opt_results.max_field_recovery` reports `attempts`, `repairs`, `steps` and
+`failed` (`steps` counts the local recovery iterations tried).
+
+Recovery is a **search-only** mechanism (like `allow_surface_crossing`): it is
+called by the DLS solver during optimisation, while post-solve reports,
+`optimize snap` / `glass rank --merit-cost`, clear-aperture fitting and all
+performance commands keep the physical geometry.
+
+Measured behaviour (why it is opt-in): on a controlled single-element test with
+a strongly curved back surface and a 30° field, recovery restored the lost chief
+ray and improved the final merit by more than an order of magnitude; on some
+other field/curvature combinations the local move can enter a worse basin, so
+compare against a run without it. Use `min_survival` when the whole outermost
+grid, not just the chief ray, must be restored.
+
 ### Reference-surface aperture exemption (search only)
 
 The reference/image surface is where the merit measures the image, so a
@@ -1116,6 +1160,11 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   clear-aperture fitting and all performance commands always keep the physical
   forward-only rule. Set `false` for the pre-relaxation search trace. See
   [Surface-crossing relaxation](#surface-crossing-relaxation-optimizationallow_surface_crossing).
+- `optimization.max_field_recovery` (opt-in, default off) raises the outermost
+  field's worst signed soft-ray margin locally within the declared variable
+  bounds when its rays stop passing during optimisation search, then resumes
+  normal optimisation. Enable it with `max_field_recovery: {enabled: true}`. See
+  [Outermost-field recovery](#outermost-field-recovery-optimizationmax_field_recovery).
 - **Reference-surface aperture exemption (search only).** Optimisation search
   ignores a clear aperture (`diameter` / `max_diameter`) on the config's
   reference surface, or the last/image surface when none is declared, so an
