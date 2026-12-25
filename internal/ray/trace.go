@@ -18,8 +18,6 @@ const (
 	ErrMissedSurface   RayError = "missed_surface"
 	ErrApertureStop    RayError = "aperture_stop"
 	ErrTIR             RayError = "total_internal_reflection"
-	ErrGlassPathShort  RayError = "glass_path_too_short"
-	ErrGlassPathLong   RayError = "glass_path_too_long"
 )
 
 type Engine struct {
@@ -88,10 +86,6 @@ func (e *Engine) rayResult(ray types.Ray, surfs []types.SurfaceResult, errCode s
 			result.Error = "ray missed surface (aperture stop)"
 		case string(ErrTIR):
 			result.Error = "total internal reflection"
-		case string(ErrGlassPathShort):
-			result.Error = "ray missed surface (glass path too short)"
-		case string(ErrGlassPathLong):
-			result.Error = "ray missed surface (glass path too long)"
 		default:
 			result.Error = errCode
 		}
@@ -212,14 +206,10 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		field = *ray.InitialField
 	}
 
-	var glassEntryPos types.Vec3
-	var glassEntrySurfaceID int
-
-	// In Lenient mode, aperture and glass-path checks still run but each failure
-	// is recorded per-surface (rather than aborting the trace). The explicit skip
-	// flags (SkipApertureCheck etc.) still bypass the checks entirely.
+	// In Lenient mode, aperture checks still run but each failure is recorded
+	// per-surface (rather than aborting the trace). The explicit skip flags
+	// (SkipApertureCheck etc.) still bypass the checks entirely.
 	skipAperture := ray.SkipApertureCheck || e.SkipApertures
-	skipGlassPath := ray.SkipGlassPathCheck
 	skipComputed := ray.SkipComputedApertureCheck || e.SkipApertures
 	ignoreOpenCaps := ray.IgnoreOpenApertureCaps || e.SkipApertures
 	soft := ray.SoftTrace
@@ -352,11 +342,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			Z: localOrigin.Z + localDir.Z*t,
 		}
 
-		// Only the explicit skip flags relax this test. skipGlassPath gates the
-		// min_glass_path test below (dls.TraceFieldGrid raises it for the
-		// on-axis field, which has no off-axis edge to protect); it must not
-		// exempt a clear aperture here too, or a merit grid could not see an
-		// aperture clipping the on-axis bundle.
+		// Only the explicit skip flags relax this test.
 		//
 		// A fixed diameter clips every trace. A surface without one is
 		// fit-managed: the solver (skipComputed) clips at max_diameter only,
@@ -617,77 +603,6 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		globalPos := currentSurf.LocalToGlobal.MultiplyPoint(hitPoint)
 		globalDir = state.Direction
 
-		var glassMargin float64
-		hasGlassMargin := false
-		if !skipGlassPath && glassEntrySurfaceID > 0 {
-			path := globalPos.Subtract(glassEntryPos).Length()
-			entrySurf := findSurface(surfaces, glassEntrySurfaceID)
-			if entrySurf != nil {
-				if entrySurf.MinGlassPath > 0 {
-					m := path - entrySurf.MinGlassPath
-					if soft {
-						hasGlassMargin = true
-						glassMargin = m
-					}
-					if m < 0 && !soft {
-						if ray.Lenient {
-							sr := types.SurfaceResult{
-								SurfaceID:   currentID,
-								Position:    globalPos,
-								Direction:   globalDir,
-								Interaction: interaction,
-								Thickness:   t,
-								OPL:         prevOPL(),
-								Jones:       jones,
-								ErrorCode:   string(ErrGlassPathShort),
-							}
-							record(sr)
-							state.Origin = globalPos
-							glassEntrySurfaceID = 0
-							continue
-						}
-						return errAppend(string(ErrGlassPathShort), currentID), string(ErrGlassPathShort)
-					}
-				}
-				if entrySurf.MaxGlassPath > 0 {
-					m := entrySurf.MaxGlassPath - path
-					if soft {
-						if !hasGlassMargin || m < glassMargin {
-							glassMargin = m
-						}
-						hasGlassMargin = true
-					}
-					if m < 0 && !soft {
-						if ray.Lenient {
-							sr := types.SurfaceResult{
-								SurfaceID:   currentID,
-								Position:    globalPos,
-								Direction:   globalDir,
-								Interaction: interaction,
-								Thickness:   t,
-								OPL:         prevOPL(),
-								Jones:       jones,
-								ErrorCode:   string(ErrGlassPathLong),
-							}
-							record(sr)
-							state.Origin = globalPos
-							glassEntrySurfaceID = 0
-							continue
-						}
-						return errAppend(string(ErrGlassPathLong), currentID), string(ErrGlassPathLong)
-					}
-				}
-			}
-		}
-		if interaction == types.Reflect {
-			glassEntrySurfaceID = 0
-		} else if !currentSurf.Material.IsAir() {
-			glassEntryPos = globalPos
-			glassEntrySurfaceID = currentID
-		} else {
-			glassEntrySurfaceID = 0
-		}
-
 		segmentOPL := math.Abs(t) * n1
 		segmentOPL += phaseOPL
 
@@ -736,10 +651,6 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			if hasTIRMargin {
 				sr.HasTIRMargin = true
 				sr.TIRMargin = tirMargin
-			}
-			if hasGlassMargin {
-				sr.HasGlassPathMargin = true
-				sr.GlassPathMargin = glassMargin
 			}
 		}
 

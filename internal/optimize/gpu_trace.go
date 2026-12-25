@@ -47,7 +47,6 @@ func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surfac
 		ZStart:            zStart,
 		OPLMode:           pupil.OPLScalar,
 		SkipApertureCheck: false,
-		SkipGlassPath:     angle == 0,
 		VirtualMiss:       false,
 		Vig:               vig,
 	})
@@ -123,7 +122,7 @@ func (o *Optimizer) gpuTraceFieldGridWithOptions(gc *glass.Catalog, surfaces []t
 	if !ok {
 		return nil, nil, false
 	}
-	res, err := o.gpuDevice.TraceMeritOptions(sys.Surfaces, sys.Rays, false, angle == 0, opts.AllowSurfaceCrossing)
+	res, err := o.gpuDevice.TraceMeritOptions(sys.Surfaces, sys.Rays, false, opts.AllowSurfaceCrossing)
 	if err != nil || len(res) != len(sys.Rays) {
 		return nil, nil, false
 	}

@@ -110,15 +110,14 @@ contract:
 | Concept | Current spellings | What it is |
 |---|---|---|
 | aperture geometry | `diameter`, `auto_aperture`, `max_diameter` | the clear glass, and the surface's own ray clip |
-| edge / manufacturing | `min_glass_path`, `max_glass_path`, `edge_thickness`, rim clearance (`rim_gap` on the branch that carries it) | a ray-failure or geometric limit that is not the clear aperture |
+| edge / manufacturing | `edge_thickness`, rim clearance (`rim_gap` on the branch that carries it) | a geometric limit that is not the clear aperture |
 | pupil / iris | `chief.pupil.stop_surface`, `chief.pupil_model`, the retired dynamic pupil (estimator only) | the incident beam |
 | measurement | `vignetting`, `prescribed_vignetting`, `vignetting_factor`, `field_alive`, `pupil_fill`, `min_throughput_ratio`, `beam_clearance`, `ray_validity` | how much of the prescribed beam arrived, and how much room is left |
 
 The first three are hardware or a hardware specification. The last is a
 measurement. The current code mixes them: `auto_aperture` is both a request to
-size and an exception to the ray clip; `min_glass_path` is a ray-failure
-condition that a sizing pass writes onto a surface; the pupil is sometimes a
-document section and sometimes a materialized surface.
+size and an exception to the ray clip; the pupil is sometimes a document
+section and sometimes a materialized surface.
 
 ### Measured symptoms
 
@@ -190,7 +189,7 @@ The list describes the model the campaign exposed; the current model is above.
    `beam_clearance` is a clearance in mm, not a ratio, but it is documented and
    exempted as if it were another survival number.
 8. **Ray restriction is a pile of skip flags.** `SkipApertureCheck`,
-   `SkipAutoApertureCheck`, `SkipGlassPathCheck`, `Lenient`, `VirtualMiss` and
+   `SkipAutoApertureCheck`, `Lenient`, `VirtualMiss` and
    `IncludeErrorSurfaces` encode "measure", "trace" and "diagnose" as
    combinations. The fit, the merit and the diagnostic each choose a different
    combination, so "what the fit measured" and "what the merit sees" are not one
@@ -305,7 +304,7 @@ measurement contract serves every consumer.**
 | Concept | Fields | Rule |
 |---|---|---|
 | aperture geometry | `diameter` (mm), `max_diameter` (mm), `computed_diameter` (output, mm) | a declared `diameter` is hardware; omitting it makes the surface fit-managed; `max_diameter` is a deliberate hardware cap; a fit pass writes `computed_diameter` |
-| edge / manufacturing | `min_glass_path`, `max_glass_path` on the element entry; `edge_thickness`, rim clearance | a ray-failure or geometric limit; never sized by an aperture fit |
+| edge / manufacturing | `edge_thickness`, rim clearance | a geometric limit; never sized by an aperture fit |
 | pupil / iris | `chief.pupil.stop_surface` (physical), `chief.pupil_model` (specification for `stop`), or the preparation result above | the incident beam; exactly one representation after preparation |
 
 - There is no implicit aperture stop. A document that prescribes neither a stop
@@ -401,7 +400,7 @@ Two independent axes replace the skip-flag combinations:
 
 The normal trace is `strict + all + enforce(edge)`. A beam measurement is
 `collect + fixed_only + enforce(edge)`. The old `SkipApertureCheck`,
-`SkipAutoApertureCheck`, `SkipGlassPathCheck`, `Lenient`, `VirtualMiss` and
+`SkipAutoApertureCheck`, `Lenient`, `VirtualMiss` and
 `IncludeErrorSurfaces` become shims over these; a new measurement does not add
 another skip flag. Because the fit and the merit use one contract, "the fit
 measured it" and "the merit sees it" cannot diverge by a flag combination.
@@ -473,9 +472,8 @@ starts again at 3 with the new diameters.
 `edge_thickness` and the rim clearance are computed from the declared
 `diameter` and `thickness`; they never trigger a resize. A fit pass that writes
 new diameters must re-evaluate the mechanical limits before the next optics
-pass, or the merit and the saved document disagree again. `min_glass_path` /
-`max_glass_path` are an **edge-path** ray failure, not a rim gap and not an
-aperture; they get their own report.
+pass, or the merit and the saved document disagree again. They are geometric
+limits, not apertures.
 
 ### Tool responsibilities
 
@@ -553,7 +551,7 @@ them.
 | 3. One authoritative value | **Done, differently.** A fit pass writes computed_diameter; the solver ignores it and clips at the declared fixed diameter or max_diameter; sizeAutoApertures and FinalApertures are gone. |
 | 4. Document and types | **Done.** auto_aperture is rejected; omitting diameter is fit-managed; max_diameter caps; the stop is excluded by the fit policy. |
 | 5. Unify survival as prescribed_delivery | **Not done.** The gate, merit, constraints and global search still use their own survival helpers. |
-| 6. Edge constraint and image_height | **Open.** min_glass_path / max_glass_path remain edge-path constraints; the image_height policy is undecided (see Open questions). |
+| 6. Edge constraint and image_height | **Open.** edge_thickness / rim_gap are geometric constraints; the image_height policy is undecided (see Open questions). |
 
 Gates for every step: go test ./..., GOOS=windows go build ./..., GOOS=windows
 go vet ./..., staticcheck ./..., and the determinism tests. Fixed-aperture

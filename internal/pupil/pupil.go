@@ -70,11 +70,10 @@ type LaunchSpec struct {
 	// SkipComputedApertureCheck ignores a fit surface's computed_diameter (the
 	// solver policy: only fixed diameters and max caps clip). IgnoreOpenApertureCaps
 	// opens surfaces without a fixed diameter entirely, so a fit measurement is
-	// not clipped by the cap it is about to size; fixed apertures, the stop and
-	// the glass path keep bounding the beam either way.
+	// not clipped by the cap it is about to size; fixed apertures and the stop
+	// keep bounding the beam either way.
 	SkipComputedApertureCheck bool
 	IgnoreOpenApertureCaps    bool
-	SkipGlassPath             bool
 	// VirtualMiss forwards types.Ray.VirtualMiss: a missed surface is extended
 	// to its vertex tangent plane instead of ending the ray.
 	VirtualMiss bool
@@ -112,7 +111,6 @@ type Sample struct {
 	SkipApertureCheck         bool
 	SkipComputedApertureCheck bool
 	IgnoreOpenApertureCaps    bool
-	SkipGlassPathCheck        bool
 	// VirtualMiss extends the ray through a missed surface's vertex tangent
 	// plane (types.Ray.VirtualMiss).
 	VirtualMiss bool
@@ -215,7 +213,6 @@ func Launch(spec LaunchSpec) []Sample {
 			SkipApertureCheck:         spec.SkipApertureCheck,
 			SkipComputedApertureCheck: spec.SkipComputedApertureCheck,
 			IgnoreOpenApertureCaps:    spec.IgnoreOpenApertureCaps,
-			SkipGlassPathCheck:        spec.SkipGlassPath,
 			VirtualMiss:               spec.VirtualMiss,
 			SoftTrace:                 spec.SoftTrace,
 			TraceOptions:              spec.TraceOptions,
@@ -313,7 +310,6 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 			SkipApertureCheck:         s.SkipApertureCheck,
 			SkipComputedApertureCheck: s.SkipComputedApertureCheck,
 			IgnoreOpenApertureCaps:    s.IgnoreOpenApertureCaps,
-			SkipGlassPathCheck:        s.SkipGlassPathCheck,
 			VirtualMiss:               s.VirtualMiss,
 			SoftTrace:                 s.SoftTrace,
 			AllowSurfaceCrossing:      s.TraceOptions.AllowSurfaceCrossing,
@@ -328,10 +324,6 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 				s.Err = "ray missed surface (aperture stop)"
 			case string(ray.ErrTIR):
 				s.Err = "total internal reflection"
-			case string(ray.ErrGlassPathShort):
-				s.Err = "ray missed surface (glass path too short)"
-			case string(ray.ErrGlassPathLong):
-				s.Err = "ray missed surface (glass path too long)"
 			default:
 				s.Err = s.ErrorCode
 			}

@@ -269,7 +269,7 @@ var fieldDescriptions = map[string]string{
 	// RayInput / Ray
 	"RayInput.polarization": "Jones vector [Re(Ex), Im(Ex), Re(Ey), Im(Ey)] (default circular).",
 	"RayInput.rays":         "Rays to trace.",
-	"RayInput.lenient":      "Continue past aperture/glass-path checks, misses and TIR.",
+	"RayInput.lenient":      "Continue past aperture checks, misses and TIR.",
 	"Ray.id":                "Ray identifier.",
 	"Ray.wavelength":        "Wavelength in mm.",
 	"Ray.initial":           "Initial ray state: origin and direction (mm).",
@@ -291,7 +291,7 @@ var fieldDescriptions = map[string]string{
 	"MeritTerm.weight":          "Term weight.",
 	"MeritTerm.scale":           "Explicit normalisation denominator for the residual.",
 	"MeritTerm.auto_weight":     "Exclude this term from automatic weight balancing when false.",
-	"MeritTerm.soft_aperture":   "Soft aperture/glass-path/TIR transition width for soft_spot_rms.",
+	"MeritTerm.soft_aperture":   "Soft aperture/TIR transition width for soft_spot_rms.",
 	"MeritTerm.progress_weight": "Progress penalty per unit beam loss for soft_spot_rms.",
 	"MeritFunction.type":        "Merit function type (e.g. weighted_sum).",
 	"MeritFunction.terms":       "Merit terms.",
@@ -372,7 +372,6 @@ var fieldDescriptions = map[string]string{
 	// Stop / vignette / paraxial / psf / focus / wavefront / scale
 	"StopInsertConfig.anchor":           "Where the new stop is placed in the other configs: rear (default) or front.",
 	"VignetteConfig.iterations":         "Number of diameter/pupil fit passes.",
-	"VignetteConfig.min_glass_path":     "Minimum glass path per element (mm).",
 	"VignetteConfig.clearance_mm":       "Clearance added to each side of the fitted clear diameter (mm).",
 	"ParaxialInput.object_height":       "Object height (mm) for a finite-conjugate paraxial solve (0 = infinite).",
 	"PSFConfig.reference_surface":       "Surface ID where the PSF wavefront is sampled.",

@@ -1,7 +1,7 @@
 # Ruby DSL for samples/vignette-demo-input.yaml (surface/glass defaults omitted)
 doc = document
 
-doc.section(:metadata).notes = "Vignette demo input: the OPTIMIZED 6-element 50 mm f/2.8 double-Gauss\n(from doublegauss-result.yaml) with every fit-managed surface carrying a\ndeliberately oversized 36 mm computed_diameter so the \"before\" state reads\nas wasteful glass. `rayweave vignette` fits each surface without a fixed\ndiameter to its surviving-beam envelope (2x extent + clearance), settles\nper-field vignetting, and applies the min_glass_path (>= 0.5 mm)\nedge-thickness constraint. Surface 7 (fixed stop D=17.5) and the image\nplane (D=44) declare a diameter and are fixed.\nchief.pupil.stop_surface: 7; the pupil is the stop's paraxial entrance image.\nThe `rays` section carries hand-written marginal rays (12.5 mm\nbundles) so the initial diagram draws every field at the same width. Input\nof vignette-demo.rb.\n"
+doc.section(:metadata).notes = "Vignette demo input: the OPTIMIZED 6-element 50 mm f/2.8 double-Gauss\n(from doublegauss-result.yaml) with every fit-managed surface carrying a\ndeliberately oversized 36 mm computed_diameter so the \"before\" state reads\nas wasteful glass. `rayweave vignette` fits each surface without a fixed\ndiameter to its surviving-beam envelope (2x extent + clearance) and\nsettles per-field vignetting. Surface 7 (fixed stop D=17.5) and the image\nplane (D=44) declare a diameter and are fixed.\nchief.pupil.stop_surface: 7; the pupil is the stop's paraxial entrance image.\nThe `rays` section carries hand-written marginal rays (12.5 mm\nbundles) so the initial diagram draws every field at the same width. Input\nof vignette-demo.rb.\n"
 
 doc.chief = {
   pupil: { mode: "aperture_stop", stop_surface: 7 },

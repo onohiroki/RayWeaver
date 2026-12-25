@@ -116,8 +116,8 @@ func surfaceThickness(surfaces []types.Surface, id int) (float64, bool) {
 // Expected verdict on this file: the worst field (23°) sits near 0.30
 // (76/256), comfortably above the configured min_throughput_ratio of 0.1.
 // The 23° loss is intrinsic to the design — opening every aperture 10× leaves
-// the identical survivor set (the drops become glass_path_too_short /
-// missed_surface), so the number is stable against aperture retuning.
+// the identical survivor set (the drops become missed_surface / TIR), so the
+// number is stable against aperture retuning.
 //
 // The evidence file lives in the gitignored untrack-samples/ directory; the
 // test skips when it is absent.

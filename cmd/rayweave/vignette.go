@@ -35,10 +35,6 @@ func runVignette(data []byte) {
 	if !opts.Set("iterations") && vcfg.Iterations > 0 {
 		iterationsEff = vcfg.Iterations
 	}
-	minGlassPathEff := opts.Float("min-glass-path")
-	if !opts.Set("min-glass-path") && vcfg.MinGlassPath > 0 {
-		minGlassPathEff = vcfg.MinGlassPath
-	}
 	clearanceMMEff := opts.Float("clearance-mm")
 	if !opts.Set("clearance-mm") && vcfg.ClearanceMM > 0 {
 		clearanceMMEff = vcfg.ClearanceMM
@@ -98,11 +94,9 @@ func runVignette(data []byte) {
 
 	// Union of settled diameters across configs (max per surface ID).
 	unionDiam := make(map[int]float64)
-	unionMinGlass := make(map[int]float64)
 
 	var allFields []types.VignettingField
 	var stopSurface int
-	minGlassPathReported := minGlassPathEff
 	lastIterations := 0
 
 	for _, ci := range targetIdx {
@@ -134,7 +128,6 @@ func runVignette(data []byte) {
 			GridType:      input.Chief.GridType,
 			Wavelength:    wlEff,
 			Wavelengths:   sizingWavelengths,
-			MinGlassPath:  minGlassPathEff,
 			ClearanceMM:   clearanceMMEff,
 			Iterations:    iterationsEff,
 			RayDefinition: chiefRayDefinition(input),
@@ -149,15 +142,9 @@ func runVignette(data []byte) {
 			if s.ComputedDiameter > unionDiam[s.ID] {
 				unionDiam[s.ID] = s.ComputedDiameter
 			}
-			if s.MinGlassPath > unionMinGlass[s.ID] {
-				unionMinGlass[s.ID] = s.MinGlassPath
-			}
 		}
 		if res.StopSurface > 0 {
 			stopSurface = res.StopSurface
-		}
-		if res.MinGlassPath > 0 {
-			minGlassPathReported = res.MinGlassPath
 		}
 		lastIterations = res.Iterations
 
@@ -214,9 +201,6 @@ func runVignette(data []byte) {
 					cfg.Surfaces[i].ComputedDiameter = math.Min(d, cfg.Surfaces[i].Diameter)
 				}
 			}
-			if mg, ok := unionMinGlass[cfg.Surfaces[i].ID]; ok && mg > 0 && cfg.Surfaces[i].MinGlassPath <= 0 {
-				cfg.Surfaces[i].MinGlassPath = mg
-			}
 		}
 		if opts.Bool("freeze") {
 			freezeComputedApertures(cfg.Surfaces)
@@ -224,10 +208,9 @@ func runVignette(data []byte) {
 	}
 
 	vr := &types.VignettingResult{
-		Iterations:   lastIterations,
-		MinGlassPath: minGlassPathReported,
-		StopSurface:  stopSurface,
-		Fields:       allFields,
+		Iterations:  lastIterations,
+		StopSurface: stopSurface,
+		Fields:      allFields,
 	}
 	// Report fit-managed surfaces whose effective clear aperture changed.
 	// Diameters were unioned across configs, so report once from the first.

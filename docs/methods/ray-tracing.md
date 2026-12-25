@@ -249,13 +249,6 @@ Each segment contributes `OPL = |t| · n₁`; the cumulative OPL is accumulated
 per surface and stored on the result. The total OPL of a ray is used for
 wavefront (OPD RMS) analysis.
 
-## 9. Glass-path constraints
-
-Optional `min_glass_path` / `max_glass_path` on the entry surface of a glass
-element bound the path length travelled inside the glass. A violation reports
-`glass_path_too_short` / `glass_path_too_long`. The entry position is tracked
-between the first non-air material surface and the next reflection.
-
 ## Error handling
 
 | Code | Cause |
@@ -264,7 +257,6 @@ between the first non-air material surface and the next reflection.
 | `missed_surface` | no intersection found |
 | `aperture_stop` | intersection lies outside the surface diameter |
 | `total_internal_reflection` | Snell's law has no real solution |
-| `glass_path_too_short` / `glass_path_too_long` | glass-path constraint violated |
 
 ## Parallelism
 

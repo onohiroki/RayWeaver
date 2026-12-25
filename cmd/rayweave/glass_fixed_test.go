@@ -8,7 +8,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/hiroki/rayweaver/internal/seedgpu"
-	"github.com/hiroki/rayweaver/internal/types"
 )
 
 // TestGlassSweepFreezeFields runs the fixed-field CPU path and checks that
@@ -206,20 +205,5 @@ func TestGlassSweepFreezeFieldsGPU(t *testing.T) {
 	}
 	if gridCPU.GlassSweepResult.BestIndex != gridGPU.GlassSweepResult.BestIndex {
 		t.Errorf("grid best index CPU %d GPU %d", gridCPU.GlassSweepResult.BestIndex, gridGPU.GlassSweepResult.BestIndex)
-	}
-}
-
-// TestCanTraceMeritSweep checks the glass-path relaxation used by the fixed
-// sweep path.
-func TestCanTraceMeritSweep(t *testing.T) {
-	surfaces := []types.Surface{
-		{ID: 1, Type: "sphere", Curvature: 0.02, Thickness: 5, Material: types.Material{ND: 1.5}, MinGlassPath: 0.5},
-		{ID: 2, Type: "sphere", Curvature: -0.01, Thickness: 10, Material: types.Material{}},
-	}
-	if seedgpu.CanTraceMerit(surfaces) {
-		t.Error("CanTraceMerit accepted a min_glass_path surface")
-	}
-	if !seedgpu.CanTraceMeritSweep(surfaces) {
-		t.Error("CanTraceMeritSweep rejected a min_glass_path surface")
 	}
 }

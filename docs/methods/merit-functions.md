@@ -103,11 +103,11 @@ once every ray passes it returns exactly the `spot_rms` value and the
 progress penalty is zero; the two only differ smoothly around actual failures.
 Its grid is traced in soft mode, where every failure is recorded as a signed
 margin instead of dropping the ray: aperture clearance (mm), TIR clearance
-(rad), glass-path clearance (mm), and an approximate miss clearance (base-sphere
-radial gap, with the ray continued on the vertex tangent plane). Each margin
+(rad), and an approximate miss clearance (base-sphere radial gap, with the ray
+continued on the vertex tangent plane). Each margin
 maps through a C¹ ramp of width `w = soft_aperture`:
 
-- Clear aperture and glass path (continued path continuous): failure-side ramp
+- Clear aperture (continued path continuous): failure-side ramp
   `s(m)=1` for `m≥0`, `0` for `m≤−w`, `3u²−2u³` with `u=(m+w)/w` between.
   Passing rays keep full weight even near the edge.
 - TIR and missed surface (continued path jumps): two-sided ramp `s(m)=0` for

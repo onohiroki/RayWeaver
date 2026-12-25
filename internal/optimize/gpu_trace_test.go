@@ -195,15 +195,15 @@ func TestGPUTraceMeritBatchMatchesSingles(t *testing.T) {
 	sysA := mk(surfsA, 0)
 	sysB := mk(surfsB, 10)
 
-	soloA, err := dev.TraceMerit(sysA.Surfaces, sysA.Rays, false, true)
+	soloA, err := dev.TraceMerit(sysA.Surfaces, sysA.Rays, false)
 	if err != nil {
 		t.Fatalf("solo A: %v", err)
 	}
-	soloB, err := dev.TraceMerit(sysB.Surfaces, sysB.Rays, false, true)
+	soloB, err := dev.TraceMerit(sysB.Surfaces, sysB.Rays, false)
 	if err != nil {
 		t.Fatalf("solo B: %v", err)
 	}
-	batch, err := dev.TraceMeritBatch([]seedgpu.MeritSystem{sysA, sysB}, false, false)
+	batch, err := dev.TraceMeritBatch([]seedgpu.MeritSystem{sysA, sysB}, false)
 	if err != nil {
 		t.Fatalf("batch: %v", err)
 	}
@@ -227,7 +227,7 @@ func TestGPUTraceMeritBatchMatchesSingles(t *testing.T) {
 	if len(soloA) == 0 || len(soloA[0].Heights) == 0 {
 		t.Fatal("full trace did not return heights")
 	}
-	noHeights, err := dev.TraceMeritBatchNoHeights([]seedgpu.MeritSystem{sysA, sysB}, false, false)
+	noHeights, err := dev.TraceMeritBatchNoHeights([]seedgpu.MeritSystem{sysA, sysB}, false)
 	if err != nil {
 		t.Fatalf("no-heights batch: %v", err)
 	}
@@ -325,7 +325,7 @@ func TestGPUTraceMeritCoalescedMatchesSingles(t *testing.T) {
 
 	solo := make([][][]seedgpu.MeritResult, nReq)
 	for k := range reqs {
-		got, err := dev.TraceMeritBatch(reqs[k], false, false)
+		got, err := dev.TraceMeritBatch(reqs[k], false)
 		if err != nil {
 			t.Fatalf("solo %d: %v", k, err)
 		}
@@ -339,7 +339,7 @@ func TestGPUTraceMeritCoalescedMatchesSingles(t *testing.T) {
 		wg.Add(1)
 		go func(k int) {
 			defer wg.Done()
-			conc[k], errs[k] = dev.TraceMeritBatch(reqs[k], false, false)
+			conc[k], errs[k] = dev.TraceMeritBatch(reqs[k], false)
 		}(k)
 	}
 	wg.Wait()

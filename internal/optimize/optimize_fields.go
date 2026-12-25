@@ -360,11 +360,10 @@ func (o *Optimizer) imageHeightAtAngle(cfg *config, surfaces []types.Surface, an
 		origin.X, origin.Y = pupil.GridCentre(dir, *pupilZ, -100.0)
 	}
 	r := types.Ray{
-		Wavelength:         wavelength,
-		Initial:            types.RayState{Origin: origin, Direction: dir},
-		Path:               path,
-		Jones:              pol,
-		SkipGlassPathCheck: angle == 0,
+		Wavelength: wavelength,
+		Initial:    types.RayState{Origin: origin, Direction: dir},
+		Path:       path,
+		Jones:      pol,
 	}
 	result := engine.TraceRay(r, surfaces, false)
 	if result.Error != "" || len(result.Surfaces) == 0 {

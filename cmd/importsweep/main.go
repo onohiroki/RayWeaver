@@ -434,7 +434,7 @@ type sweepMetrics struct {
 	// smaller clear aperture but is otherwise traceable), while
 	// ApertureStopUnreachable still fail (a model/pupil error, e.g. a wide-angle
 	// chief ray that cannot enter the lens). ModelFailCount counts rays that fail
-	// for any other reason (missed surface, TIR, glass path).
+	// for any other reason (missed surface, TIR).
 	ApertureStop            int
 	ApertureStopTraceable   int
 	ApertureStopUnreachable int

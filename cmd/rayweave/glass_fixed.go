@@ -339,7 +339,7 @@ func scoreFixedLayoutsGPU(dev *seedgpu.Device, input types.Input, gc *glass.Cata
 			for _, ti := range idxs[start:end] {
 				batch = append(batch, all[ti].sys)
 			}
-			got, err := dev.TraceMeritBatchNoHeights(batch, false, true)
+			got, err := dev.TraceMeritBatchNoHeights(batch, false)
 			if err != nil || len(got) != len(batch) {
 				for _, ti := range idxs[start:end] {
 					failed[all[ti].layout] = true
@@ -478,7 +478,7 @@ func buildFixedTasks(configs []optimize.ConfigInput, gc *glass.Catalog, wls []ty
 	for ci := range configs {
 		cfg := &configs[ci]
 		surface.Precompute(cfg.Surfaces)
-		if !seedgpu.CanTraceMeritSweep(cfg.Surfaces) {
+		if !seedgpu.CanTraceMerit(cfg.Surfaces) {
 			return nil, false
 		}
 		fields := fieldDefsFromItems(cfg.Fields)

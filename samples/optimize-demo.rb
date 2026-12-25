@@ -44,9 +44,9 @@ interpretation = [
   "- \"RMS before / spot_rms / off-axis / vignette\" is the geometric RMS spot",
   "  radius (mm) of the chief-ray pupil grid: before optimisation, after the",
   "  spot_rms-only merit, after the off-axis merit, and after the off-axis",
-  "  optimum is passed through `vignette --iterations 3 --min-glass-path 0.5`.",
+  "  optimum is passed through `vignette --iterations 3`.",
   "- The vignette step re-sets fitted clear diameters to the beam envelope and",
-  "  settles the per-field vignetting (glass-path edge-thickness >= 0.5 mm).",
+  "  settles the per-field vignetting.",
   "- Pass gate: on-axis (f0) RMS < 0.3 mm after optimisation, checked on the",
   "  vignetted lens.",
   "- If \"Optimization failed\" appears, DLS did not converge; try more",
@@ -102,7 +102,7 @@ begin
   opt_offax.save(opt_offax_path)
   puts
   puts "=== Vignette: settle fitted clear diameters + per-field vignetting ==="
-  vign = opt_offax.vignette(iterations: 3, min_glass_path: 0.5)
+  vign = opt_offax.vignette(iterations: 3)
   vign.save(vign_path)
   puts "Written: #{vign_path}"
   puts "  fitted clear-diameter changes (before -> after):"

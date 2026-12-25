@@ -515,8 +515,8 @@ func buildMinimumPanels(input types.Input, rayFallback *types.Input, gc *glass.C
 			label := configLabel(input.Configs, i)
 			// Resolve the config the way `vignette` does: fit the clear
 			// apertures and the per-field vignetting, so the drawn bundle is the
-			// one the document's own rims and glass paths pass. The saved
-			// diagram then matches `vignette | trace | plot` instead of an
+			// one the document's own rims pass. The saved diagram then matches
+			// `vignette | trace | plot` instead of an
 			// unvignetted fan of marginal rays.
 			drawn, err := vignetteRaysForSave(input, cfg, surfaces, gc, pol, label)
 			if err == nil {
@@ -617,7 +617,7 @@ func vignetteRaysForSave(input types.Input, cfg types.Config, surfaces []types.S
 	if err != nil {
 		return out, err
 	}
-	iterations, minGlassPath, clearanceMM := documentVignetteSettings(input.Vignette)
+	iterations, clearanceMM := documentVignetteSettings(input.Vignette)
 	res := vignette.Run(surfaces, vignette.Options{
 		Fields:        fields,
 		RefSurface:    input.Chief.ReferenceSurface,
@@ -627,7 +627,6 @@ func vignetteRaysForSave(input types.Input, cfg types.Config, surfaces []types.S
 		GridType:      input.Chief.GridType,
 		Wavelength:    wavelength,
 		Wavelengths:   sizing,
-		MinGlassPath:  minGlassPath,
 		ClearanceMM:   clearanceMM,
 		Iterations:    iterations,
 		RayDefinition: chiefRayDefinition(input),
@@ -673,16 +672,13 @@ func vignetteRaysForSave(input types.Input, cfg types.Config, surfaces []types.S
 // documentVignetteSettings is the `vignette` command's effective setting for a
 // document that carries no flags: a value in the `vignette:` section wins,
 // else the command's built-in default.
-func documentVignetteSettings(v *types.VignetteConfig) (iterations int, minGlassPath, clearanceMM float64) {
-	iterations, minGlassPath, clearanceMM = vignette.DefaultIterations, vignette.DefaultMinGlassPath, vignette.DefaultClearanceMM
+func documentVignetteSettings(v *types.VignetteConfig) (iterations int, clearanceMM float64) {
+	iterations, clearanceMM = vignette.DefaultIterations, vignette.DefaultClearanceMM
 	if v == nil {
 		return
 	}
 	if v.Iterations > 0 {
 		iterations = v.Iterations
-	}
-	if v.MinGlassPath > 0 {
-		minGlassPath = v.MinGlassPath
 	}
 	if v.ClearanceMM > 0 {
 		clearanceMM = v.ClearanceMM

@@ -805,8 +805,8 @@ func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable,
 			name = fmt.Sprintf("shared_%d", si)
 		}
 		// A shared variable that binds a glass parameter (nd/vd) carries that
-		// param so the glass paths (startup conversion, apply, materialize)
-		// recognise it. All bindings must use the same param and the same
+		// param so the glass parameter paths (startup conversion, apply,
+		// materialize) recognise it. All bindings must use the same param and the same
 		// initial glass; the command layer validates both before building.
 		sharedParam := ""
 		if len(sv.Bindings) > 0 {

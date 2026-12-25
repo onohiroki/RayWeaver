@@ -403,8 +403,6 @@ func (b *Builder) surfaceSchema() *Schema {
 		"role":               {Type: "string", Description: "free-form optical role label (e.g. stop, mirror)"},
 		"computed_diameter":  {Type: "number", Description: "output: clear diameter fitted by a sizing pass (mm); not halved"},
 		"max_diameter":       {Type: "number", Description: "mechanical cap for a fit-managed surface (mm)"},
-		"min_glass_path":     {Type: "number", Description: "minimum glass path (edge thickness) through this surface's element (mm)"},
-		"max_glass_path":     {Type: "number", Description: "maximum glass path (mm)"},
 		"reflect":            {Type: "boolean", Description: "force reflection at this surface (mirror)"},
 		"phase_coefficients": {Type: "array", Items: &Schema{Type: "number"}, Description: "phase profile coefficients for phase_fresnel surfaces"},
 		"design_wavelength":  {Type: "number", Description: "construction wavelength of a phase/holographic surface (mm)"},

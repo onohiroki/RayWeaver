@@ -7,8 +7,6 @@ package vignette
 const (
 	// DefaultIterations is the number of diameter/pupil passes.
 	DefaultIterations = 3
-	// DefaultMinGlassPath is the minimum edge thickness (mm) a ray must leave.
-	DefaultMinGlassPath = 0.5
 	// DefaultClearanceMM is the clearance added to each side of a fitted
 	// clear diameter (mm).
 	DefaultClearanceMM = 0.2

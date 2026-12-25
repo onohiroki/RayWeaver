@@ -256,7 +256,7 @@ type traceIn struct {
 	settings
 	Configs []string `json:"configs,omitempty" jsonschema:"trace only these configs, by id or 0-based index"`
 	Details bool     `json:"details,omitempty" jsonschema:"add per-surface detail (AOI, n1/n2, Fresnel) to the output"`
-	Lenient *bool    `json:"lenient,omitempty" jsonschema:"skip aperture and glass-path checks"`
+	Lenient *bool    `json:"lenient,omitempty" jsonschema:"skip aperture checks"`
 	Verbose bool     `json:"verbose,omitempty" jsonschema:"print per-surface info to stderr (returned as logs)"`
 }
 

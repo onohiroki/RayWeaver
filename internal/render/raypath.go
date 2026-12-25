@@ -66,7 +66,7 @@ type angleColorEntry struct {
 
 // InvalidRayMode controls how a drawn ray whose path carries a non-empty
 // SurfaceResult.ErrorCode (aperture stop, missed/total-reflection surfaces,
-// glass-path violations, ...) is displayed in the lens diagram. It applies to
+// ...) is displayed in the lens diagram. It applies to
 // both traced result rays and fan rays: a traced marginal ray that misses the
 // stop is just as invalid as a fan ray that does.
 // InvalidRayHide (default) skips the ray entirely, InvalidRayShow draws its

@@ -277,8 +277,6 @@ func marginalsAtStop(fi int, r Result, stop types.Surface, engine *ray.Engine, s
 	//   - it misses a surface geometry or undergoes total internal reflection,
 	//     anywhere: such a ray cannot traverse the lens and is not a valid
 	//     marginal, so it is rejected too.
-	// Glass-path (edge-thickness) constraints are deliberately not considered
-	// during the search.
 	traces := func(cand *types.Ray) bool {
 		if cand == nil {
 			return false

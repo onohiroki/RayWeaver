@@ -32,19 +32,18 @@ func tripletGC() *glass.Catalog {
 	return gc
 }
 
-func tripletOptions(minGlassPath float64) Options {
+func tripletOptions() Options {
 	return Options{
 		Fields: []types.FieldDef{
 			{Angle: 0.0, Direction: []float64{0, 1}},
 			{Angle: 23.0, Direction: []float64{0, 1}},
 		},
-		RefSurface:   8,
-		NumRays:      256,
-		GridType:     types.GridHex,
-		Wavelength:   0.00058756,
-		MinGlassPath: minGlassPath,
-		ClearanceMM:  0.2,
-		Iterations:   3,
+		RefSurface:  8,
+		NumRays:     256,
+		GridType:    types.GridHex,
+		Wavelength:  0.00058756,
+		ClearanceMM: 0.2,
+		Iterations:  3,
 	}
 }
 
@@ -63,7 +62,7 @@ func surfaceByID(s []types.Surface, id int) *types.Surface {
 // diameters, and the on-axis field has no vignetting while the wide field is
 // vignetted.
 func TestVignetteFitsSurfacesOnly(t *testing.T) {
-	res := Run(tripletSurfaces(), tripletOptions(0.5), tripletGC())
+	res := Run(tripletSurfaces(), tripletOptions(), tripletGC())
 
 	for _, id := range []int{1, 2, 3, 4, 6, 7} {
 		s := surfaceByID(res.Surfaces, id)
@@ -110,17 +109,6 @@ func TestVignetteFitsSurfacesOnly(t *testing.T) {
 	}
 }
 
-// TestVignetteGlassPathNarrowing verifies that a stricter min_glass_path makes
-// more rays fail (lower vignetting) for the wide field.
-func TestVignetteGlassPathNarrowing(t *testing.T) {
-	resLoose := Run(tripletSurfaces(), tripletOptions(0.5), tripletGC())
-	resStrict := Run(tripletSurfaces(), tripletOptions(5.0), tripletGC())
-
-	if resStrict.Fields[1].Vignetting > resLoose.Fields[1].Vignetting+1e-9 {
-		t.Errorf("vignetting with stricter glass path = %v, want <= loose %v", resStrict.Fields[1].Vignetting, resLoose.Fields[1].Vignetting)
-	}
-}
-
 // TestVignetteSizingCoversChiefEnvelope pins the sizing measurement: every
 // computed diameter the solve settles must cover chief.BeamEnvelope at the
 // settled state — the same surface-local, prefixed-prefix measurement
@@ -132,7 +120,7 @@ func TestVignetteGlassPathNarrowing(t *testing.T) {
 // prescribed survival where 0.297 was reachable.
 func TestVignetteSizingCoversChiefEnvelope(t *testing.T) {
 	gc := tripletGC()
-	opts := tripletOptions(0.5)
+	opts := tripletOptions()
 	// Converge first: Run sizes from the analysis of the previous state, so a
 	// single call may lag the final pupil re-centring by one pass.
 	res := Run(tripletSurfaces(), opts, gc)
@@ -174,7 +162,7 @@ func TestVignetteRespectsMaxDiameter(t *testing.T) {
 			surfs[i].MaxDiameter = 1.0
 		}
 	}
-	res := Run(surfs, tripletOptions(0.5), tripletGC())
+	res := Run(surfs, tripletOptions(), tripletGC())
 	s6 := surfaceByID(res.Surfaces, 6)
 	if s6 == nil || math.Abs(s6.ComputedDiameter-1.0) > 1e-9 {
 		t.Errorf("capped surface 6 computed diameter = %v, want max_diameter 1", func() float64 {
@@ -194,8 +182,8 @@ func TestVignetteRespectsMaxDiameter(t *testing.T) {
 // residual comes from the chief grid's pupil re-centring depending on the
 // current diameters).
 func TestVignetteConverges(t *testing.T) {
-	res1 := Run(tripletSurfaces(), tripletOptions(0.5), tripletGC())
-	res2 := Run(res1.Surfaces, tripletOptions(0.5), tripletGC())
+	res1 := Run(tripletSurfaces(), tripletOptions(), tripletGC())
+	res2 := Run(res1.Surfaces, tripletOptions(), tripletGC())
 
 	for _, id := range []int{1, 2, 3, 4, 6, 7} {
 		s1 := surfaceByID(res1.Surfaces, id)
@@ -209,27 +197,10 @@ func TestVignetteConverges(t *testing.T) {
 	}
 }
 
-// TestVignetteAppliesMinGlassPath verifies the uniform min_glass_path is
-// applied to glass element entry surfaces only.
-func TestVignetteAppliesMinGlassPath(t *testing.T) {
-	res := Run(tripletSurfaces(), tripletOptions(0.5), tripletGC())
-	if s := surfaceByID(res.Surfaces, 1); s == nil || math.Abs(s.MinGlassPath-0.5) > 1e-12 {
-		t.Errorf("s1 (glass entry) min_glass_path = %v, want 0.5", func() float64 {
-			if s == nil {
-				return -1
-			}
-			return s.MinGlassPath
-		}())
-	}
-	if s := surfaceByID(res.Surfaces, 5); s == nil || s.MinGlassPath != 0 {
-		t.Errorf("s5 (AIR) min_glass_path = %v, want 0", s.MinGlassPath)
-	}
-}
-
 // TestPrecomputeSmoke ensures surface precomputation is not required by callers.
 func TestPrecomputeSmoke(t *testing.T) {
 	s := tripletSurfaces()
-	res := Run(s, tripletOptions(0.5), tripletGC())
+	res := Run(s, tripletOptions(), tripletGC())
 	if len(res.Surfaces) == 0 {
 		t.Fatal("no surfaces returned")
 	}
@@ -239,7 +210,7 @@ func TestPrecomputeSmoke(t *testing.T) {
 	}
 }
 
-// TestApplyMinGlassPathExercised guards the precompute path used by Run.
+// TestPrecomputeSurface guards the precompute path used by Run.
 func TestPrecomputeSurface(t *testing.T) {
 	s := tripletSurfaces()
 	surface.Precompute(s)

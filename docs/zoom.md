@@ -102,7 +102,7 @@ zoom_summary:
 | `color` | the config's `paraxial_result.color`: axial colour, secondary spectrum and weighted white EFL/BFL, when it declares wavelengths |
 | `fields[].white_spot_rms` | wavelength-weighted spot RMS about the common centroid (mm) |
 | `fields[].lateral_color` | chief-ray height spread over the config wavelengths (max/rms) |
-| `fields[].vignetting`, `grid_surviving` / `grid_total` | the fraction of the **prescribed** (full-aperture) pupil grid that survives an aperture clip or the glass-path (edge-thickness) check — `chief_rays[].prescribed_traced` / `prescribed_total` |
+| `fields[].vignetting`, `grid_surviving` / `grid_total` | the fraction of the **prescribed** (full-aperture) pupil grid that survives an aperture clip — `chief_rays[].prescribed_traced` / `prescribed_total` |
 
 `vignetting` is measured on the config's surfaces as they are in the document:
 nothing is sized. It is the full prescribed pupil (hex lattice, margin 1.0, no

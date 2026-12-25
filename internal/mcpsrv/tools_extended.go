@@ -69,11 +69,10 @@ func (s *server) addCam() {
 type vignetteIn struct {
 	DocInput
 	settings
-	Iterations   int     `json:"iterations,omitempty" jsonschema:"diameter/pupil passes (default 3)"`
-	MinGlassPath float64 `json:"min_glass_path,omitempty" jsonschema:"minimum glass path (edge thickness) in mm"`
-	ClearanceMM  float64 `json:"clearance_mm,omitempty" jsonschema:"clearance added to each side of the fitted clear diameter in mm"`
-	Freeze       bool    `json:"freeze,omitempty" jsonschema:"turn fit-managed surfaces into fixed ones (computed_diameter -> diameter)"`
-	Wavelength   float64 `json:"wavelength,omitempty" jsonschema:"reference wavelength in mm"`
+	Iterations  int     `json:"iterations,omitempty" jsonschema:"diameter/pupil passes (default 3)"`
+	ClearanceMM float64 `json:"clearance_mm,omitempty" jsonschema:"clearance added to each side of the fitted clear diameter in mm"`
+	Freeze      bool    `json:"freeze,omitempty" jsonschema:"turn fit-managed surfaces into fixed ones (computed_diameter -> diameter)"`
+	Wavelength  float64 `json:"wavelength,omitempty" jsonschema:"reference wavelength in mm"`
 }
 
 func (s *server) addVignette() {

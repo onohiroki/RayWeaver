@@ -210,10 +210,8 @@ type Surface struct {
 	// MaxDiameter caps a surface without a fixed diameter (mm). The fit clamps
 	// to it and reports when the beam needs more; the solver clips at it.
 	// Ignored (and dropped from the output) when Diameter is set.
-	MaxDiameter  float64 `yaml:"max_diameter,omitempty"`
-	MinGlassPath float64 `yaml:"min_glass_path,omitempty"`
-	MaxGlassPath float64 `yaml:"max_glass_path,omitempty"`
-	Reflect      bool    `yaml:"reflect,omitempty"`
+	MaxDiameter float64 `yaml:"max_diameter,omitempty"`
+	Reflect     bool    `yaml:"reflect,omitempty"`
 	// LegacyAutoAperture decodes the removed auto_aperture key only to reject
 	// it (nil = absent; a pointer distinguishes false from absent).
 	LegacyAutoAperture *bool `yaml:"-"`
@@ -326,9 +324,8 @@ type Ray struct {
 	// to its refractive index at Wavelength, shared by every ray of one trace so
 	// TraceRay need not hit the catalog's locked index cache per surface per
 	// ray. Callers tracing many rays through the same system should fill it once.
-	IndexByMaterial    map[Material]float64 `yaml:"-"`
-	SkipGlassPathCheck bool                 `yaml:"-"`
-	SkipApertureCheck  bool                 `yaml:"-"`
+	IndexByMaterial   map[Material]float64 `yaml:"-"`
+	SkipApertureCheck bool                 `yaml:"-"`
 	// SkipComputedApertureCheck makes the trace use only the fixed diameter
 	// and the max cap: a fit surface's computed_diameter is ignored. The
 	// solver (optimize / escape / pso) sets it so clear apertures do not
@@ -339,7 +336,7 @@ type Ray struct {
 	// the true beam instead of a cap-clipped one. Fixed apertures still clip.
 	IgnoreOpenApertureCaps bool `yaml:"-"`
 	// Lenient, when true, traces the ray through all surfaces without enforcing
-	// aperture or glass-path checks, and continues past surfaces the ray misses
+	// aperture checks, and continues past surfaces the ray misses
 	// or undergoes TIR at, recording each failure in the per-surface result.
 	// Chief rays and marginal rays use Lenient mode so they trace as far as the
 	// geometry allows even when partially vignetted.
@@ -351,10 +348,10 @@ type Ray struct {
 	// continuation; a physical merit trace leaves it false.
 	VirtualMiss bool `yaml:"-"`
 	// SoftTrace, when true, traces the ray through every surface recording the
-	// signed clearance of each failure condition (aperture, TIR, glass path,
-	// missed surface) instead of stopping: an over-aperture ray still refracts,
-	// a TIR ray reflects, a missed ray is extended to the surface's vertex
-	// tangent plane, and a glass-path violation continues. The recorded margins
+	// signed clearance of each failure condition (aperture, TIR, missed
+	// surface) instead of stopping: an over-aperture ray still refracts, a TIR
+	// ray reflects, and a missed ray is extended to the surface's vertex
+	// tangent plane. The recorded margins
 	// let the soft_spot_rms merit build a smooth survival weight and progress.
 	// It does not change the physical failure semantics of any other trace.
 	SoftTrace bool `yaml:"-"`
@@ -364,7 +361,7 @@ type Ray struct {
 	AllowSurfaceCrossing bool `yaml:"-"`
 	// IncludeErrorSurfaces, when true, appends a MISSED SurfaceResult for the
 	// surface where a non-lenient trace stops (aperture, TIR, missed,
-	// glass-path, surface-not-found), so the partial result shows where the ray
+	// surface-not-found), so the partial result shows where the ray
 	// stopped. Only the error code is set; detail fields stay empty.
 	IncludeErrorSurfaces bool `yaml:"-"`
 }
@@ -399,17 +396,15 @@ type SurfaceResult struct {
 	CoatingTp        *float64 `yaml:"coating_tp,omitempty"`         // coating power transmission p
 
 	// Signed soft margins recorded by a SoftTrace ray (yaml:"-" so normal
-	// trace output is unchanged). Aperture/glass/miss margins are in mm and
-	// TIR is in rad; a positive value is a pass with that clearance, zero is
-	// the boundary and negative is a violation.
-	HasApertureMargin  bool    `yaml:"-"`
-	ApertureMargin     float64 `yaml:"-"`
-	HasTIRMargin       bool    `yaml:"-"`
-	TIRMargin          float64 `yaml:"-"`
-	HasGlassPathMargin bool    `yaml:"-"`
-	GlassPathMargin    float64 `yaml:"-"`
-	HasMissMargin      bool    `yaml:"-"`
-	MissMargin         float64 `yaml:"-"`
+	// trace output is unchanged). Aperture/miss margins are in mm and TIR is
+	// in rad; a positive value is a pass with that clearance, zero is the
+	// boundary and negative is a violation.
+	HasApertureMargin bool    `yaml:"-"`
+	ApertureMargin    float64 `yaml:"-"`
+	HasTIRMargin      bool    `yaml:"-"`
+	TIRMargin         float64 `yaml:"-"`
+	HasMissMargin     bool    `yaml:"-"`
+	MissMargin        float64 `yaml:"-"`
 }
 
 type RayResult struct {
@@ -616,8 +611,8 @@ type ChiefInput struct {
 type RayInput struct {
 	Polarization JonesVector `yaml:"polarization,omitempty"`
 	Rays         []Ray       `yaml:"rays"`
-	// Lenient relaxes ray tracing: skip aperture/glass-path checks and
-	// continue past missed surfaces and TIR (the trace --lenient flag). The
+	// Lenient relaxes ray tracing: skip aperture checks and continue past
+	// missed surfaces and TIR (the trace --lenient flag). The
 	// effective value (flag wins over YAML) is written back on output.
 	Lenient bool `yaml:"lenient,omitempty"`
 }
@@ -743,9 +738,9 @@ type MeritTerm struct {
 	// (0..1, default 0.8 = EE80). Ignored by other kinds.
 	Fraction float64 `yaml:"fraction,omitempty"`
 	// SoftAperture is the C¹ transition width of soft_spot_rms: the signed
-	// margin (mm for aperture/glass path/miss, rad for TIR) over which the
-	// condition's through-factor transitions. Aperture/glass path use a
-	// failure-side ramp (passing rays keep full weight; a violation fades from
+	// margin (mm for aperture/miss, rad for TIR) over which the condition's
+	// through-factor transitions. Aperture uses a failure-side ramp (passing
+	// rays keep full weight; a violation fades from
 	// 1 at the boundary to 0 at −SoftAperture); TIR/miss use a threshold ramp
 	// (0 at the boundary, 1 at +SoftAperture). nil uses the built-in default
 	// (0.05); a non-positive value is rejected and falls back to the default.
@@ -2357,7 +2352,7 @@ type GridPoint struct {
 	OPL       float64  `yaml:"opl,omitempty"`
 	ErrorCode string   `yaml:"error_code,omitempty"`
 	// ErrorSurface is the surface whose trace failed (aperture clip, missed
-	// intersection, TIR or glass path) for a ray that did not reach the
+	// intersection or TIR) for a ray that did not reach the
 	// reference surface: the failing end of a lenient trace, so a clipped
 	// field can be diagnosed surface by surface.
 	ErrorSurface int  `yaml:"error_surface,omitempty"`
@@ -2837,8 +2832,7 @@ type StopInsertFieldCheck struct {
 // section). All fields are optional; flags on the command line override them
 // and the effective values are written back into the output section.
 type VignetteConfig struct {
-	Iterations   int     `yaml:"iterations,omitempty"`
-	MinGlassPath float64 `yaml:"min_glass_path,omitempty"`
+	Iterations int `yaml:"iterations,omitempty"`
 	// ClearanceMM is the physical clearance added to each side of the fitted
 	// clear diameter (mm).
 	ClearanceMM float64 `yaml:"clearance_mm,omitempty"`
@@ -2871,8 +2865,8 @@ type VignettingField struct {
 	// PrescribedVignetting is the field's survival on the full prescribed
 	// pupil (hex, no declared ellipse) — the number `zoom` / `chief` and the
 	// optimizer's vignetting_factor constraint report. Vignetting above is the
-	// stricter glass-path/fixed-aperture/crossing-frame fraction this command
-	// reports; both are written so the two definitions can be compared.
+	// stricter fixed-aperture/crossing-frame fraction this command reports;
+	// both are written so the two definitions can be compared.
 	PrescribedVignetting float64 `yaml:"prescribed_vignetting,omitempty"`
 	EntrancePupilZ       float64 `yaml:"entrance_pupil_z,omitempty"`
 	ExitPupilZ           float64 `yaml:"exit_pupil_z,omitempty"`
@@ -2892,11 +2886,10 @@ type DiameterState struct {
 
 // VignettingResult is the report emitted by the `vignette` subcommand.
 type VignettingResult struct {
-	Iterations   int               `yaml:"iterations"`
-	MinGlassPath float64           `yaml:"min_glass_path"`
-	StopSurface  int               `yaml:"stop_surface,omitempty"`
-	Diameters    []DiameterState   `yaml:"diameters"`
-	Fields       []VignettingField `yaml:"fields"`
+	Iterations  int               `yaml:"iterations"`
+	StopSurface int               `yaml:"stop_surface,omitempty"`
+	Diameters   []DiameterState   `yaml:"diameters"`
+	Fields      []VignettingField `yaml:"fields"`
 }
 
 // ZoomFieldSummary is one field's row in a ZoomConfigSummary: where the chief
@@ -2910,8 +2903,7 @@ type ZoomFieldSummary struct {
 	// reports for the same field.
 	SpotRMS float64 `yaml:"spot_rms,omitempty"`
 	// Vignetting is the surviving fraction of the prescribed pupil grid
-	// (GridSurviving / GridTotal): rays lost to an aperture clip or the
-	// glass-path (edge-thickness) check.
+	// (GridSurviving / GridTotal): rays lost to an aperture clip or crossing.
 	Vignetting    float64 `yaml:"vignetting"`
 	GridTotal     int     `yaml:"grid_total"`
 	GridSurviving int     `yaml:"grid_surviving"`

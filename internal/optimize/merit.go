@@ -94,7 +94,6 @@ const (
 	MeritPupilDiameter = "pupil_diameter"
 	MeritVignetting    = "vignetting"
 	MeritClearAperture = "clear_aperture"
-	MeritEdgeThickness = "edge_thickness"
 
 	// beam_clearance penalises the beam leaving a surface's clear aperture.
 	// The value is the clearance radius - beam extent (mm), clamped at target
@@ -753,8 +752,6 @@ func evaluateKindValue(kind string, term *meritTerm, surfaces []types.Surface, g
 		return evaluateVignetting(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition)
 	case MeritClearAperture:
 		return evaluateClearAperture(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition)
-	case MeritEdgeThickness:
-		return evaluateEdgeThickness(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet)
 	case MeritFocalLength:
 		wl := term.wavelength
 		if wl <= 0 && cfg != nil {
@@ -1278,29 +1275,6 @@ func evaluateClearAperture(fieldAngle, wavelength float64, surfaces []types.Surf
 	path := dls.BuildPath(surfaces)
 	envelope := chief.BeamEnvelope(results, engine, surfaces, path, wavelength, types.NewCircularJones(true))
 	return envelope[sid]
-}
-
-// evaluateEdgeThickness returns the edge thickness for the element containing
-// the given surface. surfaceSet[0] is the surface ID. Returns 0 when not
-// computable.
-func evaluateEdgeThickness(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, surfaceSet []int) float64 {
-	if len(surfaceSet) == 0 {
-		return 0
-	}
-	sid := surfaceSet[0]
-	// Find the element containing this surface and compute edge thickness.
-	for i := range surfaces {
-		if surfaces[i].ID != sid {
-			continue
-		}
-		// For a simple approximation, use the min_glass_path/max_glass_path
-		// fields if available.
-		if surfaces[i].MinGlassPath > 0 && surfaces[i].MaxGlassPath > 0 {
-			return surfaces[i].MaxGlassPath - surfaces[i].MinGlassPath
-		}
-		break
-	}
-	return 0
 }
 
 // lastSurfaceID returns the ID of the last surface in the system.
