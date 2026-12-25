@@ -605,33 +605,51 @@ func AnalysisFromResult(res *types.AnalysisResult, width int) (*Graph, error) {
 		g.Kind = KindAngleVsHeight
 		g.Title = "Incident angle vs height"
 		lo, hi := minWavelengthPoints(a.Points), maxWavelengthPoints(a.Points)
-		type key struct{ field, wl float64 }
-		groups := map[key][]Point{}
-		var keys []key
-		for _, p := range a.Points {
-			k := key{p.FieldAngle, p.Wavelength}
-			if _, ok := groups[k]; !ok {
-				keys = append(keys, k)
-			}
-			groups[k] = append(groups[k], Point{X: p.HeightMM, Y: p.IncidentAngleDeg})
-		}
-		sort.SliceStable(keys, func(i, j int) bool {
-			if keys[i].field != keys[j].field {
-				return keys[i].field < keys[j].field
-			}
-			return keys[i].wl < keys[j].wl
-		})
 		var series []Series
-		for _, k := range keys {
-			pts := groups[k]
-			sort.SliceStable(pts, func(i, j int) bool { return pts[i].X < pts[j].X })
-			label := wavelengthNM(k.wl)
-			if a.Mode == "pupil" {
-				label = fmt.Sprintf("%s %s", formatAngle(k.field), label)
+		if a.Mode == "field" {
+			byWL := map[float64][]Point{}
+			var order []float64
+			for _, p := range a.Points {
+				if _, ok := byWL[p.Wavelength]; !ok {
+					order = append(order, p.Wavelength)
+				}
+				byWL[p.Wavelength] = append(byWL[p.Wavelength], Point{X: p.HeightMM, Y: p.IncidentAngleDeg})
 			}
-			series = append(series, Series{
-				Label: label, Color: spectralColour(k.wl, lo, hi), Width: 1.8, Points: pts,
+			sort.Float64s(order)
+			for _, wl := range order {
+				pts := byWL[wl]
+				sort.SliceStable(pts, func(i, j int) bool { return pts[i].X < pts[j].X })
+				series = append(series, Series{
+					Label: wavelengthNM(wl), Color: spectralColour(wl, lo, hi), Width: 1.8,
+					Points: pts, ShowPoints: len(pts) <= 8, Marker: MarkerCircle, MarkerRadius: 2.5,
+				})
+			}
+		} else {
+			type key struct{ field, wl float64 }
+			groups := map[key][]Point{}
+			var keys []key
+			for _, p := range a.Points {
+				k := key{p.FieldAngle, p.Wavelength}
+				if _, ok := groups[k]; !ok {
+					keys = append(keys, k)
+				}
+				groups[k] = append(groups[k], Point{X: p.HeightMM, Y: p.IncidentAngleDeg})
+			}
+			sort.SliceStable(keys, func(i, j int) bool {
+				if keys[i].field != keys[j].field {
+					return keys[i].field < keys[j].field
+				}
+				return keys[i].wl < keys[j].wl
 			})
+			for _, k := range keys {
+				pts := groups[k]
+				sort.SliceStable(pts, func(i, j int) bool { return pts[i].X < pts[j].X })
+				label := fmt.Sprintf("%s %s", formatAngle(k.field), wavelengthNM(k.wl))
+				series = append(series, Series{
+					Label: label, Color: spectralColour(k.wl, lo, hi), Width: 1.6,
+					Points: pts, ShowPoints: len(pts) <= 8, Marker: MarkerCircle, MarkerRadius: 2.2,
+				})
+			}
 		}
 		p := linePanel(fmt.Sprintf("Surface %d incident angle vs height", a.SurfaceID), "height", "mm", "incident angle", "deg", series)
 		if a.Diffractive {
