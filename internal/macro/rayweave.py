@@ -722,6 +722,8 @@ def _action_tokens(name, args):
     elif name == "focus":
         if len(rest) > 0 and _action_token(rest[0]) in ["mtf", "psf", "spot"]:
             tokens.append(_action_token(rest.pop(0)))
+    elif name in ("spot", "psf", "wavefront"):
+        tokens = ["analysis", name]
     for item in rest:
         tokens.append(str(item))
     return tokens

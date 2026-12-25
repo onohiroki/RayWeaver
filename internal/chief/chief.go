@@ -73,13 +73,6 @@ type Result struct {
 	// sized to the beam rather than to the document's nominal diameter.
 	BeamHeights []float64
 	Wavelengths []types.WavelengthStats
-	// ProbeZ is the aperture Z found by the low-angle (≈1°) probe: the Z where
-	// the probe's centroid chief ray crosses the optical axis. 0 when the probe
-	// did not run or failed.
-	ProbeZ float64
-	// ProbeOK reports whether the probe supplied an aperture position (seeding
-	// a single-field pupil and backing crossing failures).
-	ProbeOK bool
 	// EffectiveVignetting is the estimated effective (vignetted) pupil of this
 	// field: the min-area ellipse over the rays that reached the reference
 	// surface, fitted when the beam is clipped below gridSurviveFraction and

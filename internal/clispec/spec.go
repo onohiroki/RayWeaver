@@ -599,7 +599,7 @@ func Args(spec Spec, in any, overrides map[string]string) []string {
 // All lists the command flag tables. The help-consistency test and the MCP
 // drift test walk it, so a new table must be added here when a command is
 // migrated.
-var All = []*Spec{&Chief, &Trace, &Paraxial, &Analysis, &Vignette, &Plot, &Graph, &Spot, &Zoom, &Cam, &CamPrune, &Scale, &Stop, &TMM, &Clean, &Wavefront, &Asphere, &PSF, &Focus, &FocusMTF, &Import, &Export, &Query, &List, &Optimize, &OptimizeSnap, &Escape, &PSO, &Seed, &SeedSweep, &SeedSelect, &SeedMerge, &GlassRank, &GlassSweep, &GlassSelect, &GlassAssign, &GlassMerge}
+var All = []*Spec{&Chief, &Trace, &Paraxial, &Analysis, &Vignette, &Plot, &Graph, &Zoom, &Cam, &CamPrune, &Scale, &Stop, &TMM, &Clean, &Wavefront, &Asphere, &PSF, &Focus, &FocusMTF, &Import, &Export, &Query, &List, &Optimize, &OptimizeSnap, &Escape, &PSO, &Seed, &SeedSweep, &SeedSelect, &SeedMerge, &GlassRank, &GlassSweep, &GlassSelect, &GlassAssign, &GlassMerge}
 
 // stringListValue is the flag.Value behind a StringList flag: every Set
 // appends the raw value, so repeated flags accumulate.

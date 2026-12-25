@@ -12,9 +12,9 @@ import (
 // settings are echoed into the wavefront: section, the best-focus shift is
 // computed and applied, and a wavefront_result is produced.
 func TestWavefrontWriteBack(t *testing.T) {
-	args := []string{"rayweave", "wavefront",
+	args := []string{"rayweave", "analysis", "wavefront",
 		"--num-rays", "48", "--zernike-order", "9", "--best-focus"}
-	out := runCommand(t, args, func() { runWavefront([]byte(chiefInput(0))) })
+	out := runCommand(t, args, func() { runAnalysis([]byte(chiefInput(0))) })
 	var res types.Output
 	if err := yaml.Unmarshal(out, &res); err != nil {
 		t.Fatalf("unmarshal output: %v", err)
@@ -74,7 +74,7 @@ func TestWavefrontWriteBack(t *testing.T) {
     weight_type: custom
     custom_weights: [1.0]
 `
-	out = runCommand(t, []string{"rayweave", "wavefront"}, func() { runWavefront([]byte(yamlCfg)) })
+	out = runCommand(t, []string{"rayweave", "analysis", "wavefront"}, func() { runAnalysis([]byte(yamlCfg)) })
 	if err := yaml.Unmarshal(out, &res); err != nil {
 		t.Fatalf("unmarshal output: %v", err)
 	}

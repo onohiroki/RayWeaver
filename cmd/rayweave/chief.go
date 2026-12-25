@@ -560,8 +560,6 @@ func (r *chiefRun) runConfig(cfg *types.Config, fields []types.FieldDef, samples
 			PrescribedTraced: res.PrescribedTraced,
 			RayFan:           res.RayFan,
 			Wavelengths:      res.Wavelengths,
-			PupilProbe:       res.ProbeOK,
-			PupilProbeZ:      res.ProbeZ,
 			// Nil for a field that was not clipped below the grid's survival
 			// threshold; `omitempty` then leaves it out of the pipeline YAML.
 			EffectiveVignetting: res.EffectiveVignetting,

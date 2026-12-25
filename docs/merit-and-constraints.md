@@ -376,7 +376,7 @@ factor rather than a bias in the mean-subtracted residual.
 
 - **`spot_flatness`** reports `δz − mean(δz)` over `config.fields` at the term's
   wavelength (field weights included). The subtracted mean is the *common*
-  defocus that `back_focus_solve` owns and that the `focus psf --planes file,all`
+  defocus that `back_focus_solve` owns and that the `focus analysis psf --planes file,all`
   gate measures separately — only the **spread across fields** (the field
   curvature) is penalised. A config that declares no fields has no curvature to
   measure and the term evaluates to 0.
@@ -502,7 +502,7 @@ The wavefront terms fit the field's OPD sampled on the reference surface
 (default: the last optical surface; override with `chief.reference_surface`).
 The OPD is referenced to the **per-field best-focus point** — the sphere center
 from the coherent-PSF-peak maximization — so the coefficients match
-`wavefront_result.fields[]`. Setting `optimization.wavefront_reference:
+the wavefront `analysis_results` `fields[]`. Setting `optimization.wavefront_reference:
 image_plane` instead references the delivered image plane, so the defocus term
 carries the image-plane focus error (field curvature + system defocus) reported
 in mm.
@@ -537,8 +537,8 @@ target drives it to that value.
 | `wavefront_sphere_pv` | The same residual's peak-to-valley |
 
 These fit `S(x,y) = a + b·x + c·y + d·(x²+y²)`. This is the standard
-wavefront-error definition and the exact quantity `psf --best-focus` reports as
-`rms_opd`/`pv_opd` (and `wavefront_result.fields[].statistics.rms`/`pv`), from
+wavefront-error definition and the exact quantity `analysis psf --best-focus` reports as
+`rms_opd`/`pv_opd` (and the wavefront `fields[].statistics.rms`/`pv`), from
 which the Strehl is computed. A `wavefront_sphere_rms` term with `target: 0`
 therefore drives the reported Strehl directly and balances astigmatism against
 high-order residual in a single term.
@@ -547,7 +547,7 @@ high-order residual in a single term.
 and `optimization.grid_margin` at the frozen pupil. A reference surface set
 to the image plane is rejected and falls back to the last optical surface. On a
 failed fit the term retries once with the pupil the wavefront analysis resolves
-itself (the `wavefront` command's grid); if it still fails it returns the
+itself (the `analysis wavefront` command's grid); if it still fails it returns the
 bounded wavefront penalty (`optimization.degenerate.wavefront_value`).
 
 **Weight design caution.** The contribution is `weight × value²`, so calibrate
@@ -845,7 +845,7 @@ redesign rather than a fix; nothing in the repository uses it.
 **Diffraction MTF** (Phase 3): the field's entrance pupil is traced to the
 reference surface, propagated with the direct vector Huygens integral on the
 delivered flat image plane, and the MTF is read off that PSF — the same window,
-auto-enlargement and FFT the `psf` command reports, so a term value and a
+auto-enlargement and FFT the `analysis psf` command reports, so a term value and a
 reported value are the same number. Sampling is YAML-only:
 
 ```yaml

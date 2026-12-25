@@ -1,7 +1,7 @@
 package clispec
 
-// PSF is the flag surface of `rayweave psf`.
-var PSF = Spec{Command: "psf", Flags: []Flag{
+// PSF is the flag surface of `rayweave analysis psf`.
+var PSF = Spec{Command: "analysis psf", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "select config by id (multi-config mode)"},
 	GlassDirFlag,

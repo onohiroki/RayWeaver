@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 )
 
 // printHelpText writes a help string verbatim (wrapping fmt.Print so go vet's
@@ -264,6 +265,10 @@ Examples:
 `
 
 func printHelp(cmd string) {
+	if strings.HasPrefix(cmd, "analysis ") &&
+		cmd != "analysis spot" && cmd != "analysis psf" && cmd != "analysis wavefront" {
+		cmd = "analysis"
+	}
 	switch cmd {
 	case "macro":
 		printHelpText(macroHelpText)
@@ -459,11 +464,12 @@ Examples:
 	case "analysis":
 		fmt.Print(`Usage: rayweave analysis <kind> [options] < system.yaml
 
-Computes one numeric analysis and appends analysis_result to the document.
+Computes one numeric analysis and appends an analysis_results entry to the document.
 Kinds: distortion | color | field-curvature | relative-illumination |
        encircled-energy | seidel | spot | ray-fan | wavefront | psf |
        footprint | pupil-aberration | angle-vs-height
-       (wavefront and psf accept those commands' flags, e.g. --yaml FILE)
+       (analysis wavefront and analysis psf accept their own flags, e.g. --yaml FILE;
+        run 'rayweave help analysis psf' or 'rayweave help analysis wavefront')
 
 Options:
   --config ID        select config by id
@@ -490,7 +496,7 @@ Options:
   --glass-dir DIR    AGF glass catalog directory
   --glass-file FILE  AGF glass catalog file (repeatable)
 
-Output: augmented YAML with analysis_result: section.
+Output: augmented YAML with analysis_results section.
 `)
 	case "paraxial":
 		fmt.Print(`Usage: rayweave paraxial [--wl MM] [--wavelengths W1,...] [--wavelength-set S] [--config ID] [--glass-dir DIR] < system.yaml
@@ -625,7 +631,7 @@ Warnings (stderr, exit 0, rendering continues):
   --asphere-color no-asphere: --asphere-color was given but this config
     has no aspheric surfaces at all. The global color value is ignored.
 `)
-	case "spot":
+	case "analysis spot":
 		printSpotHelp()
 	case "graph":
 		printGraphHelp("")
@@ -1390,8 +1396,8 @@ OPD-overlap comparison). Pipe into optimize to apply:
 
 See docs/asphere.md and docs/methods/asphere-candidates.md for details.
 `)
-	case "psf":
-		fmt.Print(`Usage: rayweave psf [--ref-surface N] [--psf-grid 64] [--psf-width W] [--num-rays 400] < input.yaml
+	case "analysis psf":
+		fmt.Print(`Usage: rayweave analysis psf [--ref-surface N] [--psf-grid 64] [--psf-width W] [--num-rays 400] < input.yaml
 
 Computes the point-spread function on the flat image plane for each field and
 wavelength via direct vector Huygens integration:
@@ -1463,9 +1469,10 @@ Input YAML — psf section (optional; flags override):
       spectral_curve: D65
       combination_method: otf
 
-Output: augmented YAML with a lightweight psf_results[] summary (Strehl,
-FWHM, centroid, encircled energy, Airy radius, sampling counts). Full grids
-are written to --yaml/--csv files referenced by output_file.
+Output: augmented YAML with an analysis_results psf entry carrying a
+lightweight psf_results[] summary (Strehl, FWHM, centroid, encircled energy,
+Airy radius, sampling counts). Full grids are written to --yaml/--csv files
+referenced by output_file.
 
 Notes:
   - The default reference surface is the last optical surface (the surface
@@ -1476,14 +1483,14 @@ Notes:
     image plane instead: the plane shift that minimizes the geometric spot RMS
     is applied per field before the Huygens integral, removing field-curvature
     defocus. Use it when the fixed-plane Strehl is dominated by focus, e.g. to
-    compare against the wavefront command's best-focus rms/strehl. The applied
+    compare against the analysis wavefront command's best-focus rms/strehl. The applied
     shift is reported per result as best_focus_shift_mm.
   - The image grid is auto-enlarged when the requested grid would leave the
     Airy core smaller than a pixel (fast or aberrated systems, where the
     geometric spot dominates the window): the peak-ratio Strehl is only
     meaningful when the diffraction-limited reference core is resolved, so the
     grid is raised until the pixel pitch is <= Airy radius/2. The effective
-    grid size is reported in psf_results[].grid_size.
+    grid size is reported in analysis_results[].psf_results[].grid_size.
   - For strongly aberrated fields the PSF is a coherent speckle pattern whose
     peak (and hence Strehl) is sensitive to the pupil sampling. Increase
     --num-rays (e.g. 900..1600) for reliable off-axis metrics.
@@ -1521,7 +1528,7 @@ Sub-subcommands:
               rms_s) and x/y (rms_x, rms_y) decompositions per plane. Needs no
               Huygens integral, so it is much cheaper than focus psf.
 
-The base psf command remains the single-plane imaging measurement; focus
+The base analysis psf command remains the single-plane imaging measurement; focus
 is the plane-comparison layer on top of the same engine.
 
 Options (all sub-subcommands):
@@ -1566,8 +1573,8 @@ best_focus plane blocks), or a through_focus scan when --through-focus is
 given. No table is printed to stderr; pipe the output into "rayweave list
 focus" for a human-readable comparison.
 `)
-	case "wavefront":
-		fmt.Print(`Usage: rayweave wavefront [flags] < pipeline.yaml
+	case "analysis wavefront":
+		fmt.Print(`Usage: rayweave analysis wavefront [flags] < pipeline.yaml
 
 Wavefront analysis on the reference surface (default: the last optical
 surface): per-field polarized ray tracing → always-computed paraboloid fit
@@ -1575,9 +1582,10 @@ surface): per-field polarized ray tracing → always-computed paraboloid fit
 the image-plane normal) → stabilized Fringe-Zernike decomposition of the
 low-order-removed residual → weighted best-image-plane shift.
 
-The pipeline YAML carries a lightweight wavefront_result summary (coefficients
-and RMS/PV/Strehl only). Full wavefront data (scattered samples + interpolated
-residual-OPD map) go to --yaml/--csv files referenced by output_file.
+The pipeline YAML carries a lightweight analysis_results wavefront entry
+(coefficients and RMS/PV/Strehl only). Full wavefront data (scattered samples
++ interpolated residual-OPD map) go to --yaml/--csv files referenced by
+output_file.
 
 Options:
   --ref-surface N      reference surface ID for wavefront sampling
@@ -1622,16 +1630,16 @@ Input YAML — wavefront section (optional; flags override):
       custom_weights: []
       output_shifted_lens: "shifted.yaml"
 
-Output: augmented YAML with a wavefront_result (per-field paraboloid,
-best-fit-sphere, stabilized Fringe-Zernike, statistics; plus best_focus when
-enabled). With --best-focus the image plane of each output config is moved to
+Output: augmented YAML with an analysis_results wavefront entry (per-field
+paraboloid, best-fit-sphere, stabilized Fringe-Zernike, statistics; plus
+best_focus when enabled). With --best-focus the image plane of each output config is moved to
 the weighted best-fit-sphere focus by adjusting its decenter Z shift, so the
-output can be piped straight into psf (or trace/plot) for a best-focus
+output can be piped straight into analysis psf (or trace/plot) for a best-focus
 PSF.
 
 Notes:
   - statistics.rms/pv/strehl are referenced to the best-fit sphere (piston +
-    tilt + defocus removed, astigmatism retained) and match psf --best-focus's
+    tilt + defocus removed, astigmatism retained) and match analysis psf --best-focus's
     rms_opd/pv_opd and Strehl. Strehl is the exact peak-ratio
     |<e^{i(2pi/lambda)W}>|^2 (pupil-area-weighted coherent average of the
     residual wavefront W), which stays meaningful for residual RMS beyond the
@@ -2446,11 +2454,14 @@ Strips calculation results from a pipeline document, keeping only
 configuration settings. The metadata.tool section is overwritten with
 this tool's own identity.
 
-Removed fields: chief_rays, results, paraxial_result, opt_results,
-global_result, global_minimum, vignetting_result,
-asphere_candidate_result, psf_results, focus_comparison,
-wavefront_result, stop_insert_result, seed_result, seed_sweep_result,
-seed_selection_result.
+Removed fields: chief_rays, results, configs[].chief_rays,
+configs[].results, paraxial_result, analysis_results, opt_results,
+global_result, global_minimum, vignetting_result, asphere_candidate_result,
+focus_comparison, stop_insert_result, stop_remove_result, seed_result,
+seed_sweep_result, seed_candidates, seed_selection_result,
+glass_sweep_result, glass_rank_result, glass_assign_result,
+glass_selection_result, optimization.glass.candidates,
+optimization.field_resolution.
 
 The "stop" section is preserved (it may be hand-entered as input).
 
@@ -2470,13 +2481,13 @@ Subcommands:
   chief      Determine chief rays (spot centroid) for each field
   trace      Trace ray(s) through the system
   paraxial   Paraxial (first-order) ray trace
+  analysis   Numeric analyses (distortion, color, spot, psf, wavefront, ...)
   zoom       Per-config summary of a multi-config system (first order, spot,
              vignetting)
   tmm        Thin-film coating analysis (transfer-matrix method)
   vignette   Iteratively settle vignetting and fit the clear diameters
   plot       Generate SVG cross-section drawing
   graph      Draw spot / ray-fan / longitudinal / MTF graphs (SVG or PNG)
-  spot       Compute per-field, per-wavelength spot grids for graph spot
   optimize   DLS optimization of lens surfaces
   escape     Escape-function global optimization (multiple local minima)
   pso        PSO global optimization (particle swarm, no escape bumps)
@@ -2487,9 +2498,7 @@ Subcommands:
   cam        First-order cam solve of a zoom (airspaces, fixed image plane)
   cam prune  Reduce the cam surface set (choose which airspaces must move)
   asphere    Rank surfaces for asphere introduction, estimate initial coefficients
-  psf        Point-spread function via direct vector Huygens integration
   focus      Image-plane comparison of MTF/PSF across focus conventions
-  wavefront  Wavefront analysis (paraboloid, best-fit sphere, Fringe Zernike, best focus)
   import     Import system from ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics ROA
   export     Export system to ZEMAX ZMX / CODE V SEQ / OSLO LEN / Optiland JSON / RayOptics ROA
   query      YAML/JSONL selector with in-memory edits
@@ -2520,9 +2529,9 @@ func printGraphHelp(kind string) {
 Draws one spot-diagram panel per field, stacked vertically from the largest
 image height on top to the field centre at the bottom, with every wavelength
 overlaid in its own colour. Overlapping points are painted short-to-long with
-the reference wavelength last (front). The data is the spot_result section
-from "rayweave spot"; if it is missing, graph computes the per-field,
-per-wavelength grids itself and keeps spot_result in the output document.
+the reference wavelength last (front). The data is the canonical spot analysis_results entry
+from "rayweave analysis spot"; if it is missing, graph computes the per-field,
+per-wavelength grids itself and keeps the analysis result in the output document.
 
 All wavelengths share one centroid origin:
   - the weight-mean of the per-wavelength centroids when weights are specified
@@ -2589,8 +2598,8 @@ Draws one A4-landscape-aspect page with three sections:
 
 The page uses three field angles or one: a single field is kept unchanged;
 otherwise the minimum, maximum and a middle angle (existing at the midpoint or
-just outside it, else computed) are drawn. Missing spot_result is computed
-with spot; missing ray-fan data is computed with chief --ray-fan. Longitudinal
+just outside it, else computed) are drawn. Missing spot data is computed
+with analysis spot; missing ray-fan data is computed with chief --ray-fan. Longitudinal
 panels sample 11 angles (0..max) when fewer than 11 fields are available, on
 both axes. The page defaults to 1400 x 990 (A4 landscape aspect);
 --width scales it and the height follows 1/sqrt(2). --fields, --y-axis and
@@ -2709,7 +2718,7 @@ Draws a graph sheet as SVG (default) or PNG. The kind is required:
   rayweave chief --ray-fan < lens.yaml | rayweave graph transverse -o fan.svg
   rayweave chief < lens.yaml | rayweave graph spot -o spot.png
   rayweave chief --ray-fan < lens.yaml | rayweave graph longitudinal -o long.svg
-  rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
+  rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph mtf -o mtf.svg
 
 ` + graphCommonHelp)
 	}
@@ -2757,10 +2766,10 @@ are single-config: use --config.
 
 // printSpotHelp prints the spot data-command manual.
 func printSpotHelp() {
-	fmt.Print(`Usage: rayweave spot [options] < lens.yaml
+	fmt.Print(`Usage: rayweave analysis spot [options] < lens.yaml
 
 Computes a pupil-grid spot diagram at every requested wavelength and appends
-a spot_result section to the document. This is the data stage for
+a canonical spot entry to analysis_results. This is the data stage for
 "rayweave graph spot"; graph also computes the section itself when it is
 missing, so the explicit command is useful when the points must be stored,
 queried or reused.
@@ -2783,7 +2792,7 @@ draw every wavelength, chooses the centroid by the weights (else the reference
 wavelength, else d-line), and marks the Gaussian ideal image point.
 
 Examples:
-  rayweave spot < lens.yaml > spot-result.yaml
-  rayweave spot --wavelength-set design < lens.yaml | rayweave graph spot -o spot.svg
+  rayweave analysis spot < lens.yaml > spot-result.yaml
+  rayweave analysis spot --wavelength-set design < lens.yaml | rayweave graph spot -o spot.svg
 `)
 }

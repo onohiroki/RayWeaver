@@ -90,7 +90,7 @@ contract exists. The normative DSL text lives in [`macro.md`](macro.md) and
   `.document`. Decide whether to add a reserved keyword such as `stderr: PATH`
   (tee stderr into a file while still forwarding it and returning a Document)
   or make `run` the documented pattern; also need stderr handling for
-  `escape --save/--log`, `psf`, and long-running commands.
+  `escape --save/--log`, `analysis psf`, and long-running commands.
 - **`list` / `query` data shapes.** `list` returns text by default and YAML
   with `format: :yaml`; `escape-demo` parses
   `doc.list(:global, format: :yaml).document` to read `best_index` / `minima`.

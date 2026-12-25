@@ -240,8 +240,13 @@ func (s *server) runDocTool(ctx context.Context, req *mcp.CallToolRequest, comma
 		return nil, ResultOut{}, err
 	}
 	// Server defaults go first: a per-call flag must win, and Go's flag
-	// package keeps the last occurrence.
-	args = append(s.commonArgs(), args...)
+	// package keeps the last occurrence. `analysis` reads its kind as the first
+	// positional argument, so keep that in front of the flags.
+	if command == "analysis" && len(args) > 0 {
+		args = append([]string{args[0]}, append(s.commonArgs(), args[1:]...)...)
+	} else {
+		args = append(s.commonArgs(), args...)
+	}
 	res, err := s.runner.Run(ctx, Call{
 		Command:  command,
 		Args:     args,

@@ -164,7 +164,7 @@ bundles converge at different rates, biasing each field's `δz` by roughly
 - **`spot_flatness`** subtracts the field-weighted mean of `δz` over
   `config.fields` at the term's wavelength, so the term measures the **spread
   across fields** (the field curvature) and leaves the common defocus to
-  `back_focus_solve` / the `focus psf --planes file,all` gate. A config with no
+  `back_focus_solve` / the `focus analysis psf --planes file,all` gate. A config with no
   declared fields has no curvature to measure and evaluates to 0.
 - **`spot_astigmatism`** is the absolute traceless-symmetric magnitude
   (residual target 0; focal separation = 2× the reported value). Being
@@ -226,7 +226,7 @@ P(x,y) = a·x² + b·y² + c·xy + d·x + e·y + f
 of the field's OPD sampled on the reference surface (default: the last optical
 surface, overridable via `chief.reference_surface`). The OPD is referenced to
 the **best-focus point** — the coherent-PSF-peak maximization along the
-image-plane normal — exactly like the `wavefront` command, so:
+image-plane normal — exactly like the `analysis wavefront` command, so:
 `wavefront_defocus = (a+b)/2`, `wavefront_astigmatism = √(((a−b)/2)² + (c/2)²)`,
 `wavefront_tilt = √(d²+e²)`, and `wavefront_rms_residual` is the area-weighted
 RMS of `OPD − P` (the high-order residual after removing
@@ -236,15 +236,15 @@ piston/tilt/defocus/astigmatism). The raw coefficients `wavefront_x2` …
 Setting `target` on such a term drives the corresponding low-order aberration to
 zero (or any value): e.g. `wavefront_astigmatism` with `target: 0` forces
 astigmatism-free design, while `wavefront_rms_residual` minimises the residual
-aberration. The values match `wavefront_result.fields[].paraboloid`.
+aberration. The values match the wavefront analysis result's `fields[].paraboloid`.
 
 **Reference-sphere kinds.** `wavefront_sphere_rms` and `wavefront_sphere_pv`
 fit the best-fit reference sphere `S(x,y) = a + b·x + c·y + d·(x²+y²)` to the
 same best-focus OPD and return its residual RMS / PV. The reference sphere
 removes piston + tilt + defocus only, so **astigmatism stays in the residual** —
 this is the standard wavefront-aberration definition and the exact quantity
-`psf --best-focus` reports as `rms_opd`/`pv_opd` and `wavefront_result.fields[].
-statistics.rms`/`pv`, from which the Strehl is computed. A `wavefront_sphere_rms`
+`analysis psf --best-focus` reports as `rms_opd`/`pv_opd` and the wavefront
+result's `fields[].statistics.rms`/`pv`, from which the Strehl is computed. A `wavefront_sphere_rms`
 term with `target: 0` therefore drives the psf-reported Strehl directly (and
 balances astigmatism against high-order residual in a single term), unlike the
 paraboloid kinds which drive the low-order coefficients separately.
@@ -261,14 +261,14 @@ six valid rays) returns the bounded wavefront degenerate penalty
 **Reference-surface fallback.** The wavefront fit needs a sampling surface
 strictly before the image plane. A `chief.reference_surface` set to the image
 plane (the conventional last surface) is rejected and falls back to the last
-optical surface — the same default the standalone `wavefront` command uses —
+optical surface — the same default the `analysis wavefront` command uses —
 instead of returning the penalty.
 
 **Pupil retry.** The frozen-grid fit does not apply the fixed-surface
 vignetting cut, so a strongly off-axis field whose beam clips a fixed aperture
 can produce a singular paraboloid fit (e.g. the 24° field of the US2645157
 triplet at an un-resolved `pupilZ`). On a failed fit the term retries once with
-the pupil the wavefront analysis resolves itself (the `wavefront` command's own
+the pupil the wavefront analysis resolves itself (the `analysis wavefront` command's own
 grid: the entrance pupil of the field's chief ray), before giving the bounded
 wavefront degenerate penalty.
 

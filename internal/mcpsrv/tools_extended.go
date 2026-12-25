@@ -23,10 +23,8 @@ func (s *server) registerExtendedTools() {
 	s.addTMM()
 	s.addScale()
 	s.addStop()
-	s.addPSF()
 	s.addFocus()
 	s.addAnalysis()
-	s.addWavefront()
 	s.addClean()
 	s.addImport()
 	s.addExport()
@@ -160,35 +158,6 @@ func (s *server) addStop() {
 		})
 }
 
-type psfIn struct {
-	DocInput
-	settings
-	RefSurface    int       `json:"ref_surface,omitempty" jsonschema:"reference surface id for wavefront sampling"`
-	Grid          int       `json:"psf_grid,omitempty" jsonschema:"image-plane pixels per side"`
-	Width         float64   `json:"psf_width,omitempty" jsonschema:"evaluation half-width in mm (0 = auto from the Airy radius)"`
-	NumRays       int       `json:"num_rays,omitempty" jsonschema:"pupil grid rays"`
-	Fields        []int     `json:"fields,omitempty" jsonschema:"field indices (default: all)"`
-	Wavelengths   []float64 `json:"wavelengths,omitempty" jsonschema:"wavelengths in mm (default: the chief wavelengths)"`
-	WavelengthSet string    `json:"wavelength_set,omitempty" jsonschema:"wavelength set: design, spectral or custom"`
-	Polarization  string    `json:"polarization,omitempty" jsonschema:"RCP (default), LCP, X, Y or RCP+LCP"`
-	Spectral      string    `json:"spectral,omitempty" jsonschema:"polychromatic PSF weighting: D65 or FLAT"`
-	Workers       int       `json:"psf_workers,omitempty" jsonschema:"parallel Huygens workers"`
-	MaxFrequency  float64   `json:"max_freq,omitempty" jsonschema:"MTF frequency cap in cycles/mm"`
-	MTFSpectral   string    `json:"mtf_spectral,omitempty" jsonschema:"MTF polychromatic weighting: D65 or FLAT"`
-	MTFCombine    string    `json:"mtf_combination,omitempty" jsonschema:"MTF combination: intensity or otf"`
-	BestFocus     bool      `json:"best_focus,omitempty" jsonschema:"evaluate each field at its best-focus image plane"`
-	FocusPlane    string    `json:"focus_plane,omitempty" jsonschema:"common image plane: input plane, all (reference-wavelength) or white (wavelength-weighted)"`
-	ConvergeCheck *bool     `json:"converge_check,omitempty" jsonschema:"label sampling convergence by re-evaluating each result"`
-}
-
-func (s *server) addPSF() {
-	addStage(s, "psf", "PSF and MTF",
-		"Point-spread function on the flat image plane via direct vector Huygens integration, with the MTF derived from it. The document carries the PSF results; large grids are summarised.",
-		"psf", func(in psfIn) []string {
-			return clispec.Args(clispec.PSF, in, nil)
-		})
-}
-
 type focusIn struct {
 	DocInput
 	settings
@@ -236,38 +205,38 @@ type analysisIn struct {
 	Aspect        string    `json:"aspect,omitempty" jsonschema:"TV distortion field aspect ratio (default 3:2)"`
 	Projection    string    `json:"projection,omitempty" jsonschema:"distortion reference: f-tan (default) or f-theta"`
 	FieldAngle    float64   `json:"field_angle,omitempty" jsonschema:"field angle in degrees for Seidel evaluation"`
+	RefSurface    int       `json:"ref_surface,omitempty" jsonschema:"reference surface id for psf/wavefront sampling"`
+	Grid          int       `json:"psf_grid,omitempty" jsonschema:"PSF image-plane pixels per side"`
+	Width         float64   `json:"psf_width,omitempty" jsonschema:"PSF evaluation half-width in mm (0 = auto from the Airy radius)"`
+	Polarization  string    `json:"polarization,omitempty" jsonschema:"input polarization: RCP (default), LCP, X, Y or RCP+LCP (psf/wavefront)"`
+	Spectral      string    `json:"spectral,omitempty" jsonschema:"PSF polychromatic weighting: D65 or FLAT"`
+	PSFWorkers    int       `json:"psf_workers,omitempty" jsonschema:"PSF parallel Huygens workers"`
+	MaxFrequency  float64   `json:"max_freq,omitempty" jsonschema:"PSF MTF frequency cap in cycles/mm"`
+	MTFSpectral   string    `json:"mtf_spectral,omitempty" jsonschema:"PSF MTF polychromatic weighting: D65 or FLAT"`
+	MTFCombine    string    `json:"mtf_combination,omitempty" jsonschema:"PSF MTF combination: intensity or otf"`
+	BestFocus     bool      `json:"best_focus,omitempty" jsonschema:"evaluate at / apply the best-focus image plane (psf/wavefront)"`
+	FocusPlane    string    `json:"focus_plane,omitempty" jsonschema:"PSF common image plane: input plane, all (reference-wavelength) or white (wavelength-weighted)"`
+	ConvergeCheck *bool     `json:"converge_check,omitempty" jsonschema:"PSF sampling convergence check"`
+	ZernikeOrder  int       `json:"zernike_order,omitempty" jsonschema:"wavefront highest Fringe Zernike index to fit"`
+	WFWorkers     int       `json:"wavefront_workers,omitempty" jsonschema:"wavefront per-field task parallelism"`
+	MapGrid       int       `json:"map_grid,omitempty" jsonschema:"wavefront map resolution per side"`
+	FocusWeight   string    `json:"focus_weight,omitempty" jsonschema:"wavefront best-focus weighting: uniform or custom"`
+	FocusWeights  []float64 `json:"focus_weights,omitempty" jsonschema:"wavefront per-field weights when focus_weight is custom"`
 }
 
 func (s *server) addAnalysis() {
 	addStage(s, "analysis", "Numeric optical analysis",
 		"Compute one analysis kind ("+strings.Join(analysis.KindNames(), ", ")+"). The result is appended to analysis_results and can be passed to the graph tools.",
 		"analysis", func(in analysisIn) []string {
-			return append([]string{in.Kind}, clispec.Args(clispec.Analysis, in, nil)...)
-		})
-}
-
-type wavefrontIn struct {
-	DocInput
-	settings
-	RefSurface    int       `json:"ref_surface,omitempty" jsonschema:"reference surface id for wavefront sampling"`
-	NumRays       int       `json:"num_rays,omitempty" jsonschema:"pupil grid rays"`
-	Fields        []int     `json:"fields,omitempty" jsonschema:"field indices"`
-	Wavelengths   []float64 `json:"wavelengths,omitempty" jsonschema:"wavelengths in mm"`
-	WavelengthSet string    `json:"wavelength_set,omitempty" jsonschema:"wavelength set: design, spectral or custom"`
-	Polarization  string    `json:"polarization,omitempty" jsonschema:"RCP (default), LCP, X, Y or RCP+LCP"`
-	ZernikeOrder  int       `json:"zernike_order,omitempty" jsonschema:"highest Fringe Zernike index to fit"`
-	Workers       int       `json:"wavefront_workers,omitempty" jsonschema:"per-field task parallelism"`
-	MapGrid       int       `json:"map_grid,omitempty" jsonschema:"wavefront map resolution per side"`
-	BestFocus     bool      `json:"best_focus,omitempty" jsonschema:"compute and apply the weighted best image-plane shift"`
-	FocusWeight   string    `json:"focus_weight,omitempty" jsonschema:"best-focus weighting: uniform or custom"`
-	FocusWeights  []float64 `json:"focus_weights,omitempty" jsonschema:"per-field weights when focus_weight is custom"`
-}
-
-func (s *server) addWavefront() {
-	addStage(s, "wavefront", "Wavefront analysis",
-		"Wavefront analysis: paraboloid and best-focus sphere reference, Fringe-Zernike coefficients and the best image plane.",
-		"wavefront", func(in wavefrontIn) []string {
-			return clispec.Args(clispec.Wavefront, in, nil)
+			kind := strings.ToLower(strings.TrimSpace(in.Kind))
+			switch kind {
+			case "psf":
+				return append([]string{kind}, clispec.Args(clispec.PSF, in, nil)...)
+			case "wavefront":
+				return append([]string{kind}, clispec.Args(clispec.Wavefront, in, nil)...)
+			default:
+				return append([]string{in.Kind}, clispec.Args(clispec.Analysis, in, nil)...)
+			}
 		})
 }
 

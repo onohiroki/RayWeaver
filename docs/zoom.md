@@ -94,7 +94,7 @@ zoom_summary:
 | Field | Meaning |
 |---|---|
 | `focal_length`, `entrance_pupil_diameter`, `image_space_f_number`, `inf_conj_image_space_f_number`, `total_track` | the values `paraxial_result` reports for that config's surfaces |
-| `image_plane_z` | the `reference_surface` vertex Z in the document frame — the same position `psf` / `focus` treat as the image plane |
+| `image_plane_z` | the `reference_surface` vertex Z in the document frame — the same position `analysis psf` / `focus` treat as the image plane |
 | `min_rim_gap`, `min_rim_gap_surface` | the tightest axial air clearance between adjacent elements at their shared clear-aperture rim (the `rim_gap` constraint measure), and the **rear surface of the pair's front element** — the air surface the gap starts at, which is the id a `rim_gap` constraint names. A zoom whose positions share one element needs this positive at every position; the vertex thickness alone does not show it. |
 | `min_edge_thickness`, `min_edge_thickness_surface` | the tightest glass edge of the config's elements at their own clear-aperture rim (the `edge_thickness` measure, taken at `max(declared/computed rim, EPD/2)` so a prescribed pupil wider than the element is included), and that element's front surface. `seed` measures the same number on the lens it writes, warns below `gates.edge.min`, and records it on the candidate; a saved start can therefore be checked here. |
 | `fields[].angle_deg`, `image_height` | the field's angle and the chief ray's image-plane height (mm) |

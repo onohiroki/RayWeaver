@@ -3,7 +3,7 @@
 `focus` evaluates a system at up to three **image-plane conventions** and
 reports the same metric for each, so it is clear which plane the design actually
 delivers. It is the plane-comparison layer on top of the `psf` engine: the
-`psf` command remains the single-plane imaging measurement (its PSF/MTF output
+`analysis psf` command remains the single-plane imaging measurement (its PSF/MTF output
 is unchanged), while `focus` answers "how much does the deliverable depend on
 where the image plane is?"
 
@@ -22,7 +22,7 @@ pipeline document). They do not print a table to stderr; pipe the output into
 |---|---|---|
 | `file` | `file` | The plane as written in the input (no solve). |
 | `all` | `focus_plane_all` | The single all-field best focus: a uniform-weighted **wavefront** back-focus solve, the same plane a saved `escape`/`optimize` minimum carries. The applied shift is reported as `focus_plane_all_shift_mm`, and adjusts the back air gap after the last powered element (a genuine image-plane refocus). |
-| `best` | `best_focus` | Each field's own best focus (coherent-peak-maximizing shift, as in `psf --best-focus`), reported per row as `best_focus_shift_mm`. |
+| `best` | `best_focus` | Each field's own best focus (coherent-peak-maximizing shift, as in `analysis psf --best-focus`), reported per row as `best_focus_shift_mm`. |
 
 `--planes file,all,best` selects which conventions to evaluate (default: all
 three; the evaluated list is written back). A plane that is not requested is
@@ -148,7 +148,7 @@ Both sub-subcommands accept a through-focus scan, which replaces the plane
 comparison:
 
 ```sh
-rayweave focus psf --through-focus 0,0.01,10 < lens.yaml | rayweave list focus
+rayweave focus analysis psf --through-focus 0,0.01,10 < lens.yaml | rayweave list focus
 rayweave focus mtf --frequencies 30,50 --through-focus -0.05,0.01,11 --planes all < lens.yaml | rayweave list focus
 ```
 
@@ -193,7 +193,7 @@ target to render the comparison (`table` default, plus `yaml`/`json`/`csv` via
 `--format`):
 
 ```sh
-rayweave focus psf --planes all,best < lens.yaml | rayweave list focus
+rayweave focus analysis psf --planes all,best < lens.yaml | rayweave list focus
 rayweave focus mtf --frequencies 30,50,80 < lens.yaml | rayweave list focus --format csv
 ```
 

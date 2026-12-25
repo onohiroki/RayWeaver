@@ -1,6 +1,6 @@
 # Point-spread function: polarized ray tracing and vector Huygens integration
 
-This document describes the numerical method behind the `psf` subcommand. The
+This document describes the numerical method behind the `analysis psf` subcommand. The
 goal is a 2D PSF on a **fixed flat image plane** for a given field, wavelength
 and input polarization, computed without FFT so that fisheye and other strongly
 non-paraxial systems are handled robustly.
@@ -375,7 +375,7 @@ psf:
 The weights are the normalised `configs[].wavelengths[].weight` values; the
 physical transmittance τ still multiplies each sample, and the result records
 `spectral_curve: DESIGN`. The wavefront best focus can likewise be solved for
-the whole set (`psf --focus-plane white`, `objective: wavefront`); see
+the whole set (`analysis psf --focus-plane white`, `objective: wavefront`); see
 [polychromatic.md](polychromatic.md).
 
 **MTF spectral settings** (`psf.mtf_config:` section, independent of PSF):
@@ -391,7 +391,7 @@ psf:
 
 CLI flags:
 ```bash
-rayweave psf --spectral D65 --mtf-spectral D65 --mtf-combination otf < input.yaml
+rayweave analysis psf --spectral D65 --mtf-spectral D65 --mtf-combination otf < input.yaml
 ```
 
 ### 5.6 Output

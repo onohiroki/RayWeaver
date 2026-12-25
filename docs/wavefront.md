@@ -1,6 +1,6 @@
-# `rayweave wavefront` — wavefront analysis, Zernike decomposition, best focus
+# `rayweave analysis wavefront` — wavefront analysis, Zernike decomposition, best focus
 
-The `wavefront` subcommand analyses the wavefront on a reference surface
+The `analysis wavefront` subcommand analyses the wavefront on a reference surface
 (default: the last optical surface) for each field, wavelength and
 polarization. It produces three complementary descriptions:
 
@@ -21,7 +21,7 @@ image-plane decenter Z shift, so the pipeline can be piped straight into `psf`
 (or `trace`/`plot`) for a best-focus PSF.
 
 ```
-rayweave wavefront [--ref-surface N] [--num-rays 400] [--fields I1,I2,...]
+rayweave analysis wavefront [--ref-surface N] [--num-rays 400] [--fields I1,I2,...]
              [--wavelengths W1,...] [--polarization S] [--zernike-order N]
              [--wavefront-workers N] [--map-grid 64]
              [--best-focus] [--focus-weight uniform|custom]
@@ -48,7 +48,7 @@ coherent PSF peak, so the reference follows the true refocus even without
 perpendicular to the ray direction, so their OPL carries no launch-geometry
 tilt; referencing to the best-focus point and removing the low-order terms
 yields the standard wavefront-aberration definition (the statistics
-`rms`/`pv`/`strehl` agree with `psf --best-focus`'s `rms_opd`/`pv_opd` and
+`rms`/`pv`/`strehl` agree with `analysis psf --best-focus`'s `rms_opd`/`pv_opd` and
 `strehl_ratio`).
 
 ## Options
@@ -113,53 +113,53 @@ analysis_results:
   - id: wavefront
     kind: wavefront
     wavefront:
-  fields:
-    - field_index: 0
-      field_angle: 0
-      wavelength: 0.00058756
-      polarization: RCP
-      paraboloid:
-        x2: 2.33e-05      # a
-        y2: 2.30e-05      # b
-        xy: 4.74e-08      # c
-        x: 1.23e-08       # d
-        y: 4.38e-11       # e
-        constant: 132.05  # f (piston, OPL units)
-        defocus: 2.31e-05     # (a+b)/2
-        astigmatism: 1.46e-07 # sqrt(((a-b)/2)² + (c/2)²)
-        tilt: 1.23e-08        # sqrt(d²+e²)
-        rms_residual: 8.90e-06
-      best_fit_sphere:
-        radius: 21.378     # axial focus distance from the reference surface (mm)
-        center: [0, 0, 21.378]
-        rms_residual: 8.90e-06
-      zernike:
-        basis: Fringe
-        max_order: 15
-        removed_terms: [1, 2, 3, 4, 5, 6]
-        terms:
-          - {index: 9, name: primary spherical, coefficient: -1.94e-05}
-        rms_residual: 4.2e-06
-      statistics:
-        rms: 8.90e-06
-        pv: 3.03e-05
-        strehl: 0.991
-      samples: {total: 400, valid: 385, missed: 15}
-      output_file: wf_0.yaml   # when --yaml given
-  white:                       # present for a multi-wavelength run
-    wavelengths:
-      - {value: 0.00048613, weight: 0.333333}
-      - {value: 0.00058756, weight: 0.333333}
-      - {value: 0.00065627, weight: 0.333333}
-    fields:
-      - {field_index: 0, field_angle: 0, rms: 1.02e-05, strehl: 0.982, samples: 3}
-  best_focus:                  # when --best-focus given
-    weight_type: uniform
-    per_field:
-      - {field_index: 0, shift_wavelengths: 19.5, shift_mm: 0.0114, weight: 1}
-      - ...
-    weighted_average: {shift_wavelengths: 115.1, shift_mm: 0.0676}
-    shifted_lens: {shift_mm: 0.0676, output_file: shifted.yaml}
+      fields:
+        - field_index: 0
+          field_angle: 0
+          wavelength: 0.00058756
+          polarization: RCP
+          paraboloid:
+            x2: 2.33e-05      # a
+            y2: 2.30e-05      # b
+            xy: 4.74e-08      # c
+            x: 1.23e-08       # d
+            y: 4.38e-11       # e
+            constant: 132.05  # f (piston, OPL units)
+            defocus: 2.31e-05     # (a+b)/2
+            astigmatism: 1.46e-07 # sqrt(((a-b)/2)² + (c/2)²)
+            tilt: 1.23e-08        # sqrt(d²+e²)
+            rms_residual: 8.90e-06
+          best_fit_sphere:
+            radius: 21.378     # axial focus distance from the reference surface (mm)
+            center: [0, 0, 21.378]
+            rms_residual: 8.90e-06
+          zernike:
+            basis: Fringe
+            max_order: 15
+            removed_terms: [1, 2, 3, 4, 5, 6]
+            terms:
+              - {index: 9, name: primary spherical, coefficient: -1.94e-05}
+            rms_residual: 4.2e-06
+          statistics:
+            rms: 8.90e-06
+            pv: 3.03e-05
+            strehl: 0.991
+          samples: {total: 400, valid: 385, missed: 15}
+          output_file: wf_0.yaml   # when --yaml given
+      white:                       # present for a multi-wavelength run
+        wavelengths:
+          - {value: 0.00048613, weight: 0.333333}
+          - {value: 0.00058756, weight: 0.333333}
+          - {value: 0.00065627, weight: 0.333333}
+        fields:
+          - {field_index: 0, field_angle: 0, rms: 1.02e-05, strehl: 0.982, samples: 3}
+      best_focus:                  # when --best-focus given
+        weight_type: uniform
+        per_field:
+          - {field_index: 0, shift_wavelengths: 19.5, shift_mm: 0.0114, weight: 1}
+          - ...
+        weighted_average: {shift_wavelengths: 115.1, shift_mm: 0.0676}
+        shifted_lens: {shift_mm: 0.0676, output_file: shifted.yaml}
 ```
 
 All OPD/RMS/PV values are in mm. `shift_wavelengths = shift_mm / λ_ref`.
@@ -180,7 +180,7 @@ shift recomputed from their own image distance). The shifted lens can be
 written standalone with `--output-shifted-lens FILE`.
 
 ```
-rayweave chief < lens.yaml | rayweave wavefront --best-focus | rayweave psf
+rayweave chief < lens.yaml | rayweave analysis wavefront --best-focus | rayweave analysis psf
 ```
 
 computes the PSF at the best-focus image plane in one pipeline.
@@ -191,14 +191,14 @@ pseudo-colour maps like PSF maps); they read this command's `--yaml` maps or
 compute the wavefront when no map files are present:
 
 ```
-rayweave chief < lens.yaml | rayweave wavefront --yaml wf.yaml \
+rayweave chief < lens.yaml | rayweave analysis wavefront --yaml wf.yaml \
   | rayweave graph opd-map -o opd.png
 ```
 
 ## Notes
 
 - The statistics `rms`/`pv`/`strehl` are referenced to the best-fit sphere
-  (piston + tilt + defocus removed, **astigmatism retained**), matching `psf
+  (piston + tilt + defocus removed, **astigmatism retained**), matching `analysis psf
   --best-focus`'s `rms_opd`/`pv_opd` and `strehl_ratio`. `strehl` is the exact
   peak ratio `|<e^{i(2π/λ)W}>|²` — the pupil-area-weighted coherent average of
   the residual wavefront `W` — which stays meaningful for residual RMS beyond

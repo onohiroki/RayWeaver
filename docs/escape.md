@@ -754,7 +754,7 @@ byte-identical document matters.
 `list global`, `query` and `escape extract` work on a half-finished document —
 it already carries `metadata`, `optimization`, `chief`, `global_result` and
 `minima`. Targets that need `configs` (`list surfaces`, `list paraxial`, the
-merit tables) and the tracing commands (`trace`, `plot`, `psf`, …) do not, until
+merit tables) and the tracing commands (`trace`, `plot`, `analysis psf`, …) do not, until
 the completion writes it. A force-quit run also loses the completion block, so
 `best_index` / `best_merit` / `configs` may be absent from a killed document.
 

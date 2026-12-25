@@ -33,7 +33,7 @@ Each surface's `GLAS <name>` is resolved by the importer via
 
 ## 3. AGF "upgrade" (after parsing)
 
-In the later stages of `import` / `importsweep`,
+In the later stages of `import`,
 `EnhanceGlassEntriesFromAGF` (`internal/importer/agf_lookup.go`) overwrites
 entries with full AGF data, but only for labels that match.
 
@@ -294,8 +294,7 @@ refer to `commonGlass` in `internal/importer/importer.go`.
   enumeration API).
 - The exported function `LookupGlass(name)` looks up a single name and cannot
   dump the whole table.
-- No CLI prints the full list (`importsweep -dump` prints the glass entries and
-  unresolved determination for one file, not the entire built-in table).
+- No CLI prints the full list.
 
 ## 12. When unresolved entries remain
 

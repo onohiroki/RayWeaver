@@ -16,12 +16,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// runAnalysis implements `analysis <distortion|color|field-curvature|
-// relative-illumination|encircled-energy|seidel>`. It computes the numeric
-// result once and appends it as analysis_result; graph consumes that section.
+// runAnalysis implements `analysis <kind>`: it computes the numeric result
+// once and appends it as analysis_results; graph consumes that section.
 func runAnalysis(data []byte) {
 	if len(os.Args) < 3 {
-		errExitf("Error: analysis requires a kind: distortion | color | field-curvature | relative-illumination | encircled-energy | seidel | spot | ray-fan | wavefront | psf")
+		errExitf("Error: analysis requires a kind: %s", strings.Join(analysis.KindNames(), " | "))
 	}
 	kind := strings.ToLower(os.Args[2])
 	if !analysis.IsKind(kind) {

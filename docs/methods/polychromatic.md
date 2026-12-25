@@ -131,7 +131,7 @@ optimization:
     weight_type: uniform
 ```
 
-`psf --focus-plane white` and `focus --planes white` use the evaluation
+`analysis psf --focus-plane white` and `focus --planes white` use the evaluation
 objective (wavefront by default). The `focus` path uses the run's resolved
 wavelength set and weights as a custom set for the solve. When no explicit set
 is given, both commands take the design table's weights for the white plane

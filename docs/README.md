@@ -26,7 +26,7 @@ system → ray bundle → quantities
 | [vignette.md](vignette.md) | `rayweave vignette` | settle per-field vignetting and fit the clear diameter of surfaces without a fixed one, with the prescribed (or prepared virtual) pupil |
 | [plot.md](plot.md) | `rayweave plot` | SVG / PNG cross-section diagrams |
 | [graph.md](graph.md) | `rayweave graph spot\|transverse\|longitudinal\|mtf\|psf\|opd\|opd-map\|element-powers\|sheet` | spot, ray-fan, longitudinal, MTF, PSF, OPD, element-powers and A4 sheet graphs on the gogpu/gg pipeline |
-| [spot.md](spot.md) | `rayweave spot` | per-field, per-wavelength spot grids (`analysis_results` kind `spot`) for graph spot |
+| [spot.md](spot.md) | `rayweave analysis spot` | per-field, per-wavelength spot grids (`analysis_results` kind `spot`) for graph spot |
 | [scale.md](scale.md) | `rayweave scale` | scale a system so its EFL matches a target |
 | [stop.md](stop.md) | `rayweave stop insert\|remove` | convert between the stated entrance-pupil plane and a real plane stop |
 | [optimize.md](optimize.md) | `rayweave optimize` | DLS (damped least squares) local optimization |
@@ -38,15 +38,14 @@ system → ray bundle → quantities
 | [seed.md](seed.md) | `rayweave seed run\|sweep\|merge\|select` | Sampled initial solutions of the wide config, gated and clustered into solution families by element power; chunked campaigns with resume, a streamed usable-seed record set, and the global selection |
 | [glass.md](glass.md) | `rayweave glass rank\|sweep\|select\|assign\|merge` | Replacing model glasses with real catalog glasses: candidate ranking, combination sweeps, EFL repair, selection/assignment, and the glass results |
 | [asphere.md](asphere.md) | `rayweave asphere` | rank candidate surfaces for asphere introduction and estimate initial coefficients |
-| [psf.md](psf.md) | `rayweave psf` | point-spread function on the flat image plane via direct vector Huygens integration |
+| [psf.md](psf.md) | `rayweave analysis psf` | point-spread function on the flat image plane via direct vector Huygens integration |
 | [focus.md](focus.md) | `rayweave focus` | image-plane comparison of MTF/PSF across focus conventions |
-| [wavefront.md](wavefront.md) | `rayweave wavefront` | wavefront analysis: paraboloid, best-focus sphere, Fringe-Zernike, best image plane |
+| [wavefront.md](wavefront.md) | `rayweave analysis wavefront` | wavefront analysis: paraboloid, best-focus sphere, Fringe-Zernike, best image plane |
 | [query.md](query.md) | `rayweave query` | read-only YAML/JSONL selector for pipelines |
 | [clean.md](clean.md) | `rayweave clean` | strip calculation results from a pipeline document, back to a loadable input |
 | [macro.md](macro.md) | `rayweave macro` | embedded Ruby macro language: document/property DSL, command wrappers, default libraries, host runtime and errors |
 | [rwrun.md](rwrun.md) | _companion binary_ `cmd/rwrun` | start a long run detached, so an AI agent's shell teardown cannot kill it |
 | [mcp.md](mcp.md) | _companion binary_ `cmd/rayweave-mcp` | serve the subcommands to AI agents over the Model Context Protocol (stdio) |
-| [importsweep.md](importsweep.md) | _companion binary_ `cmd/importsweep` | sweep a lens directory through import → chief → trace → paraxial and write CSV reports |
 
 ## Calculation methods
 

@@ -602,7 +602,7 @@ parsed from stdout YAML. Terminal/read-only commands return a `Result`; its
 
 | Kind | Methods | Return |
 |---|---|---|
-| Pipeline analysis | `doc.chief`, `doc.trace`, `doc.paraxial`, `doc.zoom`, `doc.tmm`, `doc.spot`, `doc.vignette`, `doc.asphere`, `doc.psf`, `doc.focus`, `doc.wavefront`, `doc.scale`, `doc.clean`, `doc.cam`, `doc.stop` | `Document` |
+| Pipeline analysis | `doc.chief`, `doc.trace`, `doc.paraxial`, `doc.zoom`, `doc.tmm`, `doc.spot` (`analysis spot`), `doc.vignette`, `doc.asphere`, `doc.psf` (`analysis psf`), `doc.focus`, `doc.wavefront` (`analysis wavefront`), `doc.scale`, `doc.clean`, `doc.cam`, `doc.stop` | `Document` |
 | Pipeline optimization / campaigns | `doc.optimize`, `doc.escape`, `doc.pso`, `doc.seed`, `doc.glass` | `Document` |
 | Terminal | `doc.plot`, `doc.graph`, `doc.export`, `doc.list`, `doc.query` | `Result` |
 | Input generator | `Rayweave.import(path, format:, **opts)` | `Document` |

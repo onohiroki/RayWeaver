@@ -368,8 +368,8 @@ cannot form (the closest reachable field delivers 12.341 mm at 7.874 deg) — th
 traced field is not the one the document declares
 ```
 
-Commands that *measure* the field (`chief`, `zoom`, `psf`, `focus`,
-`wavefront`) exit 1 instead; see [docs/chief.md](chief.md).
+Commands that *measure* the field (`chief`, `zoom`, `analysis psf`, `focus`,
+`analysis wavefront`) exit 1 instead; see [docs/chief.md](chief.md).
 
 For `height` mode, the Angle column shows `-` (the field angle is not stored
 in `ChiefRayResult` for height-mode fields).
@@ -752,7 +752,7 @@ run (the `focus_comparison` section). It never re-computes: the data comes
 straight from the pipeline document.
 
 ```sh
-rayweave focus psf --planes all,best < lens.yaml | rayweave list focus
+rayweave focus analysis psf --planes all,best < lens.yaml | rayweave list focus
 rayweave focus mtf --frequencies 30,50,80 < lens.yaml | rayweave list focus
 ```
 
@@ -1455,7 +1455,7 @@ rayweave escape --log run.jsonl < lens.yaml > out.yaml
 rayweave list global < run.jsonl
 
 # Focus plane comparison results (MTF/PSF, from focus mtf/focus psf)
-rayweave focus psf --planes all,best < lens.yaml | rayweave list focus
+rayweave focus analysis psf --planes all,best < lens.yaml | rayweave list focus
 rayweave focus mtf --frequencies 30,50,80 < lens.yaml | rayweave list focus --format csv
 
 # Pipe into query for programmatic access

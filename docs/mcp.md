@@ -76,7 +76,7 @@ engine, the workspace and the manuals must be unambiguous.
 | `RAYWEAVE` | `/path/to/rayweaver/rayweave` | the engine, not `rayweave-mcp`; optional when it sits next to the server |
 | `RAYWEAVE_WORKSPACE` | `/path/to/rayweaver/.rw-mcp` | documents, jobs and plots; must be writable |
 | `RAYWEAVE_ROOT` | `/path/to/rayweaver` | makes `rayweave://docs/...` and `rayweave://samples/...` resolve from any cwd |
-| `RAYWEAVE_MCP_TOOLS` | `core` (default) or `all` | 15 tools, or all 28 |
+| `RAYWEAVE_MCP_TOOLS` | `core` (default) or `all` | 15 tools, or all 26 |
 | `RAYWEAVE_GLASS_DIR` | AGF directory | optional default glass catalogue |
 
 The workspace defaults to `./.rw-mcp` when the variable is unset, which is only
@@ -132,7 +132,7 @@ Code Mode is on by default, so the tools are grouped as
 `tools.rayweave.<tool>`; `codemode: false` exposes them under their native
 `rayweave_<tool>` names, and `disabled: true` keeps the entry without
 connecting. OpenCode V2's default tool-execution timeout is 12 hours, so a
-synchronous `optimize` or `psf` needs no special `timeout`; set
+synchronous `optimize` needs no special `timeout`; set
 `mcp.timeout.execution` (milliseconds) only for a shorter bound.
 
 ### Claude Code
@@ -297,7 +297,7 @@ and a `rayweave://documents/<id>` resource. If no rayweave tools appear:
 - set `RAYWEAVE_ROOT` if the docs/samples resources are missing;
 - restart the server from the client (OpenCode `/mcps`, VS Code **MCP: List
   Servers**, Claude Code `/mcp`);
-- `RAYWEAVE_MCP_TOOLS=all` exposes the extended tools (28 instead of 15).
+- `RAYWEAVE_MCP_TOOLS=all` exposes the extended tools (26 instead of 15).
 
 The server never prints a pipeline document on its own stdout, and the client
 must not merge stderr into stdout: stderr carries the startup line and, during a
@@ -373,8 +373,9 @@ not a setting.
 ### `all`
 
 Adds `zoom`, `cam`, `vignette`, `asphere`, `tmm`, `scale`, `stop` (its
-`action` is required: `insert` or `remove`), `psf`, `focus`,
-`wavefront`, `clean`, `import` and `export`. The full tool set is 28 tools;
+`action` is required: `insert` or `remove`), `analysis` (all analysis kinds,
+including `spot`, `psf` and `wavefront`; kind-specific flags are accepted),
+`focus`, `clean`, `import` and `export`. The full tool set is 26 tools;
 `core` exists to keep a small model's tool list (and context cost) manageable,
 not because the extended tools are less stable.
 
@@ -398,6 +399,16 @@ requires one (`rayweave stop` is an error):
 {"command": "stop", "args": ["insert"]}
 {"command": "stop", "args": ["remove", "--dry-run"]}
 ```
+
+An `analysis` stage names its kind as the first argument:
+
+```json
+{"command": "analysis", "args": ["psf", "--psf-grid", "32"]}
+{"command": "analysis", "args": ["wavefront"]}
+```
+
+The legacy stage names `spot`, `psf` and `wavefront` are accepted as aliases
+for `analysis spot`, `analysis psf` and `analysis wavefront`.
 
 Stages read the previous stage's document; the final document is stored and
 summarised, and every stage id is returned. `plot`, `list`, `query`, `import`,
@@ -514,13 +525,13 @@ is still finishing after `CancelWait`, the tool returns an explanatory error
 and the child keeps going: `optimize` writes its document when the DLS returns,
 and the `escape`/`pso` job path is unaffected because jobs are not tied to the
 request. On Windows a command that does not watch the control file (for
-example `psf`) cannot be signalled, so a cancelled call is terminated instead;
+example `analysis psf`) cannot be signalled, so a cancelled call is terminated instead;
 there is no assembled document to lose in that case.
 
 ## Intentional limits
 
-- `psf --yaml/--csv` side files are not exposed; the document carries
-  `psf_results`. `psf --focus-plane all` is exposed as the `focus_plane`
+- `analysis psf --yaml/--csv` side files are not exposed; the document carries
+  `psf_results`. `analysis psf --focus-plane all` is exposed as the `focus_plane`
   argument, but the shift it reports is stderr-only; use the `focus` tool for
   the full image-plane comparison.
 - `plot` and `export` write only inside the workspace and return a resource URI

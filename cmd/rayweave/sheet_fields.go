@@ -168,7 +168,7 @@ func selectSheetSpotResult(output *types.Output, idx int, opts *clispec.Options,
 	}
 	if existing == nil {
 		if !allowCompute {
-			return nil, fmt.Errorf("sheet needs spot_result; run 'rayweave spot' first or pass --compute")
+			return nil, fmt.Errorf("sheet needs spot_result; run 'rayweave analysis spot' first or pass --compute")
 		}
 		indexes := make([]int, len(sel.fields))
 		for i := range sel.fields {

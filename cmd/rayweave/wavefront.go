@@ -16,29 +16,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// runWavefront implements the `wavefront` subcommand: per-field polarized ray
-// tracing to the reference surface, an always-computed paraboloid fit, a
-// best-fit sphere seeded from it, a stabilized Fringe-Zernike decomposition of
-// the residual, and (with --best-focus) a weighted image-plane shift applied to
-// the output configs' image-plane decenter.
-//
-// The pipeline YAML carries a lightweight summary (coefficients only). Full
-// wavefront data (scattered samples + interpolated map) go to --yaml/--csv
-// files referenced by output_file.
-//
-// Every CLI flag mirrors a wavefront: YAML field; a flag always wins, and the
-// effective values are written back into the output's wavefront: section.
-func runWavefront(data []byte) {
-	output, wr := buildWavefrontOutput(data, os.Args[2:])
-	putWavefrontResult(&output, wr, os.Args[2:])
-	writeYAML(&output)
-}
-
-// buildWavefrontOutput is the reusable wavefront core. argv holds the
-// wavefront flags (without the subcommand); the caller writes or stores the
-// returned document.
+// buildWavefrontOutput is the reusable wavefront core behind
+// `analysis wavefront`. argv holds the wavefront flags without the
+// analysis/kind tokens; the caller writes or stores the returned document.
 func buildWavefrontOutput(data []byte, argv []string) (types.Output, *types.WavefrontResult) {
-	fs := flag.NewFlagSet("wavefront", flag.ExitOnError)
+	fs := flag.NewFlagSet("analysis wavefront", flag.ExitOnError)
 	flags := clispec.Bind(clispec.Wavefront, fs)
 	if err := flags.Parse(argv); err != nil {
 		errExitf("Error: %v", err)

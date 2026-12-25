@@ -203,7 +203,7 @@ The in-optimization counterpart of the gate measurement (`focus mtf`): trace the
 field's entrance pupil, propagate the polarized wavefront to the reference
 surface, integrate on the delivered flat image plane with the direct vector
 Huygens integral, and read MTF at the term's frequency off that PSF (same
-window, same image-grid auto-enlargement rule, same FFT as the `psf` command).
+window, same image-grid auto-enlargement rule, same FFT as the `analysis psf` command).
 A term value and a reported value are therefore the same number for the same
 state.
 

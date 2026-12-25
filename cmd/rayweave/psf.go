@@ -18,31 +18,12 @@ import (
 	"github.com/hiroki/rayweaver/internal/yamlstream"
 )
 
-// runPSF implements the `psf` subcommand: per-field polarized ray tracing,
-// non-uniform wavefront sampling (Delaunay-triangulated reference surface)
-// and a direct vector Huygens integration onto the flat image plane.
-// With --best-focus each field is evaluated at its best-focus image plane
-// (the spot-RMS-minimizing shift, as in the wavefront command), so a
-// field-curved system's defocus-dominated fixed-plane Strehl is replaced by
-// the wavefront-quality number.
-//
-// The pipeline YAML carries a lightweight summary (psf_results). Full
-// structured grids go to --yaml / --csv files so the pipe stays small.
-//
-// Every CLI flag mirrors a psf: YAML field; a flag always wins, and the
-// effective values are written back into the output's psf: section so the
-// pipeline reflects what was actually computed.
-func runPSF(data []byte) {
-	output, rows := buildPSFOutput(data, os.Args[2:])
-	putPSFResult(&output, rows, os.Args[2:])
-	writeYAML(&output)
-}
-
-// buildPSFOutput is the reusable PSF core. argv holds the psf flags without
-// the subcommand; the caller writes or stores the returned document.
+// buildPSFOutput is the reusable PSF core behind `analysis psf`. argv holds
+// the psf flags without the analysis/kind tokens; the caller writes or stores
+// the returned document.
 func buildPSFOutput(data []byte, argv []string) (types.Output, []types.PSFResult) {
 	var rows []types.PSFResult
-	fs := flag.NewFlagSet("psf", flag.ExitOnError)
+	fs := flag.NewFlagSet("analysis psf", flag.ExitOnError)
 	flags := clispec.Bind(clispec.PSF, fs)
 	if err := flags.Parse(argv); err != nil {
 		errExitf("Error: %v", err)

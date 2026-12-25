@@ -440,7 +440,7 @@ quick summary.
 | `wavefront_astigmatism` | paraboloid astigmatism `√(((a-b)/2)² + (c/2)²)` |
 | `wavefront_tilt` | paraboloid tilt `√(d²+e²)` |
 | `wavefront_rms_residual` | RMS of OPD minus the paraboloid (high-order residual) |
-| `wavefront_sphere_rms` | **reference-sphere residual RMS** — piston + tilt + defocus removed, **astigmatism retained**; the exact quantity `psf --best-focus` reports as `rms_opd` and the direct Strehl determinant |
+| `wavefront_sphere_rms` | **reference-sphere residual RMS** — piston + tilt + defocus removed, **astigmatism retained**; the exact quantity `analysis psf --best-focus` reports as `rms_opd` and the direct Strehl determinant |
 | `wavefront_sphere_pv` | reference-sphere residual PV (same model as `wavefront_sphere_rms`) |
 | `wavefront_x2` / `wavefront_y2` / `wavefront_xy` / `wavefront_x` / `wavefront_y` / `wavefront_constant` | the raw paraboloid fit coefficients `a…f` |
 
@@ -459,12 +459,12 @@ The wavefront kinds fit the least-squares quadratic
 `P(x,y) = a·x² + b·y² + c·xy + d·x + e·y + f` to the field's OPD sampled on the
 reference surface (default: the last optical surface; override via
 `chief.reference_surface`). The OPD is referenced to the best-focus point
-(coherent-PSF-peak maximization), exactly like the `wavefront` command, so the
-coefficient values match `wavefront_result.fields[].paraboloid`. The
+(coherent-PSF-peak maximization), exactly like the `analysis wavefront` command, so the
+coefficient values match the `analysis_results` wavefront `fields[].paraboloid`. The
 `wavefront_sphere_rms`/`_pv` kinds instead evaluate the best-fit reference
 sphere `S(x,y) = a + b·x + c·y + d·(x²+y²)` (piston/tilt/defocus only), so
-astigmatism stays in the residual — matching `wavefront_result.fields[].
-statistics.rms`/`pv` and `psf_results[].rms_opd`/`pv_opd`. This is the
+astigmatism stays in the residual — matching the `analysis_results` wavefront
+`fields[].statistics.rms`/`pv` and the `analysis_results` psf `rms_opd`/`pv_opd`. This is the
 quantity the Strehl is computed from, so a `wavefront_sphere_rms` term (with
 `target: 0`) drives the psf-reported Strehl directly, whereas the paraboloid
 kinds drive the low-order coefficients separately. The pupil grid
@@ -1066,7 +1066,7 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   variable. The one aperture the solver does solve is an `aperture_stop`'s iris
   diameter from `chief.aperture` (the pupil specification, not a fit report).
   The saved minimum is otherwise the declared prescription. Report commands
-  (`trace`, `psf`, `wavefront`) clip at the document's `computed_diameter`,
+  (`trace`, `analysis psf`, `analysis wavefront`) clip at the document's `computed_diameter`,
   while the optimizer's terms run on the solver prescription (a fit report is
   ignored; only `max_diameter` binds), so the two can differ by the last fitted
   report. Run `vignette` (or `chief --clear-aperture`) afterwards to fit the

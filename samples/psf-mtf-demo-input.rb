@@ -1,7 +1,7 @@
 # Ruby DSL for samples/psf-mtf-demo-input.yaml (surface/glass defaults omitted)
 doc = document
 
-doc.section(:metadata).notes = "PSF/OTF/MTF demo input: the US2645157 triplet after the escape-function\nglobal optimiser plus a DLS re-optimisation with the 16 deg\nwavefront_astigmatism merit (w16=14000) and 24 deg spot terms (w24=0.05).\nCleaned copy carrying only the sections `rayweave psf` consumes\n(glass_catalog / configs / chief); 3 fields (0/16/24 deg), reference\nsurface 8, best-focus default. Expected Strehl profile 0.99/0.62/0.59 with\nMTF50 ~104/~70/~51 c/mm (0 deg > 16 deg > 24 deg). Input of\npsf-mtf-demo.rb.\n"
+doc.section(:metadata).notes = "PSF/OTF/MTF demo input: the US2645157 triplet after the escape-function\nglobal optimiser plus a DLS re-optimisation with the 16 deg\nwavefront_astigmatism merit (w16=14000) and 24 deg spot terms (w24=0.05).\nCleaned copy carrying only the sections `rayweave analysis psf` consumes\n(glass_catalog / configs / chief); 3 fields (0/16/24 deg), reference\nsurface 8, best-focus default. Expected Strehl profile 0.99/0.62/0.59 with\nMTF50 ~104/~70/~51 c/mm (0 deg > 16 deg > 24 deg). Input of\npsf-mtf-demo.rb.\n"
 
 glass "SK18", key: "1.63854:55.42", nd: 1.63854, vd: 55.42
 glass "SF12", key: "1.64831:33.84", nd: 1.64831, vd: 33.84

@@ -91,7 +91,7 @@ func TestReportingCommandsUseSelectedConfigFields(t *testing.T) {
 			{"wide", 2},  // explicit first position
 			{"tele", 12}, // explicit second position
 		} {
-			args := []string{"psf", "--psf-grid", "16", "--num-rays", "32", "--converge-check", "false"}
+			args := []string{"analysis", "psf", "--psf-grid", "16", "--num-rays", "32", "--converge-check", "false"}
 			if tc.config != "" {
 				args = append(args, "--config", tc.config)
 			}
@@ -116,7 +116,7 @@ func TestReportingCommandsUseSelectedConfigFields(t *testing.T) {
 	})
 
 	t.Run("wavefront", func(t *testing.T) {
-		doc := runFieldConfigCLI(t, perConfigFieldsInput, "wavefront", "--config", "tele", "--num-rays", "64")
+		doc := runFieldConfigCLI(t, perConfigFieldsInput, "analysis", "wavefront", "--config", "tele", "--num-rays", "64")
 		var out types.Output
 		if err := yaml.Unmarshal([]byte(doc), &out); err != nil {
 			t.Fatalf("unmarshal wavefront output: %v\n%s", err, doc)

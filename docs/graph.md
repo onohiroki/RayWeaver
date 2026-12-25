@@ -2,7 +2,7 @@
 
 Draws a graph sheet as SVG (default) or PNG from data in the document (spot
 diagrams, transverse ray fans, longitudinal aberration) or from the
-`psf --yaml` files its MTF / PSF panels name. Missing legacy data is an error
+`analysis psf --yaml` files its MTF / PSF panels name. Missing legacy data is an error
 unless `--compute` is given; then `graph` runs the canonical analysis that
 produces it (`chief`, optionally `chief --ray-fan`, `spot`, `psf` or
 `wavefront`) and keeps the computed section in the output document. The
@@ -68,7 +68,7 @@ with several `--window` commands the prefix identifies which command owns the
 window.
 
 ```sh
-rayweave graph spot --window < result.yaml
+rayweave graph analysis spot --window < result.yaml
 rayweave graph transverse --window -o fan.svg < result.yaml | next-command
 ```
 
@@ -155,9 +155,9 @@ field panel shares one x/y range and scale bar so spot sizes can be compared
 across fields.
 
 ```sh
-rayweave spot < lens.yaml | rayweave graph spot -o spot.svg
-rayweave spot --wavelength-set design --fields 1 < lens.yaml | rayweave graph spot -o field1.png
-rayweave graph spot --compute < lens.yaml > spot.svg   # computes the spot result when absent
+rayweave analysis spot < lens.yaml | rayweave graph spot -o spot.svg
+rayweave analysis spot --wavelength-set design --fields 1 < lens.yaml | rayweave graph spot -o field1.png
+rayweave graph analysis spot --compute < lens.yaml > spot.svg   # computes the spot result when absent
 ```
 
 ## PSF maps
@@ -187,7 +187,7 @@ When none is readable, `graph psf` errors unless `--compute` is given.
 rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
 ```
 
-`graph psf --psf-profile` replaces the maps with a 1D overlay chart: for each
+`graph analysis psf --psf-profile` replaces the maps with a 1D overlay chart: for each
 PSF result it takes the horizontal grid row through that result's intensity
 peak and plots intensity against `x` relative to the grid centre in µm. All
 results are overlaid in one wide panel, one line per PSF result (the legend
@@ -198,7 +198,7 @@ them in memory with `--compute` when absent).
 
 ## OPD graphs
 
-The wavefront stage (`wavefront --yaml` / `the canonical wavefront result output_file`)
+The wavefront stage (`analysis wavefront --yaml` / `the canonical wavefront result output_file`)
 provides the residual OPD map on the reference surface (OPL minus the best-fit
 sphere; NaN outside the sampled pupil hull). The OPD graphs show that residual
 in **waves** of each field's wavelength (RESIDUAL / λ), in two styles:

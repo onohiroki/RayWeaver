@@ -182,7 +182,7 @@ var cliCases = []cliCase{
 		}},
 
 	{name: "psf", stdin: "psf-mtf-demo-input.yaml",
-		steps: [][]string{{"psf", "--psf-grid", "16", "--num-rays", "32", "--converge-check", "false"}},
+		steps: [][]string{{"analysis", "psf", "--psf-grid", "16", "--num-rays", "32", "--converge-check", "false"}},
 		probes: [][]string{
 			{"-r", "analysis_results[0].psf_results[0].strehl_ratio"},
 			{"-r", "analysis_results[0].psf_results[0].fwhm_x"},
@@ -199,7 +199,7 @@ var cliCases = []cliCase{
 		steps: [][]string{{"list", "wavelengths"}}},
 
 	{name: "psf-white-4wl", stdin: "polychromatic-4wl-input.yaml",
-		steps: [][]string{{"psf", "--wavelength-set", "design", "--focus-plane", "white",
+		steps: [][]string{{"analysis", "psf", "--wavelength-set", "design", "--focus-plane", "white",
 			"--psf-grid", "12", "--num-rays", "32", "--fields", "0", "--converge-check", "false"}},
 		probes: [][]string{
 			{"-r", "analysis_results[0].psf_results[0].spectral_curve"},
@@ -224,14 +224,14 @@ var cliCases = []cliCase{
 		}},
 
 	{name: "wavefront", stdin: "us2645157-input.yaml",
-		steps: [][]string{{"wavefront", "--num-rays", "64"}},
+		steps: [][]string{{"analysis", "wavefront", "--num-rays", "64"}},
 		probes: [][]string{
 			{"-r", "analysis_results[0].wavefront.fields[0].statistics.rms"},
 			{"-r", "analysis_results[0].wavefront.fields[0].statistics.strehl"},
 		}},
 
 	{name: "wavefront-white-4wl", stdin: "polychromatic-4wl-input.yaml",
-		steps: [][]string{{"wavefront", "--wavelength-set", "design", "--num-rays", "64", "--fields", "0"}},
+		steps: [][]string{{"analysis", "wavefront", "--wavelength-set", "design", "--num-rays", "64", "--fields", "0"}},
 		probes: [][]string{
 			{"-r", "analysis_results[0].wavefront.white.fields[0].rms"},
 			{"-r", "analysis_results[0].wavefront.white.fields[0].strehl"},

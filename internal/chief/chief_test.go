@@ -999,33 +999,6 @@ func TestPerFieldPupilIndependence(t *testing.T) {
 	}
 }
 
-func TestProbeSkippedForFiniteConjugateAndPassThrough(t *testing.T) {
-	sys, gc := singletSystem()
-	pol := types.NewCircularJones(true)
-	const wl = 0.00058756
-
-	finite := DetermineChiefRaysGrid(sys, []types.FieldDef{{
-		Height: 1.0, ObjectZ: -100.0, Direction: []float64{0, 1},
-	}}, 2, 64, gc, pol, wl, false, types.GridPolar, nil, nil, nil, nil, 0, 0)
-	if len(finite) != 1 {
-		t.Fatalf("finite-conjugate run returned %d results, want 1", len(finite))
-	}
-	if finite[0].ProbeOK {
-		t.Error("finite-conjugate-only field unexpectedly ran the angle probe")
-	}
-
-	passThrough := &types.PassThroughTarget{Surface: 1, Coordinate: types.Vec3{}}
-	constrained := DetermineChiefRaysGrid(sys, []types.FieldDef{{
-		Angle: 0.0, Direction: []float64{0, 1},
-	}}, 2, 64, gc, pol, wl, false, types.GridPolar, passThrough, nil, nil, nil, 0, 0)
-	if len(constrained) != 1 {
-		t.Fatalf("pass-through run returned %d results, want 1", len(constrained))
-	}
-	if constrained[0].ProbeOK {
-		t.Error("pass-through run unexpectedly ran the angle probe")
-	}
-}
-
 // TestStopEntrancePupilIsParaxial guards the entrance-pupil location fix for
 // stop-specified systems. chief seeded (and reported) the stop's own vertex Z
 // as the entrance pupil, so a piped `chief | paraxial` echoed a wrong location

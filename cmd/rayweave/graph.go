@@ -929,8 +929,6 @@ func computeChiefRays(output *types.Output, idx int, opts *clispec.Options, fiel
 			PrescribedTraced:    res.PrescribedTraced,
 			RayFan:              res.RayFan,
 			Wavelengths:         res.Wavelengths,
-			PupilProbe:          res.ProbeOK,
-			PupilProbeZ:         res.ProbeZ,
 			EffectiveVignetting: res.EffectiveVignetting,
 		}
 		if len(res.GridPoints) > 0 {

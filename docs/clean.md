@@ -18,7 +18,7 @@ rayweave clean --verbose < result.yaml > clean.yaml 2>removed.jsonl
 
 | Flag | Description |
 |---|---|
-| `--verbose` | print the removed fields as JSONL on **stderr**, one line per field: `{"field":"psf_results","count":3}` (`count` is the number of entries for array fields, `1` for scalar sections) |
+| `--verbose` | print the removed fields as JSONL on **stderr**, one line per field: `{"field":"analysis_results","count":3}` (`count` is the number of entries for array fields, `1` for scalar sections) |
 
 `clean` is a YAML-only command: it takes no computation settings, so there is
 nothing for the CLI/YAML three-principles rule to apply to.
@@ -32,7 +32,7 @@ nothing for the CLI/YAML three-principles rule to apply to.
 | `configs[].chief_rays` | `chief --all-configs` / `chief --configs` |
 | `configs[].results` | `trace` (per-config rays) / `trace --configs` |
 | `paraxial_result` | `paraxial` |
-| `analysis_results` | `analysis` (all kinds), `spot`, `chief --ray-fan`, `wavefront`, `psf` |
+| `analysis_results` | `analysis` (all kinds, including `spot`, `ray-fan`, `wavefront` and `psf`), `chief --ray-fan` |
 | `opt_results` | `optimize` (including `spot_flatness[]`, `back_focus[]`, `glass_attraction`, `snap`, `constraints`) |
 | `global_result` | `escape` / `pso` |
 | `global_minimum` | `escape --save` / `pso --save` (the index/merit/status provenance block written into each saved minimum file) |

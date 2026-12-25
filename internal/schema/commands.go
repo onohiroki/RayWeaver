@@ -101,7 +101,6 @@ var topics = []Topic{
 	{Name: "plot", Summary: "Draw an SVG/PNG cross-section (no YAML output)"},
 	{Name: "graph", Summary: "Draw spot/ray-fan/longitudinal/MTF/PSF/OPD graphs (no YAML output)",
 		Subtopics: graph.KindNames()},
-	{Name: "spot", Summary: "Spot grids per field and wavelength"},
 	{Name: "scale", Summary: "Scale every length so the EFL equals the target"},
 	{Name: "optimize", Summary: "DLS optimisation of lens surfaces", Subtopics: []string{"snap"}},
 	{Name: "escape", Summary: "Escape-function global optimisation", Subtopics: []string{"extract"}},
@@ -114,9 +113,7 @@ var topics = []Topic{
 		Subtopics: []string{"insert", "remove"}, SubtopicRequired: true},
 	{Name: "cam", Summary: "First-order cam solve of a zoom", Subtopics: []string{"prune"}},
 	{Name: "asphere", Summary: "Rank surfaces for asphere introduction and fit coefficients"},
-	{Name: "psf", Summary: "Point-spread function analysis"},
 	{Name: "focus", Summary: "Compare MTF/PSF/spot across focus conventions", Subtopics: []string{"mtf", "psf", "spot"}, SubtopicAliases: map[string]string{"mtf": "", "psf": "", "spot": ""}},
-	{Name: "wavefront", Summary: "Wavefront analysis (paraboloid, sphere, Zernike)"},
 	{Name: "import", Summary: "Import a lens from a foreign lens format (no YAML input)"},
 	{Name: "export", Summary: "Export a document to a foreign lens format (no YAML output)"},
 	{Name: "query", Summary: "Select values from a document or log (no fixed output)"},
@@ -163,11 +160,8 @@ func init() {
 		{Topic: "plot", Summary: "Draw an SVG/PNG cross-section (no YAML output)",
 			Input:  in(append(append([]string(nil), withChief...), "rays", "chief_rays", "results", "plot")...),
 			Output: noOutput("plot writes SVG or PNG, not a pipeline document")},
-		{Topic: "spot", Summary: "Spot grids per field and wavelength",
-			Input:  in(append(append([]string(nil), withChief...), "paraxial", "rays", "chief_rays")...),
-			Output: out("analysis_results", "configs")},
 		{Topic: "analysis", Summary: "Numeric optical analyses stored in analysis_results",
-			Input:  in(append(append([]string(nil), withChief...), "configs")...),
+			Input:  in(append(append([]string(nil), withChief...), "psf", "wavefront", "configs")...),
 			Output: out("analysis_results", "configs")},
 		{Topic: "scale", Summary: "Scale every length so the EFL equals the target",
 			Input:  in("metadata", "glass_catalog", "coating_catalog", "configs", "chief", "scale"),
@@ -247,15 +241,19 @@ func init() {
 		{Topic: "asphere", Summary: "Rank surfaces for asphere introduction and fit coefficients",
 			Input:  in(append(append([]string(nil), withChief...), "asphere_candidate")...),
 			Output: out("asphere_candidate_result")},
-		{Topic: "psf", Summary: "Point-spread function analysis",
-			Input:  in(append(append([]string(nil), withChief...), "psf")...),
-			Output: out("analysis_results", "configs")},
 		{Topic: "focus", Summary: "Compare MTF/PSF/spot across focus conventions",
 			Input:  in(append(append([]string(nil), withChief...), "focus", "psf")...),
 			Output: out("focus_comparison")},
-		{Topic: "wavefront", Summary: "Wavefront analysis (paraboloid, sphere, Zernike)",
-			Input:  in(append(append([]string(nil), withChief...), "wavefront")...),
-			Output: out("analysis_results", "configs")},
+	}
+
+	// Each analysis kind shares the analysis input/output schema.
+	for _, kind := range analysis.KindNames() {
+		commands = append(commands, &Command{
+			Topic: "analysis", Subtopic: kind,
+			Summary: "Numeric optical analysis (" + kind + ") stored in analysis_results",
+			Input:   in(append(append([]string(nil), withChief...), "psf", "wavefront", "configs")...),
+			Output:  out("analysis_results", "configs"),
+		})
 	}
 
 	// The graph kinds share one schema: they all read the same document and

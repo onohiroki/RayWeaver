@@ -483,8 +483,8 @@ func TestPSFAndWavefrontSummaries(t *testing.T) {
 	ctx := context.Background()
 	for _, name := range []string{"psf", "wavefront"} {
 		res, err := session.CallTool(ctx, &mcp.CallToolParams{
-			Name:      name,
-			Arguments: map[string]any{"document": string(data)},
+			Name:      "analysis",
+			Arguments: map[string]any{"document": string(data), "kind": name},
 		})
 		if err != nil {
 			t.Fatal(err)

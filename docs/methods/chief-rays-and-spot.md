@@ -50,10 +50,8 @@ only inside the estimator, never as a runtime pupil mode:
   estimate; the probe backs a field whose crossing is ill-conditioned.
 
 The estimator then images the resulting plane through the front group and uses
-the derived entrance pupil for the run. `pupil_probe` /
-`pupil_probe_z` remain legacy diagnostic fields and are not populated by the
-prepared path. The probe is not computed for finite-conjugate-only field sets
-or when `pass_through` is set.
+the derived entrance pupil for the run. The probe is not computed for
+finite-conjugate-only field sets or when `pass_through` is set.
 
 ### Entrance-pupil specification
 
@@ -103,7 +101,7 @@ The pupil is sampled with `num_rays` points in one of three patterns
 
 `pupil.Launch` builds the per-ray launch states (including the field's
 vignetting clip) and `pupil.Trace` runs the rays; both are shared by `chief`,
-the optimizer (`dls`), `wavefront` and `asphere`. (`GenerateGridPoints` still
+the optimizer (`dls`), `analysis wavefront` and `asphere`. (`GenerateGridPoints` still
 generates the pupil for the ray-fan and marginal-ray scans, which are
 one-dimensional and trace their own rays.)
 

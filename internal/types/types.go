@@ -1387,7 +1387,6 @@ type LegacyPupilModelSpec struct {
 	ReferenceSurface int     `yaml:"reference_surface,omitempty"`
 	AxialPosition    float64 `yaml:"axial_position,omitempty"`
 	Diameter         float64 `yaml:"diameter,omitempty"`
-	PlaneOrientation string  `yaml:"plane_orientation,omitempty"`
 }
 
 // PowerSolveConfig configures the power-preserving hard solve: the curvatures
@@ -2287,10 +2286,9 @@ type AsphereSurfaceSummary struct {
 
 // AsphereWavefrontSummary is the OPD channel summary for one surface.
 type AsphereWavefrontSummary struct {
-	RadialFitR2  float64 `yaml:"radial_fit_r2"`
-	RadialFitRMS float64 `yaml:"radial_fit_rms_opd_mm"`
-	Conflict     float64 `yaml:"conflict"`
-	Asymmetry    float64 `yaml:"asymmetry"`
+	RadialFitR2 float64 `yaml:"radial_fit_r2"`
+	Conflict    float64 `yaml:"conflict"`
+	Asymmetry   float64 `yaml:"asymmetry"`
 }
 
 // AsphereFocusSummary is the focus channel summary for one surface.
@@ -2521,11 +2519,6 @@ type ChiefRayResult struct {
 	WhiteSpotStats *SpotStats `yaml:"white_spot_stats,omitempty"`
 	// LateralColor is the chief-ray height spread across Wavelengths.
 	LateralColor *LateralColorStats `yaml:"lateral_color,omitempty"`
-	// PupilProbe reports that the low-angle probe supplied the dynamic-pupil
-	// aperture position (stop-free systems); PupilProbeZ is the aperture Z it
-	// found. Both are informational only.
-	PupilProbe  bool    `yaml:"pupil_probe,omitempty"`
-	PupilProbeZ float64 `yaml:"pupil_probe_z,omitempty"`
 	// EffectiveVignetting is the estimated effective (vignetted) pupil ellipse
 	// of the field — the min-area ellipse containing every ray that reached
 	// the reference surface — in the same convention as fields[].vignetting
@@ -2578,9 +2571,6 @@ type ParaxialResult struct {
 	ObjectSpaceIndex         float64              `yaml:"object_space_index"`
 	ImageSpaceIndex          float64              `yaml:"image_space_index"`
 	EntrancePupilDiameter    float64              `yaml:"entrance_pupil_diameter,omitempty"`
-	ObjectConeAngle          float64              `yaml:"object_cone_angle,omitempty"`
-	ObjectSpaceFNumber       float64              `yaml:"object_space_f_number,omitempty"`
-	ObjectSpaceNA            float64              `yaml:"object_space_na,omitempty"`
 	InfConjImageSpaceFNumber float64              `yaml:"inf_conj_image_space_f_number,omitempty"`
 	InfConjImageSpaceNA      float64              `yaml:"inf_conj_image_space_na,omitempty"`
 	ImageSpaceFNumber        float64              `yaml:"image_space_f_number,omitempty"`

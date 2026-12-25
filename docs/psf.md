@@ -1,6 +1,6 @@
-# `rayweave psf` — point-spread function via direct vector Huygens integration
+# `rayweave analysis psf` — point-spread function via direct vector Huygens integration
 
-The `psf` subcommand computes the point-spread function (PSF) on a **fixed flat
+The `analysis psf` subcommand computes the point-spread function (PSF) on a **fixed flat
 image plane** for each field and wavelength. It performs per-field polarized ray
 tracing, samples the resulting wavefront on a reference surface (triangulated
 for non-uniform area weights), and integrates it with a **direct vector Huygens
@@ -10,11 +10,11 @@ integral** — no FFT. The numerical method is described in
 To compare the PSF (or its MTF) across image-plane conventions — the file
 plane, the single all-field best focus, and each field's best focus — use the
 `focus` command family (`focus psf` / `focus mtf`); see
-[focus.md](focus.md). The base `psf` command stays the single-plane
+[focus.md](focus.md). The base `analysis psf` command stays the single-plane
 measurement.
 
 ```
-rayweave psf [--ref-surface N] [--psf-grid 64] [--psf-width W]
+rayweave analysis psf [--ref-surface N] [--psf-grid 64] [--psf-width W]
              [--num-rays 400] [--fields I1,I2,...] [--wavelengths W1,...]
              [--polarization S] [--best-focus] [--converge-check BOOL]
              [--converge-tol T] [--max-freq N] [--yaml FILE] [--csv FILE] < system.yaml
@@ -151,30 +151,30 @@ analysis_results:
   - id: psf
     kind: psf
     psf_results:
-  - field_index: 0
-    field_angle: 0
-    wavelength: 0.00058756
-    polarization: RCP
-    strehl_ratio: 0.958
-    best_focus_shift_mm: 0.0   # only with --best-focus
-    fwhm_x: 0.00408
-    fwhm_y: 0.00408
-    centroid_x: 2.5e-07
-    centroid_y: -1.5e-06
-    peak_value: 0.0175
-    peak_x: -0.00030
-    peak_y: 0.00030
-    encircled_energy_50: 0.00214
-    airy_radius: 0.00485
-    grid_size: 64
-    resolution: 0.000606
-    total_rays: 400
-    valid_rays: 400
-    vignetted: 0
-    converged: true             # sampling-convergence label (only when converge_check is on)
-    strehl_rel_change: 0.021   # relative Strehl change vs the higher-ray-count re-check
-    check_rays: 600           # higher ray count used for the convergence re-check
-    output_file: psf_0.yaml     # only when --yaml was given
+      - field_index: 0
+        field_angle: 0
+        wavelength: 0.00058756
+        polarization: RCP
+        strehl_ratio: 0.958
+        best_focus_shift_mm: 0.0   # only with --best-focus
+        fwhm_x: 0.00408
+        fwhm_y: 0.00408
+        centroid_x: 2.5e-07
+        centroid_y: -1.5e-06
+        peak_value: 0.0175
+        peak_x: -0.00030
+        peak_y: 0.00030
+        encircled_energy_50: 0.00214
+        airy_radius: 0.00485
+        grid_size: 64
+        resolution: 0.000606
+        total_rays: 400
+        valid_rays: 400
+        vignetted: 0
+        converged: true             # sampling-convergence label (only when converge_check is on)
+        strehl_rel_change: 0.021   # relative Strehl change vs the higher-ray-count re-check
+        check_rays: 600           # higher ray count used for the convergence re-check
+        output_file: psf_0.yaml     # only when --yaml was given
 ```
 
 | Field | Meaning |
@@ -207,28 +207,28 @@ rows** (one scan line per blank-line-separated block).
 
 ```sh
 # PSF for every field at the default wavelength, RCP
-rayweave psf < lens.yaml
+rayweave analysis psf < lens.yaml
 
 # All fields, unpolarised average, full data to files
-rayweave psf --polarization RCP+LCP --yaml psf.yaml --csv psf.csv < lens.yaml
+rayweave analysis psf --polarization RCP+LCP --yaml psf.yaml --csv psf.csv < lens.yaml
 
 # A single field, finer sampling for a reliable off-axis Strehl
-rayweave psf --fields 2 --num-rays 1600 --psf-grid 128 < lens.yaml
+rayweave analysis psf --fields 2 --num-rays 1600 --psf-grid 128 < lens.yaml
 
 # Best-focus PSF (removes field-curvature defocus; comparable with wavefront)
-rayweave psf --best-focus < lens.yaml
+rayweave analysis psf --best-focus < lens.yaml
 
 # Draw the PSF grids (full --yaml files) as vertically stacked pseudo-colour maps
-rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
+rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph psf -o psf.png
 
 # Overlay the 1D intensity profiles along each PSF's peak row
-rayweave psf --yaml psf.yaml < lens.yaml | rayweave graph psf --psf-profile -o psf-profiles.png
+rayweave analysis psf --yaml psf.yaml < lens.yaml | rayweave graph analysis psf --psf-profile -o psf-profiles.png
 
 # Best-focus via the input YAML section (equivalent)
-rayweave psf < psf-bestfocus.yaml
+rayweave analysis psf < psf-bestfocus.yaml
 
 # Pipe from chief (the chief_rays output is ignored; the grid is re-derived)
-rayweave chief < lens.yaml | rayweave psf > psf-summary.yaml
+rayweave chief < lens.yaml | rayweave analysis psf > psf-summary.yaml
 ```
 
 ## Notes
@@ -244,9 +244,9 @@ rayweave chief < lens.yaml | rayweave psf > psf-summary.yaml
   sum around a geometric spot-RMS seed) is applied per field before the Huygens
   integral, removing field-curvature defocus. Use it when the fixed-plane Strehl
   is dominated by focus — the result then measures wavefront quality directly
-  and is comparable with the `wavefront` command's best-focus `rms`/`strehl`
-  (the two agree; `wavefront_result.best_focus.per_field[].shift_mm` carries the
-  same magnitude with the opposite sign). The on-axis field of a field-curved
+  and is comparable with the `analysis wavefront` command's best-focus `rms`/`strehl`
+  (the two agree; the wavefront result's `best_focus.per_field[].shift_mm` carries
+  the same magnitude with the opposite sign). The on-axis field of a field-curved
   system typically gains the most (e.g. the Schmidt flat-field example:
   fixed-plane Strehl 0.04–0.08 → best-focus 0.04–0.096 across the field). The
   objective is the coherent peak rather than the geometric spot RMS because the
@@ -260,7 +260,7 @@ rayweave chief < lens.yaml | rayweave psf > psf-summary.yaml
   radius/2: the peak-ratio Strehl is only meaningful when the ideal
   (diffraction-limited) reference core is resolved — an under-resolved core
   would make Strehl unreliable and can exceed 1. The effective grid size is
-  reported in `psf_results[].grid_size`.
+  reported in `analysis_results[].psf_results[].grid_size`.
 - For strongly aberrated fields the PSF is a coherent speckle pattern whose peak
   (and therefore Strehl) is sensitive to the pupil sampling; increase
   `--num-rays` for stable off-axis metrics. Near-diffraction-limited systems are

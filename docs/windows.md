@@ -131,7 +131,7 @@ The differences are in process control and long runs:
   unchanged. The file is `<pidfile>.stop` for `rwrun` and `jobs/<id>/stop` for
   an MCP job (see [mcp.md](mcp.md) and [rwrun.md](rwrun.md)).
 - **Only the commands that watch the file can be stopped gracefully.**
-  `escape`, `pso` and `optimize` do; a synchronous `psf`/`focus` cancellation has
+  `escape`, `pso` and `optimize` do; a synchronous `analysis psf`/`focus` cancellation has
   no document to save and is terminated.
 - **No `ps`.** `rwrun -status` reports the elapsed time from the process creation
   time (`GetProcessTimes`) rather than `ps`'s `etime` format; the command name

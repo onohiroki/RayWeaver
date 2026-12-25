@@ -22,10 +22,10 @@ does not recompute the optical quantity.
 | `relative-illumination` | Rimmer direction-cosine-area irradiance, normalized to the maximum field, with an axis-relative value and reliability flag |
 | `encircled-energy` | area-weighted geometric EE50/EE80/EE90/EE95 radii around the energy centroid |
 | `seidel` | signed per-surface third-order Seidel contributions and their algebraic sum |
-| `spot` | per-field, per-wavelength geometric spot grids  |
+| `spot` | per-field, per-wavelength geometric spot grids; see [spot.md](spot.md) |
 | `ray-fan` | chief rays and transverse ray fans per field, stored under the result's `chief_rays`  |
-| `wavefront` | wavefront/OPD summary and per-field map artefact references; accepts the `wavefront` flags (`--yaml`, `--ref-surface`, `--best-focus`, etc.) |
-| `psf` | PSF/MTF summary rows and per-field grid artefact references; accepts the `psf` flags (`--yaml`, `--psf-grid`, `--num-rays`, etc.) |
+| `wavefront` | wavefront/OPD summary and per-field map artefact references; accepts the `analysis wavefront` flags (`--yaml`, `--ref-surface`, `--best-focus`, etc.); see [wavefront.md](wavefront.md) |
+| `psf` | PSF/MTF summary rows and per-field grid artefact references; accepts the `analysis psf` flags (`--yaml`, `--psf-grid`, `--num-rays`, etc.); see [psf.md](psf.md) |
 | `footprint` | local ray footprint on a selected surface (`--surface ID`), with clipped points and aperture radius |
 | `pupil-aberration` | real-vs-paraxial stop-surface intersection error vs normalized pupil coordinate |
 | `angle-vs-height` | ray height vs incident and outgoing angle on a selected surface; supports `--mode field\|pupil`, `--axis x\|y`, and records DOE diffraction order |

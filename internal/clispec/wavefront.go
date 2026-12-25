@@ -1,7 +1,7 @@
 package clispec
 
-// Wavefront is the flag surface of `rayweave wavefront`.
-var Wavefront = Spec{Command: "wavefront", Flags: []Flag{
+// Wavefront is the flag surface of `rayweave analysis wavefront`.
+var Wavefront = Spec{Command: "analysis wavefront", Flags: []Flag{
 	{Name: "config", Kind: String, Role: RoleSelector,
 		Help: "select config by id (multi-config mode)"},
 	GlassDirFlag,

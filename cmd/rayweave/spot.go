@@ -1,10 +1,8 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"math"
-	"os"
 	"strings"
 
 	"github.com/hiroki/rayweaver/internal/chief"
@@ -14,32 +12,6 @@ import (
 	"github.com/hiroki/rayweaver/internal/surface"
 	"github.com/hiroki/rayweaver/internal/types"
 )
-
-// runSpot computes the per-field, per-wavelength spot grids and appends the
-// result to the document. It is the data-producing half of `graph spot`.
-func runSpot(data []byte) {
-	fs := flag.NewFlagSet("spot", flag.ExitOnError)
-	opts := clispec.Bind(clispec.Spot, fs)
-	if err := opts.Parse(os.Args[2:]); err != nil {
-		errExitf("Error: %v", err)
-	}
-
-	output := parseYAML[types.Output](data)
-	indices, _, warnings, err := configTargets(output.Configs, opts.String("config"), false, nil, 0, "--config")
-	if err != nil {
-		errExitf("Error: %v", err)
-	}
-	for _, w := range warnings {
-		errOut("Warning: %s", w)
-	}
-	result, err := computeSpotResult(&output, indices[0], opts)
-	if err != nil {
-		errExitf("Error: %v", err)
-	}
-	putAnalysisResult(&output, spotAnalysisResult(&output, indices[0], result, "spot"))
-	withOutputMetadata(&output.Input, "spot", subcmdArgs())
-	writeYAML(&output)
-}
 
 // computeSpotResult traces the pupil grid at every requested wavelength for
 // the selected config. The returned points are absolute image coordinates; the

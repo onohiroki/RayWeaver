@@ -124,6 +124,8 @@ var helpSubcommands = map[string]map[string]bool{
 	"analysis": {
 		"distortion": true, "color": true, "field-curvature": true,
 		"relative-illumination": true, "encircled-energy": true, "seidel": true,
+		"spot": true, "ray-fan": true, "wavefront": true, "psf": true,
+		"footprint": true, "pupil-aberration": true, "angle-vs-height": true,
 	},
 	"stop":  {"insert": true, "remove": true},
 	"cam":   {"prune": true},
@@ -535,8 +537,6 @@ func main() {
 		runPlot(data, svgComments)
 	case "graph":
 		runGraph(data, graphKind, svgComments)
-	case "spot":
-		runSpot(data)
 	case "vignette":
 		runVignette(data)
 	case "optimize":
@@ -585,12 +585,8 @@ func main() {
 		}
 	case "asphere":
 		runAsphere(data)
-	case "psf":
-		runPSF(data)
 	case "focus":
 		runFocus(data)
-	case "wavefront":
-		runWavefront(data)
 	case "query":
 		runQuery(data)
 	case "clean":

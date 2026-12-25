@@ -112,7 +112,7 @@ which this system cannot form (the closest reachable field delivers 2.741 mm at
 7.5 deg) — the traced field is not the one the document declares
 ```
 
-This covers `chief`, `zoom`, `psf`, `focus` and `wavefront`. Commands that
+This covers `chief`, `zoom`, `analysis psf`, `focus` and `analysis wavefront`. Commands that
 *report* the field set instead of measuring it keep going and warn: `list
 fields` still shows the input/computed mismatch (see
 [docs/list.md](list.md)); `paraxial` uses the same prepared entrance pupil as
@@ -273,9 +273,6 @@ Augmented YAML with a `chief_rays[]` section, one entry per field:
   image-plane colour information, so set it to the image/reference surface
 - `lateral_color` — `reference`, `max_mm` and `rms_mm` of the chief-height
   spread relative to the reference wavelength
-- `pupil_probe` / `pupil_probe_z` — legacy diagnostic fields. The prepared
-  path uses the derived entrance pupil and leaves them at their zero values; an
-  `aperture_stop` or a stated plane does not populate them either.
 
 The top-level `rays` section carries only the extras needed for tracing
 (marginal rays with `--marginal-rays`) plus the polarization, so the chief-ray

@@ -17,7 +17,7 @@ import (
 func testSpotOpts(args []string) *clispec.Options {
 	fs := flag.NewFlagSet("spot", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	opts := clispec.Bind(clispec.Spot, fs)
+	opts := clispec.Bind(clispec.Analysis, fs)
 	_ = opts.Parse(args)
 	return opts
 }
@@ -93,10 +93,10 @@ func TestRunSpot(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldArgs := os.Args
-	os.Args = []string{"rayweave", "spot", "--num-rays", "32", "--fields", "0"}
+	os.Args = []string{"rayweave", "analysis", "spot", "--num-rays", "32", "--fields", "0"}
 	defer func() { os.Args = oldArgs }()
 
-	out := captureStdout(t, func() { runSpot(data) })
+	out := captureStdout(t, func() { runAnalysis(data) })
 	var doc types.Output
 	if err := yaml.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("output YAML: %v", err)

@@ -645,8 +645,6 @@ func vignetteRaysForSave(input types.Input, cfg types.Config, surfaces []types.S
 			EntrancePupil:       r.EntrancePupil,
 			ExitPupil:           r.ExitPupil,
 			SpotStats:           r.SpotStats,
-			PupilProbe:          r.ProbeOK,
-			PupilProbeZ:         r.ProbeZ,
 			EffectiveVignetting: r.EffectiveVignetting,
 		}
 		if input.Chief.DumpMap && len(r.GridPoints) > 0 {
@@ -813,8 +811,6 @@ func solveChiefMarginalForSave(input types.Input, cfg types.Config, surfaces []t
 			PrescribedTraced:    res.PrescribedTraced,
 			RayFan:              res.RayFan,
 			Wavelengths:         res.Wavelengths,
-			PupilProbe:          res.ProbeOK,
-			PupilProbeZ:         res.ProbeZ,
 			EffectiveVignetting: res.EffectiveVignetting,
 		}
 	}

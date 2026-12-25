@@ -170,7 +170,7 @@ Implementation rules:
   for any worker count, as required by the repository contract.
 - **Physical gate.** The inner residual is a penalty, not a replacement for the
   real trace. The reported merit and every acceptance gate (`zoom` vignetting,
-  `chief`, `psf`) still evaluate the physical ray trace.
+  `chief`, `analysis psf`) still evaluate the physical ray trace.
 
 #### 4.3.1 Virtual extension (scaffolding until the node solve)
 

@@ -197,7 +197,7 @@ same situation as a hard error instead, because they measure the field.
 ZEMAX vignetting factors (`VDXN`/`VDYN`/`VCXN`/`VCYN`/`VANN`) are imported per
 field as `fields[].vignetting` (`decenter_x`, `decenter_y`, `compression_x`,
 `compression_y`, `tangent`) — an entrance-pupil ellipse clip in the ZEMAX
-fraction-of-pupil convention. The `chief` (and `wavefront`) commands apply it as
+fraction-of-pupil convention. The `chief` and `analysis wavefront` commands apply it as
 a per-field entrance-pupil grid mask, so spot diagrams, PSF and wavefront
 sampling honor the vignetted pupil. The legacy 24-slot `WAVM` wavelength table
 is truncated at its trailing fill run (the unused-slot placeholder value is not

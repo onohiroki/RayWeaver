@@ -68,7 +68,7 @@ it. The status column records implemented coverage or an intentional deferral.
 | `vignette` | `vignette.md` | §4.1 `doc.vignette(**opts)` | Done | |
 | `plot` (SVG/PNG diagrams) | `plot.md` | §4.1 `doc.plot(**opts)` → `Result` | Done | `output:` → `--output`; stdout SVG remains in `Result#stdout`. |
 | `graph` all kinds and aliases | `graph.md` | §4.1 `doc.graph(kind, **opts)` → `Result`; §4.2/4.4 | Done | Kinds/aliases (spot, transverse/ray-fan/fan, longitudinal/long, mtf/mtf-curve, psf/psf-map/psf-diagram, opd/opd-line/wavefront-line, opd-map/opd-heatmap/wavefront-map, element-powers/powers/element-powers-chart, sheet/all/overview/a4) pass through as the kind token. |
-| `spot` | `spot.md` | §4.1 `doc.spot(**opts)` | Done | |
+| `spot` | `spot.md` | §4.1 `doc.spot(**opts)` (runs `analysis spot`) | Done | |
 | `scale` | `scale.md` | §4.1 `doc.scale(**opts)` | Done | |
 | `stop insert`, `stop remove` | `stop.md` | §4.2 `doc.stop(:insert, **opts)` / `doc.stop(:remove, **opts)` | Done | Action required. |
 | `optimize`, `optimize snap` | `optimize.md` | §4.1 `doc.optimize(**opts)`; §4.2 `doc.optimize(:snap, **opts)` | Done | Long runs: sync child, stderr live, signal forwarding under `rwrun`. |
@@ -81,14 +81,13 @@ it. The status column records implemented coverage or an intentional deferral.
 | `glass rank`, `glass sweep`, `glass select`, `glass assign`, `glass merge` | `glass.md` | §4.2 `doc.glass(:rank|:sweep|:select|:assign|:merge, **opts)` | Done | |
 | Variable-glass and seed workflow methods | `methods/varifocal-seed.md`, `methods/glass-dispersion.md`, `glass-catalog.md` | §3.2 document editing; `glass`/`seed` methods | Done | Numerical methods remain inside CLI; macros configure and call them. |
 | `asphere` | `asphere.md` | §4.1 `doc.asphere(**opts)` | Done | |
-| `psf` | `psf.md` | §4.1 `doc.psf(**opts)` | Done | `--yaml`/`--csv` side files are CLI behavior; pipeline YAML returns `Document`. |
+| `psf` | `psf.md` | §4.1 `doc.psf(**opts)` (runs `analysis psf`) | Done | `--yaml`/`--csv` side files are CLI behavior; pipeline YAML returns `Document`. |
 | `focus` (incl. focus MTF/PSF/spot comparisons) | `focus.md` | §4.1 `doc.focus(**opts)` | Done | |
-| `wavefront` | `wavefront.md` | §4.1 `doc.wavefront(**opts)` | Done | |
+| `wavefront` | `wavefront.md` | §4.1 `doc.wavefront(**opts)` (runs `analysis wavefront`) | Done | |
 | `query` (selector/expr/jsonl/csv/gate) | `query.md` | §4.1 `doc.query(*args, **opts)` → `Result`; §5.1 `Document#dig` and `jsonl` replace common uses | Done | In-memory Ruby access removes many separate `query` processes; CLI query remains for parity. |
 | `clean` (strip results) | `clean.md` | §4.1 `doc.clean(**opts)`; also `Document` editing | Done | |
 | Detached long runs (`rwrun`) | `rwrun.md` | `macro-design.md` §4.3/§5; `macro.md` §2 child contract | Done | Child signal forwarding and signal status are covered by runtime tests; `RAYWEAVE_STOP_FILE` is inherited through the child environment. |
 | MCP server | `mcp.md` | — | Unchanged | Not part of the macro CLI feature in this plan. |
-| Batch `importsweep` companion | `importsweep.md` | — | Unchanged | Separate binary; not a macro requirement. |
 | Help, version, global `--config` | `help.go`, manuals | §1 macro help; §4.3 `config:` kwarg | Done | Macro has its own `rayweave macro --help`; CLI help remains CLI help. |
 | Windows support | `windows.md` | `macro-design.md` §3.3/§6; `macro.md` §8 | Done | Pure-Go dependencies; Windows build and vet gates pass. |
 | `clispec` flag surface (all flags) | `internal/clispec` | §4.3 kwargs conversion + §4.4 raw `run`/`cli` | Done | Drift test proves every flag/alias/kind renders; the raw path guarantees completeness. |
@@ -144,13 +143,13 @@ All `.bash` samples were removed.
 | `multi-config-zoom-demo.rb` | Multi-config `optimize`, `chief`/`trace`/`plot`, `paraxial`, `query`, per-config gates | `Document`, config wrappers, `optimize`, `plot`, `gate` | Done |
 | `optimize-demo.rb` | Two `optimize` runs, `vignette`, `chief`/`trace`/`plot`, JSONL breakdown `query --expr`, gate, trap report, cleanup | `Document`, `optimize`, `vignette`, `jsonl`, `gate`, `ensure`, report, `clean` | Done |
 | `polychromatic-demo.rb` | `paraxial`/`chief` wavelength sets, `psf` wavelength/focus options, `focus mtf`, `optimize`, cleanup | `Document`, `paraxial`, `chief`, `psf`, `focus`, `optimize`, `clean` | Done |
-| `psf-mtf-demo.rb` | `psf --yaml`, `graph psf`/`graph mtf`, `query`, reports, cleanup | `psf`, `graph`, `dig`, `File`/`clean` | Done |
+| `psf-mtf-demo.rb` | `analysis psf --yaml`, `graph psf`/`graph mtf`, `query`, reports, cleanup | `psf`, `graph`, `dig`, `File`/`clean` | Done |
 | `run-demo.rb` | `chief`, `trace`, `plot`, `paraxial`, `tmm`, `graph spot/transverse/longitudinal`, `query` | `Document`, command chains, `graph`, `tmm`, `dig` | Done |
 | `scale-demo.rb` | `scale`, `chief`, `trace`, `plot`, `paraxial`, `query` | `Document`, `scale`, `paraxial`, `plot`, `dig` | Done |
 | `schmidt-demo.rb` | Folded-Schmidt `chief`/`paraxial`/`trace`/`plot`, `query`, `mktemp` | `Document`, command chains, in-memory intermediate replaces `mktemp`, `File`/`clean` | Done |
 | `simple-zoom-demo.rb` | Multi-config `optimize`, `chief --all-configs`, `trace`, `plot --multi-config`, `paraxial`, `query`, gates | `Document`, `optimize`, `chief`, `trace`, `plot`, `gate` | Done |
 | `vignette-demo.rb` | `chief`, `trace`, `plot`, `vignette`, `chief --marginal-rays`, `query` | `Document`, `chief`, `vignette`, `plot`, `dig` | Done |
-| `wavefront-demo.rb` | `wavefront --best-focus`, `graph opd`/`opd-map`, `--defocus` Document edit, cleanup | `Document` defocus edit (replaces `yq`), `wavefront`, `graph`, `clean` | Done |
+| `wavefront-demo.rb` | `analysis wavefront --best-focus`, `graph opd`/`opd-map`, `--defocus` Document edit, cleanup | `Document` defocus edit (replaces `yq`), `wavefront`, `graph`, `clean` | Done |
 
 
 ## Findings from the macro drafts

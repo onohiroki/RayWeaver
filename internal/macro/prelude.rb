@@ -1068,6 +1068,8 @@ module Rayweave
       if !rest.empty? && ["mtf", "psf", "spot"].include?(action_token(rest[0]))
         tokens << action_token(rest.shift)
       end
+    when "spot", "psf", "wavefront"
+      tokens = ["analysis", name]
     end
     rest.each { |a| tokens << (a.is_a?(Symbol) ? a.to_s : a.to_s) }
     tokens

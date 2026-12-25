@@ -96,9 +96,6 @@ func summariseChiefRays(v any) any {
 		if gp, ok := cm["grid_points"].([]any); ok {
 			row["grid_points"] = len(gp)
 		}
-		if pp, ok := cm["pupil_probe"]; ok {
-			row["pupil_probe"] = pp
-		}
 		out = append(out, row)
 	}
 	return out

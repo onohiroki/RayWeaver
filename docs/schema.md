@@ -21,6 +21,7 @@ rayweave schema chief output                # result sections chief writes
 rayweave schema seed sweep input            # nested subcommand
 rayweave schema stop insert output
 rayweave schema graph spot                  # the graph schema is shared by every kind
+rayweave schema analysis spot               # analysis kinds share the analysis schema
 rayweave schema seed sweep > sweep.schema.json
 ```
 
@@ -84,6 +85,7 @@ Topics follow the CLI command tree (`help` does the same):
 | command + subtopic | `trace single`, `optimize snap`, `escape extract`, `pso extract`, `cam prune` |
 | required subtopic | `seed run\|sweep\|select\|merge`, `glass rank\|sweep\|select\|assign\|merge`, `stop insert\|remove` |
 | graph kinds | `graph spot`, `transverse`, `longitudinal`, `mtf`, `psf`, `opd`, `opd-map`, `element-powers`, `sheet` (aliases such as `fan`, `long`, `a4` resolve to the canonical kind) |
+| analysis kinds | `analysis spot`, `psf`, `wavefront`, `ray-fan`, `distortion`, `color`, `field-curvature`, `relative-illumination`, `encircled-energy`, `seidel`, `footprint`, `pupil-aberration`, `angle-vs-height` share the `analysis` schema |
 | shared-contract kinds | `focus mtf\|psf\|spot` resolve to the shared `focus` schema |
 
 - `rayweave schema seed` (and `glass`, `stop`) is an error naming the required

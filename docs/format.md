@@ -1,7 +1,7 @@
 # Pipeline document format
 
 RayWeaver pipeline subcommands (`chief`, `trace`, `paraxial`, `vignette`,
-`optimize`, `escape`, `asphere`, `psf`, `scale`, `plot`) read a single YAML
+`optimize`, `escape`, `asphere`, `analysis`, `scale`, `plot`) read a single YAML
 document from stdin and write a single YAML document to stdout. Every document
 carries a top-level `metadata:` block that identifies it as RayWeaver-managed
 and records its generation provenance.

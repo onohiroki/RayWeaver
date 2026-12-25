@@ -355,7 +355,7 @@ vignetting, and does not re-optimize curvatures for the spot afterwards. When a
 document declares no curvature/thickness variable the EFL stays shifted and
 `efl_error` says by how much; `optimization.variable_links` are not
 re-evaluated (a linked parameter keeps the value the document declares). Compare the top combinations with `paraxial` and
-`psf` on the saved lens, then start the next optimization from the saved
+`analysis psf` on the saved lens, then start the next optimization from the saved
 document. Without `--freeze-fields` the evaluation is CPU-only; with it,
 `--device gpu` traces the fixed grids and `--workers` parallelizes the phase-one
 and grid-building loops.

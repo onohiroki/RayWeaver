@@ -1,4 +1,4 @@
-# `rayweave spot` — per-field, per-wavelength spot data
+# `rayweave analysis spot` — per-field, per-wavelength spot data
 
 Computes the pupil-grid spot diagram of every selected field at every requested
 wavelength and appends a canonical `spot` entry to `analysis_results`. It is the data
@@ -7,7 +7,7 @@ itself when it is missing, but this command is useful when the points must be
 stored, queried or reused.
 
 ```
-rayweave spot [options] < lens.yaml > spot-result.yaml
+rayweave analysis spot [options] < lens.yaml > spot-result.yaml
 ```
 
 ## Options
@@ -20,6 +20,11 @@ rayweave spot [options] < lens.yaml > spot-result.yaml
 | `--wavelength-set design\|spectral\|custom` | resolved wavelength set (default: `chief.wavelength_set`, else the config design table, else the reference) |
 | `--num-rays N` | pupil-grid rays per field (default: `chief.num_rays`, else 512) |
 | `--glass-dir DIR` | AGF glass catalog directory |
+| `--glass-file FILE` | AGF glass catalog file (repeatable) |
+| `--id NAME` | analysis result id (default: `spot`) |
+| `--field-samples N` | sample N equally spaced field angles from 0 to the maximum selected angle |
+| `--wl MM` | reference wavelength in mm |
+| `--chief-ray NAME` | chief-ray definition for the spot grid |
 
 `design` uses `configs[].wavelengths` with their weights; `spectral` uses the
 document spectrum; `custom` uses `chief.wavelengths`.
@@ -31,25 +36,25 @@ analysis_results:
   - id: spot
     kind: spot
     spot:
-  reference_wavelength: 0.00058756
-  weights_specified: true
-  fields:
-    - field_index: 1
-      field_angle: 10
-      image_height: [0, 8.9, 0]        # chief-ray image point, mm
-      paraxial_image: [0, 8.7688, 0]   # Gaussian ideal image point, mm
-      stop_chief_image: [0, 8.901, 0]  # stop-centre chief-ray image point, mm
-      wavelengths:
-        - value: 0.00058756
-          label: d
-          weight: 0.285714
-          spot_stats:
-            centroid: [0, 8.9, 0]
-            rms_x: 0.001
-            # ... full SpotStats
-          points:
-            - {x: 0.0089, y: 8.9}
-            # absolute image-plane coordinates, mm
+      reference_wavelength: 0.00058756
+      weights_specified: true
+      fields:
+        - field_index: 1
+          field_angle: 10
+          image_height: [0, 8.9, 0]        # chief-ray image point, mm
+          paraxial_image: [0, 8.7688, 0]   # Gaussian ideal image point, mm
+          stop_chief_image: [0, 8.901, 0]  # stop-centre chief-ray image point, mm
+          wavelengths:
+            - value: 0.00058756
+              label: d
+              weight: 0.285714
+              spot_stats:
+                centroid: [0, 8.9, 0]
+                rms_x: 0.001
+                # ... full SpotStats
+              points:
+                - {x: 0.0089, y: 8.9}
+                # absolute image-plane coordinates, mm
 ```
 
 - `weights_specified` records whether the document actually assigned
@@ -60,7 +65,7 @@ analysis_results:
 - `stop_chief_image` is the reference-wavelength image point of the chief ray
   defined as passing through the centre of the current aperture stop
   (independent of `chief.chief_ray_definition` / vignetting decenter). Stored
-  results from before this field existed omit it until `spot` is re-run.
+  results from before this field existed omit it until `analysis spot` is re-run.
 - `paraxial_image` is the Gaussian ideal image point at the reference
   wavelength:
   - angle fields, and image-height fields via the solved field angle:
@@ -90,11 +95,11 @@ marked with light dotted crosshairs, the stop-centre chief ray
 
 ```sh
 # all design wavelengths
-rayweave spot --wavelength-set design < lens.yaml > spot-result.yaml
+rayweave analysis spot --wavelength-set design < lens.yaml > spot-result.yaml
 rayweave spot-result.yaml | rayweave graph spot -o spot.svg
 
 # a single field, four wavelengths, stored
-rayweave spot --fields 1 --wavelengths 0.00058756,0.00048613,0.00065627,0.00043583 \
+rayweave analysis spot --fields 1 --wavelengths 0.00058756,0.00048613,0.00065627,0.00043583 \
   < lens.yaml | rayweave graph spot -o field1.svg
 
 # graph computes the section itself when it is absent

@@ -4,7 +4,7 @@ This document describes `internal/pupil`, the shared entrance-pupil grid
 generation and ray-trace path used by `chief` (spot statistics, prepared
 entrance pupil, clear aperture), the optimizer (`dls`, i.e.
 `optimize`/`escape` merit grids),
-`wavefront` (frozen pupil grids) and `asphere` (candidate footprints). Before
+`analysis wavefront` (frozen pupil grids) and `asphere` (candidate footprints). Before
 this package existed, each of those paths carried its own grid-generation,
 launch and trace loop; they now all go through the same `Launch`/`Trace` pair,
 so the grid layout, launch geometry and OPL normalization stay consistent
@@ -66,7 +66,7 @@ The `pupilZ` supplied to `GridCentre` is the resolved entrance-pupil Z: the
 stop's paraxial image, `chief.pupil.axial_position`, or the derived pupil
 prepared for a stop-free document (with `ApertureRadius = diameter / 2`).
 The estimator inside `chief.DetermineChiefRaysGrid` runs only during
-preparation; `chief`, `paraxial`, `psf` and `wavefront` all see the same fixed
+preparation; `chief`, `paraxial`, `analysis psf` and `analysis wavefront` all see the same fixed
 plane.
 
 ## 3. Launch modes

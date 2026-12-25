@@ -12,21 +12,20 @@ import (
 // escape/pso are excluded (they are jobs), and list/query/plot/import/export
 // are excluded (they are not document producers or they write files).
 var pipelineCommands = map[string]bool{
-	"paraxial":  true,
-	"chief":     true,
-	"trace":     true,
-	"zoom":      true,
-	"cam":       true,
-	"vignette":  true,
-	"optimize":  true,
-	"asphere":   true,
-	"tmm":       true,
-	"scale":     true,
-	"stop":      true,
-	"psf":       true,
-	"focus":     true,
-	"wavefront": true,
-	"clean":     true,
+	"paraxial": true,
+	"chief":    true,
+	"trace":    true,
+	"zoom":     true,
+	"cam":      true,
+	"vignette": true,
+	"optimize": true,
+	"asphere":  true,
+	"tmm":      true,
+	"scale":    true,
+	"stop":     true,
+	"analysis": true,
+	"focus":    true,
+	"clean":    true,
 }
 
 // pipelineForbiddenArgs are the flags a stage must not pass: they write files
@@ -39,7 +38,7 @@ var pipelineForbiddenArgs = []string{
 const maxPipelineStages = 8
 
 type pipelineStage struct {
-	Command string   `json:"command" jsonschema:"stage subcommand: chief, trace, paraxial, zoom, cam, vignette, optimize, asphere, tmm, scale, stop, psf, focus, wavefront or clean"`
+	Command string   `json:"command" jsonschema:"stage subcommand: chief, trace, paraxial, analysis (kind first in args: e.g. [\"spot\", ...]), zoom, cam, vignette, optimize, asphere, tmm, scale, stop, focus or clean"`
 	Args    []string `json:"args,omitempty" jsonschema:"extra rayweave arguments for this stage, e.g. [\"--clear-aperture\",\"--marginal-rays\"]; stop takes its action first, [\"insert\"] or [\"remove\"]"`
 }
 
@@ -49,6 +48,12 @@ type pipelineStage struct {
 func (s *server) stageArgs(st pipelineStage) []string {
 	common := s.commonArgs()
 	if st.Command == "stop" && len(st.Args) > 0 && (st.Args[0] == "insert" || st.Args[0] == "remove") {
+		out := []string{st.Args[0]}
+		out = append(out, common...)
+		out = append(out, st.Args[1:]...)
+		return out
+	}
+	if st.Command == "analysis" && len(st.Args) > 0 {
 		out := []string{st.Args[0]}
 		out = append(out, common...)
 		out = append(out, st.Args[1:]...)
@@ -101,6 +106,13 @@ func (s *server) addPipeline() {
 		out := pipelineOut{}
 		var lastMeta DocMeta
 		for i, st := range in.Stages {
+			// The old standalone psf/wavefront/spot stage names are accepted as
+			// analysis aliases so existing pipelines keep running.
+			if st.Command == "psf" || st.Command == "wavefront" || st.Command == "spot" {
+				kind := st.Command
+				st.Command = "analysis"
+				st.Args = append([]string{kind}, st.Args...)
+			}
 			if !pipelineCommands[st.Command] {
 				return nil, out, fmt.Errorf("stage %d: %q is not a pipeline stage (supported: %s)", i+1, st.Command, strings.Join(sortedKeys(boolMapToAny(pipelineCommands)), ", "))
 			}
