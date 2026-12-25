@@ -36,13 +36,14 @@ func WriteCodeV(input *types.Input, configs []int, gc *glass.Catalog, warn Warn,
 	ftyp := dominantFieldClass(baseCfg.Fields, warn)
 
 	b.WriteString("RDM N;LEN \"RayWeaver export\"\n")
+	b.WriteString("DIM M\n")
 	if name := configName(input, baseCfg); name != "" {
 		b.WriteString("TITLE '" + strings.ReplaceAll(name, "'", " ") + "'\n")
 	}
 	if len(configs) > 1 {
 		fmt.Fprintf(&b, "ZOOM %d\n", len(configs))
 	}
-	if err := writeCodeVWavelengths(&b, input, baseCfg); err != nil {
+	if err := writeCodeVWavelengths(&b, input, baseCfg, warn); err != nil {
 		return nil, err
 	}
 	writeCodeVFields(&b, baseCfg.Fields, ftyp, warn)
@@ -78,20 +79,118 @@ func WriteCodeV(input *types.Input, configs []int, gc *glass.Catalog, warn Warn,
 	return []byte(b.String()), nil
 }
 
-func writeCodeVWavelengths(b *strings.Builder, input *types.Input, cfg *types.Config) error {
+func writeCodeVWavelengths(b *strings.Builder, input *types.Input, cfg *types.Config, warn Warn) error {
 	wavelengths, primary, err := exportWavelengths(input, cfg)
 	if err != nil {
 		return err
 	}
-	var wls, wws []string
+	wls := make([]string, 0, len(wavelengths))
+	weights := make([]float64, 0, len(wavelengths))
 	for _, wl := range wavelengths {
 		wls = append(wls, num(wl.Value*1e6))
-		wws = append(wws, num(wl.Weight))
+		weights = append(weights, wl.Weight)
 	}
 	codeVLine(b, "WL ", wls, 100)
-	codeVLine(b, "WTW ", wws, 100)
+	codeVLine(b, "WTW ", codeVIntegerWeights(weights, warn), 100)
 	fmt.Fprintf(b, "REF %d\n", primary)
 	return nil
+}
+
+// codeVIntegerWeights converts relative wavelength weights into a coprime,
+// non-negative integer ratio. CODE V's WTW row expects integer data; decimal
+// relative weights (for example 1 and 0.8) are normalized to 5 and 4 while
+// preserving every weight's proportion. Zero weights stay zero.
+func codeVIntegerWeights(weights []float64, warn Warn) []string {
+	ws := make([]float64, len(weights))
+	for i, w := range weights {
+		if math.IsNaN(w) || math.IsInf(w, 0) || w < 0 {
+			warnf(warn, "wavelength %d: weight %g is not a finite non-negative number; exporting 1", i+1, w)
+			w = 1
+		}
+		ws[i] = w
+	}
+	base := math.Inf(1)
+	for _, w := range ws {
+		if w > 0 && w < base {
+			base = w
+		}
+	}
+	if math.IsInf(base, 1) {
+		out := make([]string, len(ws))
+		for i := range out {
+			out[i] = "0"
+		}
+		return out
+	}
+	ratios := make([]float64, len(ws))
+	for i, w := range ws {
+		if w > 0 {
+			ratios[i] = w / base
+		}
+	}
+	// Find the smallest common denominator that turns every weight ratio into
+	// an integer within a relative tolerance. Searching from 1 keeps the result
+	// reduced to the smallest simple ratio (1, 0.8 -> 5, 4).
+	const maxDen = 100000
+	const relTol = 2e-6
+	bestQ := int64(1)
+	bestErr := math.Inf(1)
+	found := false
+	for q := int64(1); q <= maxDen; q++ {
+		worst := 0.0
+		for _, r := range ratios {
+			if r <= 0 {
+				continue
+			}
+			y := r * float64(q)
+			if y > 1e15 {
+				worst = math.Inf(1)
+				break
+			}
+			if d := math.Abs(y-math.Round(y)) / math.Max(1, y); d > worst {
+				worst = d
+			}
+		}
+		if worst < bestErr {
+			bestErr, bestQ = worst, q
+		}
+		if worst <= relTol {
+			bestQ, found = q, true
+			break
+		}
+	}
+	if !found {
+		warnf(warn, "wavelength weights %v: no small integer ratio found; using the closest approximation", weights)
+	}
+	ints := make([]int64, len(ws))
+	for i, r := range ratios {
+		if r > 0 {
+			ints[i] = int64(math.Round(r * float64(bestQ)))
+		}
+	}
+	var g int64
+	for _, v := range ints {
+		if v > 0 {
+			g = codeVGCD(g, v)
+		}
+	}
+	if g > 1 {
+		for i := range ints {
+			ints[i] /= g
+		}
+	}
+	out := make([]string, len(ints))
+	for i, v := range ints {
+		out[i] = fmt.Sprintf("%d", v)
+	}
+	return out
+}
+
+func codeVGCD(a, b int64) int64 {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
 }
 
 // writeCodeVFields writes the YAN/XAN or YIM + WTF field rows. The CODE V

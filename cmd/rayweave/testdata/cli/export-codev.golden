@@ -2,6 +2,7 @@ exit: 0
 stderr:
 stdout:
 RDM N;LEN "RayWeaver export"
+DIM M
 TITLE 'Config1'
 WL 587.56
 WTW 1

@@ -340,7 +340,8 @@ multi-configuration sequential document; only the selected config is written
 - ZEMAX writes `configs[0].wavelengths[].value` as `WAVL` in micrometres and
   `configs[0].wavelengths[].weight` as `WWGT`; `PWAV` is the 1-based position
   of `chief.reference_wavelength` in that table. CODE V writes the same data
-  as `WL`/`WTW` in nanometres and `REF`.
+  as `WL` (nanometres), an integer `WTW` ratio normalized from the relative
+  weights, and `REF`, and declares millimetre lengths with `DIM M`.
 
 ## Examples
 

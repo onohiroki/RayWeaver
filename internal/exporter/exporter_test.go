@@ -217,6 +217,49 @@ func TestWavelengthExportUsesReferenceWavelength(t *testing.T) {
 	}
 }
 
+func TestCodeVExportDeclaresUnitsAndIntegerWeights(t *testing.T) {
+	in := testInput()
+	in.Configs[0].Wavelengths[1].Weight = 0.8
+	seq, err := WriteCodeV(in, []int{0}, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(seq)
+	if !strings.Contains(text, "\nDIM M\n") {
+		t.Fatalf("SEQ output has no millimetre DIM M declaration:\n%s", text)
+	}
+	if !strings.Contains(text, "WTW 5 4\n") {
+		t.Fatalf("SEQ WTW is not the normalized integer weight ratio 5 4:\n%s", text)
+	}
+	pr := roundTrip(t, "codev", in, []int{0}, nil)
+	if len(pr.Wavelengths) != 2 || pr.Wavelengths[0].Weight != 5 || pr.Wavelengths[1].Weight != 4 {
+		t.Errorf("CODE V round-trip wavelength weights = %+v, want 5 and 4", pr.Wavelengths)
+	}
+}
+
+func TestCodeVIntegerWeights(t *testing.T) {
+	cases := []struct {
+		weights []float64
+		want    string
+	}{
+		{[]float64{1, 1}, "1 1"},
+		{[]float64{1, 0.5}, "2 1"},
+		{[]float64{1, 0.8}, "5 4"},
+		{[]float64{0.5, 0.25, 0.125}, "4 2 1"},
+		{[]float64{0.3, 0.7}, "3 7"},
+		{[]float64{1, 1.0 / 3.0}, "3 1"},
+		{[]float64{1, 0.333333}, "3 1"},
+		{[]float64{1, 0}, "1 0"},
+		{[]float64{0, 0}, "0 0"},
+	}
+	for _, c := range cases {
+		got := strings.Join(codeVIntegerWeights(c.weights, nil), " ")
+		if got != c.want {
+			t.Errorf("codeVIntegerWeights(%v) = %q, want %q", c.weights, got, c.want)
+		}
+	}
+}
+
 func TestWavelengthExportRejectsMissingReference(t *testing.T) {
 	in := testInput()
 	in.Chief.ReferenceWavelength = 0.00055
