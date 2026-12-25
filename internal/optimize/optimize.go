@@ -43,6 +43,8 @@ type Config struct {
 	// wavelength_set expansion in MeritModes.
 	WavelengthNormalization string
 	Constraints             []types.ConstraintOperand
+	MinThroughputRatio      float64
+	MinThroughputWeight     float64
 	GlassCatalog            *glass.Catalog
 	CoatingCatalog          interface{}
 	StopSurface             int
@@ -120,6 +122,8 @@ type ConfigInput struct {
 	MeritTerms              []types.MeritTerm
 	MeritModes              []types.MeritMode
 	Constraints             []types.ConstraintOperand
+	MinThroughputRatio      float64
+	MinThroughputWeight     float64
 	RegionActive            *types.RegionActiveConfig
 	Pupil                   *types.ResolvedPupil
 	Aperture                *types.ApertureConfig
@@ -560,10 +564,11 @@ func NewOptimizer(cfg Config) *Optimizer {
 		wavelengths:         cfg.Wavelengths,
 		spectrum:            cfg.Spectrum,
 		referenceWavelength: cfg.ReferenceWavelength,
-		constraints:         cfg.Constraints,
-		pupilModel:          cfg.Pupil,
-		aperture:            cfg.Aperture,
-		rayDefinition:       cfg.RayDefinition,
+		constraints: withMinThroughputConstraints("config1", cfg.Fields, cfg.Constraints,
+			cfg.MinThroughputRatio, cfg.MinThroughputWeight),
+		pupilModel:    cfg.Pupil,
+		aperture:      cfg.Aperture,
+		rayDefinition: cfg.RayDefinition,
 
 		wavefrontPlaneRef: planeReference(cfg.WavefrontReference),
 	}
@@ -766,7 +771,8 @@ func NewMultiOptimizer(configs []ConfigInput, sharedVars []types.SharedVariable,
 			fields:        ci.Fields,
 			wavelengths:   ci.Wavelengths,
 			spectrum:      ci.Spectrum,
-			constraints:   ci.Constraints,
+			constraints: withMinThroughputConstraints(ci.ID, ci.Fields, ci.Constraints,
+				ci.MinThroughputRatio, ci.MinThroughputWeight),
 			pupilModel:    ci.Pupil,
 			aperture:      ci.Aperture,
 			rayDefinition: ci.RayDefinition,

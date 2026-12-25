@@ -1049,6 +1049,22 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   **launch** only; it does **not** enter the vig denominator —
   `vignetting_factor`, `ray_validity`, `field_alive` / `pupil_fill` and the
   throughput check all measure at margin 1.0, the physical pupil.
+- `optimization.min_throughput_ratio` (default unset/0 = off) makes a minimum
+  field throughput an explicit search constraint. When set, every config field
+  gets a generated `vignetting_factor >= ratio` inequality (the full
+  prescribed-pupil survival used by `FieldThroughputs`, `zoom` and the
+  `vignetting_factor` constraint measure) for DLS, escape and PSO search. A
+  spot/OPD merit therefore cannot improve by retaining only a few clipped rays;
+  the generated constraint is search-only (not written back to the document)
+  and its final physical value/residual is reported in `opt_results.constraints`
+  as `min_throughput:<config>:<field>`. `optimization.min_throughput_weight`
+  sets the generated constraint weight (0 uses the strong built-in default).
+  An existing stronger explicit `vignetting_factor` lower bound on the same
+  field is kept instead of duplicated. Escape/PSO's
+  `optimization.escape.min_throughput_ratio` /
+  `optimization.pso.min_throughput_ratio` remain accepted as the same search
+  constraint when the top-level key is absent; the top-level key takes
+  precedence. See [merit-and-constraints.md §3.2](merit-and-constraints.md#32-pupil-coverage-kinds).
 - `max_diameter: D` is the mechanical cap on a fit-managed surface; it clips
   the solver and the fit, and a binding cap is reported. Alongside a declared
   `diameter` it is ignored and removed from the output. The fit clearance

@@ -726,6 +726,8 @@ Single-config mode:
   optimization:
     method: dls
     jacobian_workers: 8       # parallel Jacobian goroutines (default GOMAXPROCS)
+    min_throughput_ratio: 0.9 # explicit minimum field throughput (vignetting_factor floor; 0 = off)
+    min_throughput_weight: 1e7 # generated constraint weight (0 = built-in default)
     variables:
       - name: s2_curvature
         target:

@@ -1435,3 +1435,45 @@ func applySurfaceCrossing(opt *optimize.Optimizer, oc *types.OptimizationConfig)
 	}
 	opt.SetAllowSurfaceCrossing(*oc.AllowSurfaceCrossing)
 }
+
+// minThroughputSettings resolves the threshold and weight of the generated
+// min-throughput search constraint. optimization.min_throughput_ratio is the
+// general knob for every optimiser command; for escape / pso a legacy
+// optimization.escape.min_throughput_ratio or optimization.pso.min_throughput_ratio
+// still supplies the threshold when the top-level key is absent. command
+// selects which embedded section is consulted when both exist ("" checks both,
+// escape first).
+func minThroughputSettings(input types.Input, command string) (ratio, weight float64) {
+	if input.Optimization == nil {
+		return 0, 0
+	}
+	weight = input.Optimization.MinThroughputWeight
+	if input.Optimization.MinThroughputRatio > 0 {
+		return input.Optimization.MinThroughputRatio, weight
+	}
+	take := func(sec *types.GlobalConfig) bool {
+		if sec != nil && sec.MinThroughputRatio > 0 {
+			ratio = sec.MinThroughputRatio
+			return true
+		}
+		return false
+	}
+	switch command {
+	case "escape":
+		if input.Optimization.Escape != nil {
+			take(&input.Optimization.Escape.GlobalConfig)
+		}
+	case "pso":
+		if input.Optimization.PSO != nil {
+			take(&input.Optimization.PSO.GlobalConfig)
+		}
+	default:
+		if input.Optimization.Escape != nil && take(&input.Optimization.Escape.GlobalConfig) {
+			return ratio, weight
+		}
+		if input.Optimization.PSO != nil {
+			take(&input.Optimization.PSO.GlobalConfig)
+		}
+	}
+	return ratio, weight
+}

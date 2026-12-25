@@ -69,7 +69,11 @@ func runPSO(data []byte, glassDir string, glassFiles []string, verbose bool, log
 	// instance with a unique seed derived from the worker ID. The factory
 	// receives the shared Progress from runEscapeCore so PSO-internal events
 	// flow through the same writers.
+	ratio, _ := minThroughputSettings(input, "pso")
 	psoCfg := buildPSOConfig(input.Optimization.PSO)
+	if gbest := psoGbestCriterion(input.Optimization.PSO, ratio > 0); gbest != "" {
+		psoCfg.Gbest = gbest
+	}
 	newExplorer := func(progress *escape.Progress, seed int64) escape.Explorer {
 		var psoProgress func(string, map[string]any)
 		if progress != nil {
@@ -87,6 +91,23 @@ func runPSO(data []byte, glassDir string, glassFiles []string, verbose bool, log
 
 // buildPSOConfig translates the PSOConfig (with CLI overrides already applied)
 // into a pso.Config, using YAML values directly.
+// psoGbestCriterion resolves the effective global-best ranking. When a minimum
+// throughput constraint is active and the document leaves gbest unset, the
+// swarm ranks its global best on the penalised fitness so an infeasible
+// low-merit particle cannot become gbest. An explicit gbest choice is kept.
+func psoGbestCriterion(cfg *types.PSOConfig, minThroughput bool) string {
+	if cfg == nil || cfg.Gbest != "" {
+		if cfg == nil {
+			return ""
+		}
+		return cfg.Gbest
+	}
+	if minThroughput {
+		return pso.GbestPenalised
+	}
+	return ""
+}
+
 func buildPSOConfig(cfg *types.PSOConfig) pso.Config {
 	c := pso.DefaultConfig()
 	if cfg.SwarmSize > 0 {
