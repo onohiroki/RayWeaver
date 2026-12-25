@@ -476,6 +476,44 @@ constraint when the top-level key is unset; the top-level key wins when both
 are present. Post-solve reports, `optimize snap` / `glass rank --merit-cost`,
 clear-aperture fitting and performance commands remain physical.
 
+### 3.2.1 Image-height recovery kind (`image_height_target`)
+
+`image_height_target` drives a field's **stop-centre chief ray** to a target
+real image height while keeping the ray passing.
+
+```yaml
+chief:
+  fields:
+    - {angle: 0, direction: [0, 1]}
+    - {angle: 16, direction: [0, 1]}
+    - {image_height: 16.0, image_height_mode: paraxial, direction: [0, 1]}
+
+optimization:
+  merit:
+    terms:
+      - {kind: spot_rms, field: 2, weight: 1}
+      - {kind: image_height_target, field: 2, target: 16.0, weight: 100}
+```
+
+- `target` is the requested real image height `H` (mm); omitted/0 uses the
+  field's declared `image_height`.
+- With `image_height_mode: paraxial` the field angle is
+  `atan(H / |EFL_paraxial|)` recomputed from the **current** paraxial EFL on
+  every evaluation, so the field stays defined even while the real chief ray
+  is blocked. (The default `real` mode keeps the legacy freeze of the traced
+  height/angle inversion.)
+- The term's value is
+  `hypot(h_virtual − H, max(0, −m_min))`, where the chief ray is constructed
+  through the stop centre and soft-traced: `h_virtual` is the image height on
+  the continued path (an aperture clip does not bend it, so clipping cannot
+  erase the height error) and `m_min` is the worst signed soft margin
+  (aperture/miss in mm, TIR in rad). `soft_aperture` (default 0.05) sets the
+  soft survival transition width. The residual target is always 0.
+- The margin deficit is linear outside the smoothstep width, so a ray far
+  outside an aperture still has a recovery gradient. Use existing
+  `min_throughput_ratio` / `vignetting_factor` / `field_alive` to keep the
+  full beam alive; the recovery term itself is chief-ray only.
+
 ### 3.3 OPD kind
 
 | Kind | Residual |
@@ -1156,6 +1194,23 @@ reported with a warning rather than freezing the solve.
 | `vignetting_factor` | Surviving fraction of the full prescribed pupil grid (hex lattice, no declared ellipse, margin 1.0 — the same number `zoom` reports) | `field` |
 | `beam_diameter` | `2 × max beam extent` at the surface | `surface`, `field` |
 | `rim_gap` | Axial air clearance between two adjacent surfaces at the shared rim: `thickness + sag(back) − sag(front)` at `min(diameter)/2` | `surface`, `back_surface` |
+| `chief_image_height` | Radial image height (mm) of the stop-centre chief ray at the image plane (soft virtual height when blocked) | `field`, `wavelength` |
+| `chief_ray_margin` | Worst signed soft margin of the stop-centre chief ray (mm aperture/miss, rad TIR; positive passes; linear outside the soft width) | `field`, `wavelength` |
+| `chief_ray_progress` | Soft cumulative progress of the stop-centre chief ray (0..1; 1 when every condition passes) | `field`, `wavelength` |
+
+The three chief-ray measures share one stop-centre soft trace and are the
+constraint twin of the `image_height_target` merit kind: for example
+
+```yaml
+constraints:
+  - {id: imh, kind: equality, measure: chief_image_height, field: 2, target: 16.0, weight: 1000, active: true}
+  - {id: chief_alive, kind: inequality_lower, measure: chief_ray_margin, field: 2, lower: 0, weight: 1000, active: true}
+```
+
+`chief_ray_margin` (rather than `chief_ray_progress`) is the primary passing
+measure because its deficit stays linear beyond the soft transition width,
+where the smoothstep progress and `image_height_target`'s soft height weight
+would saturate.
 
 For `edge_thickness`, `back_surface` may be omitted; the rear surface then
 defaults to the next surface in system order (the surface the front's thickness

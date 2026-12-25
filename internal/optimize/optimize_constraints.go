@@ -4,8 +4,43 @@ import (
 	"math"
 
 	"github.com/hiroki/rayweaver/internal/constraint"
+	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/hiroki/rayweaver/internal/glass"
 	"github.com/hiroki/rayweaver/internal/types"
 )
+
+// evaluateConstraintValue evaluates one constraint operand, routing the
+// stop-centre chief-ray measures through the chief evaluator (which needs the
+// field's direction and the soft aperture width) and all other measures through
+// the generic constraint evaluator.
+func (o *Optimizer) evaluateConstraintValue(cfg *config, c types.ConstraintOperand, surfaces []types.Surface, gc *glass.Catalog, angle float64, p appliedPupil, opts types.TraceOptions) float64 {
+	switch c.Measure {
+	case types.MeasureChiefImageHeight, types.MeasureChiefRayMargin, types.MeasureChiefRayProgress:
+		dx, dy := 0.0, 1.0
+		fi := -1
+		if c.FieldPos > 0 && c.FieldPos-1 < len(cfg.fields) {
+			fi = c.FieldPos - 1
+		} else {
+			for i := range cfg.fields {
+				if cfg.fields[i].ID == c.Field {
+					fi = i
+					break
+				}
+			}
+		}
+		if fi >= 0 {
+			dx, dy = fieldTargetDirection(cfg, fi)
+		}
+		return constraint.EvaluateChiefWithOptions(c, surfaces, angle, gc, cfg.stopSurface, constraint.ChiefRayOptions{
+			FieldDirX:    dx,
+			FieldDirY:    dy,
+			SoftAperture: dls.DefaultSoftAperture,
+			Pupil:        cfg.pupilModel,
+			TraceOptions: opts,
+		})
+	}
+	return constraint.EvaluateWithOptions(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia, opts)
+}
 
 // buildRegionActiveStates initialises the region-active state from the
 // configuration. Called once from newOptimizer when region_active is enabled.
@@ -51,7 +86,7 @@ func (o *Optimizer) UpdateRegionActiveSet(x []float64) {
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := constraint.EvaluateWithOptions(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia, o.searchTraceOptionsFor(cfg, surfaces))
+			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, o.searchTraceOptionsFor(cfg, surfaces))
 			err := constraint.ComputeError(c.Kind, value, c)
 			violations[i] = err // raw violation (before weighting)
 		}
@@ -152,7 +187,7 @@ func (o *Optimizer) ComputeConstraints(x []float64) []float64 {
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := constraint.EvaluateWithOptions(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia, o.searchTraceOptionsFor(cfg, surfaces))
+			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, o.searchTraceOptionsFor(cfg, surfaces))
 			err := constraint.ComputeError(c.Kind, value, c)
 			w := c.Weight
 			if w <= 0 {
@@ -205,7 +240,7 @@ func (o *Optimizer) FinalConstraintViolations(x []float64, tol float64) []Constr
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
 			// Post-solve report: physical constraint measurement.
-			value := constraint.EvaluateWithOptions(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia, types.TraceOptions{})
+			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, types.TraceOptions{})
 			err := constraint.ComputeError(c.Kind, value, c)
 			w := c.Weight
 			if w <= 0 {
@@ -250,7 +285,7 @@ func (o *Optimizer) FeasibilityConstraintViolations(x []float64) []ConstraintVio
 				continue
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			value := constraint.EvaluateWithOptions(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia, o.searchTraceOptionsFor(cfg, surfaces))
+			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, o.searchTraceOptionsFor(cfg, surfaces))
 			err := constraint.ComputeError(c.Kind, value, c)
 			scale := constraint.Scale(c)
 			if scale <= 0 {
@@ -289,7 +324,7 @@ func (o *Optimizer) FinalConstraintMeasurements(x []float64) []types.ConstraintM
 			}
 			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
 			// Post-solve report: physical constraint measurement.
-			value := constraint.EvaluateWithOptions(c, surfaces, angle, gc, o.numRays, o.gridMargin, cfg.stopSurface, o.gridCentring(cfg, p, angle), p.dia, types.TraceOptions{})
+			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, types.TraceOptions{})
 			err := constraint.ComputeError(c.Kind, value, c)
 			w := c.Weight
 			if w <= 0 {

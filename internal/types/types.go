@@ -564,13 +564,24 @@ type TraceProfile struct {
 	AimRescale bool
 }
 
+// ImageHeightMode selects how an image-height field's angle is resolved:
+// real (default) inverts the traced real-chief-ray height at the start geometry
+// and freezes the angle; paraxial computes atan(H/|EFL|) from the current
+// paraxial EFL for every evaluation, so the field is always defined even when
+// the real chief ray is blocked.
+const (
+	ImageHeightModeReal     = "real"
+	ImageHeightModeParaxial = "paraxial"
+)
+
 type FieldDef struct {
-	Angle       float64   `yaml:"angle"`
-	ImageHeight float64   `yaml:"image_height,omitempty"`
-	Height      float64   `yaml:"height,omitempty"`
-	ObjectZ     float64   `yaml:"object_z,omitempty"`
-	Direction   []float64 `yaml:"direction,omitempty"`
-	Path        []int     `yaml:"path,omitempty"`
+	Angle           float64   `yaml:"angle"`
+	ImageHeight     float64   `yaml:"image_height,omitempty"`
+	ImageHeightMode string    `yaml:"image_height_mode,omitempty"`
+	Height          float64   `yaml:"height,omitempty"`
+	ObjectZ         float64   `yaml:"object_z,omitempty"`
+	Direction       []float64 `yaml:"direction,omitempty"`
+	Path            []int     `yaml:"path,omitempty"`
 	// PupilFraction scales the fan's marginal-ray radius (1 = full pupil);
 	// `seed --rays fan` uses it, the grid modes ignore it.
 	PupilFraction float64 `yaml:"pupil_fraction,omitempty"`
@@ -647,6 +658,11 @@ type FieldItem struct {
 	ID          int     `yaml:"id"`
 	AngleDeg    float64 `yaml:"angle_deg"`
 	ImageHeight float64 `yaml:"image_height,omitempty"`
+	// ImageHeightMode selects how the optimizer resolves this image-height
+	// field's angle: "real" (default) inverts the traced height at the start
+	// geometry and freezes it; "paraxial" computes atan(H/|EFL|) from the
+	// current paraxial EFL on every evaluation. See ImageHeightMode*.
+	ImageHeightMode string `yaml:"image_height_mode,omitempty"`
 	// ImageHeightKind preserves the external tool's image-height definition:
 	// "paraxial" or "real". Empty means the tool-neutral default (paraxial
 	// when exporting to Optiland).
@@ -1011,6 +1027,20 @@ const (
 	// the shared clear-aperture rim (min of the two diameters), so a zoom whose
 	// positions share one element cannot put two rims through each other.
 	MeasureRimGap ConstraintMeasure = "rim_gap"
+	// MeasureChiefImageHeight is the radial image height (mm) at the image
+	// plane of the chief ray passing through the stop centre, traced with soft
+	// continuation so a clipped ray still reports a continuous virtual height.
+	// Use it with equality target H to drive an image-height field's real
+	// height to H, together with chief_ray_margin to keep the ray passing.
+	MeasureChiefImageHeight ConstraintMeasure = "chief_image_height"
+	// MeasureChiefRayMargin is the worst signed soft margin of the stop-centre
+	// chief ray (mm for aperture/miss, rad for TIR; positive passes). It is
+	// linear outside the soft transition width, so a constraint keeps a
+	// recovery gradient even when the ray is far outside an aperture.
+	MeasureChiefRayMargin ConstraintMeasure = "chief_ray_margin"
+	// MeasureChiefRayProgress is the soft cumulative progress of the
+	// stop-centre chief ray (0..1; 1 when every surface condition passes).
+	MeasureChiefRayProgress ConstraintMeasure = "chief_ray_progress"
 )
 
 type ConstraintOperand struct {
@@ -1269,6 +1299,27 @@ type FieldResolution struct {
 	// (within the same tolerance `chief` accepts). A false entry means the run
 	// optimised the closest reachable field, not the declared one.
 	Resolved bool `yaml:"resolved"`
+	// Mode is the field's image-height resolution mode ("real" or "paraxial";
+	// empty = real).
+	Mode string `yaml:"image_height_mode,omitempty"`
+}
+
+// ImageHeightTargetResult reports the stop-centre chief-ray evaluation of one
+// image-height field at the final geometry: the paraxial (or frozen) field
+// angle, the delivered real/virtual image height, the soft margin/progress,
+// and whether the declared target height is satisfied by a passing ray.
+type ImageHeightTargetResult struct {
+	Config        string  `yaml:"config,omitempty"`
+	FieldIndex    int     `yaml:"field_index"`
+	FieldID       int     `yaml:"field_id,omitempty"`
+	Mode          string  `yaml:"image_height_mode,omitempty"`
+	TargetMM      float64 `yaml:"target_image_height"`
+	AngleDeg      float64 `yaml:"angle_deg"`
+	ImageHeightMM float64 `yaml:"image_height"`
+	Reached       bool    `yaml:"reached"`
+	MinMargin     float64 `yaml:"min_margin,omitempty"`
+	Progress      float64 `yaml:"progress"`
+	Satisfied     bool    `yaml:"satisfied"`
 }
 
 // MaxFieldRecoveryConfig configures the optimisation search recovery for a
@@ -1815,6 +1866,9 @@ type OptimizationResult struct {
 	// MaxFieldRecovery reports the outermost-field feasibility recovery counts
 	// (present only when recovery was attempted during the solve).
 	MaxFieldRecovery *MaxFieldRecoveryResult `yaml:"max_field_recovery,omitempty"`
+	// ImageHeightTargets reports the stop-centre chief-ray image-height
+	// evaluation of every image-height field at the final geometry.
+	ImageHeightTargets []ImageHeightTargetResult `yaml:"image_height_targets,omitempty"`
 }
 
 // MeritAutoWeightingResult is the final automatic merit-weight report: the

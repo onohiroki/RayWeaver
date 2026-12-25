@@ -637,6 +637,22 @@ func probePupilZ(
 	return z, ok
 }
 
+// paraxialImageHeightAngle returns atan(|H| / |EFL_paraxial|) in degrees for an
+// infinite-conjugate image-height field, signed like H. ok is false when the
+// paraxial EFL is unavailable.
+func paraxialImageHeightAngle(system types.System, gc *glass.Catalog, imageHeight, wavelength float64) (float64, bool) {
+	pr := paraxial.Compute(types.System{Surfaces: system.Surfaces, StopSurface: system.StopSurface}, wavelength, gc, 0, nil)
+	efl := math.Abs(pr.FocalLength)
+	if efl <= 0 {
+		return 0, false
+	}
+	sgn := 1.0
+	if imageHeight < 0 {
+		sgn = -1.0
+	}
+	return sgn * raymath.RadToDeg(math.Atan(math.Abs(imageHeight)/efl)), true
+}
+
 // traceFields traces one grid per field, each centred on its own entrance pupil
 // Z, and returns the centroid chief rays.
 func traceFields(
@@ -701,8 +717,34 @@ func traceFields(
 			fieldVig = &v
 		}
 
+		paraxialAngle, paraxialOK := 0.0, false
+		if math.Abs(fd.ImageHeight) > 1e-12 && fd.ImageHeightMode == types.ImageHeightModeParaxial {
+			paraxialAngle, paraxialOK = paraxialImageHeightAngle(system, engine.Glass, fd.ImageHeight, wavelength)
+		}
+
 		var result Result
 		switch {
+		case paraxialOK:
+			// A paraxial image-height field takes its angle from the current
+			// paraxial EFL rather than inverting the traced height; the traced
+			// chief ray still reports the delivered image height for resolution.
+			thetaRad := raymath.DegToRad(paraxialAngle)
+			if fieldPassThrough != nil && fieldPassThrough.Surface > 0 {
+				result = computeChiefRayAngleGridWithPassThrough(system, engine, path, thetaRad, dx, dy,
+					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, fieldPassThrough, pupilZ, fieldVig, numRings, numSpokes)
+			} else {
+				result = computeChiefRayAngleGrid(system, engine, path, thetaRad, dx, dy,
+					refSurfaceID, numRays, apertureRadius, pol, wavelength, dumpMap, gridType, pupilZ, fieldVig, rayDefinition, numRings, numSpokes)
+			}
+			result.FieldAngle = paraxialAngle
+			requested := math.Abs(fd.ImageHeight)
+			reached := math.Hypot(result.ImageHeight.X, result.ImageHeight.Y)
+			result.FieldSolution = FieldSolution{
+				AngleDeg:  paraxialAngle,
+				Requested: requested,
+				Reached:   reached,
+				Resolved:  result.ChiefRayReached && math.Abs(reached-requested) <= ImageHeightTol(requested),
+			}
 		case math.Abs(fd.ImageHeight) > 1e-12 && system.Profile.AimRescale && (fieldPassThrough == nil || fieldPassThrough.Surface <= 0):
 			// The device's aim: start at the paraxial angle, trace the chief, and
 			// rescale the direction until the chief lands on the declared height
@@ -1410,6 +1452,24 @@ func backwardChiefOrigin(
 	zStart, wavelength float64,
 	traceOpts ...types.TraceOptions,
 ) (types.Vec3, types.Vec3, bool) {
+	return backwardChiefOriginMode(engine, surfaces, path, stopID, ptCoord, thetaRad, dx, dy, zStart, wavelength, true, traceOpts...)
+}
+
+// backwardChiefOriginMode is backwardChiefOrigin with an optional soft
+// validation probe: a soft probe continues through clear-aperture clipping
+// while still requiring the geometric stop-centre crossing, so a chief ray
+// clipped by an aperture can still be constructed for recovery analysis.
+func backwardChiefOriginMode(
+	engine *ray.Engine,
+	surfaces []types.Surface,
+	path []int,
+	stopID int,
+	ptCoord types.Vec3,
+	thetaRad, dx, dy float64,
+	zStart, wavelength float64,
+	soft bool,
+	traceOpts ...types.TraceOptions,
+) (types.Vec3, types.Vec3, bool) {
 	opts := chiefTraceOptions(traceOpts)
 	stopCenter, frontSeq, ok := backwardFrontSetup(surfaces, stopID, ptCoord)
 	if !ok {
@@ -1451,6 +1511,7 @@ func backwardChiefOrigin(
 		Initial:               types.RayState{Origin: origin, Direction: fwdObj},
 		Path:                  path,
 		Jones:                 types.NewCircularJones(true),
+		SoftTrace:             soft,
 		AllowSurfaceCrossing:  opts.AllowSurfaceCrossing,
 		ExemptApertureSurface: opts.ExemptApertureSurface,
 	}

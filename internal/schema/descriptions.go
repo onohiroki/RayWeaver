@@ -43,6 +43,8 @@ var enumByType = map[reflect.Type][]string{
 // fieldEnums constrains plain string fields that carry a closed vocabulary.
 var fieldEnums = map[string][]string{
 	"FieldItem.image_height_kind":            {"paraxial", "real"},
+	"FieldItem.image_height_mode":            {"real", "paraxial"},
+	"FieldDef.image_height_mode":             {"real", "paraxial"},
 	"ChiefInput.chief_ray_definition":        {"entrance_pupil_centre", "paraxial_entrance_pupil", "centroid", "vignetting_centre"},
 	"ChiefInput.wavelength_set":              {"design", "spectral", "custom"},
 	"MeritTerm.wavelength_set":               {"design", "spectral", "custom"},
@@ -224,15 +226,16 @@ var fieldDescriptions = map[string]string{
 	"Config.results":     "Output: per-config traced results written by trace.",
 
 	// FieldItem
-	"FieldItem.id":             "Field identifier (referenced by merit terms and constraints).",
-	"FieldItem.angle_deg":      "Field angle in degrees.",
-	"FieldItem.image_height":   "Declare the field by its paraxial image height (mm) instead of an angle.",
-	"FieldItem.height":         "Object height (mm) for a finite conjugate.",
-	"FieldItem.object_z":       "Object-plane Z (mm) for a finite conjugate.",
-	"FieldItem.direction":      "Field direction [dx, dy] (default [0, 1]).",
-	"FieldItem.weight":         "Field weight in field-weighted sums.",
-	"FieldItem.pupil_fraction": "Scale of the marginal-ray/pupil radius for this field (1 = full pupil).",
-	"FieldItem.vignetting":     "Optional entrance-pupil ellipse clip (decenter/compression/tangent).",
+	"FieldItem.id":                "Field identifier (referenced by merit terms and constraints).",
+	"FieldItem.angle_deg":         "Field angle in degrees.",
+	"FieldItem.image_height":      "Declare the field by its paraxial image height (mm) instead of an angle.",
+	"FieldItem.image_height_mode": "How the optimizer resolves an image_height field: real (default: invert the traced height at the start and freeze) or paraxial (atan(H/|EFL|) from the current paraxial EFL every evaluation).",
+	"FieldItem.height":            "Object height (mm) for a finite conjugate.",
+	"FieldItem.object_z":          "Object-plane Z (mm) for a finite conjugate.",
+	"FieldItem.direction":         "Field direction [dx, dy] (default [0, 1]).",
+	"FieldItem.weight":            "Field weight in field-weighted sums.",
+	"FieldItem.pupil_fraction":    "Scale of the marginal-ray/pupil radius for this field (1 = full pupil).",
+	"FieldItem.vignetting":        "Optional entrance-pupil ellipse clip (decenter/compression/tangent).",
 
 	// WavelengthItem
 	"WavelengthItem.id":     "Wavelength identifier.",
@@ -291,7 +294,7 @@ var fieldDescriptions = map[string]string{
 	"MeritTerm.weight":          "Term weight.",
 	"MeritTerm.scale":           "Explicit normalisation denominator for the residual.",
 	"MeritTerm.auto_weight":     "Exclude this term from automatic weight balancing when false.",
-	"MeritTerm.soft_aperture":   "Soft aperture/TIR transition width for soft_spot_rms.",
+	"MeritTerm.soft_aperture":   "Soft aperture/TIR transition width for soft_spot_rms and the stop-centre chief-ray margin of image_height_target.",
 	"MeritTerm.progress_weight": "Progress penalty per unit beam loss for soft_spot_rms.",
 	"MeritFunction.type":        "Merit function type (e.g. weighted_sum).",
 	"MeritFunction.terms":       "Merit terms.",
@@ -348,7 +351,7 @@ var fieldDescriptions = map[string]string{
 	// Constraint
 	"ConstraintOperand.id":         "Constraint identifier.",
 	"ConstraintOperand.kind":       "equality, inequality_upper, inequality_lower, band or fuzzy.",
-	"ConstraintOperand.measure":    "Measured quantity (efl, image_height, thickness, vignetting_factor, beam_clearance, ...).",
+	"ConstraintOperand.measure":    "Measured quantity (efl, image_height, thickness, vignetting_factor, beam_clearance, chief_image_height, chief_ray_margin, ...).",
 	"ConstraintOperand.field":      "Field index (for field-dependent measures).",
 	"ConstraintOperand.surface":    "Surface ID (for surface measures).",
 	"ConstraintOperand.wavelength": "Wavelength in mm.",

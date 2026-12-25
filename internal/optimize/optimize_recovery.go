@@ -455,14 +455,7 @@ func (o *Optimizer) outermostFieldIndex(cfg *config, surfaces []types.Surface, g
 	best := 0
 	bestAbs := -1.0
 	for i := range cfg.fields {
-		var angle float64
-		if a, ok := frozenFieldAngle(cfg, i); ok {
-			angle = a
-		} else if cfg.fields[i].AngleDeg != 0 || cfg.fields[i].ImageHeight == 0 {
-			angle = cfg.fields[i].AngleDeg
-		} else {
-			angle = o.imageHeightToFieldAngle(cfg, surfaces, cfg.fields[i].ImageHeight, wl, gc)
-		}
+		angle := o.fieldSizingAngle(cfg, i, surfaces, gc, wl)
 		a := math.Abs(angle)
 		if a > bestAbs {
 			bestAbs = a

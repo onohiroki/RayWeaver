@@ -313,12 +313,13 @@ func runImport(data []byte) {
 	chiefFields := make([]types.FieldDef, len(result.Fields))
 	for i, f := range result.Fields {
 		chiefFields[i] = types.FieldDef{
-			Angle:       f.AngleDeg,
-			ImageHeight: f.ImageHeight,
-			Height:      f.Height,
-			ObjectZ:     f.ObjectZ,
-			Direction:   f.Direction,
-			Vignetting:  f.Vignetting,
+			Angle:           f.AngleDeg,
+			ImageHeight:     f.ImageHeight,
+			ImageHeightMode: f.ImageHeightMode,
+			Height:          f.Height,
+			ObjectZ:         f.ObjectZ,
+			Direction:       f.Direction,
+			Vignetting:      f.Vignetting,
 		}
 	}
 
