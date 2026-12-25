@@ -223,6 +223,9 @@ func TestEscapeValidationOnSavedMinimum(t *testing.T) {
 			threshold = input.Optimization.Escape.MinThroughputRatio
 		}
 	}
+	if input.Optimization.MinThroughputRatio > 0 {
+		threshold = input.Optimization.MinThroughputRatio
+	}
 	wl := effectiveReferenceWavelength(input.Chief)
 	stopSurface := declaredStopSurface(&input)
 	t.Logf("validation grid: %d rays/field, threshold %.2f, ref surface %d",

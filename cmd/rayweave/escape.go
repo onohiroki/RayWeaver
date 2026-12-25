@@ -409,6 +409,7 @@ func singleEscapeConfig(input types.Input, surfaces []types.Surface, variables [
 	if input.Chief != nil {
 		stopSurface = preparedStopSurface(&input)
 	}
+	minThroughput, minThroughputWeight := minThroughputSettings(input, "")
 
 	workers := input.Optimization.JacobianWorkers
 	if workers <= 0 {
@@ -426,6 +427,8 @@ func singleEscapeConfig(input types.Input, surfaces []types.Surface, variables [
 		ReferenceWavelength:     effectiveReferenceWavelength(input.Chief),
 		WavelengthNormalization: input.Optimization.WavelengthNormalization,
 		Constraints:             constraints,
+		MinThroughputRatio:      minThroughput,
+		MinThroughputWeight:     minThroughputWeight,
 		GlassCatalog:            gc,
 		StopSurface:             stopSurface,
 		RefSurface:              chiefRefSurface(input),
@@ -517,6 +520,9 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 	throughputThreshold := 0.3
 	if settings.config.MinThroughputRatio > 0 {
 		throughputThreshold = settings.config.MinThroughputRatio
+	}
+	if input.Optimization != nil && input.Optimization.MinThroughputRatio > 0 {
+		throughputThreshold = input.Optimization.MinThroughputRatio
 	}
 
 	return func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason) {
@@ -646,6 +652,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	}
 
 	cfg := singleEscapeConfig(input, surfaces, variables, meritTerms, gc, gctx, dlsLogger)
+	cfg.MinThroughputRatio, cfg.MinThroughputWeight = minThroughputSettings(input, command)
 
 	// Each worker builds an isolated Optimizer so concurrent merit
 	// evaluations never share mutable glass-override state.
@@ -853,6 +860,11 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 	configs := buildConfigInputs(input, gc)
 	if len(configs) == 0 {
 		errExitf("Error: no active configs found")
+	}
+	minThroughput, minThroughputWeight := minThroughputSettings(input, command)
+	for i := range configs {
+		configs[i].MinThroughputRatio = minThroughput
+		configs[i].MinThroughputWeight = minThroughputWeight
 	}
 
 	sharedVars := input.Optimization.SharedVariables

@@ -1003,20 +1003,25 @@ const (
 )
 
 type ConstraintOperand struct {
-	ID          string            `yaml:"id"`
-	Kind        ConstraintKind    `yaml:"kind"`
-	Measure     ConstraintMeasure `yaml:"measure"`
-	Field       int               `yaml:"field,omitempty"`
-	Wavelength  float64           `yaml:"wavelength,omitempty"`
-	Surface     int               `yaml:"surface,omitempty"`
-	BackSurface int               `yaml:"back_surface,omitempty"`
-	Target      float64           `yaml:"target,omitempty"`
-	Lower       float64           `yaml:"lower,omitempty"`
-	Upper       float64           `yaml:"upper,omitempty"`
-	BandWidth   float64           `yaml:"band_width,omitempty"`
-	Softness    float64           `yaml:"softness,omitempty"`
-	Weight      float64           `yaml:"weight"`
-	Active      bool              `yaml:"active"`
+	ID      string            `yaml:"id"`
+	Kind    ConstraintKind    `yaml:"kind"`
+	Measure ConstraintMeasure `yaml:"measure"`
+	Field   int               `yaml:"field,omitempty"`
+	// FieldPos is the 1-based position in configs[].fields for internally
+	// generated per-field constraints (0 = use Field as the declared field ID,
+	// the normal user-facing behaviour). It distinguishes fields whose
+	// declared IDs repeat, and is never serialised.
+	FieldPos    int     `yaml:"-" json:"-"`
+	Wavelength  float64 `yaml:"wavelength,omitempty"`
+	Surface     int     `yaml:"surface,omitempty"`
+	BackSurface int     `yaml:"back_surface,omitempty"`
+	Target      float64 `yaml:"target,omitempty"`
+	Lower       float64 `yaml:"lower,omitempty"`
+	Upper       float64 `yaml:"upper,omitempty"`
+	BandWidth   float64 `yaml:"band_width,omitempty"`
+	Softness    float64 `yaml:"softness,omitempty"`
+	Weight      float64 `yaml:"weight"`
+	Active      bool    `yaml:"active"`
 }
 
 // GlassHullConfig selects the (nd, vd) region the glass variables are
@@ -1136,6 +1141,19 @@ type OptimizationConfig struct {
 	// former name, aperture_margin, is a migration error.
 	GridMargin      float64 `yaml:"grid_margin,omitempty"`
 	JacobianWorkers int     `yaml:"jacobian_workers,omitempty"`
+	// MinThroughputRatio enables an explicit minimum field throughput during
+	// optimisation search: every config field receives a generated
+	// vignetting_factor >= ratio constraint (the full prescribed-pupil
+	// survival used by FieldThroughputs and zoom). 0 / absent leaves the
+	// search unconstrained, preserving existing documents. The generated
+	// constraint is search-only and is not written back into the document;
+	// post-solve reports, snap/rank cost, clear-aperture fitting and
+	// performance commands keep the physical trace.
+	MinThroughputRatio float64 `yaml:"min_throughput_ratio,omitempty"`
+	// MinThroughputWeight is the weight of the generated min-throughput
+	// constraints (the DLS augmented Lagrangian / PSO penalty weight; <=0 uses
+	// the built-in default). It only applies when MinThroughputRatio > 0.
+	MinThroughputWeight float64 `yaml:"min_throughput_weight,omitempty"`
 	// LegacyApertureMargin / LegacyApertureMarginMM decode the removed margin
 	// keys only to reject them with the rename target.
 	LegacyApertureMargin   float64 `yaml:"aperture_margin,omitempty"`
@@ -1514,7 +1532,10 @@ type GlobalConfig struct {
 	InitialPerturb               float64            `yaml:"initial_perturb,omitempty"`
 	// MinThroughputRatio overrides the default minimum fraction of valid rays
 	// required for a converged point to be classified as feasible. Points with
-	// fewer valid rays are marked infeasible. 0 uses the built-in default (0.3).
+	// fewer valid rays are marked infeasible. 0 uses the built-in default (0.3)
+	// for validation. When positive it is also used to generate the explicit
+	// per-field minimum-throughput search constraint (unless the general
+	// optimization.min_throughput_ratio is set, which takes precedence).
 	MinThroughputRatio float64 `yaml:"min_throughput_ratio,omitempty"`
 	// ValidationNumRays overrides the pupil-grid ray count used by the
 	// post-DLS feasibility validation. When unset (0), the validation uses

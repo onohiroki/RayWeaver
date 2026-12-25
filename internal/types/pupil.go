@@ -229,6 +229,9 @@ func ValidateInput(in *Input) error {
 	if err := validateOptimizationMargins(in.Optimization); err != nil {
 		return err
 	}
+	if err := validateOptimizationThroughput(in.Optimization); err != nil {
+		return err
+	}
 	if err := ValidateApertures(in); err != nil {
 		return err
 	}

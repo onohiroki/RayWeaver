@@ -2814,11 +2814,14 @@ func seedConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigInp
 		return nil
 	}
 	stop := declaredStopSurface(&input)
+	ratio, weight := minThroughputSettings(input, "")
 	return []optimize.ConfigInput{{
 		ID:                  "config1",
 		Weight:              1.0,
 		StopSurface:         stop,
 		RefSurface:          chiefRefSurface(input),
+		MinThroughputRatio:  ratio,
+		MinThroughputWeight: weight,
 		PupilZ:              computePupilZ(input, surfaces, gc),
 		ReferenceWavelength: effectiveReferenceWavelength(input.Chief),
 		Surfaces:            surfaces,

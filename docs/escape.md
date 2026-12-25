@@ -482,7 +482,13 @@ The default infeasibility rule: **any** field with fewer than 30 % of its pupil
 rays surviving the validation trace causes the point to be classified as
 infeasible. The threshold is `optimization.escape.min_throughput_ratio` when
 set, else the same 0.3 default used by the `field_alive` merit term, so the two
-are consistent. The merit-side counterpart is the bounded `field_alive` plus the
+are consistent. When `min_throughput_ratio` is positive — in the escape section
+or as the top-level `optimization.min_throughput_ratio`, which takes precedence
+— the optimiser also generates a per-field `vignetting_factor >= ratio`
+constraint that is active during DLS/clean and PSO search, not only in this
+post-DLS validation; see
+[merit-and-constraints.md §3.2](merit-and-constraints.md#32-pupil-coverage-kinds).
+The merit-side counterpart is the bounded `field_alive` plus the
 unbounded `pupil_fill` kind: a partially clipped pupil shrinks the survivor-only
 spot/OPD residuals, so `pupil_fill` (a non-zero weight) keeps the solver from
 buying a smaller residual by killing a field's periphery.
@@ -500,8 +506,9 @@ of its prescribed pupil feasible: the delivered-design checks allow only
 repository's 6-element double-Gauss benchmark, raising 0.8 -> 0.9 reclassified
 only over-clipped points and lost no gate-passing design.
 
-Validation happens **post-DLS only** — after the clean DLS converges, the point's
-throughput is measured on the **optimizer's own grids**: the same launch
+Without an explicit `min_throughput_ratio`, validation happens **post-DLS only**
+— after the clean DLS converges, the point's throughput is measured on the
+**optimizer's own grids**: the same launch
 (entrance-pupil centring), grid margin, per-field vignetting and declared clear
 apertures the merit terms traced, at the validation ray count
 (`optimization.escape.validation_num_rays`, default `optimization.num_rays`;

@@ -449,6 +449,33 @@ the strong penalty only distorts the clean refinement). Start near 1000 for
 escape and near 300 for PSO when the imaging terms are of order 1-10, and tune
 from the run's own gate table.
 
+#### Minimum throughput constraint (`optimization.min_throughput_ratio`)
+
+For a general optimisation guardrail that does not depend on manually declaring
+a merit term per field, set:
+
+```yaml
+optimization:
+  min_throughput_ratio: 0.9    # 0/unset = off
+  min_throughput_weight: 0.0   # optional; 0 uses the strong built-in default
+```
+
+Every active config and each of its fields then receives a generated
+`inequality_lower` constraint on `measure: vignetting_factor` with
+`lower: min_throughput_ratio` and ID `min_throughput:<config>:<field position>`.
+The generated constraint participates in DLS augmented-Lagrangian/active-set
+handling, escape clean/phase DLS, PSO constraint penalty (and, when PSO's
+`gbest` is unset, PSO ranks its global best on the penalised fitness), and the
+final feasibility validation. It is search-only and is never serialised into
+the saved input document; `opt_results.constraints` reports its measured value
+and residual so it can be compared directly with `FieldThroughputs` / `zoom`.
+A manual stricter `vignetting_factor` lower bound on the same field is kept
+without duplication. The existing `optimization.escape.min_throughput_ratio`
+and `optimization.pso.min_throughput_ratio` keys feed the same generated search
+constraint when the top-level key is unset; the top-level key wins when both
+are present. Post-solve reports, `optimize snap` / `glass rank --merit-cost`,
+clear-aperture fitting and performance commands remain physical.
+
 ### 3.3 OPD kind
 
 | Kind | Residual |

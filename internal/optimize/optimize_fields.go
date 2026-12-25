@@ -75,20 +75,34 @@ func (o *Optimizer) termFieldAngle(cfg *config, term *meritTerm, surfaces []type
 // constraintFieldAngle resolves the field angle of a constraint operand, from
 // the same frozen field set the merit terms read.
 func (o *Optimizer) constraintFieldAngle(cfg *config, c types.ConstraintOperand, surfaces []types.Surface, gc *glass.Catalog) float64 {
+	if c.FieldPos > 0 {
+		i := c.FieldPos - 1
+		if i >= 0 && i < len(cfg.fields) {
+			return o.fieldAngleAt(cfg, i, surfaces, gc)
+		}
+		return 0
+	}
 	for i := range cfg.fields {
 		f := &cfg.fields[i]
 		if f.ID != c.Field {
 			continue
 		}
-		if a, ok := frozenFieldAngle(cfg, i); ok {
-			return a
-		}
-		if f.AngleDeg != 0 || f.ImageHeight == 0 {
-			return f.AngleDeg
-		}
-		return o.imageHeightToFieldAngle(cfg, surfaces, f.ImageHeight, 0, gc)
+		return o.fieldAngleAt(cfg, i, surfaces, gc)
 	}
 	return 0
+}
+
+// fieldAngleAt resolves the angle of the field at position i (the frozen
+// image-height angle when available, else the declared angle).
+func (o *Optimizer) fieldAngleAt(cfg *config, i int, surfaces []types.Surface, gc *glass.Catalog) float64 {
+	f := &cfg.fields[i]
+	if a, ok := frozenFieldAngle(cfg, i); ok {
+		return a
+	}
+	if f.AngleDeg != 0 || f.ImageHeight == 0 {
+		return f.AngleDeg
+	}
+	return o.imageHeightToFieldAngle(cfg, surfaces, f.ImageHeight, 0, gc)
 }
 
 // fieldVignetting returns the vignetting ellipse declared for a merit term's
