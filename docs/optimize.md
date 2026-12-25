@@ -998,6 +998,17 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   diameter variable overrides the declaration per evaluation.
   A config is skipped unless `chief.reference_surface`
   is set **and** it declares fields (`chief.fields` / `configs[].fields`).
+- **Paraxial image-height fields follow the current EFL.** A field declared by
+  `image_height` with `image_height_mode: paraxial` is not frozen: its angle is
+  `atan(H / |EFL_paraxial|)` from the current paraxial EFL on every evaluation
+  (and all merit/constraint/throughput consumers share that angle). Pair it
+  with an `image_height_target` merit term (`target: H`) to drive the real
+  stop-centre chief-ray height to the declared image height and recover the
+  field when its rays do not yet pass; the same evaluation is available as the
+  `chief_image_height` / `chief_ray_margin` constraints. At the final geometry
+  `opt_results.image_height_targets[]` reports the paraxial angle, delivered
+  height, chief-ray margin/progress and whether the target is satisfied. The
+  default `image_height_mode: real` keeps the legacy behaviour below.
 - **Image-height fields are frozen at the start geometry.** A field declared by
   `image_height` (rather than `angle`) is converted to a field angle once, when
   the model is built: `optimize` launches a single probe ray **through the

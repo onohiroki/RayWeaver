@@ -82,6 +82,14 @@ const (
 	// field_alive penalises a field whose pupil grid has too few valid rays.
 	MeritFieldAlive = "field_alive"
 
+	// image_height_target drives a field's stop-centre chief ray to a target
+	// real image height while keeping it passing: the value combines the
+	// survival-weighted height error with the signed soft-margin deficit of
+	// the chief ray. With a paraxial image-height field the field angle is
+	// atan(H/|EFL|) from the current paraxial EFL, so the term stays defined
+	// even when the real ray is blocked and recovers the field continuously.
+	MeritImageHeightTarget = "image_height_target"
+
 	// pupil_fill penalises a field's surviving-pupil fraction without bound:
 	// the value (1-ratio)/ratio grows without limit as the fraction of valid
 	// grid rays shrinks, so partial clipping cannot be traded against a smaller
@@ -164,6 +172,8 @@ func (o *Optimizer) evaluateKindTerm(cfg *config, term *meritTerm, surfaces []ty
 		return val
 	case MeritFieldAlive:
 		return o.evaluateFieldAliveTerm(cfg, term, surfaces, gc, cache, p)
+	case MeritImageHeightTarget:
+		return o.evaluateImageHeightTargetTerm(cfg, term, surfaces, gc)
 	case MeritPupilFill:
 		return o.evaluatePupilFillTerm(cfg, term, surfaces, gc, cache, p)
 	case MeritGeometricMTFSag:
@@ -807,7 +817,7 @@ func fieldAliveThreshold(target float64) float64 {
 // that is closer to dead (a target of 0.9 would minimise at ratio 0). All other
 // kinds use their target directly.
 func (t *meritTerm) residualTarget() float64 {
-	if t.kind == MeritFieldAlive {
+	if t.kind == MeritFieldAlive || t.kind == MeritImageHeightTarget {
 		return 0
 	}
 	// the cumulant MTF kinds return 1 + the dimensionless log-space hinge

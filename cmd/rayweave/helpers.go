@@ -912,13 +912,14 @@ func fieldItemsFromDefs(defs []types.FieldDef) []types.FieldItem {
 			dir = []float64{0, 1}
 		}
 		out = append(out, types.FieldItem{
-			AngleDeg:    d.Angle,
-			ImageHeight: d.ImageHeight,
-			Height:      d.Height,
-			ObjectZ:     d.ObjectZ,
-			Direction:   dir,
-			Weight:      1,
-			Vignetting:  d.Vignetting,
+			AngleDeg:        d.Angle,
+			ImageHeight:     d.ImageHeight,
+			ImageHeightMode: d.ImageHeightMode,
+			Height:          d.Height,
+			ObjectZ:         d.ObjectZ,
+			Direction:       dir,
+			Weight:          1,
+			Vignetting:      d.Vignetting,
 		})
 	}
 	return out
@@ -933,13 +934,14 @@ func fieldDefsFromItems(items []types.FieldItem) []types.FieldDef {
 	out := make([]types.FieldDef, len(items))
 	for i, f := range items {
 		out[i] = types.FieldDef{
-			Angle:         f.AngleDeg,
-			ImageHeight:   f.ImageHeight,
-			Height:        f.Height,
-			ObjectZ:       f.ObjectZ,
-			Direction:     f.Direction,
-			PupilFraction: f.PupilFraction,
-			Vignetting:    f.Vignetting,
+			Angle:           f.AngleDeg,
+			ImageHeight:     f.ImageHeight,
+			ImageHeightMode: f.ImageHeightMode,
+			Height:          f.Height,
+			ObjectZ:         f.ObjectZ,
+			Direction:       f.Direction,
+			PupilFraction:   f.PupilFraction,
+			Vignetting:      f.Vignetting,
 		}
 		if len(f.Direction) == 0 {
 			out[i].Direction = []float64{0, 1}
@@ -1102,6 +1104,13 @@ func freezeFieldReport(input *types.Input, model any) {
 		if r.Resolved {
 			continue
 		}
+		// A paraxial image-height field may not be reachable at the start
+		// geometry by design: the run keeps the paraxial angle and the merit
+		// drives the real ray to the target. The final report says whether it
+		// got there; no start warning is emitted for that mode.
+		if r.Mode == types.ImageHeightModeParaxial {
+			continue
+		}
 		warnSolvedFieldResolution(r, false)
 	}
 }
@@ -1129,6 +1138,11 @@ func warnSolvedFieldResolution(r types.FieldResolution, final bool) {
 		label = fmt.Sprintf("config %q: ", r.Config)
 	}
 	if final {
+		if r.Mode == types.ImageHeightModeParaxial {
+			errOut("Warning: %sfield %d declares image_height %g mm, but at the solved geometry the paraxial %g deg delivers %g mm",
+				label, r.FieldIndex, r.Requested, r.AngleDeg, r.Reached)
+			return
+		}
 		errOut("Warning: %sfield %d declares image_height %g mm, but at the solved geometry the frozen %g deg delivers %g mm — the merit measured a field the delivered document does not form",
 			label, r.FieldIndex, r.Requested, r.AngleDeg, r.Reached)
 		return

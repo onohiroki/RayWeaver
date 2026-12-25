@@ -44,6 +44,7 @@ documented in [contrast-mtf.md](contrast-mtf.md); the catalog entry is in
 | `opd_rms` | RMS optical path difference across the pupil grid |
 | `field_alive` | bounded pupil-aliveness deficit `max(0, threshold − valid/total)`; `target` is the **threshold** only (default 0.3) — the residual is the plain deficit |
 | `pupil_fill` | unbounded pupil-fill deficit `(1 − ratio)/ratio` (capped at 999), so partial clipping cannot be traded against a smaller survivor-only residual |
+| `image_height_target` | stop-centre chief-ray recovery: `hypot(h_virtual − target, max(0, −m_min))` (mm), with the paraxial field angle `atan(H/|EFL|)` for `image_height_mode: paraxial`; `target` is the requested real image height |
 | `distortion_pct` | percent distortion |
 | `lateral_color` | lateral colour |
 | `longitudinal_color` | longitudinal colour |
@@ -214,6 +215,31 @@ aberration. `pupil_fill` grows without bound as the surviving fraction shrinks
 (`0.5 → 1`, `0.1 → 9`, `0.03 → ~32.3`), so with a suitable weight (`~1e4–1e5`,
 calibrate with `optimize --verbose`'s breakdown) partial clipping dominates any
 live-field aberration. Neither kind adds a trace (they share the grid cache).
+
+### image_height_target
+
+`image_height_target` drives a field's stop-centre chief ray to a requested
+real image height while keeping it passing:
+
+```
+value = hypot(h_virtual − H, max(0, −m_min))
+```
+
+- `H = target` (0 uses the field's declared `image_height`).
+- The chief ray is constructed through the stop centre and soft-traced
+  (`TraceStopCentreChiefRay`). `h_virtual` is the image height on the soft
+  continued path — an aperture clip does not bend that path, so clipping
+  cannot erase the height error — and `m_min` is the worst signed soft margin
+  (mm aperture/miss, rad TIR). The margin deficit is linear outside the
+  `soft_aperture` width, so a ray far outside an aperture still has a
+  recovery gradient.
+- With `image_height_mode: paraxial` the field angle is `atan(H/|EFL|)` from
+  the **current** paraxial EFL on each evaluation; the field stays defined
+  even when the real ray is blocked. The same evaluation is exposed as the
+  `chief_image_height` / `chief_ray_margin` / `chief_ray_progress`
+  constraints. Beam survival remains the job of the existing throughput
+  guards (`min_throughput_ratio`, `vignetting_factor`, `field_alive`,
+  `pupil_fill`).
 
 ### wavefront paraboloid coefficients
 

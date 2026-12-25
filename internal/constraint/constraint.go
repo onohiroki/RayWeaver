@@ -33,6 +33,8 @@ func EvaluateWithOptions(op types.ConstraintOperand, surfaces []types.Surface, f
 		return evaluateImageHeight(surfaces, fieldAngle, op.Wavelength, gc, opts)
 	case types.MeasureIncidentAngle:
 		return evaluateIncidentAngle(surfaces, fieldAngle, op.Wavelength, op.Surface, gc, opts)
+	case types.MeasureChiefImageHeight, types.MeasureChiefRayMargin, types.MeasureChiefRayProgress:
+		return EvaluateChiefWithOptions(op, surfaces, fieldAngle, gc, stopSurface, ChiefRayOptions{TraceOptions: opts})
 	case types.MeasureThickness:
 		return evaluateThickness(surfaces, op.Surface)
 	case types.MeasureEFL:

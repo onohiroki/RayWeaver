@@ -63,7 +63,7 @@ func buildConfigInputs(input types.Input, gc *glass.Catalog) []optimize.ConfigIn
 		fields := append([]types.FieldItem(nil), cfg.Fields...)
 		if len(fields) == 0 && input.Chief != nil {
 			for _, f := range input.Chief.Fields {
-				fields = append(fields, types.FieldItem{ID: 0, AngleDeg: f.Angle, Weight: 1.0})
+				fields = append(fields, types.FieldItem{ID: 0, AngleDeg: f.Angle, ImageHeight: f.ImageHeight, ImageHeightMode: f.ImageHeightMode, Weight: 1.0})
 			}
 		}
 
@@ -720,6 +720,9 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	if rows := opt.WavelengthBreakdown(finalX); len(rows) > 0 {
 		optResults.WavelengthSummary = rows
 	}
+	if rows := opt.ImageHeightTargetDiagnostics(finalX); len(rows) > 0 {
+		optResults.ImageHeightTargets = rows
+	}
 	if autoWeightResult != nil {
 		optResults.MeritAutoWeighting = autoWeightResult
 	}
@@ -931,9 +934,11 @@ func loadFields(input types.Input) []types.FieldItem {
 		var fields []types.FieldItem
 		for _, f := range input.Chief.Fields {
 			fields = append(fields, types.FieldItem{
-				ID:       0,
-				AngleDeg: f.Angle,
-				Weight:   1.0,
+				ID:              0,
+				AngleDeg:        f.Angle,
+				ImageHeight:     f.ImageHeight,
+				ImageHeightMode: f.ImageHeightMode,
+				Weight:          1.0,
 			})
 		}
 		return fields

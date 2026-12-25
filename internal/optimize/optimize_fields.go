@@ -6,6 +6,7 @@ import (
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/paraxial"
 	"github.com/hiroki/rayweaver/internal/pupil"
 	"github.com/hiroki/rayweaver/internal/ray"
 	"github.com/hiroki/rayweaver/internal/raymath"
@@ -27,10 +28,11 @@ func fieldDefsFromItems(items []types.FieldItem) []types.FieldDef {
 	out := make([]types.FieldDef, len(items))
 	for i, f := range items {
 		out[i] = types.FieldDef{
-			Angle:       f.AngleDeg,
-			ImageHeight: f.ImageHeight,
-			Direction:   []float64{0, 1},
-			Vignetting:  f.Vignetting,
+			Angle:           f.AngleDeg,
+			ImageHeight:     f.ImageHeight,
+			ImageHeightMode: f.ImageHeightMode,
+			Direction:       []float64{0, 1},
+			Vignetting:      f.Vignetting,
 		}
 	}
 	return out
@@ -66,10 +68,39 @@ func (o *Optimizer) termFieldAngle(cfg *config, term *meritTerm, surfaces []type
 	if !term.useImageHeight {
 		return term.fieldAngle
 	}
+	if cfg != nil && term.fieldIndex >= 0 && term.fieldIndex < len(cfg.fields) {
+		if cfg.fields[term.fieldIndex].ImageHeightMode == types.ImageHeightModeParaxial {
+			return o.paraxialFieldAngle(cfg, surfaces, gc, cfg.fields[term.fieldIndex].ImageHeight, term.wavelength)
+		}
+	}
 	if a, ok := frozenFieldAngle(cfg, term.fieldIndex); ok {
 		return a
 	}
 	return o.imageHeightToFieldAngle(cfg, surfaces, term.imageHeight, term.wavelength, gc)
+}
+
+// paraxialFieldAngle returns the field angle (degrees) whose paraxial image
+// height is |imageHeight| for the current surfaces: atan(H/|EFL|) for an
+// infinite-conjugate field. It is evaluated from the current paraxial EFL on
+// every call, so a paraxial image-height field stays defined even while the
+// real chief ray is blocked.
+func (o *Optimizer) paraxialFieldAngle(cfg *config, surfaces []types.Surface, gc *glass.Catalog, imageHeight, wavelength float64) float64 {
+	if imageHeight == 0 || len(surfaces) == 0 {
+		return 0
+	}
+	wl := wavelength
+	if wl <= 0 {
+		wl = cfg.referenceWavelength
+	}
+	if wl <= 0 {
+		wl = types.DefaultWavelength
+	}
+	pr := paraxial.Compute(types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}, wl, gc, 0, nil)
+	efl := math.Abs(pr.FocalLength)
+	if efl <= 0 {
+		return 0
+	}
+	return raymath.RadToDeg(math.Atan(math.Abs(imageHeight) / efl))
 }
 
 // constraintFieldAngle resolves the field angle of a constraint operand, from
@@ -96,6 +127,9 @@ func (o *Optimizer) constraintFieldAngle(cfg *config, c types.ConstraintOperand,
 // image-height angle when available, else the declared angle).
 func (o *Optimizer) fieldAngleAt(cfg *config, i int, surfaces []types.Surface, gc *glass.Catalog) float64 {
 	f := &cfg.fields[i]
+	if f.ImageHeight != 0 && f.ImageHeightMode == types.ImageHeightModeParaxial {
+		return o.paraxialFieldAngle(cfg, surfaces, gc, f.ImageHeight, 0)
+	}
 	if a, ok := frozenFieldAngle(cfg, i); ok {
 		return a
 	}
@@ -342,7 +376,19 @@ func (o *Optimizer) freezeFieldAngles() {
 			r := fieldResolution{index: i, fieldID: f.ID, angle: f.AngleDeg, resolved: true}
 			if probe && f.ImageHeight != 0 {
 				r.requested = math.Abs(f.ImageHeight)
-				r.angle, r.reached, r.resolved = o.resolveImageHeightField(cfg, surfaces[cfg.id], f.ImageHeight, wl, gc)
+				if f.ImageHeightMode == types.ImageHeightModeParaxial {
+					dx, dy := fieldTargetDirection(cfg, i)
+					r.angle = o.paraxialFieldAngle(cfg, surfaces[cfg.id], gc, f.ImageHeight, wl)
+					eval, ok := o.evaluateFieldChiefTarget(cfg, surfaces[cfg.id], gc, r.angle, dx, dy, wl, dls.DefaultSoftAperture, types.TraceOptions{})
+					if ok {
+						r.reached = eval.ImageHeightMM
+						r.resolved = eval.Reached && math.Abs(r.reached-r.requested) <= chief.ImageHeightTol(r.requested)
+					} else {
+						r.resolved = false
+					}
+				} else {
+					r.angle, r.reached, r.resolved = o.resolveImageHeightField(cfg, surfaces[cfg.id], f.ImageHeight, wl, gc)
+				}
 			}
 			res[i] = r
 		}
@@ -356,6 +402,11 @@ func (o *Optimizer) freezeFieldAngles() {
 // resolves the field on the fly instead.
 func frozenFieldAngle(cfg *config, i int) (float64, bool) {
 	if cfg == nil || i < 0 || i >= len(cfg.fieldResolutions) {
+		return 0, false
+	}
+	if i < len(cfg.fields) && cfg.fields[i].ImageHeight != 0 && cfg.fields[i].ImageHeightMode == types.ImageHeightModeParaxial {
+		// A paraxial image-height field is resolved from the current EFL on
+		// every evaluation; there is no frozen angle to read.
 		return 0, false
 	}
 	return cfg.fieldResolutions[i].angle, true
@@ -419,6 +470,19 @@ func (o *Optimizer) VerifyFieldResolutions(x []float64) {
 			if r.requested == 0 {
 				continue
 			}
+			if i < len(cfg.fields) && cfg.fields[i].ImageHeightMode == types.ImageHeightModeParaxial {
+				dx, dy := fieldTargetDirection(cfg, i)
+				r.angle = o.paraxialFieldAngle(cfg, surfaces, gc, cfg.fields[i].ImageHeight, wl)
+				eval, ok := o.evaluateFieldChiefTarget(cfg, surfaces, gc, r.angle, dx, dy, wl, dls.DefaultSoftAperture, types.TraceOptions{})
+				if !ok {
+					r.reached = 0
+					r.resolved = false
+					continue
+				}
+				r.reached = eval.ImageHeightMM
+				r.resolved = eval.Reached && math.Abs(r.reached-r.requested) <= chief.ImageHeightTol(r.requested)
+				continue
+			}
 			// Post-solve report: measure the delivered height physically.
 			y, ok := o.imageHeightAtAngle(cfg, surfaces, r.angle, wl, gc, types.TraceOptions{})
 			if !ok {
@@ -445,6 +509,10 @@ func (o *Optimizer) FieldResolutionDiagnostics() []types.FieldResolution {
 			if r.requested == 0 {
 				continue
 			}
+			mode := ""
+			if r.index >= 0 && r.index < len(cfg.fields) {
+				mode = cfg.fields[r.index].ImageHeightMode
+			}
 			out = append(out, types.FieldResolution{
 				Config:     cfg.id,
 				FieldIndex: r.index,
@@ -453,6 +521,7 @@ func (o *Optimizer) FieldResolutionDiagnostics() []types.FieldResolution {
 				Reached:    r.reached,
 				AngleDeg:   r.angle,
 				Resolved:   r.resolved,
+				Mode:       mode,
 			})
 		}
 	}
@@ -462,10 +531,13 @@ func (o *Optimizer) FieldResolutionDiagnostics() []types.FieldResolution {
 // fieldSizingAngle returns the beam angle the merit traces for the config
 // field at position i — the frozen angle for an image-height field.
 func (o *Optimizer) fieldSizingAngle(cfg *config, i int, surfaces []types.Surface, gc *glass.Catalog, wl float64) float64 {
+	f := &cfg.fields[i]
+	if f.ImageHeight != 0 && f.ImageHeightMode == types.ImageHeightModeParaxial {
+		return o.paraxialFieldAngle(cfg, surfaces, gc, f.ImageHeight, wl)
+	}
 	if a, ok := frozenFieldAngle(cfg, i); ok {
 		return a
 	}
-	f := &cfg.fields[i]
 	if f.AngleDeg != 0 || f.ImageHeight == 0 {
 		return f.AngleDeg
 	}
@@ -615,13 +687,8 @@ func (o *Optimizer) FieldThroughputs(x []float64, rayCount int) []FieldThroughpu
 		if wl <= 0 {
 			wl = types.DefaultWavelength
 		}
-		for fi, f := range cfg.fields {
-			angle := f.AngleDeg
-			if a, ok := frozenFieldAngle(cfg, fi); ok {
-				angle = a
-			} else if f.ImageHeight != 0 {
-				angle = o.imageHeightToFieldAngle(cfg, surfaces, f.ImageHeight, wl, gc)
-			}
+		for fi := range cfg.fields {
+			angle := o.fieldSizingAngle(cfg, fi, surfaces, gc, wl)
 			pupilZ := o.gridCentring(cfg, p, angle)
 			// The same prescribed-pupil measurement `zoom` / the constraint /
 			// the schedule gate use: hex, full pupil, margin 1.0. A field that
