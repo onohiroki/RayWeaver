@@ -571,6 +571,16 @@ func axisCrossingZ(pts []types.Vec3, zLo, zHi float64) (float64, bool) {
 // stop-free systems. The grid uses a 2×-radius aperture so the centroid stays
 // unbiased even when the seed Z is far from the physical aperture. Returns
 // ok=false when the probe grid has no survivors or the crossing is not reliable.
+// chiefTraceOptions returns the first explicit trace option, or the zero
+// (physical) options. The helpers accept it variadically so existing physical
+// call sites keep their signature.
+func chiefTraceOptions(opts []types.TraceOptions) types.TraceOptions {
+	if len(opts) > 0 {
+		return opts[0]
+	}
+	return types.TraceOptions{}
+}
+
 func probePupilZ(
 	system types.System,
 	engine *ray.Engine,
@@ -614,14 +624,16 @@ func probePupilZ(
 	// normal chief ray, but for the probe field).
 	originY := searchOriginForTarget(rayDir.Y, rayDir, types.Vec3{Z: zStart}, zStart, refSurfaceID, cy,
 		path, wavelength, pol, engine, system.Surfaces, seedZ, false,
-		func(sr types.SurfaceResult) float64 { return sr.Position.Y })
+		func(sr types.SurfaceResult) float64 { return sr.Position.Y }, system.TraceOptions)
 	origin := types.Vec3{X: 0, Y: originY, Z: zStart}
 	chiefRay := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: origin, Direction: rayDir},
-		Path:       path,
-		Jones:      pol,
-		Lenient:    true,
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: origin, Direction: rayDir},
+		Path:                  path,
+		Jones:                 pol,
+		Lenient:               true,
+		AllowSurfaceCrossing:  system.TraceOptions.AllowSurfaceCrossing,
+		ExemptApertureSurface: system.TraceOptions.ExemptApertureSurface,
 	}
 	pts := fullChiefPath(engine, chiefRay, system.Surfaces)
 	if len(pts) == 0 {
@@ -1014,7 +1026,7 @@ func DeriveEntrancePupil(system types.System, fields []types.FieldDef, refSurfac
 	}
 	// No physical stop candidate: estimate the effective aperture plane, then
 	// image that plane through the front group.
-	apertureRadius := dls.ApertureRadiusForGrid(system.Surfaces, 0, wavelength, gc, 1.0, 0)
+	apertureRadius := dls.ApertureRadiusForGrid(system.Surfaces, 0, wavelength, gc, 1.0, 0, system.TraceOptions)
 	if apertureRadius <= 0 {
 		return types.ResolvedPupil{}, false
 	}
@@ -1372,12 +1384,12 @@ func computeChiefRayAngleGrid(
 	default:
 		originY := searchOriginForTarget(rayDir.Y, rayDir, types.Vec3{Z: zStart}, zStart, refSurfaceID, cy,
 			path, wavelength, pol, engine, system.Surfaces, pupilZ, false,
-			func(sr types.SurfaceResult) float64 { return sr.Position.Y })
+			func(sr types.SurfaceResult) float64 { return sr.Position.Y }, system.TraceOptions)
 		originX := 0.0
 		if math.Abs(rayDir.X) > 1e-12 {
 			originX = searchOriginForTarget(rayDir.X, rayDir, types.Vec3{Z: zStart}, zStart, refSurfaceID, cx,
 				path, wavelength, pol, engine, system.Surfaces, pupilZ, true,
-				func(sr types.SurfaceResult) float64 { return sr.Position.X })
+				func(sr types.SurfaceResult) float64 { return sr.Position.X }, system.TraceOptions)
 		}
 		origin = types.Vec3{X: originX, Y: originY, Z: zStart}
 	}
@@ -1403,7 +1415,9 @@ func backwardChiefOrigin(
 	ptCoord types.Vec3,
 	thetaRad, dx, dy float64,
 	zStart, wavelength float64,
+	traceOpts ...types.TraceOptions,
 ) (types.Vec3, types.Vec3, bool) {
+	opts := chiefTraceOptions(traceOpts)
 	stopCenter, frontSeq, ok := backwardFrontSetup(surfaces, stopID, ptCoord)
 	if !ok {
 		return types.Vec3{}, types.Vec3{}, false
@@ -1440,10 +1454,12 @@ func backwardChiefOrigin(
 	// a mid-lens failure means the construction is unreliable, so fall back to
 	// the forward search.
 	probe := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: origin, Direction: fwdObj},
-		Path:       path,
-		Jones:      types.NewCircularJones(true),
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: origin, Direction: fwdObj},
+		Path:                  path,
+		Jones:                 types.NewCircularJones(true),
+		AllowSurfaceCrossing:  opts.AllowSurfaceCrossing,
+		ExemptApertureSurface: opts.ExemptApertureSurface,
 	}
 	pres := engine.TraceRay(probe, surfaces, false)
 	reachedStop := false
@@ -1526,7 +1542,9 @@ func backwardChiefObjectPoint(
 	stopID int,
 	ptCoord types.Vec3,
 	height, dx, dy, objectZ, wavelength float64,
+	traceOpts ...types.TraceOptions,
 ) (types.Vec3, types.Vec3, bool) {
+	opts := chiefTraceOptions(traceOpts)
 	stopCenter, frontSeq, ok := backwardFrontSetup(surfaces, stopID, ptCoord)
 	if !ok {
 		return types.Vec3{}, types.Vec3{}, false
@@ -1563,10 +1581,12 @@ func backwardChiefObjectPoint(
 	// at the image surface; a mid-lens failure means the construction is
 	// unreliable, so fall back.
 	probe := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: objectPoint, Direction: fwdDir},
-		Path:       path,
-		Jones:      types.NewCircularJones(true),
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: objectPoint, Direction: fwdDir},
+		Path:                  path,
+		Jones:                 types.NewCircularJones(true),
+		AllowSurfaceCrossing:  opts.AllowSurfaceCrossing,
+		ExemptApertureSurface: opts.ExemptApertureSurface,
 	}
 	pres := engine.TraceRay(probe, surfaces, false)
 	reachedStop := false
@@ -1793,7 +1813,7 @@ func computeChiefRayAngleGridWithPassThrough(
 	var origin types.Vec3
 	var rayDir types.Vec3
 	if o, d, ok := backwardChiefOrigin(engine, system.Surfaces, path, pt.Surface,
-		ptCoord, thetaRad, dx, dy, zStart, wavelength); ok {
+		ptCoord, thetaRad, dx, dy, zStart, wavelength, system.TraceOptions); ok {
 		origin = o
 		rayDir = d
 	} else {
@@ -1806,7 +1826,7 @@ func computeChiefRayAngleGridWithPassThrough(
 		}.Normalize()
 
 		origin = solveOriginForTarget(rayDir, zStart, pt.Surface, ptCoord.X, ptCoord.Y,
-			path, wavelength, pol, engine, system.Surfaces, pupilZ)
+			path, wavelength, pol, engine, system.Surfaces, pupilZ, system.TraceOptions)
 	}
 
 	t := (pupilZ - origin.Z) / rayDir.Z
@@ -1857,7 +1877,7 @@ func computeChiefRayHeightGridWithPassThrough(
 	// the forward direction search when not applicable.
 	refinedDir := types.Vec3{}
 	if op, dir, ok := backwardChiefObjectPoint(engine, system.Surfaces, path,
-		pt.Surface, ptCoord, height, dx, dy, objectZ, wavelength); ok {
+		pt.Surface, ptCoord, height, dx, dy, objectZ, wavelength, system.TraceOptions); ok {
 		objectPoint = op
 		refinedDir = dir
 	} else {
@@ -1870,12 +1890,12 @@ func computeChiefRayHeightGridWithPassThrough(
 
 		refinedDir = searchDirectionForTarget(objectPoint, pt.Surface, ptCoord.Y, baseDir,
 			path, wavelength, pol, engine, system.Surfaces,
-			func(sr types.SurfaceResult) float64 { return sr.Position.Y })
+			func(sr types.SurfaceResult) float64 { return sr.Position.Y }, system.TraceOptions)
 
 		if math.Abs(ptCoord.X) > 1e-12 {
 			refinedDir = searchDirectionForTarget(objectPoint, pt.Surface, ptCoord.X, refinedDir,
 				path, wavelength, pol, engine, system.Surfaces,
-				func(sr types.SurfaceResult) float64 { return sr.Position.X })
+				func(sr types.SurfaceResult) float64 { return sr.Position.X }, system.TraceOptions)
 		}
 	}
 
@@ -1941,7 +1961,7 @@ func computeChiefRayHeightGrid(
 	default:
 		refinedDir = searchDirectionForTarget(objectPoint, refSurfaceID, cy, baseDir,
 			path, wavelength, pol, engine, system.Surfaces,
-			func(sr types.SurfaceResult) float64 { return sr.Position.Y })
+			func(sr types.SurfaceResult) float64 { return sr.Position.Y }, system.TraceOptions)
 	}
 
 	return buildResult(engine, system, path, objectPoint, refinedDir, refSurfaceID,
@@ -1965,7 +1985,9 @@ func searchOriginForTarget(
 	engine *ray.Engine, surfaces []types.Surface,
 	pupilZ float64,
 	isX bool, getPos func(types.SurfaceResult) float64,
+	traceOpts ...types.TraceOptions,
 ) float64 {
+	opts := chiefTraceOptions(traceOpts)
 	if math.Abs(dirComp) < 1e-12 {
 		// The ray does not move along this component, so its value at every
 		// downstream plane is its launch value: to land on the target, launch
@@ -1993,10 +2015,12 @@ func searchOriginForTarget(
 			orig.Y = originComp
 		}
 		return types.Ray{
-			Wavelength: wavelength,
-			Initial:    types.RayState{Origin: orig, Direction: rayDir},
-			Path:       path,
-			Jones:      pol,
+			Wavelength:            wavelength,
+			Initial:               types.RayState{Origin: orig, Direction: rayDir},
+			Path:                  path,
+			Jones:                 pol,
+			AllowSurfaceCrossing:  opts.AllowSurfaceCrossing,
+			ExemptApertureSurface: opts.ExemptApertureSurface,
 		}
 	}
 
@@ -2126,26 +2150,27 @@ func solveOriginForTarget(
 	rayDir types.Vec3, zStart float64, targetID int, targetX, targetY float64,
 	path []int, wavelength float64, pol types.JonesVector,
 	engine *ray.Engine, surfaces []types.Surface, pupilZ float64,
+	traceOpts ...types.TraceOptions,
 ) types.Vec3 {
 	solveX := math.Abs(rayDir.X) > 1e-12 || math.Abs(targetX) > 1e-12
 	origin := types.Vec3{Z: zStart}
 	origin.Y = searchOriginForTarget(rayDir.Y, rayDir, origin, zStart, targetID, targetY,
 		path, wavelength, pol, engine, surfaces, pupilZ, false,
-		func(sr types.SurfaceResult) float64 { return sr.Position.Y })
+		func(sr types.SurfaceResult) float64 { return sr.Position.Y }, traceOpts...)
 	if solveX {
 		origin.X = searchOriginForTarget(rayDir.X, rayDir, origin, zStart, targetID, targetX,
 			path, wavelength, pol, engine, surfaces, pupilZ, true,
-			func(sr types.SurfaceResult) float64 { return sr.Position.X })
+			func(sr types.SurfaceResult) float64 { return sr.Position.X }, traceOpts...)
 	}
 	for iter := 0; iter < 3; iter++ {
 		prevY := origin.Y
 		origin.Y = searchOriginForTarget(rayDir.Y, rayDir, origin, zStart, targetID, targetY,
 			path, wavelength, pol, engine, surfaces, pupilZ, false,
-			func(sr types.SurfaceResult) float64 { return sr.Position.Y })
+			func(sr types.SurfaceResult) float64 { return sr.Position.Y }, traceOpts...)
 		if solveX {
 			origin.X = searchOriginForTarget(rayDir.X, rayDir, origin, zStart, targetID, targetX,
 				path, wavelength, pol, engine, surfaces, pupilZ, true,
-				func(sr types.SurfaceResult) float64 { return sr.Position.X })
+				func(sr types.SurfaceResult) float64 { return sr.Position.X }, traceOpts...)
 		}
 		if math.Abs(origin.Y-prevY) < 1e-9 {
 			break
@@ -2190,7 +2215,9 @@ func searchDirectionForTarget(
 	wavelength float64, pol types.JonesVector,
 	engine *ray.Engine, surfaces []types.Surface,
 	getPos func(types.SurfaceResult) float64,
+	traceOpts ...types.TraceOptions,
 ) types.Vec3 {
+	opts := chiefTraceOptions(traceOpts)
 	tanComp := baseDir.Y / baseDir.Z
 	useX := math.Abs(baseDir.X) > math.Abs(baseDir.Y)
 	if useX {
@@ -2209,10 +2236,12 @@ func searchDirectionForTarget(
 		}
 		dir := types.Vec3{X: dx, Y: dy, Z: dz}.Normalize()
 		r := types.Ray{
-			Wavelength: wavelength,
-			Initial:    types.RayState{Origin: objectPoint, Direction: dir},
-			Path:       path,
-			Jones:      pol,
+			Wavelength:            wavelength,
+			Initial:               types.RayState{Origin: objectPoint, Direction: dir},
+			Path:                  path,
+			Jones:                 pol,
+			AllowSurfaceCrossing:  opts.AllowSurfaceCrossing,
+			ExemptApertureSurface: opts.ExemptApertureSurface,
 		}
 		res := engine.TraceRay(r, surfaces, false)
 		for _, sr := range res.Surfaces {
@@ -2600,11 +2629,13 @@ func computeWavelengthStats(
 
 			for _, gp := range grid {
 				r := types.Ray{
-					Wavelength:      wl,
-					Initial:         types.RayState{Origin: gp.Origin, Direction: gp.Direction},
-					Path:            chief.Path,
-					Jones:           pol,
-					IndexByMaterial: idx,
+					Wavelength:            wl,
+					Initial:               types.RayState{Origin: gp.Origin, Direction: gp.Direction},
+					Path:                  chief.Path,
+					Jones:                 pol,
+					IndexByMaterial:       idx,
+					AllowSurfaceCrossing:  system.TraceOptions.AllowSurfaceCrossing,
+					ExemptApertureSurface: system.TraceOptions.ExemptApertureSurface,
 				}
 				surfaces, errCode := engine.TraceRayInto(r, system.Surfaces, false, buf)
 				buf = surfaces[:0]
@@ -2683,11 +2714,13 @@ func buildResult(
 	dumpMap bool,
 ) Result {
 	chiefRay := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: origin, Direction: rayDir},
-		Path:       path,
-		Jones:      pol,
-		Lenient:    true,
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: origin, Direction: rayDir},
+		Path:                  path,
+		Jones:                 pol,
+		Lenient:               true,
+		AllowSurfaceCrossing:  system.TraceOptions.AllowSurfaceCrossing,
+		ExemptApertureSurface: system.TraceOptions.ExemptApertureSurface,
 	}
 
 	// Trace chief ray for actual image height. The engine reuses its result
@@ -2781,11 +2814,13 @@ func computeRayFan(
 
 	// Chief ray image point
 	chiefRay := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: origin, Direction: rayDir},
-		Path:       path,
-		Jones:      pol,
-		Lenient:    true,
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: origin, Direction: rayDir},
+		Path:                  path,
+		Jones:                 pol,
+		Lenient:               true,
+		AllowSurfaceCrossing:  system.TraceOptions.AllowSurfaceCrossing,
+		ExemptApertureSurface: system.TraceOptions.ExemptApertureSurface,
 	}
 	var chiefX, chiefY float64
 	if tr := engine.TraceRay(chiefRay, system.Surfaces, false); tr.Error == "" {
@@ -2803,11 +2838,13 @@ func computeRayFan(
 			types.Vec3{X: pupilCenterX + px, Y: pupilCenterY + py, Z: zStart},
 			types.Vec3{X: pupilCenterX, Y: pupilCenterY, Z: zStart}, rayDir)
 		r := types.Ray{
-			Wavelength: wavelength,
-			Initial:    types.RayState{Origin: rOrg, Direction: rDir},
-			Path:       path,
-			Jones:      pol,
-			Lenient:    true,
+			Wavelength:            wavelength,
+			Initial:               types.RayState{Origin: rOrg, Direction: rDir},
+			Path:                  path,
+			Jones:                 pol,
+			Lenient:               true,
+			AllowSurfaceCrossing:  system.TraceOptions.AllowSurfaceCrossing,
+			ExemptApertureSurface: system.TraceOptions.ExemptApertureSurface,
 		}
 		tr := engine.TraceRay(r, system.Surfaces, false)
 		if tr.Error != "" {
@@ -2976,11 +3013,13 @@ func imageHeightForAngle(
 	case RayDefinitionEntrancePupilCentre, RayDefinitionParaxialEntrancePupil, RayDefinitionVignettingCentre:
 		origin := raymath.WavefrontGridCenter(chiefRayAim(rayDefinition, pupilZ, apertureRadius, vig), rayDir, zStart)
 		tr := engine.TraceRayReuse(types.Ray{
-			Wavelength: wavelength,
-			Initial:    types.RayState{Origin: origin, Direction: rayDir},
-			Path:       dls.BuildPath(system.Surfaces),
-			Jones:      pol,
-			Lenient:    true,
+			Wavelength:            wavelength,
+			Initial:               types.RayState{Origin: origin, Direction: rayDir},
+			Path:                  dls.BuildPath(system.Surfaces),
+			Jones:                 pol,
+			Lenient:               true,
+			AllowSurfaceCrossing:  system.TraceOptions.AllowSurfaceCrossing,
+			ExemptApertureSurface: system.TraceOptions.ExemptApertureSurface,
 		}, system.Surfaces)
 		if tr.Error != "" {
 			return 0, false
@@ -3278,24 +3317,26 @@ func imageHeightForAnglePT(
 	// folded fields where the backward trace succeeds.
 	var origin, rayDir types.Vec3
 	if o, d, ok := backwardChiefOrigin(engine, system.Surfaces, path, pt.Surface,
-		pt.Coordinate, thetaRad, dx, dy, zStart, wavelength); ok {
+		pt.Coordinate, thetaRad, dx, dy, zStart, wavelength, system.TraceOptions); ok {
 		origin, rayDir = o, d
 	} else {
 		rayDir = types.Vec3{X: math.Sin(thetaRad) * dx, Y: math.Sin(thetaRad) * dy, Z: math.Cos(thetaRad)}.Normalize()
 
 		origin = solveOriginForTarget(rayDir, zStart, pt.Surface, pt.Coordinate.X, pt.Coordinate.Y,
-			path, wavelength, pol, engine, system.Surfaces, pupilZ)
+			path, wavelength, pol, engine, system.Surfaces, pupilZ, system.TraceOptions)
 	}
 
 	// Trace Lenient like the actual chief ray: a steep field may graze a surface
 	// aperture near the edge of the image circle (the chief tolerates that and
 	// still reaches the image), so do not fail the probe on a minor clip.
 	ray := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: origin, Direction: rayDir},
-		Path:       path,
-		Jones:      pol,
-		Lenient:    true,
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: origin, Direction: rayDir},
+		Path:                  path,
+		Jones:                 pol,
+		Lenient:               true,
+		AllowSurfaceCrossing:  system.TraceOptions.AllowSurfaceCrossing,
+		ExemptApertureSurface: system.TraceOptions.ExemptApertureSurface,
 	}
 
 	traceResult := engine.TraceRay(ray, system.Surfaces, false)

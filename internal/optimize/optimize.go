@@ -369,7 +369,13 @@ type Optimizer struct {
 	centralDiff          bool
 	bfgs                 bool
 	allowSurfaceCrossing bool
-	adaptiveDamping      *types.AdaptiveDampingConfig
+	// exemptReferenceAperture makes search traces ignore a clear aperture
+	// declared on the reference/image surface, matching the diagnostics, which
+	// already treat the image surface as exempt. Post-solve reports and
+	// physical modes (optimize snap, glass rank --merit-cost, seed selection)
+	// disable it.
+	exemptReferenceAperture bool
+	adaptiveDamping         *types.AdaptiveDampingConfig
 	// localOnly selects `optimize`'s local-optimisation contract: no coarse
 	// stall-escape perturbations, and a stalled solve ends converged_stalled.
 	localOnly  bool
@@ -1183,32 +1189,33 @@ func newOptimizer(configs []config, variables []Variable, linkedVars []LinkedVar
 	hullPairs := buildHullPairs(variablesCopy)
 
 	opt := &Optimizer{
-		configs:              configs,
-		variables:            variablesCopy,
-		gc:                   gc,
-		maxIter:              maxIter,
-		mu:                   mu,
-		tol:                  tol,
-		epsilon:              epsilon,
-		numRays:              numRays,
-		baseNumRays:          numRays,
-		gridMargin:           gridMargin,
-		muConMax:             muConMax,
-		workers:              workers,
-		logger:               logger,
-		centralDiff:          centralDiff,
-		bfgs:                 bfgs,
-		allowSurfaceCrossing: true,
-		adaptiveDamping:      adaptiveDamping,
-		hull:                 hull,
-		hullMargin:           hullMargin,
-		hullWeight:           hullWeight,
-		hullPairs:            hullPairs,
-		spotDegenerate:       0.1,
-		opdDegenerate:        0.01,
-		wavefrontDegenerate:  0.01,
-		linkedVariables:      linkedVars,
-		varNameIndex:         varNameIndex,
+		configs:                 configs,
+		variables:               variablesCopy,
+		gc:                      gc,
+		maxIter:                 maxIter,
+		mu:                      mu,
+		tol:                     tol,
+		epsilon:                 epsilon,
+		numRays:                 numRays,
+		baseNumRays:             numRays,
+		gridMargin:              gridMargin,
+		muConMax:                muConMax,
+		workers:                 workers,
+		logger:                  logger,
+		centralDiff:             centralDiff,
+		bfgs:                    bfgs,
+		allowSurfaceCrossing:    true,
+		exemptReferenceAperture: true,
+		adaptiveDamping:         adaptiveDamping,
+		hull:                    hull,
+		hullMargin:              hullMargin,
+		hullWeight:              hullWeight,
+		hullPairs:               hullPairs,
+		spotDegenerate:          0.1,
+		opdDegenerate:           0.01,
+		wavefrontDegenerate:     0.01,
+		linkedVariables:         linkedVars,
+		varNameIndex:            varNameIndex,
 	}
 
 	// Build the flattened region-active constraint states (all configs).
@@ -1268,12 +1275,66 @@ func (o *Optimizer) SetAllowSurfaceCrossing(allow bool) {
 	o.allowSurfaceCrossing = allow
 }
 
+// SetExemptReferenceAperture controls whether optimisation search traces
+// ignore a clear aperture declared on the reference/image surface. It is on by
+// default so an explicit sensor diameter does not clip merit rays during
+// search; physical modes (optimize snap, glass rank --merit-cost, seed
+// selection) turn it off. Reports never use the search options regardless.
+func (o *Optimizer) SetExemptReferenceAperture(exempt bool) {
+	o.exemptReferenceAperture = exempt
+}
+
 // traceOptions returns the non-physical trace relaxations for this optimiser's
 // search evaluations (DLS/escape/PSO merit and constraints). Post-solve
 // reports and diagnostics create a cache with the zero options instead, and
 // all non-optimiser commands never set them.
 func (o *Optimizer) traceOptions() types.TraceOptions {
 	return types.TraceOptions{AllowSurfaceCrossing: o.allowSurfaceCrossing}
+}
+
+// referenceApertureSurface resolves the surface whose clear aperture search
+// traces ignore: the config's reference surface when declared and present,
+// otherwise the image/last surface. It mirrors the diagnostics' image-surface
+// exemption.
+func referenceApertureSurface(cfg *config, surfaces []types.Surface) int {
+	if len(surfaces) == 0 {
+		return 0
+	}
+	if cfg != nil && cfg.refSurface > 0 {
+		for i := range surfaces {
+			if surfaces[i].ID == cfg.refSurface {
+				return cfg.refSurface
+			}
+		}
+	}
+	return surfaces[len(surfaces)-1].ID
+}
+
+// searchTraceOptionsFor returns the search trace options (crossing relaxation
+// plus the reference-surface aperture exemption) for one configuration.
+func (o *Optimizer) searchTraceOptionsFor(cfg *config, surfaces []types.Surface) types.TraceOptions {
+	opts := o.traceOptions()
+	if o.exemptReferenceAperture && cfg != nil {
+		opts.ExemptApertureSurface = referenceApertureSurface(cfg, surfaces)
+	}
+	return opts
+}
+
+// evalTraceOptionsFor returns the trace options of one evaluation for a config.
+// A nil cache falls back to the optimiser's search options; report caches
+// (search == false) return their zero physical options unchanged.
+func (o *Optimizer) evalTraceOptionsFor(cache *evalGridCache, cfg *config, surfaces []types.Surface) types.TraceOptions {
+	if cache != nil && !cache.search {
+		return cache.traceOptions
+	}
+	if cache != nil {
+		opts := cache.traceOptions
+		if o.exemptReferenceAperture && cfg != nil {
+			opts.ExemptApertureSurface = referenceApertureSurface(cfg, surfaces)
+		}
+		return opts
+	}
+	return o.searchTraceOptionsFor(cfg, surfaces)
 }
 
 func (o *Optimizer) Options() dls.Options {

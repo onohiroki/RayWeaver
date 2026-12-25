@@ -37,7 +37,7 @@ func TestFieldAliveUsesPrescribedPupil(t *testing.T) {
 	term := &ccfg.meritTerms[0]
 	angle := opt.termFieldAngle(ccfg, term, surfs, gc)
 	pupilZ := opt.gridCentring(ccfg, appliedPupil{}, angle)
-	ratio, _ := dls.PrescribedSurvivalPoints(gc, surfs, 0, pupilZ, angle, []float64{0, 1}, 0.00058756, opt.numRays, 0, 1, 0)
+	ratio, _ := dls.PrescribedSurvivalPointsOptions(gc, surfs, 0, pupilZ, angle, []float64{0, 1}, 0.00058756, opt.numRays, 0, 1, 0, opt.searchTraceOptionsFor(ccfg, surfs))
 	if ratio >= 1 {
 		t.Fatalf("prescribed survival = %v, want a clipped off-axis pupil (test setup)", ratio)
 	}

@@ -169,13 +169,14 @@ func flatnessFieldTerm(cfg *config, base *meritTerm, i int) meritTerm {
 // with resolved=false, so the caller can never mistake it for the declared
 // field.
 func (o *Optimizer) resolveImageHeightField(cfg *config, surfaces []types.Surface, targetHeight, wavelength float64, gc *glass.Catalog) (angle, reached float64, resolved bool) {
-	apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wavelength, gc, o.gridMargin, 0)
+	searchOpts := o.searchTraceOptionsFor(cfg, surfaces)
+	apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wavelength, gc, o.gridMargin, 0, searchOpts)
 	if apertureRadius <= 0 {
 		return 0, 0, false
 	}
 
 	heightAt := func(angle float64) (float64, bool) {
-		return o.imageHeightAtAngle(cfg, surfaces, angle, wavelength, gc)
+		return o.imageHeightAtAngle(cfg, surfaces, angle, wavelength, gc, searchOpts)
 	}
 
 	// Signed target: the traced image height carries the field sign (angle
@@ -364,7 +365,7 @@ func frozenFieldAngle(cfg *config, i int) (float64, bool) {
 // the signed image-plane height it delivers. The launch matches
 // resolveImageHeightField: parallel bundle through the resolved entrance-pupil
 // centre, so the two functions invert each other.
-func (o *Optimizer) imageHeightAtAngle(cfg *config, surfaces []types.Surface, angle, wavelength float64, gc *glass.Catalog) (float64, bool) {
+func (o *Optimizer) imageHeightAtAngle(cfg *config, surfaces []types.Surface, angle, wavelength float64, gc *glass.Catalog, traceOpts ...types.TraceOptions) (float64, bool) {
 	path := dls.BuildPath(surfaces)
 	engine := ray.NewEngine(gc, nil)
 	pol := types.NewCircularJones(true)
@@ -373,11 +374,14 @@ func (o *Optimizer) imageHeightAtAngle(cfg *config, surfaces []types.Surface, an
 	if pupilZ := resolvedPupilZ(cfg); pupilZ != nil {
 		origin.X, origin.Y = pupil.GridCentre(dir, *pupilZ, -100.0)
 	}
+	opts := meritTraceOptions(traceOpts)
 	r := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: origin, Direction: dir},
-		Path:       path,
-		Jones:      pol,
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: origin, Direction: dir},
+		Path:                  path,
+		Jones:                 pol,
+		AllowSurfaceCrossing:  opts.AllowSurfaceCrossing,
+		ExemptApertureSurface: opts.ExemptApertureSurface,
 	}
 	result := engine.TraceRay(r, surfaces, false)
 	if result.Error != "" || len(result.Surfaces) == 0 {
@@ -415,7 +419,8 @@ func (o *Optimizer) VerifyFieldResolutions(x []float64) {
 			if r.requested == 0 {
 				continue
 			}
-			y, ok := o.imageHeightAtAngle(cfg, surfaces, r.angle, wl, gc)
+			// Post-solve report: measure the delivered height physically.
+			y, ok := o.imageHeightAtAngle(cfg, surfaces, r.angle, wl, gc, types.TraceOptions{})
 			if !ok {
 				r.reached = 0
 				r.resolved = false

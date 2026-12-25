@@ -960,6 +960,10 @@ func TestOptimizerWavefrontKinds(t *testing.T) {
 		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 100.0, Material: types.Material{}, Diameter: 30.0},
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 30.0},
 	}}
+	// Optimisation search ignores the image/reference surface aperture; trace
+	// the target wavefront with the same search exemption so the comparison is
+	// apples-to-apples (the physical report path still clips at surface 3).
+	system.TraceOptions = types.TraceOptions{ExemptApertureSurface: 3}
 	surface.Precompute(system.Surfaces)
 	const wl = 0.00058756
 
@@ -1032,6 +1036,10 @@ func TestOptimizerWavefrontRefSurfaceImagePlane(t *testing.T) {
 		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 100.0, Material: types.Material{}, Diameter: 30.0},
 		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 30.0},
 	}}
+	// Optimisation search ignores the image/reference surface aperture; trace
+	// the target wavefront with the same search exemption so the comparison is
+	// apples-to-apples (the physical report path still clips at surface 3).
+	system.TraceOptions = types.TraceOptions{ExemptApertureSurface: 3}
 	surface.Precompute(system.Surfaces)
 	const wl = 0.00058756
 

@@ -685,6 +685,7 @@ func seedDocumentModel(input *types.Input, gc *glass.Catalog) (dls.Model, error)
 	// The seed handover/selection model is not an optimisation search: keep the
 	// physical forward-only trace.
 	opt.SetAllowSurfaceCrossing(false)
+	opt.SetExemptReferenceAperture(false)
 	return opt, nil
 }
 

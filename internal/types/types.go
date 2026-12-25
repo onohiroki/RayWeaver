@@ -296,6 +296,14 @@ type TraceOptions struct {
 	// default so a temporarily self-intersecting trial lens keeps a continuous
 	// merit and the DLS solve does not stall on lost rays.
 	AllowSurfaceCrossing bool
+	// ExemptApertureSurface is the ID of a surface whose clear aperture
+	// (diameter / max_diameter / computed_diameter) is ignored by traces using
+	// these options. It exists for optimisation search: the reference/image
+	// surface is where the merit measures the image, so an explicitly declared
+	// sensor diameter must not clip optimisation rays (the diagnostics already
+	// treat the image surface as exempt). 0 disables the exemption. Report and
+	// physical traces leave it off and clip normally.
+	ExemptApertureSurface int
 }
 
 type RayState struct {
@@ -359,6 +367,9 @@ type Ray struct {
 	// the intersection root may lie behind the current ray point when the
 	// sequential surfaces cross (optimiser merit traces enable it).
 	AllowSurfaceCrossing bool `yaml:"-"`
+	// ExemptApertureSurface forwards types.TraceOptions.ExemptApertureSurface:
+	// the surface whose clear aperture is ignored (0 disables it).
+	ExemptApertureSurface int `yaml:"-"`
 	// IncludeErrorSurfaces, when true, appends a MISSED SurfaceResult for the
 	// surface where a non-lenient trace stops (aperture, TIR, missed,
 	// surface-not-found), so the partial result shows where the ray

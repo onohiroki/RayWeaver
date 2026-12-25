@@ -27,6 +27,9 @@ type MeritSurface struct {
 	Diameter float64
 	Reflect  bool
 	Skip     bool // object surface: no intersection, no transfer
+	// ExemptAperture ignores this surface's Diameter during the trace
+	// (types.TraceOptions.ExemptApertureSurface, optimisation search only).
+	ExemptAperture bool
 	// Polynomial asphere coefficients A4, A6, ... (index i -> r^(2*i+4)).
 	Coeffs []float64
 }
@@ -98,22 +101,27 @@ func CanTraceMerit(surfaces []types.Surface) bool {
 // FlattenMeritSurfaces converts surfaces to the GPU kernel representation. It
 // assumes CanTraceMerit returned true. indices is the refractive index after
 // each surface at the trace wavelength (n2 in forward direction).
-func FlattenMeritSurfaces(surfaces []types.Surface, indices []float64) ([]MeritSurface, error) {
+func FlattenMeritSurfaces(surfaces []types.Surface, indices []float64, traceOpts ...types.TraceOptions) ([]MeritSurface, error) {
 	if len(indices) != len(surfaces) {
 		return nil, fmt.Errorf("merit trace: index count %d != surface count %d", len(indices), len(surfaces))
+	}
+	opts := types.TraceOptions{}
+	if len(traceOpts) > 0 {
+		opts = traceOpts[0]
 	}
 	out := make([]MeritSurface, len(surfaces))
 	for i := range surfaces {
 		s := &surfaces[i]
 		out[i] = MeritSurface{
-			Curvature: s.Curvature,
-			Conic:     s.Conic,
-			Thickness: s.Thickness,
-			Index:     indices[i],
-			Diameter:  s.ClipDiameter(false, false),
-			Reflect:   s.Reflects(),
-			Skip:      s.ID == 0 || s.Type == "object",
-			Coeffs:    append([]float64{}, s.Coefficients...),
+			Curvature:      s.Curvature,
+			Conic:          s.Conic,
+			Thickness:      s.Thickness,
+			Index:          indices[i],
+			Diameter:       s.ClipDiameter(false, false),
+			Reflect:        s.Reflects(),
+			Skip:           s.ID == 0 || s.Type == "object",
+			ExemptAperture: opts.ExemptApertureSurface != 0 && s.ID == opts.ExemptApertureSurface,
+			Coeffs:         append([]float64{}, s.Coefficients...),
 		}
 	}
 	return out, nil
@@ -138,7 +146,7 @@ struct Params {
 
 // Surface layout (8 vec4 = 128 bytes, 32 f32), per system, consecutive:
 // v0: curvature, conic, thickness, n2
-// v1: clipDiameter, flags(reflect=2,skip=4), coeffCount, pad
+// v1: clipDiameter, flags(reflect=2,skip=4,exemptAperture=8), coeffCount, pad
 // v2-v3: coeffs 0-7 (8 f32)
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read> surf: array<vec4<f32>>; // nSystems*nSurfs*8
@@ -384,8 +392,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             heights[ri * P.nSurfs + si] = hh;
         }
 
-        // Aperture check.
-        let skipAp = P.skipAperture != 0u;
+        // Aperture check. Per-surface exemptAperture ignores the diameter
+        // (optimisation search's reference/image surface).
+        let skipAp = P.skipAperture != 0u || ((flags & 8u) != 0u);
         if (diam > 0.0 && !skipAp) {
             if (hh > diam * 0.5) { ok = false; break; }
         }
@@ -581,6 +590,9 @@ func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, want
 			}
 			if s.Skip {
 				flags |= 4
+			}
+			if s.ExemptAperture {
+				flags |= 8
 			}
 			surfData[base+5] = float32(flags)
 			surfData[base+6] = float32(len(s.Coeffs))

@@ -166,6 +166,41 @@ func TestGPUTraceFieldGridSurfaceCrossingMatchesCPU(t *testing.T) {
 // traced in a batch must produce exactly the same ray results as the same
 // system traced alone. The kernel is deterministic per ray, and each ray
 // carries its own system index, so batching cannot change arithmetic order.
+// TestGPUTraceFieldGridExemptApertureMatchesCPU pins the GPU merit kernel's
+// per-surface exempt bit: the reference/image surface aperture is ignored in
+// search on both CPU and GPU, while the physical CPU trace still clips there.
+func TestGPUTraceFieldGridExemptApertureMatchesCPU(t *testing.T) {
+	dev := openTestGPU(t)
+	gc := glass.NewCatalog()
+	surfs := []types.Surface{
+		{ID: 1, Type: "sphere", Curvature: 0.02, Thickness: 5, Material: types.Material{ND: 1.5168, VD: 64.17}, Diameter: 30, Role: "stop"},
+		{ID: 2, Type: "sphere", Curvature: -0.02, Thickness: 100, Material: types.Material{}, Diameter: 30},
+		{ID: 3, Type: "sphere", Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 2},
+	}
+	surface.Precompute(surfs)
+	cfg := config{id: "test", surfaces: surfs, stopSurface: 1, refSurface: 3,
+		pupilResolved: true, pupilZ: 0, pupilZs: map[float64]float64{20: 0},
+		fields: []types.FieldItem{{AngleDeg: 20}}}
+	o := &Optimizer{configs: []config{cfg}, gpuDevice: dev, numRays: 64, gridMargin: 1.0, workers: 1,
+		allowSurfaceCrossing: true, exemptReferenceAperture: true}
+	opts := o.searchTraceOptionsFor(&cfg, surfs)
+	cpu, _ := dls.TraceFieldGridWithTypeOptions(gc, surfs, 1, 0, 20, []float64{0, 1}, testWavelength,
+		1.0, 64, 0, 1, 0, nil, types.GridPolar, opts)
+	gpu, _, ok := o.gpuTraceFieldGridWithOptions(gc, surfs, &cfg, 20, testWavelength,
+		1.0, 64, 0, 0, nil, types.GridPolar, appliedPupil{}, opts)
+	if !ok {
+		t.Fatalf("gpu trace not used")
+	}
+	compareGridPoints(t, cpu, gpu, 5e-4, 5e-3)
+
+	physical, _ := dls.TraceFieldGridWithTypeOptions(gc, surfs, 1, 0, 20, []float64{0, 1}, testWavelength,
+		1.0, 64, 0, 1, 0, nil, types.GridPolar, types.TraceOptions{})
+	if countOK(physical) >= countOK(cpu) {
+		t.Fatalf("physical survivors %d are not below exempt search survivors %d; test does not exercise the exemption",
+			countOK(physical), countOK(cpu))
+	}
+}
+
 func TestGPUTraceMeritBatchMatchesSingles(t *testing.T) {
 	dev := openTestGPU(t)
 	gc := glass.NewCatalog()
@@ -494,4 +529,14 @@ func TestGPUFitManagedClipMatchesCPU(t *testing.T) {
 			}
 		})
 	}
+}
+
+func countOK(pts []dls.IPoint) int {
+	n := 0
+	for i := range pts {
+		if pts[i].OK {
+			n++
+		}
+	}
+	return n
 }

@@ -350,7 +350,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		// report clips at computed_diameter / max_diameter.
 		var apertureMargin float64
 		hasApertureMargin := false
-		if !skipAperture {
+		if !skipAperture && currentID != ray.ExemptApertureSurface {
 			clip := currentSurf.ClipDiameter(skipComputed, ignoreOpenCaps)
 			if clip > 0 {
 				rHit := math.Sqrt(hitPoint.X*hitPoint.X + hitPoint.Y*hitPoint.Y)

@@ -24,7 +24,7 @@ import (
 // fixed-aperture radius instead of the prescribed pupil).
 func FrozenPupilGrid(system types.System, gc *glass.Catalog, fd types.FieldDef,
 	refSurface, numRays int, wavelength float64, apertureMargin, pupilZ, epdOverride float64) (*PupilGrid, error) {
-	apertureRadius := dls.ApertureRadiusForGrid(system.Surfaces, system.StopSurface, wavelength, gc, apertureMargin, epdOverride)
+	apertureRadius := dls.ApertureRadiusForGrid(system.Surfaces, system.StopSurface, wavelength, gc, apertureMargin, epdOverride, system.TraceOptions)
 	if apertureRadius <= 0 {
 		return nil, fmt.Errorf("no entrance-pupil radius for the wavefront grid")
 	}

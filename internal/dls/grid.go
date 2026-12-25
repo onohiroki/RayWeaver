@@ -420,7 +420,7 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 
 	rayDir := raymath.DirectionFromField(fieldAngle, fieldDir)
 
-	apertureRadius := ApertureRadiusForGrid(surfaces, stopSurface, wavelength, gc, apertureMargin, epdOverride)
+	apertureRadius := ApertureRadiusForGrid(surfaces, stopSurface, wavelength, gc, apertureMargin, epdOverride, opts)
 	if apertureRadius <= 0 {
 		return nil, nil
 	}
@@ -534,9 +534,23 @@ func estimateEntrancePupilRadiusFromFirstSurface(surfaces []types.Surface) float
 // When EPD is undetermined (no stop, no fixed cap) the fallback is an
 // estimate from the first glass/mirror surface radius: 2*|R| with a 0.85
 // safety margin, capped at 3x the estimate.
-func ApertureRadiusForGrid(surfaces []types.Surface, stopSurface int, wavelength float64, gc *glass.Catalog, margin float64, epdOverride float64) float64 {
+func ApertureRadiusForGrid(surfaces []types.Surface, stopSurface int, wavelength float64, gc *glass.Catalog, margin float64, epdOverride float64, traceOpts ...types.TraceOptions) float64 {
 	if epdOverride > 0 {
 		return (epdOverride / 2) * margin
+	}
+	if len(traceOpts) > 0 && traceOpts[0].ExemptApertureSurface != 0 {
+		// An exempt surface (optimisation search's reference/image surface) must
+		// not shrink the launch grid through its declared diameter, mirroring
+		// the semantic trace exemption.
+		exempt := traceOpts[0].ExemptApertureSurface
+		for i := range surfaces {
+			if surfaces[i].ID == exempt && surfaces[i].Diameter > 0 {
+				work := append([]types.Surface(nil), surfaces...)
+				work[i].Diameter = 0
+				surfaces = work
+				break
+			}
+		}
 	}
 	rPar := paraxial.EntrancePupilRadius(surfaces, stopSurface, wavelength, gc) * margin
 	if stopSurface > 0 && rPar > 0 {

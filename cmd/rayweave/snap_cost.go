@@ -32,6 +32,7 @@ func newSnapOptimizer(run optimizeRun, input *types.Input) *optimize.Optimizer {
 	// `optimize snap` / `glass rank --merit-cost` are performance evaluations,
 	// not the optimisation search: keep the physical forward-only trace.
 	opt.SetAllowSurfaceCrossing(false)
+	opt.SetExemptReferenceAperture(false)
 	// Record the field angles the model froze at this start geometry; snap
 	// evaluates the same fields the solve would.
 	freezeFieldReport(input, opt)

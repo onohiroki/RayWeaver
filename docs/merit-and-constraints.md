@@ -673,6 +673,10 @@ constraint-based EFL preference); the sign is preserved, so a flipped
 (negative-EFL) system receives a large penalty. `pupil_position`,
 `pupil_diameter` and `clear_aperture` run a chief pass mirroring the document's
 own stop and chief-ray definition, so they measure what `chief` reports.
+During optimisation search, merit traces ignore a clear aperture declared on the
+reference/image surface (see
+[optimize.md](optimize.md#reference-surface-aperture-exemption-search-only));
+post-solve reports and analysis keep the physical clip.
 
 `beam_clearance` is the merit-side twin of the constraint of the same name: it
 measures the same kind of beam envelope (the field's prescribed pupil, with the

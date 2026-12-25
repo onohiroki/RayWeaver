@@ -48,7 +48,8 @@ func BeamEnvelopeMax(results []Result, engine *ray.Engine, surfaces []types.Surf
 	return out
 }
 
-func BeamEnvelope(results []Result, engine *ray.Engine, surfaces []types.Surface, path []int, wavelength float64, pol types.JonesVector) map[int]float64 {
+func BeamEnvelope(results []Result, engine *ray.Engine, surfaces []types.Surface, path []int, wavelength float64, pol types.JonesVector, traceOpts ...types.TraceOptions) map[int]float64 {
+	opts := chiefTraceOptions(traceOpts)
 	type job struct{ origin, direction types.Vec3 }
 	var jobs []job
 	for _, r := range results {
@@ -89,6 +90,8 @@ func BeamEnvelope(results []Result, engine *ray.Engine, surfaces []types.Surface
 					Jones:                     pol,
 					SkipComputedApertureCheck: true,
 					IgnoreOpenApertureCaps:    true,
+					AllowSurfaceCrossing:      opts.AllowSurfaceCrossing,
+					ExemptApertureSurface:     opts.ExemptApertureSurface,
 				}
 				// The reached prefix counts even when the ray fails later: the
 				// heights it did reach are real measurements of this bundle.
