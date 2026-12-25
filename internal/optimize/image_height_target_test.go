@@ -170,3 +170,94 @@ func TestImageHeightTargetTermKeepsMarginGradientWhenClipped(t *testing.T) {
 		t.Errorf("smaller aperture value %v = want > larger aperture value %v", clip2, clip1)
 	}
 }
+
+func TestImageHeightTargetOmittedTargetUsesParaxialHeightForAngleField(t *testing.T) {
+	gc, base := vignettingTestGC(), vignettingTestSurfaces()
+	surfs := append([]types.Surface(nil), base...)
+	surfs[2].Diameter = 1000
+	precomputeSurfaces(surfs)
+	const angle = 10.0
+	const wl = 0.00058756
+	cfg := Config{
+		Surfaces:            surfs,
+		Fields:              []types.FieldItem{{ID: 0, AngleDeg: angle, Weight: 1}},
+		MeritTerms:          []MeritTerm{{Kind: MeritImageHeightTarget, FieldAngle: angle, FieldIndex: 0, FieldWeight: 1, Wavelength: wl, WavWeight: 1, Weight: 1}},
+		GlassCatalog:        gc,
+		NumRays:             32,
+		StopSurface:         1,
+		ReferenceWavelength: wl,
+	}
+	opt := NewOptimizer(cfg)
+	ccfg := opt.primaryConfig()
+	term := &ccfg.meritTerms[0]
+	if got := opt.termFieldAngle(ccfg, term, surfs, gc); math.Abs(got-angle) > 1e-12 {
+		t.Fatalf("angle field term angle = %v, want fixed %v", got, angle)
+	}
+	slope, ok := paraxial.ChiefImageHeightSlope(surfs, 1, wl, gc)
+	if !ok {
+		t.Fatal("ChiefImageHeightSlope failed")
+	}
+	hPar := math.Abs(slope * math.Tan(angle*math.Pi/180))
+	res, ok := chief.TraceStopCentreChiefRay(types.System{Surfaces: surfs, StopSurface: 1},
+		gc, angle, 0, 1, wl, surfs[len(surfs)-1].ID, term.softAperture, types.TraceOptions{})
+	if !ok {
+		t.Fatal("chief trace failed")
+	}
+	want := math.Hypot(res.ImageHeightMM-hPar, math.Max(0, -res.MinMargin))
+	if got := opt.evaluateKindTerm(ccfg, term, surfs, gc, nil, appliedPupil{}); math.Abs(got-want) > 1e-9 {
+		t.Errorf("omitted target value = %v, want %v (paraxial height %v)", got, want, hPar)
+	}
+
+	// Diagnostics report the same computed target for the angle field.
+	rows := opt.ImageHeightTargetDiagnostics(opt.InitialState())
+	if len(rows) != 1 {
+		t.Fatalf("diagnostics rows = %+v, want one", rows)
+	}
+	if math.Abs(rows[0].TargetMM-hPar) > 1e-9 {
+		t.Errorf("diagnostic target = %v, want paraxial %v", rows[0].TargetMM, hPar)
+	}
+
+	// An explicit target takes precedence over the paraxial height.
+	cfg.MeritTerms[0].Target = 5.0
+	optExplicit := NewOptimizer(cfg)
+	ccfg2 := optExplicit.primaryConfig()
+	wantExplicit := math.Hypot(res.ImageHeightMM-5.0, math.Max(0, -res.MinMargin))
+	if got := optExplicit.evaluateKindTerm(ccfg2, &ccfg2.meritTerms[0], surfs, gc, nil, appliedPupil{}); math.Abs(got-wantExplicit) > 1e-9 {
+		t.Errorf("explicit target value = %v, want %v", got, wantExplicit)
+	}
+}
+
+func TestImageHeightTargetImpliesParaxialModeForImageHeightField(t *testing.T) {
+	gc, base := vignettingTestGC(), vignettingTestSurfaces()
+	surfs := append([]types.Surface(nil), base...)
+	surfs[2].Diameter = 1000
+	precomputeSurfaces(surfs)
+	cfg := Config{
+		Surfaces:            surfs,
+		Fields:              []types.FieldItem{{ID: 0, ImageHeight: 10.0, Weight: 1}}, // no image_height_mode
+		MeritTerms:          []MeritTerm{{Kind: MeritImageHeightTarget, FieldIndex: 0, FieldWeight: 1, Wavelength: 0.00058756, WavWeight: 1, Weight: 1}},
+		GlassCatalog:        gc,
+		NumRays:             32,
+		StopSurface:         1,
+		ReferenceWavelength: 0.00058756,
+	}
+	opt := NewOptimizer(cfg)
+	ccfg := opt.primaryConfig()
+	if effectiveImageHeightMode(ccfg, 0) != types.ImageHeightModeParaxial {
+		t.Errorf("effective mode = %q, want paraxial implied by the target term", effectiveImageHeightMode(ccfg, 0))
+	}
+	if _, frozen := frozenFieldAngle(ccfg, 0); frozen {
+		t.Error("frozenFieldAngle returned an angle for a target-driven image-height field")
+	}
+	wantAngle := opt.paraxialFieldAngle(ccfg, surfs, gc, 10.0, cfg.ReferenceWavelength)
+	if got := opt.fieldAngleAt(ccfg, 0, surfs, gc); math.Abs(got-wantAngle) > 1e-9 {
+		t.Errorf("fieldAngleAt = %v, want paraxial %v", got, wantAngle)
+	}
+	rows := opt.FieldResolutionDiagnostics()
+	if len(rows) != 1 || rows[0].Mode != types.ImageHeightModeParaxial {
+		t.Fatalf("FieldResolutionDiagnostics = %+v, want paraxial mode", rows)
+	}
+	if got := opt.evaluateKindTerm(ccfg, &ccfg.meritTerms[0], surfs, gc, nil, appliedPupil{}); math.Abs(got) < 1e-12 {
+		t.Error("image_height_target value = 0, want a non-zero height/margin penalty at this mis-focused plane")
+	}
+}

@@ -6,26 +6,26 @@ import (
 	"github.com/hiroki/rayweaver/internal/chief"
 	"github.com/hiroki/rayweaver/internal/dls"
 	"github.com/hiroki/rayweaver/internal/glass"
+	"github.com/hiroki/rayweaver/internal/paraxial"
+	"github.com/hiroki/rayweaver/internal/raymath"
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
-// imageHeightTargetForField returns the requested target height and soft
-// width for config field i: an image_height_target term naming the field wins
-// (its target overrides the declared height and its soft_aperture sets the
-// margin width), else the field's declared image_height is the target.
-func imageHeightTargetForField(cfg *config, i int) (target, softWidth float64, ok bool) {
+// imageHeightTargetTermSpec returns the explicit target, soft width and
+// presence of image_height_target terms naming config field i.
+func imageHeightTargetTermSpec(cfg *config, i int) (explicitTarget, softWidth float64, hasTerm bool) {
 	if cfg == nil || i < 0 || i >= len(cfg.fields) {
 		return 0, 0, false
 	}
-	f := &cfg.fields[i]
 	scan := func(terms []meritTerm) {
 		for j := range terms {
 			t := &terms[j]
 			if t.kind != MeritImageHeightTarget || t.fieldIndex != i {
 				continue
 			}
+			hasTerm = true
 			if t.target != 0 {
-				target = math.Abs(t.target)
+				explicitTarget = math.Abs(t.target)
 			}
 			if t.softAperture > 0 {
 				softWidth = t.softAperture
@@ -36,22 +36,88 @@ func imageHeightTargetForField(cfg *config, i int) (target, softWidth float64, o
 	for _, terms := range cfg.meritModes {
 		scan(terms)
 	}
-	if target == 0 && f.ImageHeight != 0 {
-		target = math.Abs(f.ImageHeight)
+	return explicitTarget, softWidth, hasTerm
+}
+
+// fieldResolvesParaxial reports whether config field i resolves its angle from
+// the paraxial EFL on every evaluation. An image_height field with an
+// image_height_target term is paraxial implicitly, so the target workflow does
+// not need image_height_mode: paraxial; an image_height field with no target
+// term keeps its declared mode (real by default).
+func fieldResolvesParaxial(cfg *config, i int) bool {
+	if cfg == nil || i < 0 || i >= len(cfg.fields) {
+		return false
 	}
-	if target == 0 {
-		return 0, 0, false
+	f := &cfg.fields[i]
+	if f.ImageHeight == 0 {
+		return false
 	}
-	if softWidth <= 0 {
-		softWidth = dls.DefaultSoftAperture
+	if f.ImageHeightMode == types.ImageHeightModeParaxial {
+		return true
 	}
-	return target, softWidth, true
+	_, _, hasTerm := imageHeightTargetTermSpec(cfg, i)
+	return hasTerm
+}
+
+// effectiveImageHeightMode returns the resolution mode the run actually uses
+// for field i: "paraxial" when implied by a target term or declared, else the
+// declared mode.
+func effectiveImageHeightMode(cfg *config, i int) string {
+	if cfg == nil || i < 0 || i >= len(cfg.fields) {
+		return ""
+	}
+	if fieldResolvesParaxial(cfg, i) {
+		return types.ImageHeightModeParaxial
+	}
+	return cfg.fields[i].ImageHeightMode
+}
+
+// paraxialImageHeightForField returns the paraxial chief-ray image height at
+// the image plane for field i at the current geometry/wavelength. For an angle
+// field it uses the paraxial chief-ray height per unit object slope through the
+// stop (which equals |EFL|·tan|angle| at the paraxial focus) and falls back to
+// the EFL formula when no stop or slope is available. For a finite-conjugate
+// object-height field it uses the paraxial magnification. angle is the
+// field's resolved angle in degrees.
+func (o *Optimizer) paraxialImageHeightForField(cfg *config, i int, surfaces []types.Surface, gc *glass.Catalog, angle, wavelength float64) (float64, bool) {
+	if cfg == nil || i < 0 || i >= len(cfg.fields) || len(surfaces) == 0 {
+		return 0, false
+	}
+	f := &cfg.fields[i]
+	wl := wavelength
+	if wl <= 0 {
+		wl = cfg.referenceWavelength
+	}
+	if wl <= 0 {
+		wl = types.DefaultWavelength
+	}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface}
+	if f.Height != 0 {
+		pr := paraxial.Compute(sys, wl, gc, f.Height, nil)
+		h := math.Abs(pr.Magnification * f.Height)
+		if h > 0 {
+			return h, true
+		}
+		return 0, false
+	}
+	if cfg.stopSurface > 0 {
+		if slope, ok := paraxial.ChiefImageHeightSlope(surfaces, cfg.stopSurface, wl, gc); ok && slope != 0 {
+			return math.Abs(slope * math.Tan(raymath.DegToRad(angle))), true
+		}
+	}
+	pr := paraxial.Compute(sys, wl, gc, 0, nil)
+	efl := math.Abs(pr.FocalLength)
+	if efl <= 0 {
+		return 0, false
+	}
+	return efl * math.Abs(math.Tan(raymath.DegToRad(angle))), true
 }
 
 // ImageHeightTargetDiagnostics measures every config field carrying an image
 // height (declared image_height or an image_height_target term) at x with the
 // stop-centre chief ray and reports whether the target is satisfied by a
-// passing ray.
+// passing ray. For an angle field whose target is omitted, the reported target
+// is the field's paraxial image height at the current geometry.
 func (o *Optimizer) ImageHeightTargetDiagnostics(x []float64) []types.ImageHeightTargetResult {
 	if len(o.configs) == 0 {
 		return nil
@@ -70,18 +136,32 @@ func (o *Optimizer) ImageHeightTargetDiagnostics(x []float64) []types.ImageHeigh
 			wl = types.DefaultWavelength
 		}
 		for i := range cfg.fields {
-			target, softWidth, ok := imageHeightTargetForField(cfg, i)
-			if !ok {
+			explicitTarget, softWidth, hasTerm := imageHeightTargetTermSpec(cfg, i)
+			if !hasTerm && cfg.fields[i].ImageHeight == 0 {
 				continue
 			}
 			angle := o.fieldSizingAngle(cfg, i, surfaces, gc, wl)
+			target := explicitTarget
+			if target == 0 && cfg.fields[i].ImageHeight != 0 {
+				target = math.Abs(cfg.fields[i].ImageHeight)
+			}
+			if target == 0 && hasTerm {
+				var ok bool
+				target, ok = o.paraxialImageHeightForField(cfg, i, surfaces, gc, angle, wl)
+				if !ok {
+					target = 0
+				}
+			}
+			if softWidth <= 0 {
+				softWidth = dls.DefaultSoftAperture
+			}
 			dx, dy := fieldTargetDirection(cfg, i)
 			eval, ok := o.evaluateFieldChiefTarget(cfg, surfaces, gc, angle, dx, dy, wl, softWidth, types.TraceOptions{})
 			row := types.ImageHeightTargetResult{
 				Config:     cfg.id,
 				FieldIndex: i,
 				FieldID:    cfg.fields[i].ID,
-				Mode:       cfg.fields[i].ImageHeightMode,
+				Mode:       effectiveImageHeightMode(cfg, i),
 				TargetMM:   target,
 				AngleDeg:   angle,
 			}
@@ -90,7 +170,7 @@ func (o *Optimizer) ImageHeightTargetDiagnostics(x []float64) []types.ImageHeigh
 				row.Reached = eval.Reached
 				row.MinMargin = eval.MinMargin
 				row.Progress = eval.Progress
-				row.Satisfied = eval.Reached && math.Abs(eval.ImageHeightMM-target) <= chief.ImageHeightTol(target)
+				row.Satisfied = eval.Reached && target > 0 && math.Abs(eval.ImageHeightMM-target) <= chief.ImageHeightTol(target)
 			}
 			out = append(out, row)
 		}
@@ -166,17 +246,25 @@ func fieldTargetDirection(cfg *config, i int) (dx, dy float64) {
 // residualTarget() returns 0 for this kind, so the generic squared residual is
 // the square of this combined penalty.
 func (o *Optimizer) evaluateImageHeightTargetTerm(cfg *config, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog) float64 {
-	target := term.target
-	if target == 0 && term.fieldIndex >= 0 && term.fieldIndex < len(cfg.fields) {
-		target = math.Abs(cfg.fields[term.fieldIndex].ImageHeight)
-	}
-	if target == 0 {
-		return 0
-	}
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	wl := term.wavelength
 	if wl <= 0 {
 		wl = effectiveReferenceWavelength(cfg.referenceWavelength)
+	}
+	target := math.Abs(term.target)
+	if target == 0 && term.fieldIndex >= 0 && term.fieldIndex < len(cfg.fields) {
+		if cfg.fields[term.fieldIndex].ImageHeight != 0 {
+			target = math.Abs(cfg.fields[term.fieldIndex].ImageHeight)
+		} else {
+			var ok bool
+			target, ok = o.paraxialImageHeightForField(cfg, term.fieldIndex, surfaces, gc, angle, wl)
+			if !ok {
+				target = 0
+			}
+		}
+	}
+	if target == 0 {
+		return 0
 	}
 	width := term.softAperture
 	if !(width > 0) {
