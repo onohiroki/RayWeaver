@@ -513,17 +513,22 @@ repository's 6-element double-Gauss benchmark, raising 0.8 -> 0.9 reclassified
 only over-clipped points and lost no gate-passing design.
 
 Without an explicit `min_throughput_ratio`, validation happens **post-DLS only**
-— after the clean DLS converges, the point's throughput is measured on the
-**optimizer's own grids**: the same launch
-(entrance-pupil centring), grid margin, per-field vignetting and declared clear
-apertures the merit terms traced, at the validation ray count
-(`optimization.escape.validation_num_rays`, default `optimization.num_rays`;
-a higher value guards against statistical grid sampling at the DLS ray count).
-So "feasible" means exactly what the objective saw: a field the merit cannot
-see is a field validation rejects, and every config of a multi-config document
-is validated (a chief-grid trace covers only the primary config, and its own
-sampling, which let a point be called feasible with a dead off-axis field while
-`list global` disagreed with a direct trace). Models without that capability —
+— after the clean DLS converges, the point's throughput is measured by
+`FieldThroughputs` on the **physical prescribed pupil**: the hex lattice `zoom`
+/ `chief` report, margin 1.0, no declared vignetting ellipse, the declared
+clear apertures (including the reference/image surface), at the validation ray
+count (`optimization.escape.validation_num_rays`, default
+`optimization.num_rays`; a higher value guards against statistical grid sampling
+at the DLS ray count). When `min_throughput_ratio` is positive, the generated
+search constraint on `vignetting_factor` measures the same physical number, and
+the hard-constraint feasibility check also uses the physical trace. So
+"feasible" means the same physical delivery the objective's guards and the
+delivered-design checks (`zoom` / `chief` / `FieldThroughputs`) see: a field
+the smooth merit cannot see is a field the guards and validation reject, and
+every config of a multi-config document is validated (a chief-grid trace covers
+only the primary config, and its own sampling, which let a point be called
+feasible with a dead off-axis field while `list global` disagreed with a direct
+trace). Models without that capability —
 hand-built stubs in tests — fall back to a
 `chief.DetermineChiefRaysGrid` trace with the same prepared entrance pupil
 (the stop's paraxial image, the derived pupil, or the stated plane) the DLS

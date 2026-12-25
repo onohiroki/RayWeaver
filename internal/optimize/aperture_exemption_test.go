@@ -98,10 +98,11 @@ func TestSearchIgnoresReferenceAperture(t *testing.T) {
 	}
 }
 
-// TestSearchSoftAndPrescribedTermsIgnoreReferenceAperture checks the other
-// CPU grid paths that consume TraceOptions: the soft continuation grid and the
-// prescribed-pupil field_alive / pupil_fill terms.
-func TestSearchSoftAndPrescribedTermsIgnoreReferenceAperture(t *testing.T) {
+// TestGuardTermsUsePhysicalReferenceAperture checks the ray-survival merit
+// guards (soft_spot_rms, field_alive, pupil_fill): unlike the smooth spot
+// merit, they must see the physical reference-surface clip. Their values match
+// the fully physical optimizer and differ from the uncapped image surface.
+func TestGuardTermsUsePhysicalReferenceAperture(t *testing.T) {
 	terms := []MeritTerm{
 		{Kind: MeritSoftSpotRMS, FieldAngle: 20, FieldIndex: 1, FieldWeight: 1, Wavelength: 0.00058756, WavWeight: 1, Weight: 1},
 		{Kind: MeritFieldAlive, FieldAngle: 20, FieldIndex: 1, FieldWeight: 1, Wavelength: 0.00058756, WavWeight: 1, Weight: 1, Target: 1},
@@ -109,53 +110,146 @@ func TestSearchSoftAndPrescribedTermsIgnoreReferenceAperture(t *testing.T) {
 	}
 	clipped := NewOptimizer(apertureExemptionConfig(apertureExemptionSurfaces(5, 0), 3, terms, nil))
 	open := NewOptimizer(apertureExemptionConfig(apertureExemptionSurfaces(0, 0), 3, terms, nil))
-	x := clipped.InitialState()
-	if got, want := clipped.EvaluateMerit(x), open.EvaluateMerit(x); math.Abs(got-want) > 1e-12*math.Max(1, math.Abs(want)) {
-		t.Errorf("search soft/prescribed merit with image aperture = %v, want unclipped %v", got, want)
-	}
-	// The physical report must still see the image aperture clip.
 	physical := NewOptimizer(apertureExemptionConfig(apertureExemptionSurfaces(5, 0), 3, terms, nil))
 	physical.SetAllowSurfaceCrossing(false)
 	physical.SetExemptReferenceAperture(false)
-	physicalMerit := physical.EvaluateMerit(x)
-	bd := clipped.MeritBreakdown(x)
-	if got := bd["objective_total"]; math.Abs(got-physicalMerit) > 1e-12*math.Max(1, physicalMerit) {
-		t.Errorf("soft/prescribed merit breakdown = %v, want physical %v", got, physicalMerit)
+	x := clipped.InitialState()
+	got := clipped.EvaluateMerit(x)
+	wantPhysical := physical.EvaluateMerit(x)
+	if math.Abs(got-wantPhysical) > 1e-12*math.Max(1, math.Abs(wantPhysical)) {
+		t.Errorf("guard merit with image aperture = %v, want physical %v", got, wantPhysical)
 	}
-	if math.Abs(clipped.EvaluateMerit(x)-physicalMerit) < 1e-9*math.Max(1, physicalMerit) {
-		t.Errorf("search and physical merits are both %v; image aperture not exempted", physicalMerit)
+	openMerit := open.EvaluateMerit(x)
+	if math.Abs(got-openMerit) < 1e-9*math.Max(1, openMerit) {
+		t.Errorf("guard merit %v matches the uncapped image surface; the physical clip was not seen", got)
+	}
+	// The post-solve report agrees with the search guard.
+	bd := clipped.MeritBreakdown(x)
+	if got := bd["objective_total"]; math.Abs(got-wantPhysical) > 1e-12*math.Max(1, wantPhysical) {
+		t.Errorf("guard merit breakdown = %v, want physical %v", got, wantPhysical)
 	}
 }
 
-// TestSearchConstraintsIgnoreReferenceAperture checks the search constraint
-// path: a vignetting_factor constraint measures the search-trace survival, while
-// the post-solve FinalConstraintMeasurements rows remain physical.
-func TestSearchConstraintsIgnoreReferenceAperture(t *testing.T) {
-	cons := []types.ConstraintOperand{{
-		ID: "vig", Kind: types.ConstraintEquality, Measure: types.MeasureVignettingFactor,
-		Field: 1, Target: 1.0, Weight: 1, Active: true,
-	}}
+// TestSearchConstraintsUsePhysicalReferenceAperture pins the constraint
+// contract: search constraints, final reports and escape feasibility all use
+// the physical trace, so a reference-surface clip cannot look satisfied during
+// search and fail validation later.
+func TestSearchConstraintsUsePhysicalReferenceAperture(t *testing.T) {
+	cons := []types.ConstraintOperand{
+		{ID: "vig", Kind: types.ConstraintEquality, Measure: types.MeasureVignettingFactor, Field: 1, Target: 1.0, Weight: 1, Active: true},
+		{ID: "chief", Kind: types.ConstraintInequalityLower, Measure: types.MeasureChiefRayMargin, Field: 1, Lower: 0, Weight: 1, Active: true},
+	}
 	clipped := NewOptimizer(apertureExemptionConfig(apertureExemptionSurfaces(5, 0), 3, nil, cons))
 	open := NewOptimizer(apertureExemptionConfig(apertureExemptionSurfaces(0, 0), 3, nil, cons))
 	x := clipped.InitialState()
 	searchC := clipped.ComputeConstraints(x)
 	openC := open.ComputeConstraints(x)
-	if len(searchC) != 1 || len(openC) != 1 {
-		t.Fatalf("constraint lengths = %d/%d, want 1/1", len(searchC), len(openC))
-	}
-	if math.Abs(searchC[0]-openC[0]) > 1e-12 {
-		t.Errorf("search constraint residual with image aperture = %v, want unclipped %v", searchC[0], openC[0])
+	if len(searchC) != len(cons) || len(openC) != len(cons) {
+		t.Fatalf("constraint lengths = %d/%d, want %d", len(searchC), len(openC), len(cons))
 	}
 	physical := clipped.FinalConstraintMeasurements(x)
 	openPhysical := open.FinalConstraintMeasurements(x)
-	if len(physical) != 1 || len(openPhysical) != 1 {
-		t.Fatalf("measurement lengths = %d/%d, want 1/1", len(physical), len(openPhysical))
+	if len(physical) != len(cons) || len(openPhysical) != len(cons) {
+		t.Fatalf("measurement lengths = %d/%d, want %d", len(physical), len(openPhysical), len(cons))
+	}
+	for i := range cons {
+		if math.Abs(searchC[i]-physical[i].Residual) > 1e-9*math.Max(1, math.Abs(physical[i].Residual)) {
+			t.Errorf("search constraint %d residual = %v, want physical %v", i, searchC[i], physical[i].Residual)
+		}
+		if math.Abs(searchC[i]-openC[i]) < 1e-9*math.Max(1, math.Abs(openC[i])) {
+			t.Errorf("search constraint %d residual %v matches the uncapped image surface", i, searchC[i])
+		}
 	}
 	if !(physical[0].Value < openPhysical[0].Value) {
 		t.Errorf("physical vignetting_factor = %v, want below unclipped %v", physical[0].Value, openPhysical[0].Value)
 	}
-	if math.Abs(searchC[0]) > 1e-6 && math.Abs(searchC[0]-physical[0].Residual) <= 1e-6 {
-		t.Errorf("search constraint residual %v matches physical %v; exemption was not applied", searchC[0], physical[0].Residual)
+	if !(physical[1].Value < openPhysical[1].Value) {
+		t.Errorf("physical chief_ray_margin = %v, want below unclipped %v", physical[1].Value, openPhysical[1].Value)
+	}
+	if vs := clipped.FeasibilityConstraintViolations(x); len(vs) != len(cons) {
+		t.Errorf("FeasibilityConstraintViolations = %+v, want %d entries", vs, len(cons))
+	}
+	// The constraint-facing throughput is the same number FieldThroughputs
+	// reports for the field.
+	ft := clipped.FieldThroughputs(x, 0)
+	if len(ft) != 2 || math.Abs(physical[0].Value-ft[1].Ratio) > 1e-9 {
+		t.Errorf("vignetting_factor = %v, FieldThroughputs = %+v", physical[0].Value, ft)
+	}
+}
+
+// TestMinThroughputConstraintUsesPhysicalReferenceAperture checks the
+// generated min_throughput constraint against the physical FieldThroughputs
+// definition and the escape feasibility gate.
+func TestMinThroughputConstraintUsesPhysicalReferenceAperture(t *testing.T) {
+	cfg := apertureExemptionConfig(apertureExemptionSurfaces(5, 0), 3, nil, nil)
+	cfg.MinThroughputRatio = 0.9
+	cfg.MinThroughputWeight = 100
+	opt := NewOptimizer(cfg)
+	x := opt.InitialState()
+	vals := opt.ComputeConstraints(x)
+	ft := opt.FieldThroughputs(x, 0)
+	if len(vals) != 2 || len(ft) != 2 {
+		t.Fatalf("constraints/throughputs lengths = %d/%d, want 2", len(vals), len(ft))
+	}
+	for i := range vals {
+		want := math.Sqrt(100) * math.Max(0, 0.9-ft[i].Ratio)
+		if math.Abs(vals[i]-want) > 1e-9 {
+			t.Errorf("min_throughput constraint %d = %v, want %v (throughput %v)", i, vals[i], want, ft[i].Ratio)
+		}
+	}
+	meas := opt.FinalConstraintMeasurements(x)
+	for _, m := range meas {
+		if m.ID == "min_throughput:config1:1" && math.Abs(m.Value-ft[1].Ratio) > 1e-9 {
+			t.Errorf("reported min_throughput field 1 = %v, want throughput %v", m.Value, ft[1].Ratio)
+		}
+	}
+	if vs := opt.FeasibilityConstraintViolations(x); len(vs) == 0 {
+		t.Fatal("reference aperture clip was accepted by FeasibilityConstraintViolations")
+	}
+}
+
+// TestImageHeightTargetMarginUsesPhysicalReferenceAperture checks the split
+// between the smooth height residual (search options) and the survival margin
+// (physical options): the term's margin agrees with ImageHeightTargetDiagnostics.
+func TestImageHeightTargetMarginUsesPhysicalReferenceAperture(t *testing.T) {
+	terms := []MeritTerm{{
+		Kind: MeritImageHeightTarget, FieldAngle: 20, FieldIndex: 1, FieldWeight: 1,
+		Wavelength: 0.00058756, WavWeight: 1, Weight: 1,
+	}}
+	opt := NewOptimizer(apertureExemptionConfig(apertureExemptionSurfaces(5, 0), 3, terms, nil))
+	x := opt.InitialState()
+	rows := opt.ImageHeightTargetDiagnostics(x)
+	if len(rows) != 1 {
+		t.Fatalf("ImageHeightTargetDiagnostics = %+v, want one row", rows)
+	}
+	row := rows[0]
+	if row.Reached || row.MinMargin >= 0 {
+		t.Fatalf("clipped image target reported reached=%v margin=%v, want physical clip", row.Reached, row.MinMargin)
+	}
+	ccfg := opt.primaryConfig()
+	got := opt.evaluateKindTerm(ccfg, &ccfg.meritTerms[0], opt.configs[0].surfaces, opt.gc, nil, appliedPupil{})
+	want := math.Hypot(row.ImageHeightMM-row.TargetMM, math.Max(0, -row.MinMargin))
+	if math.Abs(got-want) > 1e-6*math.Max(1, want) {
+		t.Errorf("image_height_target value = %v, want physical margin-adjusted %v", got, want)
+	}
+}
+
+// TestRecoverySeesReferenceApertureClip checks the outermost-field recovery
+// uses the physical trace: a reference-surface clip is a lost field, not a
+// passed one.
+func TestRecoverySeesReferenceApertureClip(t *testing.T) {
+	opt := NewOptimizer(apertureExemptionConfig(apertureExemptionSurfaces(5, 0), 3, spot20Term(), nil))
+	opt.SetMaxFieldRecovery(&types.MaxFieldRecoveryConfig{})
+	x := opt.InitialState()
+	if opt.maxFieldPasses(x) {
+		t.Fatal("recovery considered a physically clipped reference surface as passing")
+	}
+	if _, feasible, valid := opt.softMarginScore(x); !valid || feasible {
+		t.Errorf("softMarginScore feasible=%v valid=%v, want a visible physical clip", feasible, valid)
+	}
+	opt.RepairFeasibility(x)
+	if opt.recoveryAttempts == 0 {
+		t.Error("RepairFeasibility did not attempt recovery for the clipped reference surface")
 	}
 }
 

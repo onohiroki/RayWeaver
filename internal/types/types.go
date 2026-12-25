@@ -283,26 +283,30 @@ func (s Surface) Bends() bool {
 	return false
 }
 
-// TraceOptions carries opt-in non-physical relaxations for optimisation search
-// traces. The zero value is the physical trace used by reports, clear-aperture
-// fitting and performance evaluations.
+// TraceOptions carries opt-in non-physical relaxations for optimisation merit
+// search traces. The zero value is the physical trace used by reports,
+// clear-aperture fitting, performance evaluations and every ray-survival guard
+// (constraints, field-alive/throughput guards, recovery and feasibility
+// validation).
 type TraceOptions struct {
 	// AllowSurfaceCrossing lets a sequential ray intersect the vertex-side cap
 	// of a surface whose hit lies behind the previous surface hit (the two
 	// surfaces cross at that height, e.g. a negative edge thickness). The ray
 	// keeps visiting the surface sequence on the backward extension of its line
 	// (as CODE V / ZEMAX draw it) instead of missing the surface or landing on
-	// the sphere's far side. Reports leave this off; optimisation enables it by
-	// default so a temporarily self-intersecting trial lens keeps a continuous
-	// merit and the DLS solve does not stall on lost rays.
+	// the sphere's far side. Reports and guards leave this off; optimisation
+	// enables it by default for smooth merit terms so a temporarily
+	// self-intersecting trial lens keeps a continuous merit and the DLS solve
+	// does not stall on lost rays.
 	AllowSurfaceCrossing bool
 	// ExemptApertureSurface is the ID of a surface whose clear aperture
 	// (diameter / max_diameter / computed_diameter) is ignored by traces using
-	// these options. It exists for optimisation search: the reference/image
-	// surface is where the merit measures the image, so an explicitly declared
-	// sensor diameter must not clip optimisation rays (the diagnostics already
-	// treat the image surface as exempt). 0 disables the exemption. Report and
-	// physical traces leave it off and clip normally.
+	// these options. It exists for the smooth optimisation merit objective: the
+	// reference/image surface is where the merit measures the image, so an
+	// explicitly declared sensor diameter must not distort the smooth merit.
+	// Ray-survival guards, constraints, recovery, validation and reports leave
+	// it off and clip normally, so the delivered throughput is one physical
+	// definition everywhere. 0 disables the exemption.
 	ExemptApertureSurface int
 }
 
@@ -1184,9 +1188,10 @@ type OptimizationConfig struct {
 	JacobianWorkers int     `yaml:"jacobian_workers,omitempty"`
 	// MinThroughputRatio enables an explicit minimum field throughput during
 	// optimisation search: every config field receives a generated
-	// vignetting_factor >= ratio constraint (the full prescribed-pupil
-	// survival used by FieldThroughputs and zoom). 0 / absent leaves the
-	// search unconstrained, preserving existing documents. The generated
+	// vignetting_factor >= ratio constraint on the physical full prescribed-
+	// pupil survival (the same number FieldThroughputs, zoom, chief and escape
+	// validation use; the reference/image aperture clips it). 0 / absent leaves
+	// the search unconstrained, preserving existing documents. The generated
 	// constraint is search-only and is not written back into the document;
 	// post-solve reports, snap/rank cost, clear-aperture fitting and
 	// performance commands keep the physical trace.
@@ -1205,10 +1210,10 @@ type OptimizationConfig struct {
 	// surface that lies behind the previous surface hit when the two surfaces
 	// cross at that height (e.g. a negative edge thickness), keeping the ray in
 	// the sequence instead of losing it or hitting the far side of the sphere.
-	// This is a search relaxation only: post-solve reports, snap/rank cost
-	// evaluation, clear-aperture fitting and all performance commands always
-	// keep the physical rule. nil = enabled by default for optimisation search;
-	// set false to restore the physical trace during search.
+	// This is a merit-smoothness relaxation only: constraints, ray-survival
+	// guards, recovery, field resolution, feasibility validation and post-solve
+	// reports always keep the physical rule. nil = enabled by default for the
+	// smooth merit objective; set false to restore the physical merit trace.
 	AllowSurfaceCrossing *bool `yaml:"allow_surface_crossing,omitempty"`
 	// MaxFieldRecovery controls the opt-in optimisation search recovery that,
 	// when the outermost field's rays stop passing, raises the worst signed
@@ -1325,10 +1330,10 @@ type ImageHeightTargetResult struct {
 // MaxFieldRecoveryConfig configures the optimisation search recovery for a
 // lost outermost field: when its rays stop passing, a local soft-margin search
 // raises the worst signed ray margin within the declared variable bounds until
-// the normal hard trace passes, then normal optimisation resumes. It is a
-// search-only mechanism (post-solve reports and aperture/performance commands
-// keep the physical trace) and is opt-in: omitting the block (or enabled:
-// false) leaves it off.
+// the normal physical hard trace passes, then normal optimisation resumes. It
+// is a search-only mechanism (post-solve reports and aperture/performance
+// commands keep the physical trace) and is opt-in: omitting the block (or
+// enabled: false) leaves it off.
 type MaxFieldRecoveryConfig struct {
 	// Enabled turns the recovery on (nil = on when the block is present,
 	// explicit false = off).

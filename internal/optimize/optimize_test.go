@@ -77,6 +77,60 @@ func TestOptimizerAllowSurfaceCrossing(t *testing.T) {
 	}
 }
 
+// TestSearchCrossingRelaxationDoesNotApplyToGuards pins the split between the
+// merit smoothness relaxation and the ray-survival guards: a crossed-surface
+// lens still gives the relaxed spot merit, but the constraint/throughput guard
+// measures the physical trace regardless of allow_surface_crossing.
+func TestSearchCrossingRelaxationDoesNotApplyToGuards(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.05, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 40.0, Role: "stop"},
+		{ID: 2, Type: types.Sphere, Curvature: 0.03, Thickness: 100.0, Material: types.Material{}, Diameter: 40.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 200.0},
+	}
+	surface.Precompute(surfaces)
+	cons := []types.ConstraintOperand{{
+		ID: "vig", Kind: types.ConstraintInequalityLower, Measure: types.MeasureVignettingFactor,
+		Field: 0, Lower: 1.0, Weight: 1, Active: true,
+	}}
+	cfg := Config{
+		Surfaces:     surfaces,
+		GlassCatalog: gc,
+		StopSurface:  1,
+		RefSurface:   3,
+		NumRays:      64,
+		GridMargin:   1.0,
+		Fields:       []types.FieldItem{{ID: 0, AngleDeg: 0, Weight: 1}},
+		MeritTerms: []MeritTerm{{
+			Kind: MeritSpotRMS, FieldAngle: 0, FieldIndex: 0, FieldWeight: 1,
+			Wavelength: 0.00058756, WavWeight: 1, Weight: 1,
+		}},
+		Constraints: cons,
+	}
+	relaxed := NewOptimizer(cfg)
+	physical := NewOptimizer(cfg)
+	physical.SetAllowSurfaceCrossing(false)
+	x := relaxed.InitialState()
+	if math.Abs(relaxed.EvaluateMerit(x)-physical.EvaluateMerit(x)) < 1e-9 {
+		t.Fatal("setup: search merit was not relaxed at the crossed surface")
+	}
+	got := relaxed.ComputeConstraints(x)
+	want := physical.ComputeConstraints(x)
+	if len(got) != 1 || len(want) != 1 {
+		t.Fatalf("constraint lengths = %d/%d, want 1/1", len(got), len(want))
+	}
+	if math.Abs(got[0]-want[0]) > 1e-12*math.Max(1, math.Abs(want[0])) {
+		t.Errorf("search guard constraint = %v, want physical %v", got[0], want[0])
+	}
+	if got[0] == 0 {
+		t.Error("crossed-surface guard constraint reported no violation; it saw the relaxation")
+	}
+	if vs := relaxed.FeasibilityConstraintViolations(x); len(vs) == 0 {
+		t.Error("FeasibilityConstraintViolations accepted the physically crossed design")
+	}
+}
+
 // TestOptimizerSeidelDistortionKind verifies the seidel_distortion merit kind
 // is evaluated via the distortion coefficient: with target = current S5 the
 // merit must be ~0 (a spot_rms evaluation of the singlet would be far from 0).

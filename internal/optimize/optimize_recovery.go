@@ -32,7 +32,7 @@ const (
 
 // RepairFeasibility implements dls.FeasibilityRepairer for the optimisation
 // search. When the outermost field's rays no longer pass at x, it restores
-// feasibility by a local soft-margin recovery: the search traces are run with
+// feasibility by a local soft-margin recovery: the physical traces are run with
 // SoftTrace so every aperture, TIR and missed-surface condition
 // yields a signed margin, then a bounded projected ascent on the worst margin
 // moves the active variables in a small trust region until the hard search
@@ -205,8 +205,8 @@ func (o *Optimizer) localSoftMarginRecovery(x []float64) ([]float64, bool) {
 	return x, false
 }
 
-// softMarginScore traces the monitored outermost field(s) with SoftTrace and
-// returns the worst required signed margin (higher is better; feasible when it
+// softMarginScore traces the monitored outermost field(s) physically with
+// SoftTrace and returns the worst required signed margin (higher is better; feasible when it
 // is non-negative), whether the soft conditions say the monitored threshold is
 // satisfied, and whether the trace produced usable margins.
 //
@@ -276,15 +276,15 @@ func (o *Optimizer) softMarginScore(x []float64) (score float64, feasible bool, 
 	return score, feasible, true
 }
 
-// chiefSoftMargin traces the outermost field's chief ray with SoftTrace and
-// returns its minimum signed soft margin.
+// chiefSoftMargin traces the outermost field's chief ray physically with
+// SoftTrace and returns its minimum signed soft margin.
 func (o *Optimizer) chiefSoftMargin(cfg *config, surfaces []types.Surface, gc *glass.Catalog, angle, wavelength, pupilZ float64) (float64, bool) {
 	path := dls.BuildPath(surfaces)
 	engine := ray.NewEngine(gc, nil)
 	dir := raymath.DirectionFromAngle(angle)
 	origin := types.Vec3{Z: -100.0}
 	origin.X, origin.Y = pupil.GridCentre(dir, pupilZ, -100.0)
-	opts := o.searchTraceOptionsFor(cfg, surfaces)
+	opts := types.TraceOptions{} // guards/recovery measure the physical trace
 	r := types.Ray{
 		Wavelength:            wavelength,
 		Initial:               types.RayState{Origin: origin, Direction: dir},
@@ -311,7 +311,7 @@ func (o *Optimizer) chiefSoftMargin(cfg *config, surfaces []types.Surface, gc *g
 func (o *Optimizer) softGridQuantileMargin(cfg *config, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil, angle, pupilZ, wavelength float64, vig *types.VignettingDef) (float64, bool) {
 	points, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 		angle, []float64{0, 1}, wavelength, 1.0, o.numRays, o.gridRotation,
-		o.gridWorkers(), p.dia, vig, dls.DefaultSoftAperture, o.searchTraceOptionsFor(cfg, surfaces))
+		o.gridWorkers(), p.dia, vig, dls.DefaultSoftAperture, types.TraceOptions{})
 	if len(points) == 0 {
 		return recoveryStructuralMargin, false
 	}
@@ -400,7 +400,7 @@ func (o *Optimizer) maxFieldStatus(x []float64) maxFieldStatusResult {
 			}
 			points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface,
 				pupilZ, angle, []float64{0, 1}, wl, 1.0, o.numRays, o.gridRotation,
-				o.gridWorkers(), p.dia, vig, types.GridPolar, o.searchTraceOptionsFor(cfg, surfaces))
+				o.gridWorkers(), p.dia, vig, types.GridPolar, types.TraceOptions{})
 			if len(points) == 0 {
 				out.survival = 0
 				out.chiefOK = false
@@ -425,14 +425,14 @@ func (o *Optimizer) maxFieldStatus(x []float64) maxFieldStatusResult {
 }
 
 // chiefRayPasses traces the chief ray of one config field through the current
-// geometry with the same search trace options as the merit grid.
+// geometry with the physical trace options.
 func (o *Optimizer) chiefRayPasses(cfg *config, surfaces []types.Surface, angle, wavelength, pupilZ float64, gc *glass.Catalog) bool {
 	path := dls.BuildPath(surfaces)
 	engine := ray.NewEngine(gc, nil)
 	dir := raymath.DirectionFromAngle(angle)
 	origin := types.Vec3{Z: -100.0}
 	origin.X, origin.Y = pupil.GridCentre(dir, pupilZ, -100.0)
-	opts := o.searchTraceOptionsFor(cfg, surfaces)
+	opts := types.TraceOptions{} // guards/recovery measure the physical trace
 	r := types.Ray{
 		Wavelength:            wavelength,
 		Initial:               types.RayState{Origin: origin, Direction: dir},

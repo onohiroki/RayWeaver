@@ -100,6 +100,31 @@ func TestRayValidityPhysicalGate(t *testing.T) {
 	}
 }
 
+// TestRayValidityPhysicalGateSeesReferenceAperture verifies the schedule's
+// physical survival gate against the reference/image surface aperture: the
+// relaxed clearance metric must not hide a dead field at the sensor.
+func TestRayValidityPhysicalGateSeesReferenceAperture(t *testing.T) {
+	gc := glass.NewCatalog()
+	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.02, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}, Diameter: 30.0, Role: "stop"},
+		{ID: 2, Type: types.Sphere, Curvature: -0.02, Thickness: 100.0, Material: types.Material{}, Diameter: 30.0},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 5.0},
+	}
+	surface.Precompute(surfaces)
+	opt := NewOptimizer(Config{
+		Surfaces:     surfaces,
+		GlassCatalog: gc,
+		Fields:       []types.FieldItem{{ID: 0, AngleDeg: 20.0, Weight: 1}},
+		StopSurface:  1,
+		RefSurface:   3,
+		NumRays:      32,
+	})
+	if v := opt.rayValidity(opt.getInitialState()); v > 0.5 {
+		t.Errorf("rayValidity = %v, want the physical reference-aperture survival gate (<0.5)", v)
+	}
+}
+
 // TestMeritModeFieldUsesIndex pins the documented meaning of `field` in a
 // merit mode: the field index, not the field's id. An imported document used
 // to give every field id 0, which sent every mode term with field > 0 back to

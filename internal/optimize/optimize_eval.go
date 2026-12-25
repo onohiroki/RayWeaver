@@ -241,6 +241,9 @@ type gridKey struct {
 	// is part of the key.
 	soft         bool
 	softAperture float64
+	// physical marks a ray-survival guard grid (field_alive / pupil_fill /
+	// soft_spot_rms): it must not inherit the merit-search trace relaxation.
+	physical bool
 }
 
 // evalGridCache is a per-evaluation cache of pupil-grid traces. The DLS solver
@@ -339,6 +342,17 @@ func newEvalGridCacheWithOptions(opts types.TraceOptions) *evalGridCache {
 	return c
 }
 
+// gridTraceOptionsFor resolves the trace options of one grid job. Merits use
+// the evaluation cache's options (search relaxation during optimisation,
+// physical for reports); ray-survival guard grids always use the physical
+// trace.
+func (o *Optimizer) gridTraceOptionsFor(cache *evalGridCache, cfg *config, surfaces []types.Surface, physical bool) types.TraceOptions {
+	if physical {
+		return types.TraceOptions{}
+	}
+	return o.evalTraceOptionsFor(cache, cfg, surfaces)
+}
+
 // gridForTerm returns the cached (or freshly traced) pupil grid for a grid
 // merit term. A nil cache disables caching. p carries the per-call
 // virtual-entrance-pupil values (see applyVariables).
@@ -374,7 +388,7 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 	if !(width > 0) {
 		width = dls.DefaultSoftAperture
 	}
-	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
+	opts := o.gridTraceOptionsFor(cache, cfg, surfaces, true)
 	trace := func() []dls.IPoint {
 		pupilZ := o.gridCentring(cfg, p, angle)
 		points, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width, opts)
@@ -383,7 +397,7 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 	if cache == nil {
 		return trace()
 	}
-	key := gridKey{configID: cfg.id, fieldIndex: term.fieldIndex, fieldAngle: angle, wavelength: term.wavelength, soft: true, softAperture: width}
+	key := gridKey{configID: cfg.id, fieldIndex: term.fieldIndex, fieldAngle: angle, wavelength: term.wavelength, soft: true, softAperture: width, physical: true}
 	if pts, ok := cache.spots[key]; ok {
 		return pts
 	}
@@ -400,7 +414,7 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 // the field.
 func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
-	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
+	opts := o.gridTraceOptionsFor(cache, cfg, surfaces, true)
 	trace := func() []dls.IPoint {
 		if pts, _, ok := o.gpuTraceFieldGridWithOptions(gc, surfaces, cfg, angle, term.wavelength, 1.0, o.numRays, o.gridRotation, p.dia, nil, types.GridHex, p, opts); ok {
 			return pts
@@ -412,7 +426,7 @@ func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalo
 	if cache == nil {
 		return trace()
 	}
-	key := gridKey{configID: cfg.id, fieldIndex: term.fieldIndex, fieldAngle: angle, wavelength: term.wavelength, prescribed: true}
+	key := gridKey{configID: cfg.id, fieldIndex: term.fieldIndex, fieldAngle: angle, wavelength: term.wavelength, prescribed: true, physical: true}
 	if pts, ok := cache.spots[key]; ok {
 		return pts
 	}
@@ -437,6 +451,7 @@ type gridJob struct {
 	prescribed   bool
 	soft         bool
 	softAperture float64
+	physical     bool
 }
 
 // collectGridJobs returns the unique grids the scheduled merit terms need for
@@ -456,12 +471,12 @@ func (o *Optimizer) collectGridJobs(cfg *config, surfaces []types.Surface, gc *g
 	}
 	enqueuePrescribed := func(t *meritTerm) {
 		angle := o.termFieldAngle(cfg, t, surfaces, gc)
-		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength, prescribed: true}
+		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength, prescribed: true, physical: true}
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, prescribed: true})
+		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, prescribed: true, physical: true})
 	}
 	enqueueSoft := func(t *meritTerm) {
 		angle := o.termFieldAngle(cfg, t, surfaces, gc)
@@ -469,12 +484,12 @@ func (o *Optimizer) collectGridJobs(cfg *config, surfaces []types.Surface, gc *g
 		if !(width > 0) {
 			width = dls.DefaultSoftAperture
 		}
-		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength, soft: true, softAperture: width}
+		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength, soft: true, softAperture: width, physical: true}
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t), soft: true, softAperture: width})
+		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t), soft: true, softAperture: width, physical: true})
 	}
 	for _, st := range o.scheduledTerms(cfg) {
 		if !isGridTraceKind(st.term.kind) {
@@ -539,6 +554,13 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 			pending = append(pending, *j)
 			continue
 		}
+		if j.physical {
+			// Guard grids use the physical trace; keep them off the
+			// search-relaxed GPU batch so one job cannot inherit another's
+			// crossing/exemption options.
+			pending = append(pending, *j)
+			continue
+		}
 		margin, vig, gridType := o.gridMargin, j.vig, types.GridPolar
 		if j.prescribed {
 			margin, vig, gridType = 1.0, nil, types.GridHex
@@ -575,7 +597,6 @@ func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []type
 	if workers < 1 {
 		workers = 1
 	}
-	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
 	ch := make(chan gridJob, len(jobs))
 	for _, j := range jobs {
 		ch <- j
@@ -589,6 +610,7 @@ func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []type
 		go func() {
 			defer wg.Done()
 			for job := range ch {
+				opts := o.gridTraceOptionsFor(cache, cfg, surfaces, job.physical)
 				points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job, opts)
 				mu.Lock()
 				cache.spots[job.key] = points

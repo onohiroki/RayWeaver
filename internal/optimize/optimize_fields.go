@@ -203,14 +203,17 @@ func flatnessFieldTerm(cfg *config, base *meritTerm, i int) meritTerm {
 // with resolved=false, so the caller can never mistake it for the declared
 // field.
 func (o *Optimizer) resolveImageHeightField(cfg *config, surfaces []types.Surface, targetHeight, wavelength float64, gc *glass.Catalog) (angle, reached float64, resolved bool) {
-	searchOpts := o.searchTraceOptionsFor(cfg, surfaces)
-	apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wavelength, gc, o.gridMargin, 0, searchOpts)
+	// Field resolution is a deliverable definition, not a merit-smoothness
+	// probe: it must match VerifyFieldResolutions and the escape field-height
+	// check, both of which trace physically.
+	opts := types.TraceOptions{}
+	apertureRadius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, wavelength, gc, o.gridMargin, 0, opts)
 	if apertureRadius <= 0 {
 		return 0, 0, false
 	}
 
 	heightAt := func(angle float64) (float64, bool) {
-		return o.imageHeightAtAngle(cfg, surfaces, angle, wavelength, gc, searchOpts)
+		return o.imageHeightAtAngle(cfg, surfaces, angle, wavelength, gc, opts)
 	}
 
 	// Signed target: the traced image height carries the field sign (angle
@@ -551,16 +554,18 @@ func (o *Optimizer) fieldSizingAngle(cfg *config, i int, surfaces []types.Surfac
 // merit penalty.
 const fieldThroughputWarn = 0.5
 
-// configGuardsFieldLiveliness reports whether cfg already penalises a dying
-// field: an active field_alive / pupil_fill / beam_clearance merit term, or a
-// vignetting_factor constraint. When it does, the field-killing warning stays
-// quiet — the user has asked for the guard, so the optimizer is not silently
-// exploiting a merit that cannot see the dead field.
+// configGuardsFieldLiveliness reports whether cfg already measures the
+// physical field survival: a field_alive / pupil_fill / soft_spot_rms merit
+// term, or an active vignetting_factor constraint (including the generated
+// min_throughput constraints). Those guard traces use the physical options, so
+// the warning is suppressed only when the guard itself can see the clip.
+// beam_clearance is not counted: it excludes the reference/image surface and
+// does not measure pupil survival.
 func (o *Optimizer) configGuardsFieldLiveliness(cfg *config) bool {
 	guards := func(terms []meritTerm) bool {
 		for i := range terms {
 			if terms[i].kind == MeritFieldAlive || terms[i].kind == MeritPupilFill ||
-				terms[i].kind == MeritBeamClearance || terms[i].kind == MeritSoftSpotRMS {
+				terms[i].kind == MeritSoftSpotRMS {
 				return true
 			}
 		}
@@ -575,7 +580,7 @@ func (o *Optimizer) configGuardsFieldLiveliness(cfg *config) bool {
 		}
 	}
 	for _, c := range cfg.constraints {
-		if c.Measure == types.MeasureVignettingFactor {
+		if c.Active && c.Measure == types.MeasureVignettingFactor {
 			return true
 		}
 	}
@@ -710,10 +715,9 @@ func (o *Optimizer) FieldThroughputs(x []float64, rayCount int) []FieldThroughpu
 }
 
 // WarnFieldThroughput reports every field whose pupil grid has collapsed at x,
-// unless the config's merit already guards field liveliness (a field_alive /
-// pupil_fill term, or a vignetting_factor constraint) — in that case the merit
-// cannot be lowered by clipping the field away, so there is nothing to warn
-// about.
+// unless the config already carries a physical field-survival guard (a
+// field_alive / pupil_fill / soft_spot_rms term, or an active
+// vignetting_factor / min_throughput constraint).
 func (o *Optimizer) WarnFieldThroughput(x []float64) {
 	for _, ft := range o.FieldThroughputs(x, 0) {
 		if ft.Ratio >= fieldThroughputWarn {
