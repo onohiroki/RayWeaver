@@ -61,8 +61,8 @@ Options:
 Color formats: #rrggbb, #rgb, rgb(r,g,b), rgba(r,g,b,a), CSS named colors
 
 Invalid rays: a ray whose path records an error code on any surface
-  (aperture_stop, missed_surface, total_internal_reflection, glass-path
-  violations) is hidden by default, whether it is a traced result ray or a
+  (aperture_stop, missed_surface, total_internal_reflection) is hidden by
+  default, whether it is a traced result ray or a
   fan ray. --show-invalid-rays keeps the full path; --clip-invalid-rays stops
   it at the first erroring surface. The two flags are mutually exclusive, are
   enabled by giving them alone (--flag) or disabled with --flag=false. The old

@@ -81,7 +81,7 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	if len(all) > 0 && len(all[0]) > 0 {
 		traceOpts = o.evalTraceOptions(all[0][0].cache)
 	}
-	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, traceOpts.AllowSurfaceCrossing)
+	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, traceOpts.AllowSurfaceCrossing)
 	if err != nil || len(res) != len(systems) {
 		return false
 	}

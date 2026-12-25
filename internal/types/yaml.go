@@ -156,8 +156,6 @@ type surfaceYAML struct {
 	AutoAperture     *bool               `yaml:"auto_aperture,omitempty"`
 	ComputedDiameter float64             `yaml:"computed_diameter,omitempty"`
 	MaxDiameter      float64             `yaml:"max_diameter,omitempty"`
-	MinGlassPath     float64             `yaml:"min_glass_path,omitempty"`
-	MaxGlassPath     float64             `yaml:"max_glass_path,omitempty"`
 	Reflect          bool                `yaml:"reflect,omitempty"`
 
 	PhaseCoefficients []float64 `yaml:"phase_coefficients,omitempty"`
@@ -195,8 +193,6 @@ func (s *Surface) UnmarshalYAML(node *yaml.Node) error {
 	s.LegacyAutoAperture = raw.AutoAperture
 	s.ComputedDiameter = raw.ComputedDiameter
 	s.MaxDiameter = raw.MaxDiameter
-	s.MinGlassPath = raw.MinGlassPath
-	s.MaxGlassPath = raw.MaxGlassPath
 	s.Reflect = raw.Reflect
 	s.PhaseCoefficients = raw.PhaseCoefficients
 	s.DesignWavelength = raw.DesignWavelength
@@ -233,8 +229,6 @@ func (s Surface) MarshalYAML() (interface{}, error) {
 		Role:             s.Role,
 		ComputedDiameter: s.ComputedDiameter,
 		MaxDiameter:      s.MaxDiameter,
-		MinGlassPath:     s.MinGlassPath,
-		MaxGlassPath:     s.MaxGlassPath,
 		Reflect:          s.Reflect,
 
 		PhaseCoefficients: s.PhaseCoefficients,

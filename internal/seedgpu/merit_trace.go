@@ -70,18 +70,6 @@ type MeritSystem struct {
 // aspheres only (no decenter/tilt, no phase Fresnel, no Zernike sag). Callers
 // fall back to the CPU path when this returns false.
 func CanTraceMerit(surfaces []types.Surface) bool {
-	return canTraceMerit(surfaces, true)
-}
-
-// CanTraceMeritSweep is CanTraceMerit without the glass-path veto. The caller
-// must trace with skipGlassPath and confirm the survivors on the CPU; the glass
-// sweep uses it when its surfaces carry min_glass_path but the device is still
-// wanted as a prefilter.
-func CanTraceMeritSweep(surfaces []types.Surface) bool {
-	return canTraceMerit(surfaces, false)
-}
-
-func canTraceMerit(surfaces []types.Surface, requireGlassPath bool) bool {
 	for i := range surfaces {
 		s := &surfaces[i]
 		if len(s.Decenter) > 0 {
@@ -101,11 +89,6 @@ func canTraceMerit(surfaces []types.Surface, requireGlassPath bool) bool {
 		}
 		if s.Coating != "" {
 			// Coating affects intensity; keep CPU path for correctness.
-			return false
-		}
-		if requireGlassPath && (s.MinGlassPath > 0 || s.MaxGlassPath > 0) {
-			// The kernel does not model the glass-path (edge-thickness) gate, so
-			// a ray it accepts could be one the CPU rejects.
 			return false
 		}
 	}
@@ -148,7 +131,6 @@ struct Params {
     nSurfs: u32,         // surfaces per system (shared by the batch)
     nSystems: u32,
     skipAperture: u32,
-    skipGlassPath: u32,
     maxCoeffs: u32,
     writeHeights: u32,
     allowCrossing: u32,
@@ -478,15 +460,15 @@ func validateMeritSystems(systems []MeritSystem) (int, error) {
 // the device scheduler into one dispatch, which is what amortises the Metal
 // submission/read-back cost when the DLS evaluates its Jacobian columns and the
 // escape workers run side by side.
-func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
-	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, true, false)
+func (d *Device) TraceMeritBatch(systems []MeritSystem, skipAperture bool) ([][]MeritResult, error) {
+	return d.traceMeritBatch(systems, skipAperture, true, false)
 }
 
 // TraceMeritBatchOptions is TraceMeritBatch with non-physical optimisation
 // trace relaxations: allowSurfaceCrossing forwards
 // types.TraceOptions.AllowSurfaceCrossing to the kernel.
-func (d *Device) TraceMeritBatchOptions(systems []MeritSystem, skipAperture, skipGlassPath, allowSurfaceCrossing bool) ([][]MeritResult, error) {
-	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, true, allowSurfaceCrossing)
+func (d *Device) TraceMeritBatchOptions(systems []MeritSystem, skipAperture, allowSurfaceCrossing bool) ([][]MeritResult, error) {
+	return d.traceMeritBatch(systems, skipAperture, true, allowSurfaceCrossing)
 }
 
 // TraceMeritBatchNoHeights is TraceMeritBatch without the per-surface height
@@ -494,11 +476,11 @@ func (d *Device) TraceMeritBatchOptions(systems []MeritSystem, skipAperture, ski
 // allocating them, and each MeritResult.Heights is nil. Glass sweeps only need
 // the image-plane ray verdicts, so skipping the nRays×nSurfs array removes most
 // of the read-back and per-ray allocation cost.
-func (d *Device) TraceMeritBatchNoHeights(systems []MeritSystem, skipAperture, skipGlassPath bool) ([][]MeritResult, error) {
-	return d.traceMeritBatch(systems, skipAperture, skipGlassPath, false, false)
+func (d *Device) TraceMeritBatchNoHeights(systems []MeritSystem, skipAperture bool) ([][]MeritResult, error) {
+	return d.traceMeritBatch(systems, skipAperture, false, false)
 }
 
-func (d *Device) traceMeritBatch(systems []MeritSystem, skipAperture, skipGlassPath, wantHeights, allowCrossing bool) ([][]MeritResult, error) {
+func (d *Device) traceMeritBatch(systems []MeritSystem, skipAperture, wantHeights, allowCrossing bool) ([][]MeritResult, error) {
 	if len(systems) == 0 {
 		return nil, nil
 	}
@@ -511,7 +493,6 @@ func (d *Device) traceMeritBatch(systems []MeritSystem, skipAperture, skipGlassP
 	req := &meritRequest{
 		systems:       systems,
 		skipAp:        skipAperture,
-		skipGlass:     skipGlassPath,
 		wantHeights:   wantHeights,
 		allowCrossing: allowCrossing,
 	}
@@ -529,13 +510,13 @@ var meritMu sync.Mutex
 
 // TraceMerit traces one system's rays. It is the batch of one and exists so a
 // caller that already has a single grid does not build a slice.
-func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipAperture, skipGlassPath bool) ([]MeritResult, error) {
-	return d.TraceMeritOptions(surfaces, rays, skipAperture, skipGlassPath, false)
+func (d *Device) TraceMerit(surfaces []MeritSurface, rays []MeritRay, skipAperture bool) ([]MeritResult, error) {
+	return d.TraceMeritOptions(surfaces, rays, skipAperture, false)
 }
 
 // TraceMeritOptions is TraceMerit with the crossed-surface trace relaxation.
-func (d *Device) TraceMeritOptions(surfaces []MeritSurface, rays []MeritRay, skipAperture, skipGlassPath, allowSurfaceCrossing bool) ([]MeritResult, error) {
-	got, err := d.TraceMeritBatchOptions([]MeritSystem{{Surfaces: surfaces, Rays: rays}}, skipAperture, skipGlassPath, allowSurfaceCrossing)
+func (d *Device) TraceMeritOptions(surfaces []MeritSurface, rays []MeritRay, skipAperture, allowSurfaceCrossing bool) ([]MeritResult, error) {
+	got, err := d.TraceMeritBatchOptions([]MeritSystem{{Surfaces: surfaces, Rays: rays}}, skipAperture, allowSurfaceCrossing)
 	if err != nil {
 		return nil, err
 	}
@@ -549,7 +530,7 @@ func (d *Device) TraceMeritOptions(surfaces []MeritSurface, rays []MeritRay, ski
 // have the same surface count; its own rays, surfaces and hence refractive
 // indices are carried per system, which is what lets the exploration phase
 // trace a whole Jacobian column set and every merit field in one submission.
-func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skipGlassPath, wantHeights, allowCrossing bool) ([][]MeritResult, error) {
+func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, wantHeights, allowCrossing bool) ([][]MeritResult, error) {
 	meritMu.Lock()
 	defer meritMu.Unlock()
 	if d == nil || d.device == nil {
@@ -637,7 +618,7 @@ func (d *Device) traceMeritBatchDirect(systems []MeritSystem, skipAperture, skip
 		}
 	}
 
-	res, err := d.runMeritKernel(surfData, rayData, nSys, nS, totalRays, skipAperture, skipGlassPath, wantHeights, allowCrossing)
+	res, err := d.runMeritKernel(surfData, rayData, nSys, nS, totalRays, skipAperture, wantHeights, allowCrossing)
 	if err != nil {
 		return nil, err
 	}

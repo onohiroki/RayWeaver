@@ -390,7 +390,6 @@ chief:
   grid_type: hex
 vignette:
   iterations: 1
-  min_glass_path: 0.3
   clearance_mm: 0.1
 configs:
   - id: cfg1
@@ -407,8 +406,8 @@ configs:
 	if err := yaml.Unmarshal(out, &res); err != nil {
 		t.Fatalf("unmarshal output: %v", err)
 	}
-	if res.Vignette == nil || res.Vignette.Iterations != 1 || res.Vignette.MinGlassPath != 0.3 || res.Vignette.ClearanceMM != 0.1 {
-		t.Errorf("vignette section = %+v, want iterations 1 / min_glass_path 0.3 / clearance_mm 0.1", res.Vignette)
+	if res.Vignette == nil || res.Vignette.Iterations != 1 || res.Vignette.ClearanceMM != 0.1 {
+		t.Errorf("vignette section = %+v, want iterations 1 / clearance_mm 0.1", res.Vignette)
 	}
 	if res.Vignetting == nil || res.Vignetting.Iterations != 1 {
 		t.Errorf("vignetting_result.iterations = %+v, want 1", res.Vignetting)

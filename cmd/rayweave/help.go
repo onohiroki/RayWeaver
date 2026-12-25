@@ -420,7 +420,7 @@ Common options:
                           traced and written to configs[].results
   --glass-dir DIR       AGF glass catalog directory
   --glass-file FILE     AGF glass catalog file (repeatable)
-  --lenient             skip aperture/glass-path checks
+  --lenient             skip aperture checks
   --details             add per-surface detail (AOI, n1/n2, Fresnel) to output YAML
 
 Input YAML — rays section:
@@ -444,7 +444,7 @@ Input YAML — trace_single section (trace single only; CLI flags win and
     path: [0, 1, 2, ..., N]     # surface IDs (default: sequential)
     wavelength: 0.00058756      # mm
     id: "my_ray"                # default: trace_single
-    lenient: false              # skip aperture/glass-path checks
+    lenient: false              # skip aperture checks
     details: false              # add per-surface detail to output YAML
 
 Output: pipeline-compatible YAML (results[] section).
@@ -576,8 +576,7 @@ Options:
 Color formats: #rrggbb, #rgb, rgb(r,g,b), rgba(r,g,b,a), CSS named colors
 
 Invalid rays: a ray whose path records an error code on any surface
-  (aperture_stop, missed_surface, total_internal_reflection, glass-path
-  violations) is hidden by default, whether it is a traced result ray or a
+  (aperture_stop, missed_surface, total_internal_reflection) is hidden by default, whether it is a traced result ray or a
   fan ray. --show-invalid-rays keeps the full path; --clip-invalid-rays stops
   it at the first erroring surface. The two flags are mutually exclusive, are
   enabled by giving them alone (--flag) or disabled with --flag=false. The old
@@ -649,15 +648,13 @@ Warnings (stderr, exit 0, rendering continues):
 	case "graph sheet":
 		printGraphHelp("sheet")
 	case "vignette":
-		fmt.Print(`Usage: rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--clearance-mm 0.2] [--freeze] < system.yaml
+		fmt.Print(`Usage: rayweave vignette [--iterations 3] [--clearance-mm 0.2] [--freeze] < system.yaml
 
 Iteratively settles the fitted clear diameter and per-field vignetting using
 the prepared entrance pupil.
 
 Options:
   --iterations 3        number of diameter/pupil passes (default 3)
-  --min-glass-path 0.5  minimum glass path (edge thickness) below which a ray
-                          fails, applied to every glass element (mm)
   --clearance-mm 0.2    clearance added to each side of the fitted clear
                           diameter (mm)
   --freeze              turn fit-managed surfaces into fixed ones
@@ -670,8 +667,8 @@ Options:
 Input: standard system YAML. The chief section supplies fields / grid. A
 surface without a fixed diameter is fitted (computed_diameter); a surface with
 a diameter is hardware and is never resized (its computed_diameter is a report
-capped at the diameter). Rays are vignetted by the glass-path (edge-thickness)
-check, fixed-surface apertures, and field 0's marginal-ray envelope at each
+capped at the diameter). Rays are vignetted by fixed-surface apertures and
+field 0's marginal-ray envelope at each
 field's entrance-pupil plane, re-centred on that field's own chief ray so pupil
 aberration (a beam shift) is not counted as a cut.
 
@@ -679,7 +676,6 @@ Optional input YAML — vignette section (flags override, effective values are
 written back into the output):
   vignette:
     iterations: 3        # diameter/pupil passes
-    min_glass_path: 0.5  # minimum glass path (edge thickness) per element (mm)
     clearance_mm: 0.2    # clearance per side of the fitted clear diameter (mm)
     wavelength: 0.00058756 # reference wavelength (mm)
 
@@ -2351,7 +2347,7 @@ Options:
   --config ID           select config by id (multi-config mode)
   --glass-dir DIR       AGF glass catalog directory
   --glass-file FILE     AGF glass catalog file (repeatable)
-  --lenient             skip aperture/glass-path checks
+  --lenient             skip aperture checks
 
 Input YAML — trace_single section (CLI flags win, effective values are
 written back):

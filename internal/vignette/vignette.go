@@ -2,8 +2,8 @@
 // per-field vignetting.
 //
 // Each pass re-traces every field's pupil grid with the current fixed
-// diameters acting as clips and the glass-path (edge-thickness) check on,
-// then fits the surfaces without a fixed diameter to the surviving-beam
+// diameters acting as clips, then fits the surfaces without a fixed diameter
+// to the surviving-beam
 // envelope (computed_diameter). Diameters are sized to the union envelope of
 // every field's full beam, so a vignetted off-axis bundle never shrinks the
 // lens. The on-axis (field 0)
@@ -38,10 +38,9 @@ type Options struct {
 	Wavelength float64
 	// Wavelengths is the set the diameter sizing must envelope (default:
 	// Wavelength only). The per-field vignetting report stays at Wavelength.
-	Wavelengths  []float64
-	MinGlassPath float64
-	ClearanceMM  float64
-	Iterations   int
+	Wavelengths []float64
+	ClearanceMM float64
+	Iterations  int
 	// RayDefinition is the document's chief-ray definition
 	// (chief.chief_ray_definition; "" = the per-system default).
 	RayDefinition string
@@ -69,7 +68,6 @@ type Result struct {
 	FieldSolutions []chief.FieldSolution
 	Iterations     int
 	StopSurface    int
-	MinGlassPath   float64
 	// Warnings lists surfaces a fit pass could not measure (the beam never
 	// reached them); their previous computed_diameter is kept.
 	Warnings []string
@@ -85,8 +83,8 @@ type tracedRay struct {
 }
 
 // Run performs the iterative vignetting / diameter-fitting loop and returns
-// the settled system. The returned surfaces include the applied min_glass_path
-// values and the final computed_diameter reports.
+// the settled system. The returned surfaces include the final computed_diameter
+// reports.
 func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 	work := append([]types.Surface{}, surfaces...)
 	surface.Precompute(work)
@@ -100,8 +98,6 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 	if opts.Iterations <= 0 {
 		opts.Iterations = 3
 	}
-	applyMinGlassPath(work, opts.MinGlassPath)
-
 	pol := types.NewCircularJones(true)
 
 	last := chief.DetermineChiefRaysGridMode(
@@ -142,7 +138,7 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 
 		// The sizing measurement opens every fit surface (and its cap), so the
 		// beam is not clipped by the diameter it is about to size. Fixed
-		// apertures, the stop and the edge path stay closed.
+		// apertures and the stop stay closed.
 		_, extents := analyze(work, results, opts, opts.Wavelengths, gc, pol, true)
 		changed := false
 		for i := range work {
@@ -195,7 +191,6 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 		FieldSolutions: solutions,
 		Iterations:     used,
 		StopSurface:    opts.StopSurface,
-		MinGlassPath:   opts.MinGlassPath,
 		Warnings:       warnings,
 	}
 }
@@ -207,8 +202,7 @@ func Run(surfaces []types.Surface, opts Options, gc *glass.Catalog) *Result {
 // The report re-traces every grid point (including ones the chief grid
 // clipped) with the computed aperture opened on fit surfaces, so the
 // surfaces being fitted never clip their own measurement; vignetting is driven
-// only by the glass-path (edge-thickness) check, the fixed diameters, and the
-// crossing-Z bound. The sizing envelope is
+// only by the fixed diameters and the crossing-Z bound. The sizing envelope is
 // chief.BeamEnvelope, which keeps the reached prefix of a ray that fails later
 // and measures the surface-local radius (see the comment in analyze).
 func analyze(work []types.Surface, results []chief.Result, opts Options, wavelengths []float64, gc *glass.Catalog, pol types.JonesVector, openFit bool) ([]FieldResult, map[int]float64) {
@@ -352,7 +346,7 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 		// number `zoom` / `chief` and the optimizer's vignetting_factor
 		// constraint use, so a vignette report can be compared with them
 		// directly. The Vignetting column above is this command's stricter
-		// glass-path / fixed-aperture / crossing-frame fraction.
+		// fixed-aperture / crossing-frame fraction.
 		if r := results[fi]; r.EntrancePupil != nil {
 			fr.PrescribedVignetting = dls.PrescribedSurvival(gc, work, opts.StopSurface,
 				r.EntrancePupil.Center.Z, r.FieldAngle, []float64{0, 1},
@@ -576,29 +570,4 @@ func rayDirAtZ(pts []types.SurfaceResult, z float64) (types.Vec3, bool) {
 		}
 	}
 	return types.Vec3{}, false
-}
-
-// applyMinGlassPath sets opts.MinGlassPath on every glass element's entry
-// surface that does not already have a value. The entry surface is a
-// non-AIR surface whose preceding medium is AIR.
-func applyMinGlassPath(surfaces []types.Surface, min float64) {
-	if min <= 0 {
-		return
-	}
-	for i := range surfaces {
-		m := surfaces[i].Material
-		if m.IsAir() {
-			continue
-		}
-		prev := types.Material{}
-		for j := i - 1; j >= 0; j-- {
-			if !surfaces[j].Reflects() {
-				prev = surfaces[j].Material
-				break
-			}
-		}
-		if prev.IsAir() && surfaces[i].MinGlassPath <= 0 {
-			surfaces[i].MinGlassPath = min
-		}
-	}
 }

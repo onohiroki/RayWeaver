@@ -558,7 +558,7 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 	if len(systems) == 0 {
 		return pending
 	}
-	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, o.evalTraceOptions(cache).AllowSurfaceCrossing)
+	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, o.evalTraceOptions(cache).AllowSurfaceCrossing)
 	if err != nil || len(res) != len(systems) {
 		return jobs
 	}
@@ -1293,8 +1293,8 @@ func (o *Optimizer) ComputeResiduals(x []float64) []float64 {
 // without anyone seeing the cause. The envelope is measured with the
 // computed-aperture check disabled at margin 1.0 — the physical marginal beam, not
 // the merit grid's deliberately inflated launch — on a dense grid of the
-// field's prescribed (vignetted) pupil, with the fixed apertures, the stop and
-// the glass path kept closed; the measurement is the one the beam_clearance
+// field's prescribed (vignetted) pupil, with the fixed apertures and the stop
+// kept closed; the measurement is the one the beam_clearance
 // constraint and chief --clear-aperture use, for every config field and every
 // sizing wavelength. A fit surface without a cap has no prescription to check
 // (its computed report is not a clip), so those surfaces are skipped; a

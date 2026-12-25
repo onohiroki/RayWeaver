@@ -614,41 +614,6 @@ func TestTraceRayLenientTIR(t *testing.T) {
 	}
 }
 
-func TestTraceRayLenientGlassPathShort(t *testing.T) {
-	gc := glass.NewCatalog()
-	gc.Add(types.Glass{Type: types.GlassTypeModel, Label: "N-BK7", ND: 1.5168, VD: 64.17})
-	engine := NewEngine(gc, nil)
-	s := []types.Surface{
-		{ID: 1, Type: types.Sphere, Curvature: 0, Thickness: 5.0,
-			Material: types.Material{Key: "N-BK7"}, Diameter: 50.0,
-			MinGlassPath: 15.0},
-		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 100.0,
-			Material: types.Material{}, Diameter: 50.0},
-	}
-	surface.Precompute(s)
-
-	// On-axis ray through 5mm glass: glass path = 5mm < 15mm → fails
-	r := types.Ray{
-		ID:         "gpath",
-		Wavelength: 0.00058756,
-		Lenient:    true,
-		Path:       []int{0, 1, 2},
-		Initial: types.RayState{
-			Origin:    types.Vec3{X: 0, Y: 0, Z: -50.0},
-			Direction: types.Vec3{X: 0, Y: 0, Z: 1.0},
-		},
-	}
-	result := engine.TraceRay(r, s, false)
-	if result.Error != "" {
-		t.Fatalf("Lenient ray should not error on short glass path: %v", result.Error)
-	}
-	for _, sr := range result.Surfaces {
-		if sr.SurfaceID == 2 && sr.ErrorCode != string(ErrGlassPathShort) {
-			t.Errorf("Surface 2 ErrorCode = %q, want %q", sr.ErrorCode, string(ErrGlassPathShort))
-		}
-	}
-}
-
 // TestTraceRayIncludeErrorSurfaces verifies that, with IncludeErrorSurfaces
 // set, a non-lenient trace that stops at a surface still records that surface
 // as a MISSED entry carrying the error code (so the partial result shows where

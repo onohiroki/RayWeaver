@@ -31,7 +31,6 @@ type LaunchSpec struct {
     Vig               *types.VignettingDef // nil = no vignetting clip
     OPLMode           OPLMode        // OPLLaunch | OPLScalar
     SkipApertureCheck bool
-    SkipGlassPath     bool
     HeightOrigin      *types.Vec3    // finite-conjugate bundle origin
 }
 ```
@@ -119,7 +118,7 @@ accumulation but floating-point summation order was still nondeterministic.)
 | Entry point | OPLMode | Vignetting clip | Skip flags |
 |---|---|---|---|
 | `chief.tracePupilGrid` | `OPLLaunch` / `HeightOrigin` | field `Vignetting` | — |
-| `dls.traceGridRays` | `OPLScalar` | — | aperture / glass-path from the DLS flags |
+| `dls.traceGridRays` | `OPLScalar` | — | aperture from the DLS flags |
 | `wavefront.frozenPupilGrid` | `OPLLaunch` | field `Vignetting` | — |
 | `asphere.GenerateFootprints` | `OPLLaunch` | — | — |
 

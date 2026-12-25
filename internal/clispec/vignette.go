@@ -13,8 +13,6 @@ var Vignette = Spec{Command: "vignette", Flags: []Flag{
 	GlassFileFlag,
 	{Name: "iterations", Kind: Int, Role: RoleSetting, YAML: "vignette.iterations",
 		Help: "number of diameter/pupil passes (default 3, else vignette.iterations)"},
-	{Name: "min-glass-path", Kind: Float, Default: vignette.DefaultMinGlassPath, Role: RoleSetting, YAML: "vignette.min_glass_path",
-		Help: "minimum glass path (edge thickness) below which a ray fails, applied to every glass element (mm)"},
 	{Name: "clearance-mm", Kind: Float, Default: vignette.DefaultClearanceMM, Role: RoleSetting, YAML: "vignette.clearance_mm",
 		Help: "clearance added to each side of the fitted clear diameter (mm)"},
 	{Name: "freeze", Kind: Bool, Role: RoleAction,

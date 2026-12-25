@@ -143,42 +143,6 @@ func TestSoftTraceTIRMarginAndReflection(t *testing.T) {
 	}
 }
 
-// TestSoftTraceGlassPathMargin pins the min-glass-path margin and that the soft
-// trace continues past the violation while the physical trace still fails.
-func TestSoftTraceGlassPathMargin(t *testing.T) {
-	surfaces := []types.Surface{
-		{ID: 1, Type: types.Sphere, Curvature: 0, Thickness: 3.0, Material: types.Material{Key: "N-BK7"}, MinGlassPath: 5.0},
-		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 10.0, Material: types.Material{}},
-		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}},
-	}
-	surface.Precompute(surfaces)
-	engine := softTraceTestEngine()
-	base := types.Ray{
-		Wavelength: 0.00058756,
-		Path:       []int{0, 1, 2, 3},
-		Initial:    types.RayState{Origin: types.Vec3{X: 0, Y: 0, Z: -5}, Direction: types.Vec3{X: 0, Y: 0, Z: 1}},
-	}
-	if res := engine.TraceRay(base, surfaces, false); res.ErrorCode != string(ErrGlassPathShort) {
-		t.Fatalf("hard trace glass path error = %q, want %q", res.ErrorCode, ErrGlassPathShort)
-	}
-	softRay := base
-	softRay.SoftTrace = true
-	res := engine.TraceRay(softRay, surfaces, false)
-	if res.ErrorCode != "" {
-		t.Fatalf("soft trace glass path failed: %q", res.ErrorCode)
-	}
-	if len(res.Surfaces) != 4 {
-		t.Fatalf("soft trace surfaces = %d, want 4", len(res.Surfaces))
-	}
-	sr := res.Surfaces[2] // result at surface 2 is where the glass path closes
-	if !sr.HasGlassPathMargin {
-		t.Fatal("surface 2 has no glass-path margin")
-	}
-	if math.Abs(sr.GlassPathMargin-(3.0-5.0)) > 1e-9 {
-		t.Errorf("glass path margin = %v, want -2 (path 3 − min 5)", sr.GlassPathMargin)
-	}
-}
-
 // TestSoftTraceMissMarginAndVirtualContinuation pins the approximate missed-
 // surface margin: a ray that misses a sphere is extended to the vertex tangent
 // plane, records a negative margin and still reaches the image surface.

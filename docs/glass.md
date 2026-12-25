@@ -260,11 +260,8 @@ fixed GPU path groups every field of one config and wavelength into one device
 system, sharing the surface prescription across fields (on a 2-config × 7-field
 × 3-wavelength lens that is 6 systems per combination instead of 42), and
 skips the per-ray surface-height read-back, which glass scoring does not use;
-`gpu_systems` counts the device systems actually dispatched. A
-surface with `min_glass_path`/`max_glass_path` is traced with the glass-path
-check skipped on the device (`CanTraceMeritSweep`), so compare a fixed GPU run
-with `--device cpu` when that gate matters. Without `--freeze-fields` the
-sweep stays on the CPU and `--device` is ignored. Fixed fields are opt-in: they
+`gpu_systems` counts the device systems actually dispatched. Without
+`--freeze-fields` the sweep stays on the CPU and `--device` is ignored. Fixed fields are opt-in: they
 can change the ranking relative to the per-combination resolution, especially
 for the widest field.
 

@@ -7,9 +7,8 @@
 # oversized computed_diameter of 36 mm so the "before" state reads as wasteful
 # glass: the beam only fills the center of each element. `rayweave vignette`
 # then fits each surface without a fixed diameter to its surviving-beam
-# envelope (2x extent + clearance), settles per-field vignetting, and applies
-# the min_glass_path (edge-thickness >= 0.5 mm) constraint, so the "after"
-# state has just-right clear apertures with manufacturable edge thickness.
+# envelope (2x extent + clearance) and settles per-field vignetting, so the
+# "after" state has just-right clear apertures.
 #
 # Surface 7 (fixed D=17.5, the f/2.8 stop) and surface 14 (image plane, D=44)
 # declare a diameter and are never re-sized.
@@ -39,9 +38,8 @@ metadata:
     (from doublegauss-result.yaml) with every fit-managed surface carrying a
     deliberately oversized 36 mm computed_diameter so the "before" state reads
     as wasteful glass. `rayweave vignette` fits each surface without a fixed
-    diameter to its surviving-beam envelope (2x extent + clearance), settles
-    per-field vignetting, and applies the min_glass_path (>= 0.5 mm)
-    edge-thickness constraint. Surface 7 (fixed stop D=17.5) and the image
+    diameter to its surviving-beam envelope (2x extent + clearance) and
+    settles per-field vignetting. Surface 7 (fixed stop D=17.5) and the image
     plane (D=44) declare a diameter and are fixed.
     chief.pupil.stop_surface: 7; the pupil is the stop's paraxial entrance image.
     The `rays` section carries hand-written marginal rays (12.5 mm

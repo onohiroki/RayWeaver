@@ -75,7 +75,6 @@ tracer, the constraint evaluator and the nested solver can share it.
 | aperture clip | `r_a = max(0, h − R + m0)` | `h` = radial height in the surface-local frame; `R` = clear-aperture radius; `m0` = required clearance |
 | missed surface | `r_i = max(0, −Δ)` (or the closest-approach distance) | `Δ` = intersection discriminant of the ray against the surface |
 | total internal reflection | `r_t = max(0, sin θ_c − sin θ)` | `θ_c` = critical angle from the two media; `θ` = incidence angle on the surface normal |
-| glass path | `r_g = max(0, floor − edge)` | the existing `edge_thickness` measure, with `floor = min_glass_path` |
 | stop clip | `r_s = max(0, h_stop − R_stop)` | constrain at zero, **not** at a positive clearance: the stop defines the pupil and its margin is ~0 by construction |
 
 Two rules make the residuals usable:
@@ -274,7 +273,7 @@ constraint is the `beam_clearance` measure (`internal/constraint`); both call
 ## 8. Diagnostics and gates
 
 - The run reports the worst residual, its `(config, field, surface)` identity and
-  the reason (`aperture`, `intersection`, `tir`, `glass_path`, `stop`). A moving
+  the reason (`aperture`, `intersection`, `tir`, `stop`). A moving
   bottleneck is expected and healthy; a bottleneck that does not move is the
   signal to stop the automatic ramp.
 - `optimize --verbose`'s `breakdown` event gains the residual terms, so the
@@ -329,7 +328,7 @@ can be compared with one measured after it.
 
 | Measurement | Before | After | Why |
 |---|---|---|---|
-| beam extents (`dls.surfaceExtents`, `chief.BeamEnvelope`) | global `max(\|X\|,\|Y\|)` over the rays that completed the trace | surface-local `hypot(x,y)` over every reached surface, including the prefix of a ray that fails later; the computed-aperture check is disabled but the fixed apertures, the stop and the glass path stay closed | the tracer clips on the surface-local radius; the bounding box under-reports an off-axis footprint (up to √2), dropping a ray at its first failure starved the envelope of every surface before it, and skipping *every* aperture measured a bundle the fixed stop never delivers |
+| beam extents (`dls.surfaceExtents`, `chief.BeamEnvelope`) | global `max(\|X\|,\|Y\|)` over the rays that completed the trace | surface-local `hypot(x,y)` over every reached surface, including the prefix of a ray that fails later; the computed-aperture check is disabled but the fixed apertures and the stop stay closed | the tracer clips on the surface-local radius; the bounding box under-reports an off-axis footprint (up to √2), dropping a ray at its first failure starved the envelope of every surface before it, and skipping *every* aperture measured a bundle the fixed stop never delivers |
 | clear-diameter fit (`chief --clear-aperture`, `vignette`) | one pass; `vignette` kept its own global-frame, drop-at-first-failure copy | local-frame envelope, re-traced until the fitted values settle (≤ 4 passes, 0.01 mm); `vignette` delegates to `chief.BeamEnvelope`; `max_diameter` caps a fit surface; fixed `diameter` gets a bounded report | the grid centring follows the surviving bundle, so a nearly dead field re-centres once its own beam passes; the local copy left a wide field's surfaces at 9.7/21.0 mm where 20.3/45.0 mm were needed |
 | `beam_clearance` / `beam_diameter` / `vignetting_factor` constraints | old stop-free cap; polar grid for the vignetting factor | the prepared pupil (the stop's paraxial image, the stated plane, or the derived pupil); fixed apertures stay closed; hex lattice and margin 1.0 for the vignetting factor | a constraint and `chief` / `zoom` must describe the same beam |
 | `field_alive` / `pupil_fill` / `ray_validity` / escape throughput | the merit's polar, ellipsed, `grid_margin`-scaled grid | `dls.PrescribedSurvival`: hex, no declared ellipse, margin 1.0 | the guards and `zoom` must report the same vig; a declared ellipse is an input mask, not a second definition |

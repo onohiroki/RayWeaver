@@ -8,8 +8,8 @@ import (
 
 const (
 	// DefaultSoftAperture is the default C¹ transition width of soft_spot_rms:
-	// failure-side for aperture/glass-path margins (mm) and threshold-side for
-	// TIR (rad) and missed-surface (mm) margins.
+	// failure-side for aperture margins (mm) and threshold-side for TIR (rad)
+	// and missed-surface (mm) margins.
 	DefaultSoftAperture = 0.05
 	// DefaultSoftProgressWeight is the default spot-radius penalty per unit
 	// progress loss (mm) of soft_spot_rms.
@@ -25,7 +25,7 @@ const (
 
 // SmoothStepMargin maps a signed clearance to a failure-side C¹ ramp for a
 // condition whose continued path is continuous through the boundary (clear
-// aperture, glass path): 1 for m >= 0 (the ray passes and keeps full weight),
+// aperture): 1 for m >= 0 (the ray passes and keeps full weight),
 // 0 for m <= -width, and 3u²−2u³ between with u = (m + width)/width. The
 // ramp is C¹ at both ends, so a passing ray is never attenuated merely because
 // it runs close to an aperture edge; only a ray that actually violates the
@@ -75,10 +75,10 @@ func smoothStepThreshold(margin, width float64) float64 {
 }
 
 // surfaceSoftFactor is the product of the smooth through-factors of every
-// failure condition recorded on one surface result. Aperture and glass-path
-// failures are weighted on the failure side only (their continued path is
-// physical); TIR and missed-surface thresholds fade across both sides because
-// the continued path is discontinuous at the boundary.
+// failure condition recorded on one surface result. Aperture failures are
+// weighted on the failure side only (their continued path is physical); TIR
+// and missed-surface thresholds fade across both sides because the continued
+// path is discontinuous at the boundary.
 func surfaceSoftFactor(sr types.SurfaceResult, width float64) float64 {
 	f := 1.0
 	if sr.HasApertureMargin {
@@ -86,9 +86,6 @@ func surfaceSoftFactor(sr types.SurfaceResult, width float64) float64 {
 	}
 	if sr.HasTIRMargin {
 		f *= smoothStepThreshold(sr.TIRMargin, width)
-	}
-	if sr.HasGlassPathMargin {
-		f *= SmoothStepMargin(sr.GlassPathMargin, width)
 	}
 	if sr.HasMissMargin {
 		f *= smoothStepThreshold(sr.MissMargin, width)
@@ -102,8 +99,8 @@ func surfaceSoftFactor(sr types.SurfaceResult, width float64) float64 {
 //	ρ_i = (1/K) Σ_{k=1..K} Π_{j=1..k} s_j,
 //
 // over the non-object surfaces in trace order (K = number of such surfaces).
-// A ray that clears every aperture/glass path and stays at least width above
-// every TIR/miss threshold gives (1, 1); a ray that fails at surface m with
+// A ray that clears every aperture and stays at least width above every
+// TIR/miss threshold gives (1, 1); a ray that fails at surface m with
 // zero factor keeps progress (m−1)/K, so a failure deep in the system is
 // distinguishable from one at the first surface while remaining continuous as
 // the surface factors change.

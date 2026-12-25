@@ -882,7 +882,7 @@ log = "optimize-demo-log.jsonl"
 opt  = doc.optimize(verbose: true, log: log)
 opt.save("optimize-demo-result.yaml")
 
-vign = opt.vignette(iterations: 3, min_glass_path: 0.5)
+vign = opt.vignette(iterations: 3)
 vign.save("optimize-demo-vignette.yaml")
 
 rms = vign.chief.dig("chief_rays", 0, "spot_stats", "rms_r")

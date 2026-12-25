@@ -32,7 +32,7 @@ func runTraceSingle(data []byte) {
 	pathFlag := fs.String("path", "", "surface path (comma-separated IDs)")
 	wavelengthFlag := fs.Float64("wavelength", 0, "wavelength (mm)")
 	idFlag := fs.String("id", "", "ray ID (default: trace_single)")
-	lenientFlag := fs.Bool("lenient", false, "skip aperture/glass-path checks")
+	lenientFlag := fs.Bool("lenient", false, "skip aperture checks")
 	detailsFlag := fs.Bool("details", false, "add per-surface detail to output YAML")
 	verboseFlag := fs.Bool("verbose", false, "print per-surface info to stderr")
 	configFlag := fs.String("config", "", "config ID (multi-config mode)")

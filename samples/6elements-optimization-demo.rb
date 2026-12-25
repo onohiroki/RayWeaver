@@ -100,7 +100,7 @@ begin
   puts
 
   puts "=== Vignette: settle vignetting + record clear-diameter reports ==="
-  vign = opt.vignette(iterations: 3, min_glass_path: 0.5)
+  vign = opt.vignette(iterations: 3)
   vign.save(vignette_result_path)
   puts "  Written: #{vignette_result_path}"
   puts "  fitted clear-diameter changes (fit-managed surfaces only):"

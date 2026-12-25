@@ -264,7 +264,6 @@ each condition:
 |---|---|
 | clear aperture / stop | `clip_radius − hit_radius` (mm) |
 | total internal reflection (denser → rarer) | `critical_angle − incidence_angle` (rad) |
-| glass path (`min_glass_path` / `max_glass_path`) | `min(path − min, max − path)` (mm; the tighter bound) |
 | missed surface | base-sphere approximation `|R| − d_perp` (mm), with the ray extended to the vertex tangent plane |
 
 The miss margin is the perpendicular clearance of the ray line from the base
@@ -272,13 +271,13 @@ sphere's centre against its radius; an asphere's departure from its base sphere
 is ignored (hence "approximate"). A structural trace error (a surface ID not in
 the list) is not softened and marks the point dead. A ray that misses a surface
 is continued on its vertex tangent plane, an over-aperture ray still refracts,
-a glass-path violation continues normally, and a TIR ray reflects.
+and a TIR ray reflects.
 
 Each margin maps through a C¹ ramp with width `w = soft_aperture`, with the
 ramp shape chosen by whether the continued path is continuous at the failure
 boundary:
 
-- **Continuous conditions** (clear aperture, glass path): the ray keeps
+- **Continuous conditions** (clear aperture): the ray keeps
   refracting as if the aperture were open, so only actual violations fade out:
   `s_f(m; w) = 1` for `m ≥ 0`, `0` for `m ≤ −w`, and `3u² − 2u³` with
   `u = (m + w)/w` between. Passing rays keep full weight even when grazing an
@@ -307,7 +306,7 @@ S_{i,k} = Π_{j≤k} s(m_{i,j}; w)
 so a ray that clears everything has `ρ_i = 1`, and one that fails at surface
 `m` with zero factor keeps `(m − 1)/K`. Averaging over the fixed grid keeps
 progress continuous even when the first failing surface changes or a ray moves
-across an aperture, TIR, glass-path or miss boundary.
+across an aperture, TIR or miss boundary.
 
 The spot statistics use equal weights (one vote per grid ray, matching plain
 `spot_rms`) multiplied only by the survival factor, about the weighted centroid
@@ -339,7 +338,7 @@ aberrations or clipped rays the soft value differs smoothly and the progress
 term penalises reducing the spot by clipping the pupil.
 
 `soft_aperture` is the transition width in the condition's natural unit (mm for
-aperture, glass path and miss; rad for TIR); the two fields default to
+aperture and miss; rad for TIR); the two fields default to
 `soft_aperture: 0.05` and `progress_weight: 0.05` (mm). Both are ordinary
 per-term YAML fields and are tuned manually today; an automatic narrowing
 continuation in `merit_schedule` is not implemented yet.
@@ -634,7 +633,6 @@ Cooke-triplet example.
 | `vignetting` | Vignetted fraction of the pupil grid (0 = none) | `field`, `surface_set[0]` |
 | `clear_aperture` | Beam-envelope diameter at the surface (mm) | `field`, `surface_set[0]` |
 | `beam_clearance` | Clearance `surfaceRadius − beam extent` (mm), clamped at `target` so only under-clearance is penalised | `field`, `surface_set[0]`; `target` = required clearance (default 0 = only clipping) |
-| `edge_thickness` | Glass-path span at the surface (mm) | `surface_set[0]`; nonzero only when `min_glass_path`/`max_glass_path` are set |
 
 ```yaml
 - {kind: focal_length, weight: 5000, target: 50.0}
@@ -651,7 +649,7 @@ own stop and chief-ray definition, so they measure what `chief` reports.
 
 `beam_clearance` is the merit-side twin of the constraint of the same name: it
 measures the same kind of beam envelope (the field's prescribed pupil, with the
-computed-aperture check disabled and the fixed apertures, stop and glass path kept
+computed-aperture check disabled and the fixed apertures and stop kept
 closed) and returns the clearance, clamped at `target`. Unlike the
 constraint, it uses the **relaxed** envelope: a ray that misses a surface is
 extended to that surface's vertex tangent plane, and the eight outermost missed
@@ -1153,7 +1151,7 @@ internal air gap of every position.
 
 `beam_clearance` and `beam_diameter` measure the same envelope the optimizer's
 beam-clipping warning does (a dense grid of the field's prescribed pupil, with
-the computed-aperture check disabled and the fixed apertures, stop and glass path
+the computed-aperture check disabled and the fixed apertures and stop
 kept closed), and declaring either one suppresses that warning:
 the config is already managing the clearance, and the constraint reporting names
 the violation. A surface the trace never reached has no envelope;
@@ -1282,7 +1280,6 @@ per-config constraints when present, else `optimization.constraints` (marked
 | `vignetting` | bound vignetting | `field`, `surface_set[0]` | vignetted fraction |
 | `clear_aperture` | size a surface | `field`, `surface_set[0]` | beam-envelope diameter |
 | `beam_clearance` | keep the beam off the clear aperture | `field`, `surface_set[0]`, `target` | clearance (mm), hinged at `target` |
-| `edge_thickness` | control glass path | `surface_set[0]` | glass-path span |
 | `cumulant_mtf_sag` / `_tan` | raise MTF smoothly from large aberration | `frequency`, `target` | log-space second-cumulant hinge |
 | `geometric_mtf_sag` / `_tan` | raise MTF | `frequency`, `target` | MTF (hinge) |
 | `wavefront_shift_sag` / `_tan` | raise MTF at ν (not defocus) | `frequency` | Var(δW) over the pupil shear |

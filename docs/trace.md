@@ -32,7 +32,7 @@ section) and **overwrites** `results[]` with a single entry.
 | `--configs "id1,id2"` | trace only the listed configs (ids or 0-based indexes, comma-separated) |
 | `--glass-dir DIR` | AGF glass catalog directory (for resolving material names) |
 | `--glass-file FILE` | AGF glass catalog file (repeatable) |
-| `--lenient BOOL` | trace leniently (`true`/`false`): skip aperture/glass-path checks and continue past missed surfaces and TIR (default: `rays.lenient` from the input YAML, else `false`; written back into the output) |
+| `--lenient BOOL` | trace leniently (`true`/`false`): skip aperture checks and continue past missed surfaces and TIR (default: `rays.lenient` from the input YAML, else `false`; written back into the output) |
 | `--verbose` | print per-ray trace info to stderr (JSONL) |
 | `--details` | populate per-surface detail fields (AOI, n1/n2, Fresnel, coating) in the output YAML (see [Per-surface detail](#per-surface-detail)) |
 
@@ -65,8 +65,8 @@ pass_through:
 ```
 
 The `path` must start with surface `0` (the implicit object plane). Per-surface
-errors (`missed_surface`, `aperture_stop`, `total_internal_reflection`,
-`glass_path_too_short`, `glass_path_too_long`) are reported on stderr with the
+errors (`missed_surface`, `aperture_stop`, `total_internal_reflection`) are
+reported on stderr with the
 ray id; a `--verbose` run emits a JSONL error object per failed ray.
 
 ## Output
@@ -163,7 +163,7 @@ rayweave trace single --origin 0,5,-100 --aim 0,2.5,25 --path 0,1,2,3,4 < lens.y
 | `--id NAME` | ray ID (default: `trace_single`) |
 | `--details` | populate per-surface detail fields in the output YAML |
 | `--verbose` | print a per-surface dump to stderr |
-| `--lenient BOOL` | skip aperture/glass-path checks (default: `trace_single.lenient`, else `false`) |
+| `--lenient BOOL` | skip aperture checks (default: `trace_single.lenient`, else `false`) |
 | `--config ID` | select a config by id (multi-config mode) |
 | `--glass-dir DIR` | AGF glass catalog directory |
 | `--glass-file FILE` | AGF glass catalog file (repeatable) |
@@ -202,8 +202,8 @@ trace_single:
 `list rays`) with `results[]` replaced by the single traced ray. The default
 polarization is right-circular (`rays.polarization` in the input overrides it).
 
-When the trace fails (a missed surface, an aperture stop, TIR, a glass-path
-violation), the stopping surface is **retained in the output** with its
+When the trace fails (a missed surface, an aperture stop or TIR), the
+stopping surface is **retained in the output** with its
 `interaction` set to `MISSED`, zero intensity/Jones, and the `error_code`
 filled in; the result carries the human-readable `error`. A warning is printed
 to stderr:

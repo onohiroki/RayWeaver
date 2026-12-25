@@ -49,11 +49,10 @@ puts "  (every field's bundle is drawn at the same 12.5 mm width — the widest"
 puts "   uniform bundle that focuses cleanly for all fields; rays are in focus)"
 
 puts "--- 3. Vignette: 3 passes settling diameters + vignetting ---"
-vign = doc.vignette(iterations: 3, min_glass_path: 0.5)
+vign = doc.vignette(iterations: 3)
 vign.save(result_path)
 vr = vign["vignetting_result"] || {}
 puts "  iterations     = #{vr["iterations"]}"
-puts "  min_glass_path = #{vr["min_glass_path"]}"
 puts "  Per-field vignetting / entrance pupil / pupil-plane envelope / marginals:"
 (vr["fields"] || []).each do |f|
   puts format("    f%d  %5.1f deg  vig=%5.3f  epZ=%7.3f  bound=[%7.3f, %7.3f]  marginal=[%7.3f, %7.3f]",
@@ -101,8 +100,7 @@ notes = [
   "  for all four fields.",
   "- vignetting_result.fields[].vignetting is the surviving fraction of each",
   "  field's pupil grid (1.0 = no vignetting). The on-axis field is the reference",
-  "  envelope; wide fields are vignetted by the fixed aperture (s7) and by the",
-  "  glass-path (edge-thickness) check.",
+  "  envelope; wide fields are vignetted by the fixed aperture (s7).",
   "- The final diagram re-extracts the marginal rays with 'chief --marginal-rays'",
   "  from the vignetted system: the vignette output's own marginal rays pick the",
   "  surviving grid rays with the extreme image Y, which after heavy vignetting",
@@ -113,9 +111,6 @@ notes = [
   "  one starts at the deliberate 36.0 mm (oversized / wasteful glass) and is",
   "  shrunk to 2x its surviving-beam extent + clearance (~16 .. 25 mm). Fixed",
   "  (a declared diameter) surfaces are never re-sized.",
-  "- min_glass_path: 0.5 is applied to every glass element's entry surface; rays",
-  "  that would bring the edge thickness below it are vignetted, so the \"after\"",
-  "  lens is manufacturable (proper koba / edge thickness).",
   "- entrance_pupil_z is the paraxial entrance pupil of the physical stop",
   "  (surface 7). exit_pupil_z is available in the YAML (omitted when the",
   "  outgoing-ray crossing is unreliable).",

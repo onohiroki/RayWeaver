@@ -10,7 +10,7 @@ surface that declares a `diameter` is fixed hardware: it limits the beam and is
 never resized (the fit writes a bounded `computed_diameter` report for it).
 
 ```
-rayweave vignette [--iterations 3] [--min-glass-path 0.5] [--clearance-mm 0.2]
+rayweave vignette [--iterations 3] [--clearance-mm 0.2]
                   [--freeze] [--wl 0.00058756] [--config ID]
                   [--glass-dir DIR] < system.yaml
 ```
@@ -32,7 +32,6 @@ results).
 | Flag | Description |
 |---|---|
 | `--iterations N` | number of diameter/pupil passes (default 3) |
-| `--min-glass-path M` | minimum glass path (edge thickness) below which a ray fails, applied to every glass element (mm, default 0.5) |
 | `--clearance-mm M` | clearance added to each side of the fitted clear diameter (mm, default 0.2) |
 | `--freeze` | turn fit-managed surfaces into fixed ones: `computed_diameter` becomes `diameter`, and `computed_diameter` / `max_diameter` are removed |
 | `--wl λ` | reference wavelength for grid ray tracing (default 587.56 nm) |
@@ -54,7 +53,6 @@ effective flag-won values are written back into the output section):
 ```yaml
 vignette:
   iterations: 3           # number of diameter/pupil passes
-  min_glass_path: 0.5     # minimum glass path (edge thickness) per element (mm)
   clearance_mm: 0.2       # clearance per side of the fitted clear diameter (mm)
   wavelength: 0.00058756  # reference wavelength (mm)
 ```
@@ -96,10 +94,6 @@ configs:
   vignetted. Its `computed_diameter` is a report capped at `D` (the beam it
   actually passes). The `aperture_stop` surface is never fitted (a physical
   stop aperture is a design input).
-- `min_glass_path` is applied to every glass element's entry surface that does
-  not already carry a value (a non-AIR surface whose preceding medium is AIR;
-  mirrors are handled by the fold walk). Rays whose edge thickness in any glass
-  element falls below it are vignetted.
 
 ## Behaviour
 
@@ -108,17 +102,16 @@ and takes two measurements:
 
 1. **Envelope (for fitting)** — the full beam of every field, measured with the
    computed aperture and cap opened on fit surfaces so the surfaces being fitted
-   never clip their own measurement (fixed apertures, the stop and the glass
-   path stay closed: a ray blocked there is not part of the delivered beam
-   further on). The envelope is `chief.BeamEnvelope`, the same **surface-local**
+   never clip their own measurement (fixed apertures and the stop stay closed:
+   a ray blocked there is not part of the delivered beam further on). The envelope is `chief.BeamEnvelope`, the same **surface-local**
    measurement (the quantity the tracer clips on) that `chief --clear-aperture`
    uses, and a ray that fails later still contributes the surfaces it did
    reach. Each fit-managed surface gets `2 × max extent + 2 × clearance_mm`
    over the union of all fields' envelopes, capped by its `max_diameter` when
    one is set; a fixed surface gets a report capped at its `diameter`.
 2. **Vignetting (for the report)** — the surviving fraction of each field's
-   grid. Rays are dropped when they fail the glass-path (edge-thickness) check,
-   exceed a fixed-surface aperture, or fall outside the bounding envelope. In
+   grid. Rays are dropped when they exceed a fixed-surface aperture or fall
+   outside the bounding envelope. In
    addition `prescribed_vignetting` reports the full prescribed-pupil survival
    (hex lattice, no declared ellipse) — the number `zoom`, `chief` and the
    optimizer's `vignetting_factor` constraint use — so the two definitions can
@@ -151,7 +144,6 @@ because they measure the field.
 ```yaml
 vignetting_result:
   iterations: 3
-  min_glass_path: 0.5
   stop_surface: 7                      # set when the input had one
   diameters:
     - {surface_id: 1, before: 36, after: 22.54226692364057}
@@ -182,7 +174,7 @@ Per-field fields:
 | Field | Meaning |
 |---|---|
 | `config` | config id (present when more than one config is analysed) |
-| `vignetting` | surviving fraction of the pupil grid (1.0 = no vignetting), including the glass-path, fixed-aperture and crossing-frame cuts |
+| `vignetting` | surviving fraction of the pupil grid (1.0 = no vignetting), including the fixed-aperture and crossing-frame cuts |
 | `prescribed_vignetting` | survival of the full prescribed pupil (hex, no declared ellipse): the `zoom` / `chief` / `vignetting_factor` definition |
 | `grid_total` / `grid_surviving` | grid points before / after the cuts |
 | `entrance_pupil_z` | entrance pupil Z (the stop's paraxial image; the same for every field, absent when ill-conditioned) |
@@ -195,8 +187,7 @@ Per-field fields:
 
 In addition the output carries:
 
-- updated `configs[].surfaces[].computed_diameter` (and `min_glass_path` where
-  applied),
+- updated `configs[].surfaces[].computed_diameter`,
 - `chief_rays[]` with the settled per-field chief rays, entrance/exit pupils and
   spot statistics — a field clipped below the grid's 25% survival threshold also
   carries `effective_vignetting`, its estimated effective pupil (see
@@ -220,7 +211,7 @@ own surfaces rather than the first config's.
 ## Pipelines
 
 ```sh
-rayweave vignette --iterations 3 --min-glass-path 0.5 < lens.yaml \
+rayweave vignette --iterations 3 < lens.yaml \
   | rayweave trace | rayweave plot -o lens.png
 
 rayweave vignette < lens.yaml | rayweave paraxial
@@ -240,7 +231,7 @@ demos.
 ## Notes
 
 - Use `chief --clear-aperture` for a **one-shot** fit (iterated to settle, no
-  delivery report); `vignette` is the iterative, glass-path-aware settling tool.
+  delivery report); `vignette` is the iterative settling tool.
   Both use `chief.BeamEnvelope` for the measurement, so the diameters they
   settle agree.
 - The stop (`role: "stop"`) is inert metadata; the pupil is defined by
@@ -251,7 +242,7 @@ demos.
   so run `vignette` (or `chief --clear-aperture`) after the solve, then
   `--freeze` if the result is the hardware.
 - The entrance-pupil preparation and the interplay of the pupil with fixed
-  surfaces / glass-path checks are described in
+  surfaces are described in
   [chief-rays-and-spot.md](methods/chief-rays-and-spot.md).
 
 ## Known rough edges

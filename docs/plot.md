@@ -179,8 +179,7 @@ the merged element/asphere colors that were actually used.
 ## Invalid rays
 
 A ray whose path records an error code on any surface (e.g. `aperture_stop`,
-`missed_surface`, `total_internal_reflection`, `glass_path_too_short`,
-`glass_path_too_long`) is considered invalid. By default such rays are not
+`missed_surface`, `total_internal_reflection`) is considered invalid. By default such rays are not
 drawn at all; pass `--show-invalid-rays` to draw them in full (the previous
 behaviour) or `--clip-invalid-rays` to stop the path at the first erroring
 surface. Both are boolean toggles (default `false`): enabled by giving them
