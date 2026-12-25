@@ -460,7 +460,8 @@ Examples:
 
 Computes one numeric analysis and appends analysis_result to the document.
 Kinds: distortion | color | field-curvature | relative-illumination |
-       encircled-energy | seidel | spot | ray-fan | wavefront | psf
+       encircled-energy | seidel | spot | ray-fan | wavefront | psf |
+       footprint | pupil-aberration | angle-vs-height
        (wavefront and psf accept those commands' flags, e.g. --yaml FILE)
 
 Options:
@@ -479,6 +480,9 @@ Options:
   --grid             include the rectangular distortion grid in distortion
   --grid-n N         distortion grid divisions per axis (default 11)
   --field-angle DEG  Seidel evaluation field (default: maximum declared field)
+  --surface ID       target surface for footprint / angle-vs-height (default last)
+  --mode MODE        angle-vs-height scan: field (default) | pupil
+  --axis AXIS        angle-vs-height coordinate: y (default) | x
   --glass-dir DIR    AGF glass catalog directory
   --glass-file FILE  AGF glass catalog file (repeatable)
 

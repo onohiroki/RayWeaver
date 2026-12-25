@@ -460,7 +460,8 @@ func runGraph(data []byte, kindArg string, svgComments []string) {
 			errExitf("Error: %v", err)
 		}
 	case graph.KindDistortion, graph.KindFieldCurvature, graph.KindColor,
-		graph.KindRelativeIllumination, graph.KindEncircledEnergy, graph.KindSeidel:
+		graph.KindRelativeIllumination, graph.KindEncircledEnergy, graph.KindSeidel,
+		graph.KindFootprint, graph.KindPupilAberration, graph.KindAngleVsHeight:
 		if output.AnalysisResults == nil {
 			errExitf("Error: analysis_results is missing; run 'rayweave analysis %s' first", string(kind))
 		}

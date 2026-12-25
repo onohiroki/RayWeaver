@@ -26,6 +26,9 @@ does not recompute the optical quantity.
 | `ray-fan` | chief rays and transverse ray fans per field, stored under the result's `chief_rays`  |
 | `wavefront` | wavefront/OPD summary and per-field map artefact references; accepts the `wavefront` flags (`--yaml`, `--ref-surface`, `--best-focus`, etc.) |
 | `psf` | PSF/MTF summary rows and per-field grid artefact references; accepts the `psf` flags (`--yaml`, `--psf-grid`, `--num-rays`, etc.) |
+| `footprint` | local ray footprint on a selected surface (`--surface ID`), with clipped points and aperture radius |
+| `pupil-aberration` | real-vs-paraxial stop-surface intersection error vs normalized pupil coordinate |
+| `angle-vs-height` | ray height vs incident angle on a selected surface; supports `--mode field\|pupil`, `--axis x\|y`, and records DOE diffraction order |
 
 `graph spot`, `graph transverse`, `graph longitudinal` and `graph sheet` read
 the latest canonical `spot` / `ray-fan` result (or `--result ID`); the legacy `spot_result` / `chief_rays` sections are no longer written or read by these graphs. `chief --ray-fan` now also
@@ -45,6 +48,9 @@ hidden midpoint fields without `--compute`.
 --wl MM                     reference wavelength
 --num-rays N                spot sampling
 --rings N --spokes N        polar pupil grid for RI and EE
+--surface ID                target surface for footprint / angle-vs-height
+--mode field|pupil          angle-vs-height scan mode
+--axis x|y                  angle-vs-height coordinate
 --glass-dir DIR --glass-file FILE
 ```
 

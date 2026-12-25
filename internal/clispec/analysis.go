@@ -36,4 +36,10 @@ var Analysis = Spec{Command: "analysis", Flags: []Flag{
 		Help: "distortion grid divisions per axis (default 11)"},
 	{Name: "field-angle", Kind: Float, Role: RoleSetting,
 		Help: "field angle in degrees for Seidel evaluation (default: maximum declared field)"},
+	{Name: "surface", Kind: Int, Role: RoleSetting,
+		Help: "target surface ID for footprint / angle-vs-height (default: last surface)"},
+	{Name: "mode", Kind: String, Role: RoleSetting,
+		Help: "angle-vs-height scan mode: field (default) | pupil"},
+	{Name: "axis", Kind: String, Role: RoleSetting,
+		Help: "angle-vs-height axis: y (default) | x"},
 }}

@@ -179,6 +179,29 @@ func runAnalysis(data []byte) {
 			errExitf("Error: %v", err)
 		}
 		res.ChiefRays = rays
+	case "footprint":
+		r, err := analysis.Footprint(ctx, analysis.FootprintOptions{
+			SurfaceID: opts.Int("surface"), NumRays: opts.Int("num-rays"),
+		})
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.Footprint = r
+	case "pupil-aberration":
+		r, err := analysis.PupilAberration(ctx, analysis.PupilAberrationOptions{NumFanRays: opts.Int("num-rays")})
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.PupilAberration = r
+	case "angle-vs-height":
+		r, err := analysis.AngleVsHeight(ctx, analysis.AngleVsHeightOptions{
+			SurfaceID: opts.Int("surface"), Mode: opts.String("mode"), Axis: opts.String("axis"),
+			NumRays: opts.Int("num-rays"), Rings: opts.Int("rings"), Spokes: opts.Int("spokes"),
+		})
+		if err != nil {
+			errExitf("Error: %v", err)
+		}
+		res.AngleVsHeight = r
 	}
 	// Some analyses re-prepare the pupil/stop while computing; stamp the
 	// fingerprint after that work so it matches the document actually written.

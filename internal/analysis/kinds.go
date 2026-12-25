@@ -18,6 +18,9 @@ var Kinds = []KindInfo{
 	{Name: "ray-fan"},
 	{Name: "wavefront"},
 	{Name: "psf"},
+	{Name: "footprint"},
+	{Name: "pupil-aberration"},
+	{Name: "angle-vs-height"},
 }
 
 // KindNames returns the canonical kind names in menu order.

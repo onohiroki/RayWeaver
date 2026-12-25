@@ -25,6 +25,9 @@ var Kinds = []KindInfo{
 	{Name: KindRelativeIllumination, Summary: "relative illumination", Analysis: true},
 	{Name: KindEncircledEnergy, Summary: "encircled energy radii", Analysis: true},
 	{Name: KindSeidel, Summary: "per-surface Seidel coefficients", Analysis: true},
+	{Name: KindFootprint, Summary: "ray footprint on a selected surface", Analysis: true},
+	{Name: KindPupilAberration, Summary: "real-vs-paraxial pupil aberration at the stop", Analysis: true},
+	{Name: KindAngleVsHeight, Summary: "incident angle vs surface height (including DOE surfaces)", Analysis: true},
 	{Name: KindSheet, Summary: "A4 layout of spot, transverse and longitudinal sections"},
 }
 

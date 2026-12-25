@@ -71,6 +71,26 @@ func TestAnalysisSpotHonorsFieldSamples(t *testing.T) {
 	}
 }
 
+func TestAnalysisFootprintPupilAberrationAndAngleVsHeight(t *testing.T) {
+	fp := runAnalysisFixture(t, "us2645157-input.yaml", "footprint", "--surface", "3", "--num-rays", "16")
+	if fp.AnalysisResults[0].Footprint == nil || len(fp.AnalysisResults[0].Footprint.Fields) == 0 {
+		t.Fatalf("footprint = %+v", fp.AnalysisResults[0].Footprint)
+	}
+	if fp.AnalysisResults[0].Footprint.MaxRadiusMM <= 0 {
+		t.Error("footprint max radius is zero")
+	}
+
+	pa := runAnalysisFixture(t, "us2645157-input.yaml", "pupil-aberration", "--num-rays", "16")
+	if pa.AnalysisResults[0].PupilAberration == nil || len(pa.AnalysisResults[0].PupilAberration.Fields) == 0 {
+		t.Fatalf("pupil aberration = %+v", pa.AnalysisResults[0].PupilAberration)
+	}
+
+	avh := runAnalysisFixture(t, "us2645157-input.yaml", "angle-vs-height", "--surface", "3", "--mode", "field")
+	if avh.AnalysisResults[0].AngleVsHeight == nil || len(avh.AnalysisResults[0].AngleVsHeight.Points) == 0 {
+		t.Fatalf("angle vs height = %+v", avh.AnalysisResults[0].AngleVsHeight)
+	}
+}
+
 func TestAnalysisColorSeidelAndRI(t *testing.T) {
 	doc := runAnalysisFixture(t, "polychromatic-4wl-input.yaml", "color")
 	c := doc.AnalysisResults[0].Color
