@@ -255,10 +255,16 @@ func (o *Optimizer) isDegenerateTermValue(term *meritTerm, val float64) bool {
 
 // measureAutoWeightTerms measures every active scheduled term at x. The
 // returned rows are in deterministic config/source/term order.
-func (o *Optimizer) measureAutoWeightTerms(x []float64, traceOpts types.TraceOptions) []autoWeightMeasured {
+func (o *Optimizer) measureAutoWeightTerms(x []float64, traceOpts types.TraceOptions, search bool) []autoWeightMeasured {
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
-	cache := newEvalGridCacheWithOptions(traceOpts)
+	var cache *evalGridCache
+	if search {
+		cache = newEvalGridCacheWithOptions(traceOpts)
+	} else {
+		cache = newEvalGridCache()
+		cache.traceOptions = traceOpts
+	}
 	var out []autoWeightMeasured
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
@@ -362,7 +368,7 @@ func (o *Optimizer) finalizeAutoWeightRows(rows []autoWeightMeasured) []autoWeig
 // snapshotAutoWeights measures the active terms at x under the frozen factors
 // and adds the low-contribution skip marker for reporting.
 func (o *Optimizer) snapshotAutoWeights(x []float64, traceOpts types.TraceOptions) []autoWeightMeasured {
-	rows := o.measureAutoWeightTerms(x, traceOpts)
+	rows := o.measureAutoWeightTerms(x, traceOpts, false)
 	return o.finalizeAutoWeightRows(rows)
 }
 
@@ -372,7 +378,7 @@ func (o *Optimizer) initializeMeritAutoWeights() {
 		return
 	}
 	x0 := o.InitialState()
-	rows := o.measureAutoWeightTerms(x0, o.traceOptions())
+	rows := o.measureAutoWeightTerms(x0, o.traceOptions(), true)
 	for i := range rows {
 		rows[i].factor = 1
 	}
@@ -458,7 +464,7 @@ func (o *Optimizer) updateMeritAutoWeights(x []float64, iter int) {
 	if iter%interval != 0 {
 		return
 	}
-	rows := o.measureAutoWeightTerms(x, o.traceOptions())
+	rows := o.measureAutoWeightTerms(x, o.traceOptions(), true)
 	poolTotal := 0.0
 	for i := range rows {
 		r := &rows[i]

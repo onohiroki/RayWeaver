@@ -137,6 +137,32 @@ spot-flatness/wavelength summaries and automatic-weight report),
 `allow_surface_crossing: false` to restore the pre-relaxation physical rule
 during optimisation (useful for an A/B comparison).
 
+### Reference-surface aperture exemption (search only)
+
+The reference/image surface is where the merit measures the image, so a
+declared sensor diameter (or `max_diameter` cap) must not act as a
+clear-aperture limiter during the optimisation search. Search traces therefore
+ignore the clear aperture — `diameter`, `max_diameter` and `computed_diameter` —
+on the config's reference surface (`chief.reference_surface` when declared and
+present), or on the last/image surface when no reference surface is declared.
+This applies to every search path: DLS/escape/PSO merit, residual and constraint
+evaluations, schedule metrics, automatic-weight updates, back-focus solves, the
+grid launch aperture radius (a tiny image-surface diameter cannot shrink the
+launch grid), field-angle probes, and the GPU merit kernel (per-surface exempt
+bit). It is independent of `allow_surface_crossing` and is on by default during
+optimisation search.
+
+The exemption is **search-only**: post-solve reports and analysis
+(`MeritBreakdown`, `WavelengthBreakdown`, `SpotFlatnessDiagnostics`,
+`FinalConstraintMeasurements`, `FieldThroughputs`/`WarnFieldThroughput`,
+`MeritAutoWeightingResult`, `WarnBeamClipping`), saved results, `optimize snap`
+/ `glass rank --merit-cost`, seed handover/selection, clear-aperture fitting
+(`chief --clear-aperture`, `vignette`) and all performance commands keep the
+physical trace and still clip at the declared image-surface diameter. This
+matches the diagnostics, which already treat the image surface as exempt from
+clear-aperture clipping; the search no longer disagrees with them by clipping
+merit rays at the sensor.
+
 ### Variable targets
 
 `optimize` accepts the following surface parameters:
@@ -1008,8 +1034,9 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   there and 0.8 in `zoom`, and a launch margin of 1.2 made the constraint read
   lower than the delivered design.
 - **A clipping clear aperture is reported.** A declared `diameter` nothing
-  sizes to the beam clips the merit grid, and the optimizer would otherwise
-  exploit that silently. At the end of a solve `optimize` measures, per config
+  sizes to the beam clips the merit grid on a lens surface, and the optimizer
+  would otherwise exploit that silently. (The reference/image surface is exempt
+  from search clipping, as above.) At the end of a solve `optimize` measures, per config
   field and per sizing wavelength, the prescribed beam envelope on a dense grid
   with the computed-aperture check disabled — the measurement the
   `beam_clearance` constraint and `chief --clear-aperture` use, at
@@ -1073,6 +1100,14 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   clear-aperture fitting and all performance commands always keep the physical
   forward-only rule. Set `false` for the pre-relaxation search trace. See
   [Surface-crossing relaxation](#surface-crossing-relaxation-optimizationallow_surface_crossing).
+- **Reference-surface aperture exemption (search only).** Optimisation search
+  ignores a clear aperture (`diameter` / `max_diameter`) on the config's
+  reference surface, or the last/image surface when none is declared, so an
+  explicit sensor diameter cannot clip merit rays or shrink the grid launch.
+  Post-solve reports, saved results, `optimize snap` / `glass rank --merit-cost`,
+  seed handover/selection, clear-aperture fitting and all performance commands
+  stay physical. See
+  [Reference-surface aperture exemption](#reference-surface-aperture-exemption-search-only).
 - `optimization.central_diff` switches to central-difference Jacobian
   (2nd-order accurate). Doubles the residual evaluations per iteration but
   improves gradient accuracy for tightly-coupled variables. **Strongly

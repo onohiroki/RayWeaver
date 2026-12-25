@@ -419,7 +419,7 @@ func (o *Optimizer) spotDiffractionRatioRaw(x []float64) (float64, bool) {
 			pupilZ := o.gridCentring(cfg, p, fe.angle)
 			points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 				fe.angle, []float64{0, 1}, wl, o.gridMargin, o.numRays,
-				o.gridRotation, o.gridWorkers(), p.dia, fe.vig, types.GridPolar, o.traceOptions())
+				o.gridRotation, o.gridWorkers(), p.dia, fe.vig, types.GridPolar, o.searchTraceOptionsFor(cfg, surfaces))
 
 			rms := dls.ComputeSpotRMS(points)
 			if rms <= 0 || rms >= 1e6 {
@@ -534,8 +534,9 @@ func (o *Optimizer) fieldClearanceValidity(cfg *config, surfaces []types.Surface
 	pupilZ := o.gridCentring(cfg, p, angle)
 	extents := dls.TraceFieldGridExtentsRelaxedOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 		angle, []float64{0, 1}, wl, o.gridMargin, o.numRays, o.gridRotation,
-		o.gridWorkers(), p.dia, cfg.fields[field].Vignetting, o.traceOptions())
+		o.gridWorkers(), p.dia, cfg.fields[field].Vignetting, o.searchTraceOptionsFor(cfg, surfaces))
 
+	refAperture := referenceApertureSurface(cfg, surfaces)
 	radius := make(map[int]float64, len(surfaces))
 	for i := range surfaces {
 		radius[surfaces[i].ID] = surfaces[i].Diameter / 2
@@ -543,7 +544,7 @@ func (o *Optimizer) fieldClearanceValidity(cfg *config, surfaces []types.Surface
 	validity := 1.0
 	measured := false
 	consider := func(surface int, target float64) {
-		if surface == cfg.stopSurface || surface == cfg.refSurface || radius[surface] <= 0 {
+		if surface == cfg.stopSurface || surface == refAperture || radius[surface] <= 0 {
 			return
 		}
 		measured = true
@@ -570,9 +571,9 @@ func (o *Optimizer) fieldClearanceValidity(cfg *config, surfaces []types.Surface
 	// schedule cannot leave the feasibility mode for a field the physical
 	// trace cannot deliver. It is dls.PrescribedSurvival — the hex, no-ellipse,
 	// margin-1.0 grid `zoom` reports — so the gate and the report agree.
-	phys := dls.PrescribedSurvival(gc, surfaces, cfg.stopSurface, pupilZ,
+	phys := dls.PrescribedSurvivalOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 		angle, []float64{0, 1}, wl, o.numRays, o.gridRotation,
-		o.gridWorkers(), p.dia)
+		o.gridWorkers(), p.dia, o.searchTraceOptionsFor(cfg, surfaces))
 	if phys < validity {
 		validity = phys
 	}

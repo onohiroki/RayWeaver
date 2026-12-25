@@ -425,7 +425,7 @@ func backFocusPupilModel(cfg *config, p appliedPupil) *types.ResolvedPupil {
 // wavefrontBackFocusShift solves the image plane for this evaluation's pupil
 // (see backFocusPupilModel).
 func (o *Optimizer) wavefrontBackFocusShift(cfg *config, surfaces []types.Surface, p appliedPupil, gc *glass.Catalog) (backFocusOutcome, error) {
-	return wavefrontBackFocusShiftFor(surfaces, o.backFocusSolve, cfg.stopSurface, cfg.referenceWavelength, cfg.fieldDefs, gc, cfg.rayDefinition, backFocusPupilModel(cfg, p))
+	return wavefrontBackFocusShiftFor(surfaces, o.backFocusSolve, cfg.stopSurface, cfg.referenceWavelength, cfg.fieldDefs, gc, cfg.rayDefinition, backFocusPupilModel(cfg, p), o.searchTraceOptionsFor(cfg, surfaces))
 }
 
 // backFocusWavelength resolves the wavelength a wavefront back-focus solve is
@@ -467,7 +467,8 @@ func backFocusWavelength(bfs *types.BackFocusSolveConfig, refWavelength float64)
 // stopped-down or tightly apertured system clips down to a degenerate
 // sample set (observed as "paraboloid fit: singular normal matrix" on a
 // 6-element whose deliverable apertures were sized for the real pupil).
-func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.ResolvedPupil) (backFocusOutcome, error) {
+func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.ResolvedPupil, traceOpts ...types.TraceOptions) (backFocusOutcome, error) {
+	opts := meritTraceOptions(traceOpts)
 	if bfs == nil || len(surfaces) < 2 {
 		return backFocusOutcome{}, nil
 	}
@@ -497,8 +498,8 @@ func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSo
 		focusCfg.WeightType = "uniform"
 	}
 
-	sys := types.System{Surfaces: surfaces, StopSurface: stopSurface}
-	opts := wavefront.Options{
+	sys := types.System{Surfaces: surfaces, StopSurface: stopSurface, TraceOptions: opts}
+	optsWF := wavefront.Options{
 		ReferenceSurface: refSurf,
 		NumRays:          numRays,
 		Workers:          1,
@@ -511,7 +512,7 @@ func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSo
 		Partial: true,
 	}
 
-	result, err := wavefront.Compute(sys, gc, fields, []float64{wl}, opts)
+	result, err := wavefront.Compute(sys, gc, fields, []float64{wl}, optsWF)
 	if err != nil {
 		return backFocusOutcome{}, fmt.Errorf("back-focus wavefront solve at %.3f nm: %w", wl*1e6, err)
 	}
@@ -531,7 +532,7 @@ func wavefrontBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSo
 // spotBackFocusShift solves the image plane for this evaluation's pupil with
 // the geometric spot-RMS solve (see backFocusPupilModel).
 func (o *Optimizer) spotBackFocusShift(cfg *config, surfaces []types.Surface, p appliedPupil, gc *glass.Catalog) (backFocusOutcome, error) {
-	return spotBackFocusShiftFor(surfaces, o.backFocusSolve, cfg.stopSurface, cfg.referenceWavelength, cfg.fieldDefs, gc, cfg.rayDefinition, backFocusPupilModel(cfg, p))
+	return spotBackFocusShiftFor(surfaces, o.backFocusSolve, cfg.stopSurface, cfg.referenceWavelength, cfg.fieldDefs, gc, cfg.rayDefinition, backFocusPupilModel(cfg, p), o.searchTraceOptionsFor(cfg, surfaces))
 }
 
 // spotBackFocusShiftFor computes the image-plane shift needed to bring the
@@ -554,7 +555,8 @@ func (o *Optimizer) spotBackFocusShift(cfg *config, surfaces []types.Surface, p 
 // caller falls back to the paraxial focus exactly as it does for a failed
 // wavefront solve. A field that cannot be sampled is otherwise dropped and
 // reported in the outcome's FieldsDropped (partial solve).
-func spotBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.ResolvedPupil) (backFocusOutcome, error) {
+func spotBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int, refWavelength float64, fieldDefs []types.FieldDef, gc *glass.Catalog, rayDefinition string, pupilModel *types.ResolvedPupil, traceOpts ...types.TraceOptions) (backFocusOutcome, error) {
+	opts := meritTraceOptions(traceOpts)
 	if bfs == nil || len(surfaces) < 2 {
 		return backFocusOutcome{}, nil
 	}
@@ -580,7 +582,7 @@ func spotBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveCo
 	default: // "uniform", "on_axis_only" and empty: equal weights
 	}
 
-	sys := types.System{Surfaces: surfaces, StopSurface: stopSurface}
+	sys := types.System{Surfaces: surfaces, StopSurface: stopSurface, TraceOptions: opts}
 	res, err := psf.SpotFocusShift(sys, gc, fields, []float64{wl}, weights, psf.Options{
 		ReferenceSurface: refSurf,
 		NumRays:          numRays,
@@ -603,7 +605,7 @@ func spotBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveCo
 func (o *Optimizer) whiteBackFocusShift(cfg *config, surfaces []types.Surface, p appliedPupil, gc *glass.Catalog) (backFocusOutcome, error) {
 	return whiteBackFocusShiftFor(surfaces, o.backFocusSolve, cfg.stopSurface, cfg.referenceWavelength,
 		cfg.fieldDefs, cfg.wavelengths, cfg.spectrum, gc, cfg.rayDefinition,
-		backFocusPupilModel(cfg, p), true)
+		backFocusPupilModel(cfg, p), true, o.searchTraceOptionsFor(cfg, surfaces))
 }
 
 // whiteBackFocusShiftFor solves the polychromatic focus. objective "spot"
@@ -614,7 +616,8 @@ func (o *Optimizer) whiteBackFocusShift(cfg *config, surfaces []types.Surface, p
 func whiteBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveConfig, stopSurface int,
 	refWavelength float64, fieldDefs []types.FieldDef, wavelengths []types.WavelengthItem,
 	spectrum *types.SpectralConfig, gc *glass.Catalog, rayDefinition string,
-	pupilModel *types.ResolvedPupil, optimize bool) (backFocusOutcome, error) {
+	pupilModel *types.ResolvedPupil, optimize bool, traceOpts ...types.TraceOptions) (backFocusOutcome, error) {
+	opts := meritTraceOptions(traceOpts)
 	if bfs == nil || len(surfaces) < 2 {
 		return backFocusOutcome{}, nil
 	}
@@ -647,7 +650,7 @@ func whiteBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveC
 			vals[i] = s.Value
 			wavWeights[i] = s.Weight
 		}
-		sys := types.System{Surfaces: surfaces, StopSurface: stopSurface}
+		sys := types.System{Surfaces: surfaces, StopSurface: stopSurface, TraceOptions: opts}
 		res, err := psf.SpotFocusShift(sys, gc, fields, vals, weights, psf.Options{
 			ReferenceSurface:  refSurf,
 			NumRays:           numRays,
@@ -671,7 +674,7 @@ func whiteBackFocusShiftFor(surfaces []types.Surface, bfs *types.BackFocusSolveC
 			one := *bfs
 			one.Type = "wavefront"
 			one.Wavelength = s.Value
-			out, err := wavefrontBackFocusShiftFor(surfaces, &one, stopSurface, refWavelength, fieldDefs, gc, rayDefinition, pupilModel)
+			out, err := wavefrontBackFocusShiftFor(surfaces, &one, stopSurface, refWavelength, fieldDefs, gc, rayDefinition, pupilModel, opts)
 			if err != nil {
 				dropped = append(dropped, fmt.Sprintf("%.3f nm: %v", s.Value*1e6, err))
 				continue

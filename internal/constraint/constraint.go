@@ -172,11 +172,12 @@ func traceChiefRay(surfaces []types.Surface, fieldAngle, wavelength float64, gc 
 	path := dls.BuildPath(surfaces)
 
 	r := types.Ray{
-		Wavelength:           wavelength,
-		Initial:              types.RayState{Origin: origin, Direction: rayDir},
-		Path:                 path,
-		Jones:                types.NewCircularJones(true),
-		AllowSurfaceCrossing: opts.AllowSurfaceCrossing,
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: origin, Direction: rayDir},
+		Path:                  path,
+		Jones:                 types.NewCircularJones(true),
+		AllowSurfaceCrossing:  opts.AllowSurfaceCrossing,
+		ExemptApertureSurface: opts.ExemptApertureSurface,
 	}
 
 	return engine.TraceRay(r, surfaces, false)

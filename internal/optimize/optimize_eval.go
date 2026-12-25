@@ -253,8 +253,12 @@ type evalGridCache struct {
 	// evaluation sets the optimiser's options (crossed-surface rays allowed),
 	// while post-solve reports and diagnostics leave the zero value (physical).
 	traceOptions types.TraceOptions
-	spots        map[gridKey][]dls.IPoint
-	wavefront    map[wfKey]*wavefront.Entry
+	// search distinguishes an optimisation-search cache (which adds the
+	// per-config reference-surface aperture exemption) from a physical
+	// report/diagnostic cache.
+	search    bool
+	spots     map[gridKey][]dls.IPoint
+	wavefront map[wfKey]*wavefront.Entry
 	// diffraction caches the diffraction-MTF sagittal/tangential pair per
 	// (field, wavelength, frequency): one trace + Huygens integration feeds a
 	// sag+tan term pair.
@@ -331,17 +335,8 @@ func newEvalGridCache() *evalGridCache {
 func newEvalGridCacheWithOptions(opts types.TraceOptions) *evalGridCache {
 	c := newEvalGridCache()
 	c.traceOptions = opts
+	c.search = true
 	return c
-}
-
-// evalTraceOptions returns the trace options of one evaluation. A nil cache
-// falls back to the optimiser's search options; report paths always pass a
-// cache whose options are the zero (physical) value.
-func (o *Optimizer) evalTraceOptions(cache *evalGridCache) types.TraceOptions {
-	if cache != nil {
-		return cache.traceOptions
-	}
-	return o.traceOptions()
 }
 
 // gridForTerm returns the cached (or freshly traced) pupil grid for a grid
@@ -349,7 +344,7 @@ func (o *Optimizer) evalTraceOptions(cache *evalGridCache) types.TraceOptions {
 // virtual-entrance-pupil values (see applyVariables).
 func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
-	opts := o.evalTraceOptions(cache)
+	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
 	trace := func() []dls.IPoint {
 		if pts, _, ok := o.gpuTraceFieldGridWithOptions(gc, surfaces, cfg, angle, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, p.dia, o.fieldVignetting(cfg, term), types.GridPolar, p, opts); ok {
 			return pts
@@ -379,7 +374,7 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 	if !(width > 0) {
 		width = dls.DefaultSoftAperture
 	}
-	opts := o.evalTraceOptions(cache)
+	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
 	trace := func() []dls.IPoint {
 		pupilZ := o.gridCentring(cfg, p, angle)
 		points, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width, opts)
@@ -405,7 +400,7 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 // the field.
 func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalog, surfaces []types.Surface, cfg *config, term *meritTerm, p appliedPupil) []dls.IPoint {
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
-	opts := o.evalTraceOptions(cache)
+	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
 	trace := func() []dls.IPoint {
 		if pts, _, ok := o.gpuTraceFieldGridWithOptions(gc, surfaces, cfg, angle, term.wavelength, 1.0, o.numRays, o.gridRotation, p.dia, nil, types.GridHex, p, opts); ok {
 			return pts
@@ -536,6 +531,7 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 	systems := make([]seedgpu.MeritSystem, 0, len(jobs))
 	idx := make([]int, 0, len(jobs))
 	pending := make([]gridJob, 0, len(jobs))
+	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
 	for i := range jobs {
 		j := &jobs[i]
 		if j.soft {
@@ -547,7 +543,7 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 		if j.prescribed {
 			margin, vig, gridType = 1.0, nil, types.GridHex
 		}
-		sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, j.angle, j.wl, margin, o.numRays, o.gridRotation, p.dia, vig, gridType, p)
+		sys, ok := o.gpuFieldGridInput(gc, surfaces, cfg, j.angle, j.wl, margin, o.numRays, o.gridRotation, p.dia, vig, gridType, p, opts)
 		if !ok {
 			pending = append(pending, *j)
 			continue
@@ -558,7 +554,7 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 	if len(systems) == 0 {
 		return pending
 	}
-	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, o.evalTraceOptions(cache).AllowSurfaceCrossing)
+	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, opts.AllowSurfaceCrossing)
 	if err != nil || len(res) != len(systems) {
 		return jobs
 	}
@@ -579,7 +575,7 @@ func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []type
 	if workers < 1 {
 		workers = 1
 	}
-	opts := o.evalTraceOptions(cache)
+	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
 	ch := make(chan gridJob, len(jobs))
 	for _, j := range jobs {
 		ch <- j
@@ -1329,6 +1325,7 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 		}
 		surfaces := configSurfaces[cfg.id]
 		p := pupils[cfg.id]
+		refAperture := referenceApertureSurface(cfg, surfaces)
 		// A stop-free config has an implicit aperture: the tightest fixed
 		// surface is the dynamic-pupil cap, and the grid is launched at its
 		// edge, so the off-axis rim landing outside the projected circle is
@@ -1338,7 +1335,7 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 		if cfg.stopSurface == 0 {
 			for i := range surfaces {
 				s := &surfaces[i]
-				if s.Diameter <= 0 || s.ID == cfg.refSurface {
+				if s.Diameter <= 0 || s.ID == refAperture {
 					continue
 				}
 				if r := s.Diameter / 2; r < capR {
@@ -1367,7 +1364,7 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 				// excludes both). A fit surface without a cap is sized by a fit
 				// pass later, so it has no prescription to check yet; a cap is a
 				// deliberate hardware limit and the run says when it binds.
-				if s.ID == cfg.stopSurface || s.ID == cfg.refSurface {
+				if s.ID == cfg.stopSurface || s.ID == refAperture {
 					continue
 				}
 				clip := s.Diameter

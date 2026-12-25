@@ -226,12 +226,12 @@ func (o *Optimizer) evaluateKindTerm(cfg *config, term *meritTerm, surfaces []ty
 		if len(points) == 0 {
 			return 0
 		}
-		apR := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, term.wavelength, gc, o.gridMargin, p.dia)
+		apR := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface, term.wavelength, gc, o.gridMargin, p.dia, o.evalTraceOptionsFor(cache, cfg, surfaces))
 		return dls.ComputeWavefrontPairPhase(points, apR, term.wavelength)
 	case MeritPolychromaticStrehl, MeritPolychromaticMTFSag, MeritPolychromaticMTFTan:
 		return o.evaluateWhiteDiffraction(cfg, term, surfaces, gc, cache, p)
 	case MeritBeamClearance:
-		return o.evaluateBeamClearanceTerm(cfg, term, surfaces, gc, p, o.evalTraceOptions(cache))
+		return o.evaluateBeamClearanceTerm(cfg, term, surfaces, gc, p, o.evalTraceOptionsFor(cache, cfg, surfaces))
 	default:
 		if isGridKind(term.kind) {
 			return o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
@@ -243,7 +243,7 @@ func (o *Optimizer) evaluateKindTerm(cfg *config, term *meritTerm, surfaces []ty
 		// UpdatePupils) when available so the DLS base-point and Jacobian
 		// residuals share one role assignment; a nil frozen map falls back to
 		// a fresh classification of the current surfaces.
-		return evaluateKindValue(term.kind, term, surfaces, gc, o.roleTargets[cfg.id], cfg)
+		return evaluateKindValue(term.kind, term, surfaces, gc, o.roleTargets[cfg.id], cfg, o.evalTraceOptionsFor(cache, cfg, surfaces))
 	}
 }
 
@@ -277,7 +277,7 @@ func (o *Optimizer) evaluateWavefrontTerm(cfg *config, term *meritTerm, surfaces
 	refSurface := wavefrontRefSurface(cfg, surfaces)
 	angle := o.termFieldAngle(cfg, term, surfaces, gc)
 	fd := meritFieldDef(cfg, term, angle)
-	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.evalTraceOptions(cache)}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.evalTraceOptionsFor(cache, cfg, surfaces)}
 
 	// Pupil Z for the term's own field: the per-call entrance-pupil position
 	// when active, else the frozen per-field entrance pupil. Stop-free
@@ -456,7 +456,7 @@ func wavefrontRefSurface(cfg *config, surfaces []types.Surface) int {
 // evaluation, so a sag+tan term pair on the same field shares one pupil trace
 // and one Huygens integration through the per-evaluation cache.
 func (o *Optimizer) diffractionMTFValues(cfg *config, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) (float64, float64) {
-	opts := o.evalTraceOptions(cache)
+	opts := o.evalTraceOptionsFor(cache, cfg, surfaces)
 	if cache == nil {
 		return o.computeDiffractionMTF(cfg, term, surfaces, gc, p, opts)
 	}
@@ -628,7 +628,7 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 	// sees the same pupil centre and oversampling.
 	pupilZ := o.gridCentring(cfg, p, angle)
 	radius := dls.ApertureRadiusForGrid(surfaces, cfg.stopSurface,
-		effectiveReferenceWavelength(cfg.referenceWavelength), gc, o.gridMargin, p.dia)
+		effectiveReferenceWavelength(cfg.referenceWavelength), gc, o.gridMargin, p.dia, o.evalTraceOptionsFor(cache, cfg, surfaces))
 	if radius > 0 {
 		pm := types.ResolvedPupil{}
 		if cfg.pupilModel != nil {
@@ -651,7 +651,7 @@ func (o *Optimizer) whitePSFResult(cfg *config, term *meritTerm, surfaces []type
 		Workers:           o.gridWorkers(),
 		IntensityOnly:     true,
 	}
-	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.evalTraceOptions(cache)}
+	sys := types.System{Surfaces: surfaces, StopSurface: cfg.stopSurface, TraceOptions: o.evalTraceOptionsFor(cache, cfg, surfaces)}
 	res, err := psf.Compute(sys, gc, []types.FieldDef{fd}, vals, opts)
 	if err != nil || len(res) == 0 {
 		if cache != nil {
@@ -717,15 +717,23 @@ func wavefrontCoeff(kind string, pab wavefront.Paraboloid) float64 {
 	return 0
 }
 
-func evaluateKindValue(kind string, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, frozen map[int]paraxial.ElementRole, cfg *config) float64 {
+func meritTraceOptions(opts []types.TraceOptions) types.TraceOptions {
+	if len(opts) > 0 {
+		return opts[0]
+	}
+	return types.TraceOptions{}
+}
+
+func evaluateKindValue(kind string, term *meritTerm, surfaces []types.Surface, gc *glass.Catalog, frozen map[int]paraxial.ElementRole, cfg *config, traceOpts ...types.TraceOptions) float64 {
+	opts := meritTraceOptions(traceOpts)
 	if gc == nil {
 		gc = glass.NewCatalog()
 	}
 	switch kind {
 	case MeritDistortionPct:
-		return evaluateDistortionPct(term.fieldAngle, term.wavelength, surfaces, gc, resolvedPupilZ(cfg))
+		return evaluateDistortionPct(term.fieldAngle, term.wavelength, surfaces, gc, resolvedPupilZ(cfg), opts)
 	case MeritLateralColor:
-		return evaluateLateralColor(term.fieldAngle, term.wavelength, term.comparisonWavelength, surfaces, gc, resolvedPupilZ(cfg))
+		return evaluateLateralColor(term.fieldAngle, term.wavelength, term.comparisonWavelength, surfaces, gc, resolvedPupilZ(cfg), opts)
 	case MeritLongitudinalColor:
 		return evaluateLongitudinalColor(term.wavelength, term.comparisonWavelength, surfaces, gc)
 	case MeritAxialColor:
@@ -746,13 +754,13 @@ func evaluateKindValue(kind string, term *meritTerm, surfaces []types.Surface, g
 	case MeritSeidelDistortion:
 		return evaluateSeidel(term.fieldAngle, term.wavelength, surfaces, gc).Distortion
 	case MeritPupilPosition:
-		return evaluatePupilPosition(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition)
+		return evaluatePupilPosition(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition, opts)
 	case MeritPupilDiameter:
-		return evaluatePupilDiameter(term.fieldAngle, term.wavelength, surfaces, gc, cfg.stopSurface, cfg.rayDefinition)
+		return evaluatePupilDiameter(term.fieldAngle, term.wavelength, surfaces, gc, cfg.stopSurface, cfg.rayDefinition, opts)
 	case MeritVignetting:
-		return evaluateVignetting(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition)
+		return evaluateVignetting(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition, opts)
 	case MeritClearAperture:
-		return evaluateClearAperture(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition)
+		return evaluateClearAperture(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet, cfg.stopSurface, cfg.rayDefinition, opts)
 	case MeritEdgeThickness:
 		return evaluateEdgeThickness(term.fieldAngle, term.wavelength, surfaces, gc, term.surfaceSet)
 	case MeritFocalLength:
@@ -936,12 +944,12 @@ func (o *Optimizer) evaluateBeamClearanceTerm(cfg *config, term *meritTerm, surf
 }
 
 // evaluateDistortionPct returns the distortion percentage for the term's field.
-func evaluateDistortionPct(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, pupilZ *float64) float64 {
+func evaluateDistortionPct(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, pupilZ *float64, traceOpts ...types.TraceOptions) float64 {
 	if wavelength == 0 {
 		wavelength = types.DefaultWavelength
 	}
 
-	yChief := traceChiefImageHeight(surfaces, fieldAngle, wavelength, gc, pupilZ)
+	yChief := traceChiefImageHeight(surfaces, fieldAngle, wavelength, gc, pupilZ, traceOpts...)
 	if yChief == 0 {
 		return 0
 	}
@@ -956,7 +964,7 @@ func evaluateDistortionPct(fieldAngle, wavelength float64, surfaces []types.Surf
 	return 100.0 * (yChief - yParax) / yParax
 }
 
-func evaluateLateralColor(fieldAngle, wl1, wl2 float64, surfaces []types.Surface, gc *glass.Catalog, pupilZ *float64) float64 {
+func evaluateLateralColor(fieldAngle, wl1, wl2 float64, surfaces []types.Surface, gc *glass.Catalog, pupilZ *float64, traceOpts ...types.TraceOptions) float64 {
 	if wl1 == 0 {
 		wl1 = types.DefaultWavelength
 	}
@@ -964,8 +972,8 @@ func evaluateLateralColor(fieldAngle, wl1, wl2 float64, surfaces []types.Surface
 		return 0
 	}
 
-	y1 := traceChiefImageHeight(surfaces, fieldAngle, wl1, gc, pupilZ)
-	y2 := traceChiefImageHeight(surfaces, fieldAngle, wl2, gc, pupilZ)
+	y1 := traceChiefImageHeight(surfaces, fieldAngle, wl1, gc, pupilZ, traceOpts...)
+	y2 := traceChiefImageHeight(surfaces, fieldAngle, wl2, gc, pupilZ, traceOpts...)
 	return y2 - y1
 }
 
@@ -1103,7 +1111,8 @@ func evaluateSeidel(fieldAngle, wavelength float64, surfaces []types.Surface, gc
 // the lens at 100*tan(theta) — far outside every aperture — so the trace failed
 // and the caller got 0. That made lateral_color silently evaluate to exactly 0
 // for every angle field.
-func traceChiefImageHeight(surfaces []types.Surface, fieldAngleDeg float64, wavelength float64, gc *glass.Catalog, pupilZ *float64) float64 {
+func traceChiefImageHeight(surfaces []types.Surface, fieldAngleDeg float64, wavelength float64, gc *glass.Catalog, pupilZ *float64, traceOpts ...types.TraceOptions) float64 {
+	opts := meritTraceOptions(traceOpts)
 	engine := ray.NewEngine(gc, nil)
 	path := dls.BuildPath(surfaces)
 
@@ -1116,10 +1125,12 @@ func traceChiefImageHeight(surfaces []types.Surface, fieldAngleDeg float64, wave
 	}
 
 	r := types.Ray{
-		Wavelength: wavelength,
-		Initial:    types.RayState{Origin: origin, Direction: dir},
-		Path:       path,
-		Jones:      types.NewCircularJones(true),
+		Wavelength:            wavelength,
+		Initial:               types.RayState{Origin: origin, Direction: dir},
+		Path:                  path,
+		Jones:                 types.NewCircularJones(true),
+		AllowSurfaceCrossing:  opts.AllowSurfaceCrossing,
+		ExemptApertureSurface: opts.ExemptApertureSurface,
 	}
 
 	result := engine.TraceRay(r, surfaces, false)
@@ -1167,13 +1178,14 @@ func ComputeOPDRMS(points []dls.IPoint) float64 {
 // for the given field. Returns 0 when the chief ray cannot be traced. The chief
 // pass mirrors the document's own pupil definition (stop surface and chief-ray
 // definition) so the term measures what `chief` reports for the same system.
-func evaluatePupilPosition(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, surfaceSet []int, stopSurface int, rayDefinition string) float64 {
+func evaluatePupilPosition(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, surfaceSet []int, stopSurface int, rayDefinition string, traceOpts ...types.TraceOptions) float64 {
+	opts := meritTraceOptions(traceOpts)
 	if wavelength == 0 {
 		wavelength = types.DefaultWavelength
 	}
 	fd := types.FieldDef{Angle: fieldAngle, Direction: []float64{0, 1}}
 	results := chief.DetermineChiefRaysGridMode(
-		types.System{Surfaces: surfaces, StopSurface: stopSurface},
+		types.System{Surfaces: surfaces, StopSurface: stopSurface, TraceOptions: opts},
 		[]types.FieldDef{fd}, lastSurfaceID(surfaces), 16, gc,
 		types.NewCircularJones(true), wavelength, false, types.GridPolar,
 		nil, nil, nil, nil, 0, 0, rayDefinition,
@@ -1185,13 +1197,14 @@ func evaluatePupilPosition(fieldAngle, wavelength float64, surfaces []types.Surf
 }
 
 // evaluatePupilDiameter returns the entrance pupil diameter for the given field.
-func evaluatePupilDiameter(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, stopSurface int, rayDefinition string) float64 {
+func evaluatePupilDiameter(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, stopSurface int, rayDefinition string, traceOpts ...types.TraceOptions) float64 {
+	opts := meritTraceOptions(traceOpts)
 	if wavelength == 0 {
 		wavelength = types.DefaultWavelength
 	}
 	fd := types.FieldDef{Angle: fieldAngle, Direction: []float64{0, 1}}
 	results := chief.DetermineChiefRaysGridMode(
-		types.System{Surfaces: surfaces, StopSurface: stopSurface},
+		types.System{Surfaces: surfaces, StopSurface: stopSurface, TraceOptions: opts},
 		[]types.FieldDef{fd}, lastSurfaceID(surfaces), 16, gc,
 		types.NewCircularJones(true), wavelength, false, types.GridPolar,
 		nil, nil, nil, nil, 0, 0, rayDefinition,
@@ -1204,7 +1217,8 @@ func evaluatePupilDiameter(fieldAngle, wavelength float64, surfaces []types.Surf
 
 // evaluateVignetting returns the vignetting ratio for the given field and
 // surface. surfaceSet[0] is the surface ID. Returns 0 when not computable.
-func evaluateVignetting(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, surfaceSet []int, stopSurface int, rayDefinition string) float64 {
+func evaluateVignetting(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, surfaceSet []int, stopSurface int, rayDefinition string, traceOpts ...types.TraceOptions) float64 {
+	opts := meritTraceOptions(traceOpts)
 	if len(surfaceSet) == 0 {
 		return 0
 	}
@@ -1227,7 +1241,7 @@ func evaluateVignetting(fieldAngle, wavelength float64, surfaces []types.Surface
 	}
 	fd := types.FieldDef{Angle: fieldAngle, Direction: []float64{0, 1}}
 	results := chief.DetermineChiefRaysGridMode(
-		types.System{Surfaces: surfaces, StopSurface: stopSurface},
+		types.System{Surfaces: surfaces, StopSurface: stopSurface, TraceOptions: opts},
 		[]types.FieldDef{fd}, lastSurfaceID(surfaces), 64, gc,
 		types.NewCircularJones(true), wavelength, false, types.GridPolar,
 		nil, nil, nil, nil, 0, 0, rayDefinition,
@@ -1256,7 +1270,8 @@ func evaluateVignetting(fieldAngle, wavelength float64, surfaces []types.Surface
 
 // evaluateClearAperture returns the clear aperture diameter at the given surface
 // for the field's beam envelope. Returns 0 when not computable.
-func evaluateClearAperture(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, surfaceSet []int, stopSurface int, rayDefinition string) float64 {
+func evaluateClearAperture(fieldAngle, wavelength float64, surfaces []types.Surface, gc *glass.Catalog, surfaceSet []int, stopSurface int, rayDefinition string, traceOpts ...types.TraceOptions) float64 {
+	opts := meritTraceOptions(traceOpts)
 	if len(surfaceSet) == 0 {
 		return 0
 	}
@@ -1266,7 +1281,7 @@ func evaluateClearAperture(fieldAngle, wavelength float64, surfaces []types.Surf
 	}
 	fd := types.FieldDef{Angle: fieldAngle, Direction: []float64{0, 1}}
 	results := chief.DetermineChiefRaysGridMode(
-		types.System{Surfaces: surfaces, StopSurface: stopSurface},
+		types.System{Surfaces: surfaces, StopSurface: stopSurface, TraceOptions: opts},
 		[]types.FieldDef{fd}, lastSurfaceID(surfaces), 64, gc,
 		types.NewCircularJones(true), wavelength, false, types.GridPolar,
 		nil, nil, nil, nil, 0, 0, rayDefinition,
@@ -1276,7 +1291,7 @@ func evaluateClearAperture(fieldAngle, wavelength float64, surfaces []types.Surf
 	}
 	engine := ray.NewEngine(gc, nil)
 	path := dls.BuildPath(surfaces)
-	envelope := chief.BeamEnvelope(results, engine, surfaces, path, wavelength, types.NewCircularJones(true))
+	envelope := chief.BeamEnvelope(results, engine, surfaces, path, wavelength, types.NewCircularJones(true), opts)
 	return envelope[sid]
 }
 

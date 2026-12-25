@@ -317,6 +317,7 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 			VirtualMiss:               s.VirtualMiss,
 			SoftTrace:                 s.SoftTrace,
 			AllowSurfaceCrossing:      s.TraceOptions.AllowSurfaceCrossing,
+			ExemptApertureSurface:     s.TraceOptions.ExemptApertureSurface,
 		}
 		s.Surfaces, s.ErrorCode = engine.TraceRayInto(r, surfaces, false, s.Surfaces)
 

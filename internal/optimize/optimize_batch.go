@@ -58,13 +58,14 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	for pi := range all {
 		for ci := range all[pi] {
 			prep := &all[pi][ci]
+			opts := o.evalTraceOptionsFor(prep.cache, prep.cfg, prep.surfaces)
 			for ji := range prep.jobs {
 				jb := &prep.jobs[ji]
 				margin, vig, gridType := o.gridMargin, jb.vig, types.GridPolar
 				if jb.prescribed {
 					margin, vig, gridType = 1.0, nil, types.GridHex
 				}
-				sys, ok := o.gpuFieldGridInput(prep.gc, prep.surfaces, prep.cfg, jb.angle, jb.wl, margin, o.numRays, o.gridRotation, prep.p.dia, vig, gridType, prep.p)
+				sys, ok := o.gpuFieldGridInput(prep.gc, prep.surfaces, prep.cfg, jb.angle, jb.wl, margin, o.numRays, o.gridRotation, prep.p.dia, vig, gridType, prep.p, opts)
 				if !ok {
 					pending = append(pending, slot{pi, ci, ji})
 					continue
@@ -79,7 +80,7 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	}
 	traceOpts := o.traceOptions()
 	if len(all) > 0 && len(all[0]) > 0 {
-		traceOpts = o.evalTraceOptions(all[0][0].cache)
+		traceOpts = o.evalTraceOptionsFor(all[0][0].cache, all[0][0].cfg, all[0][0].surfaces)
 	}
 	res, err := o.gpuDevice.TraceMeritBatchOptions(systems, false, false, traceOpts.AllowSurfaceCrossing)
 	if err != nil || len(res) != len(systems) {
@@ -93,7 +94,7 @@ func (o *Optimizer) traceEvalPreps(all [][]evalPrep) bool {
 	for _, sl := range pending {
 		prep := &all[sl.particle][sl.config]
 		jb := &prep.jobs[sl.job]
-		prep.cache.spots[jb.key] = o.traceGridJobCPU(prep.cfg, prep.surfaces, prep.gc, prep.p, jb, o.evalTraceOptions(prep.cache))
+		prep.cache.spots[jb.key] = o.traceGridJobCPU(prep.cfg, prep.surfaces, prep.gc, prep.p, jb, o.evalTraceOptionsFor(prep.cache, prep.cfg, prep.surfaces))
 	}
 	return true
 }
