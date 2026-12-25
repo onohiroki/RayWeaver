@@ -123,12 +123,14 @@ func TestMinThroughputConstraintGeneration(t *testing.T) {
 }
 
 // throughputTestSurfaces is an afocal air system whose on-axis field passes
-// the 22 mm image aperture while a 30-degree field misses it completely.
+// the 22 mm intermediate aperture while a 30-degree field misses it, before
+// the unstopped image surface.
 func throughputTestSurfaces() []types.Surface {
 	surfs := []types.Surface{
 		{ID: 1, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 20, Role: "stop"},
 		{ID: 2, Type: types.Sphere, Curvature: 0, Thickness: 50, Material: types.Material{}, Diameter: 100},
-		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 22},
+		{ID: 3, Type: types.Sphere, Curvature: 0, Thickness: 1, Material: types.Material{}, Diameter: 22},
+		{ID: 4, Type: types.Sphere, Curvature: 0, Thickness: 0, Material: types.Material{}, Diameter: 100},
 	}
 	surface.Precompute(surfs)
 	return surfs
