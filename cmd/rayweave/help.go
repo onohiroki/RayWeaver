@@ -738,6 +738,8 @@ Single-config mode:
     jacobian_workers: 8       # parallel Jacobian goroutines (default GOMAXPROCS)
     min_throughput_ratio: 0.9 # explicit minimum field throughput (vignetting_factor floor; 0 = off)
     min_throughput_weight: 1e7 # generated constraint weight (0 = built-in default)
+    surface_gap_margin: 0.01 # implicit edge/rim floor in mm (0 = off)
+    surface_gap_weight: 1e4 # barrier weight (0 = built-in default)
     variables:
       - name: s2_curvature
         target:

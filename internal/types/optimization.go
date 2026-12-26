@@ -16,5 +16,11 @@ func validateOptimizationThroughput(opt *OptimizationConfig) error {
 	if opt.MinThroughputWeight < 0 {
 		return fmt.Errorf("optimization.min_throughput_weight %g must be non-negative", opt.MinThroughputWeight)
 	}
+	if opt.SurfaceGapMargin != nil && *opt.SurfaceGapMargin < 0 {
+		return fmt.Errorf("optimization.surface_gap_margin %g must be non-negative (0 disables it)", *opt.SurfaceGapMargin)
+	}
+	if opt.SurfaceGapWeight < 0 {
+		return fmt.Errorf("optimization.surface_gap_weight %g must be non-negative", opt.SurfaceGapWeight)
+	}
 	return nil
 }

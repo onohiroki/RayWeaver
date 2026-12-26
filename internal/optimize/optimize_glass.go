@@ -554,6 +554,9 @@ func (o *Optimizer) SetPowerSolve(solveSurfaces []int) {
 	if len(solveSurfaces) == 0 {
 		return
 	}
+	// Power preservation recomputes curvatures after variable application, so
+	// adjacent-surface gaps can move even with no curvature variable.
+	o.surfaceGapActive = true
 	// Surfaces driven by a "power" variable are variable-controlled: their
 	// element power is an optimisation variable (applyPowerVariables), so a
 	// snapshot-pinned entry here would fight the variable. The snapshot

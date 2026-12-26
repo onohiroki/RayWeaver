@@ -543,6 +543,14 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 				return escape.MinStatusInfeasibleBasin, escape.ReasonGeometryViolation
 			}
 		}
+		// Physical adjacent-surface separation: a point whose glass edge or
+		// element-to-element rim crosses is not a feasible minimum, even if the
+		// crossing-relaxed search merit looked smooth there.
+		if reporter, ok := inner.(surfaceGapReporter); ok {
+			if vs := reporter.SurfaceGapViolations(x); len(vs) > 0 {
+				return escape.MinStatusInfeasibleBasin, escape.ReasonGeometryViolation
+			}
+		}
 		// Field height: the merit scores the spot at the angle frozen at the run's
 		// start geometry, so a lens can shrink the image height of a field the
 		// document declares and still look good on that angle. Judge every
@@ -662,6 +670,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		cfgCopy.Surfaces = append([]types.Surface{}, cfg.Surfaces...)
 		opt := optimize.NewOptimizer(cfgCopy)
 		applySurfaceCrossing(opt, input.Optimization)
+		applySurfaceGap(opt, input.Optimization)
 		applyMaxFieldRecovery(opt, input.Optimization)
 		// Start with the power-preserving solve off; the cycle's dedicated
 		// glass phase (EnterGlassPhase) toggles it on per solve and restores it
@@ -897,6 +906,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, gridMargin, numRays, muConMax, jacobianWorkers, dlsLogger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
 		applyDegenerate(opt, input.Optimization.Degenerate)
 		applySurfaceCrossing(opt, input.Optimization)
+		applySurfaceGap(opt, input.Optimization)
 		applyMaxFieldRecovery(opt, input.Optimization)
 		if input.Optimization.BackFocusSolve != nil && input.Optimization.BackFocusSolve.Enabled {
 			opt.SetBackFocusSolve(input.Optimization.BackFocusSolve)
@@ -1138,6 +1148,14 @@ type constraintFeasibilityReporter interface {
 }
 
 var _ constraintFeasibilityReporter = (*optimize.Optimizer)(nil)
+
+// surfaceGapReporter is the optimizer capability escape uses to reject a point
+// whose physical edge/rim separation crosses the implicit margin.
+type surfaceGapReporter interface {
+	SurfaceGapViolations([]float64) []types.SurfaceGapViolation
+}
+
+var _ surfaceGapReporter = (*optimize.Optimizer)(nil)
 
 // checkThroughput decides the throughput verdict for one converged point. When
 // the model can report its own grids, they decide: the grids are the ones the
