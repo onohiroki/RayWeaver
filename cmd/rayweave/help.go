@@ -1399,7 +1399,7 @@ OPD-overlap comparison). Pipe into optimize to apply:
 See docs/asphere.md and docs/methods/asphere-candidates.md for details.
 `)
 	case "analysis psf":
-		fmt.Print(`Usage: rayweave analysis psf [--ref-surface N] [--psf-grid 64] [--psf-width W] [--num-rays 400] < input.yaml
+		fmt.Print(`Usage: rayweave analysis psf [--ref-surface N] [--psf-grid 64] [--psf-width W] [--num-rays N] < input.yaml
 
 Computes the point-spread function on the flat image plane for each field and
 wavelength via direct vector Huygens integration:
@@ -1415,7 +1415,8 @@ Options:
   --psf-grid N        image-plane pixels per side (default 64)
   --psf-width W       evaluation half-width in mm (default: auto from Airy
                          disk and geometric spot)
-  --num-rays N        pupil grid rays (default 400 ≈ 20×20 polar)
+  --num-rays N        pupil grid rays (default 400 monochromatic,
+                         1600 polychromatic ≈ 40×40 polar)
   --fields I1,I2,...  field indices to compute (default: all)
   --wavelengths W1,...  wavelengths in mm (default: chief wavelengths,
                          else 587.56 nm)

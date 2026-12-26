@@ -8,10 +8,27 @@ import (
 	"github.com/hiroki/rayweaver/internal/types"
 )
 
+// mtfPadFactor is the zero-padding factor applied to the image grid before
+// the axis FFTs. The PSF window sets the physical frequency resolution
+// (df = 1/(M·dx)); without padding a power-of-two grid uses M = N and df is
+// too coarse for the reported low-frequency MTF (e.g. ~24 cycles/mm for a
+// 128-pixel grid), so evaluated frequencies were linearly interpolated across
+// a large gap. Padding by 4× keeps the same window and Nyquist limit while
+// giving 4× finer samples along the MTF curve.
+const mtfPadFactor = 4
+
+func mtfFFTSize(n int) int {
+	m := fft.NextPow2(mtfPadFactor * n)
+	if m < 2 {
+		m = 2
+	}
+	return m
+}
+
 // ComputeMTF derives the OTF/MTF of a raw (unnormalized) image-plane PSF
 // grid via a direct FFT of the sampled point-spread function:
 //
-//   - zero-pad the intensity grid to the next power of two,
+//   - zero-pad the intensity grid to mtfPadFactor× the next power of two,
 //   - forward FFT (radix-2),
 //   - fftshift so DC sits at the array centre,
 //   - divide by the DC magnitude,
@@ -27,10 +44,7 @@ func ComputeMTF(intensity []float64, spec ImageGridSpec, cfg *types.PSFMTFConfig
 	if n <= 1 || len(intensity) < n*n || spec.DX <= 0 {
 		return nil
 	}
-	m := fft.NextPow2(n)
-	if m < 2 {
-		m = 2
-	}
+	m := mtfFFTSize(n)
 	dx := spec.DX
 	nyquist := 1.0 / (2 * dx)
 
@@ -311,10 +325,7 @@ func ComputePolychromaticMTF(
 	if n <= 1 || len(intensities) == 0 || len(intensities[0]) < n*n || spec.DX <= 0 {
 		return nil
 	}
-	m := fft.NextPow2(n)
-	if m < 2 {
-		m = 2
-	}
+	m := mtfFFTSize(n)
 	dx := spec.DX
 	nyquist := 1.0 / (2 * dx)
 	df := 1.0 / (float64(m) * dx)

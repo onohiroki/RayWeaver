@@ -172,8 +172,58 @@ func TestPSFWhite(t *testing.T) {
 	if r.Strehl <= 0 || r.Strehl > 1.0 {
 		t.Errorf("white Strehl = %v, want in (0, 1]", r.Strehl)
 	}
-	if r.Transmittance <= 0 || r.Transmittance > 1 {
-		t.Errorf("white transmittance = %v, want in (0, 1]", r.Transmittance)
+	if r.Transmittance <= 0 || math.IsNaN(r.Transmittance) || math.IsInf(r.Transmittance, 0) {
+		t.Errorf("white transmittance = %v, want finite positive", r.Transmittance)
+	}
+}
+
+// TestPSFWhiteTransmittanceHasNoLambdaSquared verifies that the per-wavelength
+// transmittance is window_power/ref_power without an extra λ² factor: the
+// inferred reference power (window power / transmittance) must be essentially
+// wavelength-independent, while the old λ² factor scaled it by 1/λ² (a factor
+// ~2.1 across 450-650 nm).
+func TestPSFWhiteTransmittanceHasNoLambdaSquared(t *testing.T) {
+	fields := []types.FieldDef{{Angle: 0, Direction: []float64{0, 1}}}
+	wls := []float64{0.00045, 0.00055, 0.00065}
+	sys, gc := singletSystem(8)
+	res, err := Compute(sys, gc, fields, wls, Options{NumRays: 120, SpectralCurve: "FLAT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 {
+		t.Fatalf("results = %d, want 1", len(res))
+	}
+	minRP, maxRP := math.Inf(1), 0.0
+	for _, c := range res[0].Contributions {
+		if c.Transmittance <= 0 {
+			t.Fatalf("wl %v transmittance = %v, want > 0", c.Wavelength, c.Transmittance)
+		}
+		rp := gridWindowPower(c.Grid) / c.Transmittance
+		if rp < minRP {
+			minRP = rp
+		}
+		if rp > maxRP {
+			maxRP = rp
+		}
+	}
+	if maxRP/minRP > 1.1 {
+		t.Errorf("inferred reference power varies %.3fx across 450-650 nm (min %.3g, max %.3g); λ² factor still present?",
+			maxRP/minRP, minRP, maxRP)
+	}
+}
+
+func TestDefaultNumRays(t *testing.T) {
+	if DefaultNumRays != 400 {
+		t.Errorf("DefaultNumRays = %d, want 400", DefaultNumRays)
+	}
+	if DefaultPolychromaticNumRays != 1600 {
+		t.Errorf("DefaultPolychromaticNumRays = %d, want 1600", DefaultPolychromaticNumRays)
+	}
+	if got := defaultNumRays(false); got != DefaultNumRays {
+		t.Errorf("monochromatic default rays = %d, want %d", got, DefaultNumRays)
+	}
+	if got := defaultNumRays(true); got != DefaultPolychromaticNumRays {
+		t.Errorf("polychromatic default rays = %d, want %d", got, DefaultPolychromaticNumRays)
 	}
 }
 

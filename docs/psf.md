@@ -47,7 +47,7 @@ single flat exit pupil would break down.
 | `--ref-surface N` | reference surface ID for wavefront sampling (default: the last optical surface, i.e. the surface before the image plane) |
 | `--psf-grid N` | image-plane pixels per side (default 64) |
 | `--psf-width W` | evaluation half-width in mm (default: auto from the Airy disk and the geometric spot) |
-| `--num-rays N` | pupil grid rays (default 400 ≈ 20×20 polar) |
+| `--num-rays N` | pupil grid rays (default 400 monochromatic, 1600 polychromatic ≈ 40×40 polar) |
 | `--fields I1,I2,...` | field indices to compute (default: all fields of the selected configuration) |
 | `--wavelengths W1,...` | wavelengths in mm (default: selected config wavelengths, else reference wavelength) |
 | `--wavelength-set S` | use a resolved set instead: `design` (config wavelengths with their weights), `spectral` (document `spectrum`) or `custom` |
@@ -269,8 +269,9 @@ rayweave chief < lens.yaml | rayweave analysis psf > psf-summary.yaml
   reported in `analysis_results[].psf_results[].grid_size`.
 - For strongly aberrated fields the PSF is a coherent speckle pattern whose peak
   (and therefore Strehl) is sensitive to the pupil sampling; increase
-  `--num-rays` for stable off-axis metrics. Near-diffraction-limited systems are
-  stable at the default 400 rays.
+  `--num-rays` for stable off-axis metrics. Near-diffraction-limited
+  monochromatic systems are stable at the default 400 rays; polychromatic
+  PSF/MTF defaults to 1600 rays for the common multi-wavelength grid.
 - The wavefront `rms_opd`/`pv_opd` are referenced to the best-fit sphere
   (piston + tilt + defocus removed), the standard wavefront-aberration
   definition.

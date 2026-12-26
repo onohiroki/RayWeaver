@@ -13,7 +13,7 @@ var PSF = Spec{Command: "analysis psf", Flags: []Flag{
 	{Name: "psf-width", Kind: Float, Role: RoleSetting,
 		Help: "evaluation half-width in mm (0 = auto from Airy disk + spot)"},
 	{Name: "num-rays", Kind: Int, Role: RoleSetting,
-		Help: "pupil grid rays (default 400)"},
+		Help: "pupil grid rays (default 400 monochromatic, 1600 polychromatic)"},
 	{Name: "fields", Kind: IntList, Role: RoleSetting, Repeat: true,
 		Help: "comma-separated field indices to compute (default: all)"},
 	{Name: "wavelengths", Kind: FloatList, Role: RoleSetting, Repeat: true,

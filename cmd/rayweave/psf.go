@@ -139,6 +139,8 @@ func buildPSFOutput(data []byte, argv []string) (types.Output, []types.PSFResult
 	// solve the escape save applies — so the fixed-plane PSF/MTF is evaluated
 	// at the plane the deliverable carries. The applied shift is reported on
 	// stderr (stdout stays a clean pipeline document).
+	polychromaticEval := wavelengthSet == "design" || spectralMode ||
+		(wavelengthSet == "spectral" && input.Spectrum != nil)
 	plane := strings.ToLower(strings.TrimSpace(focusPlane))
 	if plane == "all" || plane == "white" {
 		cfgIdx := 0
@@ -168,7 +170,7 @@ func buildPSFOutput(data []byte, argv []string) (types.Output, []types.PSFResult
 		}
 		bfType := "wavefront"
 		bf := &types.BackFocusSolveConfig{Enabled: true, Type: "wavefront", WeightType: "uniform",
-			NumRays: effectivePSFNumRays(bfRays)}
+			NumRays: effectivePSFNumRays(bfRays, polychromaticEval)}
 		bf.Spectrum = input.Spectrum
 		if src := backFocusSolveOf(&input); src != nil {
 			bf.Surface = src.Surface
@@ -477,11 +479,15 @@ func maxThicknessDelta(before, after []types.Surface) float64 {
 }
 
 // effectivePSFNumRays resolves the effective pupil-grid ray count a psf
-// computation uses (psf.Compute's DefaultNumRays when unset), so a back-focus
-// solve run just before the evaluation samples the same grid.
-func effectivePSFNumRays(n int) int {
+// computation uses (psf.Compute's monochromatic or polychromatic default when
+// unset), so a back-focus solve run just before the evaluation samples the
+// same grid.
+func effectivePSFNumRays(n int, polychromatic bool) int {
 	if n > 0 {
 		return n
+	}
+	if polychromatic {
+		return psf.DefaultPolychromaticNumRays
 	}
 	return psf.DefaultNumRays
 }

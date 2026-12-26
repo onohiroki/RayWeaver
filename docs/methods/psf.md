@@ -211,7 +211,11 @@ summed across incoherent states, so no fictitious interference is introduced.
 - Strongly aberrated fields produce a coherent speckle pattern; the peak (and
   hence Strehl) of a speckle is sensitive to the pupil sampling, so off-axis
   metrics need a denser grid (`--num-rays` 900..1600). Near-diffraction-limited
-  systems converge at the default 400 rays.
+  monochromatic systems converge at the default 400 rays. Polychromatic
+  PSF/MTF (`--wavelength-set design`, `--spectral`, or `psf.spectral_curve`)
+  instead defaults to 1600 rays: the common grid is sized for the longest
+  wavelength, so at 400 rays shorter-wavelength Huygens quadrature replicas
+  fall inside the window and bias the MTF.
 - The reference-surface triangulation uses the global XY projection for
   connectivity. For very steeply tilted reference surfaces this is an
   approximation, but the area weights themselves are exact 3D triangle areas.
@@ -287,13 +291,13 @@ w_i = S(λ_i) · T_sys(λ_i) · Q(λ_i) · Δλ_i
   grid:
 
   ```
-  τ = (window_power × λ²) / ref_surface_power
+  τ = window_power / ref_surface_power
   ```
 
   where `window_power = Σ I_i·Δx·Δy` from the **unnormalized** Huygens grid.
-  The `λ²` factor corrects the Huygens integral's `1/λ` prefactor (field
-  amplitude ∝ 1/λ, intensity ∝ 1/λ²) so that physical power is comparable
-  across wavelengths.
+  The Huygens 1/λ amplitude prefactor cancels against the λ² PSF area scaling,
+  so the integrated window power is already physical energy and needs no extra
+  λ² factor (multiplying by λ² would bias the weights toward the red end).
 - `Q(λ)` — detector QE or photopic response (not yet implemented; defaults to
   1)
 - `Δλ_i` — integration width (trapezoidal rule on the SPD sample spacing)
@@ -336,7 +340,8 @@ RayWeaver computes the polychromatic MTF as follows:
 
 1. For each wavelength `λ_i`:
    - Use the **physical (unnormalized) intensity grid** `I_i(x,y)`
-   - Zero-pad to next power of 2
+   - Zero-pad to 4× the next power of 2 (fine frequency sampling without
+     changing the physical window or Nyquist limit)
    - 2D FFT → complex array
    - fftshift so DC at center
    - Extract sagittal (center row) and tangential (center column) 1D OTFs
@@ -426,8 +431,9 @@ evaluation as it would remove longitudinal chromatic aberration.
 
 The `--converge-check` mechanism (enabled by default) re-evaluates at 1.5×
 ray count and reports the relative Strehl change. For polychromatic results,
-the convergence check applies to the combined Strehl. Strongly aberrated
-polychromatic fields may require higher `--num-rays` (900..1600) to converge.
+the convergence check applies to the combined Strehl. Polychromatic PSF/MTF
+defaults to 1600 rays (vs 400 monochromatic); strongly aberrated fields may
+still require `--num-rays` 1600..6400 to converge.
 
 ### 5.9 Output details
 

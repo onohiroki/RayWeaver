@@ -170,10 +170,25 @@ func resolvePolStates(labels []string) []polState {
 }
 
 // DefaultNumRays is the pupil-grid ray count psf.Compute uses when
-// Options.NumRays is unset. Callers that must match the psf sampling (e.g. a
-// back-focus solve run just before a psf evaluation) resolve the same value
-// through this constant.
+// Options.NumRays is unset for a monochromatic PSF. Callers that must match
+// the psf sampling (e.g. a back-focus solve run just before a psf evaluation)
+// resolve the same value through this constant.
 const DefaultNumRays = 400
+
+// DefaultPolychromaticNumRays is the pupil-grid ray count psf.Compute uses
+// when Options.NumRays is unset for a polychromatic PSF/MTF. All wavelengths
+// share one image grid sized for the longest wavelength, so the shorter
+// wavelengths need a denser pupil sampling to keep the Huygens quadrature
+// replica sidelobes out of the common window: at 400 rays they fall inside
+// and bias the polychromatic MTF, while 1600 rays converge.
+const DefaultPolychromaticNumRays = 1600
+
+func defaultNumRays(white bool) int {
+	if white {
+		return DefaultPolychromaticNumRays
+	}
+	return DefaultNumRays
+}
 
 // Compute runs the full PSF pipeline: for every (field, wavelength,
 // polarization) it samples the entrance pupil, traces the polarized wavefront
@@ -187,8 +202,9 @@ func Compute(system types.System, gc *glass.Catalog, fields []types.FieldDef,
 	if opts.ReferenceSurface <= 0 {
 		opts.ReferenceSurface = DefaultReferenceSurface(system.Surfaces)
 	}
+	white := opts.SpectralCurve != "" || len(opts.SpectralEntries) > 0 || len(opts.WavelengthWeights) > 0
 	if opts.NumRays <= 0 {
-		opts.NumRays = DefaultNumRays
+		opts.NumRays = defaultNumRays(white)
 	}
 	if opts.GridSize <= 0 {
 		opts.GridSize = 64
@@ -202,7 +218,6 @@ func Compute(system types.System, gc *glass.Catalog, fields []types.FieldDef,
 	pols := resolvePolStates(opts.Polarizations)
 	planeZ := imagePlaneZ(system.Surfaces) + opts.PlaneShift
 
-	white := opts.SpectralCurve != "" || len(opts.SpectralEntries) > 0 || len(opts.WavelengthWeights) > 0
 	var spdCurve *spectral.Curve
 	if white {
 		switch {
@@ -639,11 +654,11 @@ func whiteGroup(engine *ray.Engine, gc *glass.Catalog, system types.System, fd t
 		for p := range group {
 			rp += samplePower(td.samples[p])
 		}
-		// The Huygens integral carries a 1/λ prefactor, so the window power
-		// scales as 1/λ². Rescale it to physical units (×λ²) so the per-wavelength
-		// transmittance, the white-grid weights and the energy totals all stay
-		// comparable across wavelengths (as in finishResult).
-		wp := gridWindowPower(act) * td.wl * td.wl
+		// The Huygens window power is the physical energy captured by the
+		// common window (the 1/λ amplitude prefactor cancels against the λ²
+		// PSF area scaling), so τ = window_power / ref_power is the fraction
+		// of the reference-surface power in the window without any λ² factor.
+		wp := gridWindowPower(act)
 		tau := 0.0
 		if rp > 0 {
 			tau = wp / rp
@@ -819,11 +834,10 @@ func finishResult(grid, ideal *FieldGrid, samples []WavefrontSample,
 	ee50 := grid.RadiusForEnergy(cx, cy, 0.5)
 	transmittance := 0.0
 	if refPower > 0 {
-		// The Huygens integral carries a 1/λ prefactor, so the window power
-		// scales as 1/λ² while the reference-surface power does not. Scale the
-		// window power back to physical units (×λ²) so the transmittance is the
-		// true fraction of the reference-surface power captured by the window.
-		transmittance = (rawSum * wl * wl) / refPower
+		// Window power is already physical energy (the Huygens integral's
+		// 1/λ prefactor and the λ² PSF area scaling cancel), so the
+		// transmittance is the direct window/reference power ratio.
+		transmittance = rawSum / refPower
 	}
 
 	return &Result{
