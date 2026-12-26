@@ -179,6 +179,31 @@ func TestEdgeThicknessBackSurface(t *testing.T) {
 	}
 }
 
+// TestEdgeThicknessOpenMatingSurface pins the open-surface case: an open
+// (fit-managed) front surface must not collapse min() with a dimensioned rear
+// surface to zero and fall back to the small EPD radius. The edge is measured
+// at the declared rear rim when the EPD is smaller than that rim.
+func TestEdgeThicknessOpenMatingSurface(t *testing.T) {
+	surfaces := []types.Surface{
+		{ID: 1, Type: types.Sphere, Curvature: 0.01, Thickness: 5.0, Material: types.Material{Key: "N-BK7"}},
+		{ID: 2, Type: types.Sphere, Curvature: -0.01, Thickness: 100.0, Material: types.Material{}, Diameter: 70.0},
+	}
+	surface.Precompute(surfaces)
+	sag := func(c, h float64) float64 {
+		R := 1 / c
+		return h * h / (R * (1 + math.Sqrt(1-h*h/(R*R))))
+	}
+	want := 5.0 + sag(-0.01, 35.0) - sag(0.01, 35.0)
+	got := evaluateEdgeThickness(surfaces, 1, 2, nil, 0, 15.56)
+	if math.Abs(got-want) > 1e-9 {
+		t.Errorf("open front edge = %v, want %v measured at rear rim 35 mm (not at EPD radius)", got, want)
+	}
+	edges := EdgeThickness(surfaces, nil, 0, 15.56)
+	if len(edges) != 1 || math.Abs(edges[0].Thickness-want) > 1e-9 {
+		t.Errorf("EdgeThickness = %+v, want one edge %v at the rear rim", edges, want)
+	}
+}
+
 // TestNextSurfaceID pins the array-order back-surface resolution: the next
 // surface in the slice (not ID+1), and 0 for the last / unknown surface.
 func TestNextSurfaceID(t *testing.T) {

@@ -398,11 +398,31 @@ func evaluateEdgeThickness(surfaces []types.Surface, frontID, backID int, gc *gl
 	}
 
 	center := front.Thickness
-	h := math.Min(front.ReportDiameter(), back.ReportDiameter()) / 2.0
+	h := elementEdgeRadius(front, back, surfaces, gc, stopSurface, epd)
+	return center + Sagitta(back.Curvature, h) - Sagitta(front.Curvature, h)
+}
+
+// elementEdgeRadius returns the semi-diameter at which an element's glass edge
+// is measured. A fit-managed (open) surface has ReportDiameter() == 0; it must
+// not collapse the min() with a dimensioned mating surface to zero, which used
+// to make the edge fall back to the tiny entrance-pupil radius and silently
+// under-report the sag. When only one side declares a diameter, measure at
+// that rim; when neither does, fall back to the prescribed pupil radius.
+func elementEdgeRadius(front, back *types.Surface, surfaces []types.Surface, gc *glass.Catalog, stopSurface int, epd float64) float64 {
+	df, db := front.ReportDiameter(), back.ReportDiameter()
+	var h float64
+	switch {
+	case df > 0 && db > 0:
+		h = math.Min(df, db) / 2.0
+	case df > 0:
+		h = df / 2.0
+	case db > 0:
+		h = db / 2.0
+	}
 	if r := prescribedPupilRadius(surfaces, gc, stopSurface, epd); r > h {
 		h = r
 	}
-	return center + Sagitta(back.Curvature, h) - Sagitta(front.Curvature, h)
+	return h
 }
 
 // EdgeGap is one element's glass edge: the axial thickness left at the rim of
@@ -430,10 +450,7 @@ func EdgeThickness(surfaces []types.Surface, gc *glass.Catalog, stopSurface int,
 			continue
 		}
 		front, back := &surfaces[i], &surfaces[i+1]
-		h := math.Min(front.ReportDiameter(), back.ReportDiameter()) / 2.0
-		if r := prescribedPupilRadius(surfaces, gc, stopSurface, epd); r > h {
-			h = r
-		}
+		h := elementEdgeRadius(front, back, surfaces, gc, stopSurface, epd)
 		out = append(out, EdgeGap{
 			Thickness: front.Thickness + Sagitta(back.Curvature, h) - Sagitta(front.Curvature, h),
 			Surface:   front.ID,
