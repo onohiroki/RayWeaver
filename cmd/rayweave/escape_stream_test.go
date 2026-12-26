@@ -93,6 +93,34 @@ func (w *boundaryWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// TestEscapeStreamStreamsFeasibleImprovedFromInfeasible pins the recovery
+// case: an infeasible basin is not streamed, and when a later improvement
+// reclassifies the same store index as feasible it must still be appended to
+// minima (otherwise global_result.minima ends up empty).
+func TestEscapeStreamStreamsFeasibleImprovedFromInfeasible(t *testing.T) {
+	in := parseYAML[types.Output]([]byte(streamTestInput)).Input
+	cfg := *in.Optimization.Escape
+	params := escape.ReportParams(cfg.GlobalConfig, escape.TuningFrom(cfg), nil)
+	var w boundaryWriter
+	st := newEscapeStream(&w, escapeStreamTails{})
+	st.header(in, params)
+	st.record(1, escape.Point{X: []float64{0.03}, Merit: 5, Status: escape.MinStatusInfeasibleBasin}, true, streamTestBuild)
+	st.record(1, escape.Point{X: []float64{0.031}, Merit: 1, Status: escape.MinStatusFeasibleLocalMinimum}, false, streamTestBuild)
+	if err := st.Err(); err != nil {
+		t.Fatalf("stream write failed: %v", err)
+	}
+	if len(w.marks) != 2 {
+		t.Fatalf("expected header + 1 appended minimum, got %d writes", len(w.marks))
+	}
+	var partial types.Output
+	if err := yaml.Unmarshal(w.buf.Bytes(), &partial); err != nil {
+		t.Fatalf("streamed prefix does not parse: %v", err)
+	}
+	if partial.GlobalResult == nil || len(partial.GlobalResult.Minima) != 1 {
+		t.Fatalf("streamed minima = %+v, want the recovered feasible minimum", partial.GlobalResult)
+	}
+}
+
 // TestEscapeStreamDocument drives the whole append-only path — header, one
 // record per discovered solution, one replacement, completion — and checks the
 // result against the document the legacy one-shot write would have produced:
