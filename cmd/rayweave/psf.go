@@ -348,6 +348,12 @@ func buildPSFOutput(data []byte, argv []string) (types.Output, []types.PSFResult
 	if len(results) == 0 {
 		errExitf("Error: no PSF results computed (check fields/wavelengths/reference surface)")
 	}
+	if opts.MTFCfg != nil && len(opts.MTFCfg.Frequencies) > 0 {
+		seen := map[string]bool{}
+		for i := range results {
+			warnMTFFrequencyOutOfRange("psf", results[i].MTF, opts.MTFCfg.Frequencies, seen)
+		}
+	}
 
 	// Write the effective options back into the output's psf: section so the
 	// pipeline reflects what was actually computed (flags override YAML).
@@ -567,12 +573,38 @@ func psfMTFSummary(m *types.PSFMTFSummary) *types.PSFMTFSummary {
 	s := &types.PSFMTFSummary{}
 	s.Sagittal.Thresholds = m.Sagittal.Thresholds
 	s.Sagittal.Evaluated = m.Sagittal.Evaluated
+	s.Sagittal.Nyquist = m.Sagittal.Nyquist
 	s.Tangential.Thresholds = m.Tangential.Thresholds
 	s.Tangential.Evaluated = m.Tangential.Evaluated
+	s.Tangential.Nyquist = m.Tangential.Nyquist
 	s.SpectralCurve = m.SpectralCurve
 	s.CombinationMethod = m.CombinationMethod
 	s.WavelengthMTFs = m.WavelengthMTFs
 	return s
+}
+
+// warnMTFFrequencyOutOfRange reports requested spatial frequencies the PSF
+// grid cannot represent. Such a request is omitted from Evaluated (and reads
+// as NaN downstream) instead of being silently clamped to a near-cutoff value.
+func warnMTFFrequencyOutOfRange(cmd string, m *types.PSFMTFSummary, freqs []float64, seen map[string]bool) {
+	if m == nil {
+		return
+	}
+	nyq := math.Max(m.Sagittal.Nyquist, m.Tangential.Nyquist)
+	if nyq <= 0 {
+		return
+	}
+	for _, f := range freqs {
+		if f <= nyq {
+			continue
+		}
+		key := cmd + ":" + strconv.FormatFloat(f, 'g', 12, 64)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		errOut("Warning: %s: requested spatial frequency %g cycles/mm exceeds the PSF grid's %.1f cycles/mm limit; it is reported as out of range (NaN). Raise --psf-grid / --num-rays or lower the requested frequency", cmd, f, nyq)
+	}
 }
 
 func intsToCSV(v []int) string {

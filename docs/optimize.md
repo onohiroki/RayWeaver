@@ -941,6 +941,15 @@ against it. Dropped fields are counted in `opt_results.back_focus`
 (`fields_used` / `fields_dropped` / `failures`) and reported on stderr
 (throttled: the first three, then one in fifty).
 
+On the **save path** (materialising a recorded minimum, `--save`, `escape
+extract`), a real-ray solve must end at its own fixed point and must not change
+branch with pupil sampling. A solve that does not settle after three passes or
+is severely sampling-unstable (opposite sign, or more than 10% shift
+disagreement) is not shipped: the save path falls back to the closed-form
+`spot` solve (retrying at higher `num_rays`) and then to `paraxial`, reporting
+the substitution. The 2% sampling warning is still emitted for smaller
+disagreements.
+
 #### Wavelength summary
 
 A multi-wavelength merit also writes `opt_results.wavelength_summary`, one row

@@ -50,6 +50,8 @@ hidden midpoint fields without `--compute`.
 --rings N --spokes N        polar pupil grid for RI and EE
 --ee-reference NAME         encircled-energy origin: centroid (default) | chief
 --chief-ray NAME            chief-ray definition (empty = chief.chief_ray_definition)
+--pass-through N           constrain the chief ray to pass through the centre of surface N
+                              (document chief.pass_through is honoured by default)
 --surface ID                target surface for footprint / angle-vs-height
 --mode field|pupil          angle-vs-height scan mode
 --axis x|y                  angle-vs-height coordinate
@@ -64,7 +66,10 @@ Optical distortion is
 
 with the ideal height from the paraxial chief-height slope at the current
 image plane. `--projection f-tan` is the default; `--projection f-theta` uses
-the scanning-lens reference.
+the scanning-lens reference. If no field can be evaluated (for example every
+chief ray misses the reference surface), the command exits with an error and a
+diagnostic instead of returning an empty `fields: []` table; `color` likewise
+errors when no lateral-colour chief ray is available.
 
 TV distortion is a scalar obtained from the rectangular field boundary, not
 from an interior grid. The default frame is 35mm film, 36 x 24 mm, aspect

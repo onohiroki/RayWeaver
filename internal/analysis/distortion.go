@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 
@@ -20,6 +21,9 @@ type DistortionOptions struct {
 // Distortion computes optical distortion for every declared field and
 // wavelength, plus SMIA/traditional TV distortion on a rectangular field.
 func Distortion(c Context, opts DistortionOptions) (*types.DistortionAnalysis, error) {
+	if len(c.Fields) == 0 {
+		return nil, fmt.Errorf("distortion: no fields to analyse")
+	}
 	if opts.Projection == "" {
 		opts.Projection = "f-tan"
 	}
@@ -92,6 +96,14 @@ func Distortion(c Context, opts DistortionOptions) (*types.DistortionAnalysis, e
 			}
 			res.Grid = c.distortionGrid(opts.Aspect, maxAngle, opts.Projection, math.Abs(gridScale), n)
 		}
+	}
+	if len(res.Fields) == 0 {
+		// An empty table is not a valid distortion measurement: every field
+		// or every wavelength was skipped (typically the chief ray did not
+		// reach the reference surface). Returning success here used to ship
+		// `fields: []` with no warning.
+		return nil, fmt.Errorf("distortion: no field could be evaluated (%d field(s) x %d wavelength(s): no chief ray reached the reference surface; check chief.pass_through / --pass-through and the chief-ray definition)",
+			len(c.Fields), len(c.wavelengths()))
 	}
 	return res, nil
 }

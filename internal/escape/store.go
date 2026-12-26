@@ -173,9 +173,14 @@ func (s *Store) Record(p Point) (int, string, bool) {
 	if s.params.WMult != 0 {
 		cur.W *= s.params.WMult
 	}
-	if p.Merit < cur.Merit {
+	if p.Merit < cur.Merit && !(p.Status == MinStatusInterruptedPartial && cur.Status != MinStatusInterruptedPartial) {
+		// A partial snapshot never replaces a converged point: its merit is
+		// not comparable (the solve stopped mid-iteration), and downgrading
+		// the stored classification would misreport the so-far best solve.
 		cur.X = p.X
 		cur.Merit = p.Merit
+		cur.Status = p.Status
+		cur.InvalidReason = p.InvalidReason
 		if s.fingerprint != nil && s.params.DtFp > 0 {
 			cur.Fingerprint = p.Fingerprint
 		}

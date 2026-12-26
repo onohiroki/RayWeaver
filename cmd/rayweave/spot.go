@@ -186,6 +186,29 @@ func computeSpotResultForFields(output *types.Output, idx int, opts *clispec.Opt
 		}
 	}
 	input.Chief.NumRays = numRays
+	totalRays, missedRays := 0, 0
+	var firstCause *types.SpotMissCause
+	for i := range result.Fields {
+		for j := range result.Fields[i].Wavelengths {
+			st := &result.Fields[i].Wavelengths[j].SpotStats
+			totalRays += st.TotalRays
+			missedRays += st.MissedRays
+			if firstCause == nil && len(st.MissedDetails) > 0 {
+				c := st.MissedDetails[0]
+				firstCause = &c
+			}
+		}
+	}
+	if totalRays > 0 && missedRays == totalRays {
+		detail := "no error code recorded"
+		if firstCause != nil {
+			detail = fmt.Sprintf("%d rays at %s (surface %d)", firstCause.Count, firstCause.ErrorCode, firstCause.Surface)
+			if firstCause.ErrorCode == "" {
+				detail = fmt.Sprintf("%d rays (no error code, surface %d)", firstCause.Count, firstCause.Surface)
+			}
+		}
+		errOut("Warning: spot: every ray missed (%d/%d); first cause: %s. Check the clear apertures / computed diameters, stop diameter and chief.pass_through against a single trace", missedRays, totalRays, detail)
+	}
 	return result, nil
 }
 

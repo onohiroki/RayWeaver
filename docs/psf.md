@@ -238,6 +238,12 @@ rayweave chief < lens.yaml | rayweave analysis psf > psf-summary.yaml
 - The default reference surface is the **last optical surface**. Sampling the
   wavefront there and propagating to the fixed image plane means field curvature
   and defocus appear naturally in the PSF (they are not refocused away).
+- An evaluated MTF frequency above the PSF grid's representable range is
+  **out of range**: it is omitted from `evaluated` (and reads as `NaN` in
+  `focus mtf` tables) and a warning on stderr names the grid limit. It is never
+  silently clamped to the last (near-cutoff) sample, which made a coarse or
+  defocused grid look like a plausible tiny MTF at the requested frequency.
+  Raise `--psf-grid` / `--num-rays` or use a lower frequency.
 - `--best-focus` (or `psf.best_focus`) instead propagates each field to its
   best-focus plane: the shift that **maximizes the coherent PSF peak** (the plane
   of greatest peak-ratio Strehl, found by a coarse scan of the vector Huygens

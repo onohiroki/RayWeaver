@@ -114,8 +114,9 @@ func axisFromOTF(otf []complex128, df, nyquist, dc float64, cfg *types.PSFMTFCon
 		mtf[k] = cmag(otf[k]) / dc
 	}
 
+	available := df * float64(n-1) // highest reported positive-frequency sample
 	thresh := []float64{0.50, 0.30, 0.10}
-	maxFreq := nyquist
+	maxFreq := available
 	fp := n
 	if cfg != nil {
 		if len(cfg.Thresholds) > 0 {
@@ -128,8 +129,8 @@ func axisFromOTF(otf []complex128, df, nyquist, dc float64, cfg *types.PSFMTFCon
 			fp = cfg.FrequencyPoints
 		}
 	}
-	if maxFreq > nyquist {
-		maxFreq = nyquist
+	if maxFreq > available {
+		maxFreq = available
 	}
 
 	// Curve: uniform samples across [0, maxFreq].
@@ -156,13 +157,19 @@ func axisFromOTF(otf []complex128, df, nyquist, dc float64, cfg *types.PSFMTFCon
 		}
 	}
 
-	// User-selected evaluation points.
+	ax.Nyquist = available
 	if cfg != nil {
 		for _, f := range cfg.Frequencies {
 			if f < 0 {
 				continue
 			}
+			if f > available {
+				continue // out of range: not reported as a clamped value
+			}
 			v := interpMTF(mtf, df, f)
+			if math.IsNaN(v) {
+				continue
+			}
 			if v > 1 {
 				v = 1
 			}
@@ -179,14 +186,20 @@ func axisFromOTF(otf []complex128, df, nyquist, dc float64, cfg *types.PSFMTFCon
 }
 
 // interpMTF returns the MTF at frequency f by linear interpolation of the
-// positive-frequency samples f_k = df·k (k = 0..n-1). Frequencies beyond the
-// last sample are clamped to the last sample's value.
+// positive-frequency samples f_k = df·k (k = 0..n-1). A frequency beyond the
+// last sample is out of range and returns NaN: clamping it to the Nyquist
+// sample used to report a tiny near-cutoff value as if it were the MTF at the
+// requested frequency.
 func interpMTF(mtf []float64, df, f float64) float64 {
 	if len(mtf) == 0 {
-		return 0
+		return math.NaN()
 	}
 	if f <= 0 {
 		return mtf[0]
+	}
+	lastF := df * float64(len(mtf)-1)
+	if f > lastF+1e-12*df {
+		return math.NaN()
 	}
 	idx := f / df
 	i := int(idx)
@@ -405,8 +418,9 @@ func axisFromMTF(mtf []float64, otf []complex128, df, nyquist float64, cfg *type
 		return ax
 	}
 
+	available := df * float64(len(mtf)-1) // highest reported positive-frequency sample
 	thresh := []float64{0.50, 0.30, 0.10}
-	maxFreq := nyquist
+	maxFreq := available
 	fp := len(mtf)
 	if cfg != nil {
 		if len(cfg.Thresholds) > 0 {
@@ -419,8 +433,8 @@ func axisFromMTF(mtf []float64, otf []complex128, df, nyquist float64, cfg *type
 			fp = cfg.FrequencyPoints
 		}
 	}
-	if maxFreq > nyquist {
-		maxFreq = nyquist
+	if maxFreq > available {
+		maxFreq = available
 	}
 
 	// Curve: uniform samples across [0, maxFreq].
@@ -447,13 +461,19 @@ func axisFromMTF(mtf []float64, otf []complex128, df, nyquist float64, cfg *type
 		}
 	}
 
-	// User-selected evaluation points.
+	ax.Nyquist = available
 	if cfg != nil {
 		for _, f := range cfg.Frequencies {
 			if f < 0 {
 				continue
 			}
+			if f > available {
+				continue // out of range: not reported as a clamped value
+			}
 			v := interpMTF(mtf, df, f)
+			if math.IsNaN(v) {
+				continue
+			}
 			if v > 1 {
 				v = 1
 			}

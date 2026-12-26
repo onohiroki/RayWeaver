@@ -145,6 +145,9 @@ pupil grid through the optical system and classifies the point:
   is **not** listed as a solution.
 - `evaluation_failure` — the merit is NaN or Inf; the point is not recorded at
   all (no bump, no solution).
+- `interrupted_partial` — not a converged minimum: the best point of a DLS
+  solve aborted mid-iteration by a hard stop. It is recorded for inspection and
+  written to its `--save` file, but never listed as a feasible solution.
 
 The validation is a cheap post-DLS check (one pupil-grid trace per field), not
 a mid-iteration abort. This keeps the DLS solver clean — no infeasibility hooks
@@ -248,8 +251,10 @@ first two each exit 0 with `interrupted: true`:
    update, inside the line search, and between Jacobian column sweeps — and
    returns its best point so far with status `dls.StatusInterrupted`. The cycle
    records that partial point into the store (`Cycle.recordInterrupted`,
-   guarded by `Iterations > 0` and a finite merit) so it is saved like any
-   discovered minimum.
+   guarded by `Iterations > 0` and a finite merit) with an explicit
+   non-solution status: the validator may reject it as infeasible, otherwise it
+   is `interrupted_partial`. It is saved to the `--save` file for inspection
+   but excluded from `minima[]` and cannot replace a converged minimum.
 3. **Third signal** force-quits with exit 1.
 
 `max_seconds` remains a coarse-grained stop (checked *between* DLS runs; a

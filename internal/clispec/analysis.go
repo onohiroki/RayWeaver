@@ -30,6 +30,8 @@ var Analysis = Spec{Command: "analysis", Flags: []Flag{
 		Help: "encircled-energy origin: centroid (default) | chief"},
 	{Name: "chief-ray", Kind: String, Role: RoleSetting,
 		Help: "chief-ray definition: paraxial_entrance_pupil | entrance_pupil_centre | centroid | vignetting_centre (empty = chief.chief_ray_definition)"},
+	{Name: "pass-through", Kind: Int, Role: RoleAction,
+		Help: "constrain the chief ray to pass through (0,0) centre of surface N"},
 	{Name: "aspect", Kind: String, Role: RoleSetting,
 		Help: "TV distortion field aspect ratio (default 3:2, 35mm film 36x24)"},
 	{Name: "projection", Kind: String, Role: RoleSetting,

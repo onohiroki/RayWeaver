@@ -253,7 +253,8 @@ func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []t
 	}
 	bfType := savedBackFocusType(input.Optimization)
 	before := append([]types.Surface(nil), surfaces...)
-	solved := optimize.ApplyBackFocusSolve(surfaces, input.Optimization.BackFocusSolve, bfType,
+	bfs := input.Optimization.BackFocusSolve
+	solved := optimize.ApplyBackFocusSolve(surfaces, bfs, bfType,
 		stopSurface, refWavelength, cfg.Fields, cfg.Wavelengths, gc, chiefRayDefinition(input), pupilModel)
 	if !solved && realRayFocusType(bfType) {
 		// A recorded minimum must never ship the plane it was recorded with:
@@ -262,7 +263,7 @@ func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []t
 		// deliverable. The paraxial focus is cheap and always evaluable, so it
 		// is the fallback (the failure itself was already reported by
 		// ApplyBackFocusSolve).
-		if optimize.ApplyBackFocusSolve(surfaces, input.Optimization.BackFocusSolve, "paraxial",
+		if optimize.ApplyBackFocusSolve(surfaces, bfs, "paraxial",
 			stopSurface, refWavelength, cfg.Fields, cfg.Wavelengths, gc, chiefRayDefinition(input), pupilModel) {
 			optimize.Warnf("warning: back-focus solve used the paraxial focus for a recorded minimum")
 		}
@@ -276,11 +277,80 @@ func applySavedBackFocusSolve(input types.Input, cfg *types.Config, surfaces []t
 	// before the fixed-point iteration below re-runs the solve.
 	firstShift := maxThicknessDelta(before, surfaces)
 	if realRayFocusType(bfType) {
+		settled := true
 		if math.Abs(firstShift) > backFocusFixedPointToleranceMM {
-			iterateBackFocusToFixedPoint(input, cfg, surfaces, bfType, stopSurface, refWavelength, gc, pupilModel)
+			settled = iterateBackFocusToFixedPoint(input, cfg, surfaces, bfs, bfType, stopSurface, refWavelength, gc, pupilModel)
 		}
-		warnIfBackFocusSamplingUnstable(input, cfg, before, firstShift, bfType, stopSurface, refWavelength, gc, pupilModel)
+		_, severe := warnIfBackFocusSamplingUnstable(input, cfg, before, firstShift, bfs, bfType, stopSurface, refWavelength, gc, pupilModel)
+		if !settled || severe {
+			// A plane that is not its own fixed point, or whose solve changes
+			// branch with sampling, must not be shipped: the saved file would
+			// disagree with a re-solve (the 199 mm vs 26 mm minimum) and the
+			// delivered image plane would be far out of focus. Fall back to
+			// the closed-form spot solve, then to paraxial focus.
+			fallbackSavedBackFocus(input, cfg, surfaces, before, bfType, !settled, severe, stopSurface, refWavelength, gc, pupilModel)
+		}
 	}
+}
+
+// fallbackSavedBackFocus replaces a non-converged or sampling-unstable
+// real-ray back-focus result with a stable solver applied from the pre-solve
+// surfaces: spot first (closed form; retried at higher ray counts while the
+// sampling probe disagrees), then paraxial. All fallbacks are reported.
+func fallbackSavedBackFocus(input types.Input, cfg *types.Config, surfaces, before []types.Surface, bfType string, unsettled, unstable bool, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
+	reason := "did not settle"
+	if unstable && !unsettled {
+		reason = "was sampling-unstable"
+	} else if unstable {
+		reason = "did not settle and was sampling-unstable"
+	}
+	baseRays := input.Optimization.BackFocusSolve.NumRays
+	if baseRays <= 0 {
+		baseRays = 200
+	}
+	spotCfg := *input.Optimization.BackFocusSolve
+	spotCfg.Type = "spot"
+	for attempt := 0; attempt < 3; attempt++ {
+		rays := baseRays << attempt
+		if rays > 2000 {
+			break
+		}
+		spotCfg.NumRays = rays
+		cand := append([]types.Surface(nil), before...)
+		if !optimize.ApplyBackFocusSolve(cand, &spotCfg, "spot", stopSurface, refWavelength,
+			cfg.Fields, cfg.Wavelengths, gc, chiefRayDefinition(input), pupilModel) {
+			continue
+		}
+		firstShift := maxThicknessDelta(before, cand)
+		settled := true
+		if math.Abs(firstShift) > backFocusFixedPointToleranceMM {
+			settled = iterateBackFocusToFixedPoint(input, cfg, cand, &spotCfg, "spot", stopSurface, refWavelength, gc, pupilModel)
+		}
+		stillSevere := false
+		if settled {
+			stillSevere = warnIfBackFocusSamplingUnstableQuiet(input, cfg, before, firstShift, &spotCfg, "spot", stopSurface, refWavelength, gc, pupilModel)
+		}
+		if settled && !stillSevere {
+			copy(surfaces, cand)
+			optimize.Warnf("warning: back-focus %s solve %s; used the spot focus at num_rays %d for the recorded minimum",
+				bfType, reason, rays)
+			return
+		}
+	}
+	// Paraxial focus is analytic and sampling-independent: the safe last
+	// resort, and the same fallback the save path uses when the first solve
+	// cannot run at all.
+	paraxialCfg := *input.Optimization.BackFocusSolve
+	paraxialCfg.Type = "paraxial"
+	cand := append([]types.Surface(nil), before...)
+	if optimize.ApplyBackFocusSolve(cand, &paraxialCfg, "paraxial", stopSurface, refWavelength,
+		cfg.Fields, cfg.Wavelengths, gc, chiefRayDefinition(input), pupilModel) {
+		copy(surfaces, cand)
+		optimize.Warnf("warning: back-focus %s solve %s; used the paraxial focus for the recorded minimum", bfType, reason)
+		return
+	}
+	copy(surfaces, before)
+	optimize.Warnf("warning: back-focus %s solve %s and no stable fallback ran; the recorded minimum keeps its pre-solve image plane", bfType, reason)
 }
 
 // realRayFocusType reports whether bfType is one of the two real-ray
@@ -316,14 +386,14 @@ const backFocusMaxPasses = 3
 // solve, the pupil), so delivering the solve's fixed point rather than its
 // first shot is the same kind of correction: the recorded merit is a search
 // statistic, the document is the deliverable.
-func iterateBackFocusToFixedPoint(input types.Input, cfg *types.Config, surfaces []types.Surface, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
+func iterateBackFocusToFixedPoint(input types.Input, cfg *types.Config, surfaces []types.Surface, bfs *types.BackFocusSolveConfig, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) bool {
 	shift := 0.0
 	settled := false
 	for pass := 1; pass <= backFocusMaxPasses; pass++ {
 		snap := append([]types.Surface(nil), surfaces...)
-		if !optimize.ApplyBackFocusSolve(surfaces, input.Optimization.BackFocusSolve, bfType,
+		if !optimize.ApplyBackFocusSolve(surfaces, bfs, bfType,
 			stopSurface, refWavelength, cfg.Fields, cfg.Wavelengths, gc, chiefRayDefinition(input), pupilModel) {
-			return
+			return false
 		}
 		shift = maxThicknessDelta(snap, surfaces)
 		if math.Abs(shift) <= backFocusFixedPointToleranceMM {
@@ -335,6 +405,7 @@ func iterateBackFocusToFixedPoint(input types.Input, cfg *types.Config, surfaces
 		optimize.Warnf("warning: back-focus solve did not settle after %d passes (%.4f mm still moving); the recorded minimum's image plane is not at its own fixed point",
 			backFocusMaxPasses, shift)
 	}
+	return settled
 }
 
 // back-focus sampling-stability probe.
@@ -379,12 +450,47 @@ var backFocusSamplingWarned sync.Map
 // collapses). The spot solve is a closed-form quadratic of the traced rays and
 // is far more stable, but it reads the same sampling, so it is probed the same
 // way. This runs once per recorded minimum, so the extra solve is free.
-func warnIfBackFocusSamplingUnstable(input types.Input, cfg *types.Config, before []types.Surface, appliedShift float64, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) {
-	src := input.Optimization.BackFocusSolve
+func warnIfBackFocusSamplingUnstable(input types.Input, cfg *types.Config, before []types.Surface, appliedShift float64, src *types.BackFocusSolveConfig, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) (unstable, severe bool) {
+	unstable, severe, msg := probeBackFocusSampling(input, cfg, before, appliedShift, src, bfType, stopSurface, refWavelength, gc, pupilModel)
+	if !unstable {
+		return false, false
+	}
+	if _, loaded := backFocusSamplingWarned.LoadOrStore(msg, struct{}{}); !loaded {
+		optimize.Warnf("%s", msg)
+	}
+	return unstable, severe
+}
+
+// warnIfBackFocusSamplingUnstableQuiet is the probe used while selecting a
+// fallback: it returns only whether the instability is severe, without
+// printing the primary warning, so the save path reports the fallback it
+// actually adopted.
+func warnIfBackFocusSamplingUnstableQuiet(input types.Input, cfg *types.Config, before []types.Surface, appliedShift float64, src *types.BackFocusSolveConfig, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) bool {
+	_, severe, _ := probeBackFocusSampling(input, cfg, before, appliedShift, src, bfType, stopSurface, refWavelength, gc, pupilModel)
+	return severe
+}
+
+// backFocusSamplingSevere reports whether the probe disagreement means the
+// solve picked a different extremum rather than merely resolving a large
+// defocus shift slightly differently: opposite signs, or more than 10% of the
+// larger shift. The 2% warning threshold stays sensitive, while the save-path
+// fallback fires only for a genuine branch change.
+func backFocusSamplingSevere(applied, probe float64) bool {
+	if applied*probe < 0 && math.Abs(probe-applied) > backFocusSamplingToleranceMM {
+		return true
+	}
+	mx := math.Max(math.Abs(applied), math.Abs(probe))
+	return math.Abs(probe-applied) > math.Max(backFocusSamplingToleranceMM, 0.10*mx)
+}
+
+func probeBackFocusSampling(input types.Input, cfg *types.Config, before []types.Surface, appliedShift float64, src *types.BackFocusSolveConfig, bfType string, stopSurface int, refWavelength float64, gc *glass.Catalog, pupilModel *types.ResolvedPupil) (bool, bool, string) {
+	if src == nil {
+		return false, false, ""
+	}
 	// Above this the doubling is too expensive to be worth probing, and a
 	// system that is unstable at 4000 rays has a different problem.
 	if src.NumRays > 2000 {
-		return
+		return false, false, ""
 	}
 	probe := *src
 	if probe.NumRays > 0 {
@@ -395,19 +501,21 @@ func warnIfBackFocusSamplingUnstable(input types.Input, cfg *types.Config, befor
 	retry := append([]types.Surface(nil), before...)
 	if !optimize.ApplyBackFocusSolve(retry, &probe, bfType, stopSurface, refWavelength,
 		cfg.Fields, cfg.Wavelengths, gc, chiefRayDefinition(input), pupilModel) {
-		return
+		return false, false, ""
 	}
 	altShift := maxThicknessDelta(before, retry)
 	if !backFocusSamplingUnstable(appliedShift, altShift) {
-		return
+		return false, false, ""
+	}
+	effRays := src.NumRays
+	if effRays <= 0 {
+		effRays = 200 // the real-ray solves' default
 	}
 	msg := fmt.Sprintf(
 		"warning: back-focus solve is sampling-unstable: the image plane moves %.4f mm at num_rays %d but %.4f mm at %d rays (tolerance %.2f mm or 2%% of the larger shift); raise optimization.back_focus_solve.num_rays so the recorded minimum is not shipped out of focus",
-		appliedShift, src.NumRays, altShift, probe.NumRays,
+		appliedShift, effRays, altShift, probe.NumRays,
 		math.Max(backFocusSamplingToleranceMM, backFocusSamplingRelTolerance*math.Max(math.Abs(appliedShift), math.Abs(altShift))))
-	if _, loaded := backFocusSamplingWarned.LoadOrStore(msg, struct{}{}); !loaded {
-		optimize.Warnf("%s", msg)
-	}
+	return true, backFocusSamplingSevere(appliedShift, altShift), msg
 }
 
 // savedBackFocusType resolves the focus type to use for a saved minimum: the

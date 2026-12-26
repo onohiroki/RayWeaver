@@ -142,8 +142,14 @@ func TestEscapeValidatorRejectsUnformedField(t *testing.T) {
 	}
 
 	// Declare a field the lens cannot form: the gate must reject the same point.
+	// Both the chief list and the analysed config's own field list must carry
+	// it, because the validator (like every field-based command) resolves the
+	// config's fields first.
 	bad := input
 	bad.Configs = append([]types.Config{}, input.Configs...)
+	bad.Configs[0].Fields = append([]types.FieldItem{}, input.Configs[0].Fields...)
+	last := len(bad.Configs[0].Fields) - 1
+	bad.Configs[0].Fields[last] = types.FieldItem{ID: bad.Configs[0].Fields[last].ID, ImageHeight: 500, Weight: 1}
 	bad.Chief = &types.ChiefInput{Fields: append([]types.FieldDef{}, input.Chief.Fields...)}
 	bad.Chief.Fields[len(bad.Chief.Fields)-1] = types.FieldDef{ImageHeight: 500}
 	badModel, err := seedDocumentModel(&bad, gc)

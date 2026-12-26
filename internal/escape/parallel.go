@@ -18,6 +18,8 @@ type Result struct {
 	MinimaIdx          []int   // discovery-order store index of each minimum in Minima
 	InfeasibleBasins   []Point // infeasible basins (not listed as solutions)
 	InfeasibleBasinIdx []int   // discovery-order store index of each basin
+	PartialPoints      []Point // interrupted mid-solve snapshots (not solutions)
+	PartialPointIdx    []int   // discovery-order store index of each partial point
 	BestIdx            int
 	BestMerit          float64
 	Explorations       int
@@ -417,18 +419,25 @@ func ParallelEscape(newModel func() dls.Model, cfg types.GlobalConfig, opts RunO
 
 	allPoints, allIdxs := store.SortedByMerit()
 
-	// Separate feasible minima from infeasible basins. The store stores all
-	// points (both types get escape bumps to prevent re-visiting); only
-	// feasible points are listed as solutions in the output.
+	// Separate feasible minima, infeasible basins and interrupted partial
+	// snapshots. Only feasible points are listed as solutions in the output;
+	// a partial point was never validated as a converged minimum and must
+	// not ship as one.
 	var feasiblePoints []Point
 	var feasibleIdxs []int
 	var infeasiblePoints []Point
 	var infeasibleIdxs []int
+	var partialPoints []Point
+	var partialIdxs []int
 	for i, p := range allPoints {
-		if p.Status == MinStatusInfeasibleBasin {
+		switch p.Status {
+		case MinStatusInfeasibleBasin:
 			infeasiblePoints = append(infeasiblePoints, p)
 			infeasibleIdxs = append(infeasibleIdxs, allIdxs[i])
-		} else {
+		case MinStatusInterruptedPartial:
+			partialPoints = append(partialPoints, p)
+			partialIdxs = append(partialIdxs, allIdxs[i])
+		case MinStatusFeasibleLocalMinimum:
 			feasiblePoints = append(feasiblePoints, p)
 			feasibleIdxs = append(feasibleIdxs, allIdxs[i])
 		}
@@ -440,6 +449,8 @@ func ParallelEscape(newModel func() dls.Model, cfg types.GlobalConfig, opts RunO
 		MinimaIdx:          feasibleIdxs,
 		InfeasibleBasins:   infeasiblePoints,
 		InfeasibleBasinIdx: infeasibleIdxs,
+		PartialPoints:      partialPoints,
+		PartialPointIdx:    partialIdxs,
 		Explorations:       totalExplorations,
 		Workers:            numWorkers,
 		Cycles:             maxCycles,

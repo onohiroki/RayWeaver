@@ -2085,6 +2085,11 @@ const (
 	// failed (NaN, Inf, ray-trace error, degenerate). It is not listed as a
 	// solution and does not receive an escape bump.
 	StatusEvaluationFailure GlobalMinimumStatus = "evaluation_failure"
+	// StatusInterruptedPartial is the best point of a DLS solve aborted
+	// mid-iteration by a hard stop. It is not a converged minimum; it may be
+	// written to a --save file for inspection but is never listed as a
+	// feasible solution.
+	StatusInterruptedPartial GlobalMinimumStatus = "interrupted_partial"
 )
 
 // InvalidReason describes why an infeasible basin was classified as such.
@@ -2529,17 +2534,27 @@ type GridPoint struct {
 }
 
 type SpotStats struct {
-	Centroid   Vec3    `yaml:"centroid"`
-	RMS_X      float64 `yaml:"rms_x"`
-	RMS_Y      float64 `yaml:"rms_y"`
-	RMS_R      float64 `yaml:"rms_r"`
-	TotalRays  int     `yaml:"total_rays"`
-	TracedRays int     `yaml:"traced_rays"`
-	MissedRays int     `yaml:"missed_rays,omitempty"`
-	MinX       float64 `yaml:"min_x"`
-	MaxX       float64 `yaml:"max_x"`
-	MinY       float64 `yaml:"min_y"`
-	MaxY       float64 `yaml:"max_y"`
+	Centroid      Vec3            `yaml:"centroid"`
+	RMS_X         float64         `yaml:"rms_x"`
+	RMS_Y         float64         `yaml:"rms_y"`
+	RMS_R         float64         `yaml:"rms_r"`
+	TotalRays     int             `yaml:"total_rays"`
+	TracedRays    int             `yaml:"traced_rays"`
+	MissedRays    int             `yaml:"missed_rays,omitempty"`
+	MissedDetails []SpotMissCause `yaml:"missed_details,omitempty"`
+	MinX          float64         `yaml:"min_x"`
+	MaxX          float64         `yaml:"max_x"`
+	MinY          float64         `yaml:"min_y"`
+	MaxY          float64         `yaml:"max_y"`
+}
+
+// SpotMissCause groups missed pupil rays by failure reason and surface, so an
+// all-missed spot result can say where and why the bundle was blocked instead
+// of only reporting a bare MissedRays count.
+type SpotMissCause struct {
+	ErrorCode string `yaml:"error_code,omitempty"`
+	Surface   int    `yaml:"surface,omitempty"`
+	Count     int    `yaml:"count"`
 }
 
 // SpotPoint is one image-plane sample of a spot diagram, in mm.
@@ -3194,6 +3209,10 @@ type PSFMTFAxis struct {
 	Curve      []PSFMTFPoint `yaml:"curve,omitempty"`
 	Thresholds []PSFMTFCross `yaml:"thresholds,omitempty"`
 	Evaluated  []PSFMTFPoint `yaml:"evaluated,omitempty"`
+	// Nyquist is the highest frequency (cycles/mm) the sampled PSF grid can
+	// represent. Requests above it are not reported as silently clamped
+	// numbers: they are omitted from Evaluated and reported as out of range.
+	Nyquist float64 `yaml:"-" json:"-"`
 }
 
 // WavelengthMTF holds per-wavelength MTF threshold crossings and evaluated
