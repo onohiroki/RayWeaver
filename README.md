@@ -2,7 +2,15 @@
 
 You describe the lens. RayWeaver traces the rays.
 
-RayWeaver is a CLI ray tracing engine for optical systems, written in Go.
+**RayWeaver** is a CLI-first ray tracing and lens design engine written in Go.
+Describe an optical system in YAML, pipe it through analysis and optimization commands, and keep the whole workflow versioned, scriptable, and reproducible.
+
+## Why RayWeaver
+
+- **Pipeline-native**: Every command reads/writes YAML on stdin/stdout, so lens design steps compose naturally in shell scripts and CI.
+- **Design workflow, not just tracing**: Sequential ray tracing, paraxial analysis, PSF/wavefront/MTF-style analyses, DLS optimization, global search (`escape`, `pso`), sampled seed search, real-glass replacement, asphere fitting, plotting, and more.
+- **Built for automation**: A single Go binary, JSON Schema for machine-readable I/O, a `query` command for pipeline extraction, `rwrun` for detached long runs, and an MCP server for AI agents.
+- **Interoperable**: Import/export ZEMAX (ZMX), CODE V (SEQ), OSLO (LEN), Optiland JSON, and RayOptics `.roa`.
 
 ## Features
 
