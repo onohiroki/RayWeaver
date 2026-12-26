@@ -138,7 +138,7 @@ func backFocusSolveOf(input *types.Input) *types.BackFocusSolveConfig {
 // on-axis base of a through-focus scan) rather than the document's.
 func (run *focusRun) allFieldSolve(weightType string) *types.BackFocusSolveConfig {
 	bf := &types.BackFocusSolveConfig{Enabled: true, Type: "wavefront", WeightType: weightType,
-		NumRays: effectivePSFNumRays(run.psfOpts.NumRays)}
+		NumRays: effectivePSFNumRays(run.psfOpts.NumRays, false)}
 	if src := run.bfSolve; src != nil {
 		bf.Surface = src.Surface
 		bf.ReferenceSurface = src.ReferenceSurface

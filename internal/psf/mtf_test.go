@@ -87,6 +87,27 @@ func TestMTFEvaluated(t *testing.T) {
 	}
 }
 
+// TestMTFEvaluatedIntermediateFrequency verifies that zero-padding gives
+// enough frequency resolution for an evaluated frequency between the coarse
+// grid bins: without padding this Gaussian's MTF at 2 cycles/mm would be
+// linearly interpolated across a ~3.9 cycles/mm gap and be off by ~0.08.
+func TestMTFEvaluatedIntermediateFrequency(t *testing.T) {
+	I, spec := gaussianGrid(256, 1e-3, 0.04)
+	const freq = 2.0
+	m := ComputeMTF(I, spec, &types.PSFMTFConfig{Frequencies: []float64{freq}})
+	if m == nil {
+		t.Fatal("ComputeMTF returned nil")
+	}
+	if len(m.Sagittal.Evaluated) != 1 {
+		t.Fatalf("evaluated = %+v, want 1 point", m.Sagittal.Evaluated)
+	}
+	want := math.Exp(-2 * math.Pi * math.Pi * 0.04 * 0.04 * freq * freq)
+	got := m.Sagittal.Evaluated[0].MTF
+	if math.Abs(got-want) > 0.005 {
+		t.Errorf("MTF(%.1f) = %.5f, want %.5f (zero-padding resolution)", freq, got, want)
+	}
+}
+
 // TestMTFOutOfRangeOmitted pins the removal of the Nyquist clamp: a requested
 // frequency above the PSF grid's representable range must not be reported as
 // the last sample's value (which made a defocused/coarse grid look like a
