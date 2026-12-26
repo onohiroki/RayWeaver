@@ -72,6 +72,31 @@ func TestStoreRecordKinds(t *testing.T) {
 	}
 }
 
+// TestStoreRecordInfeasibleNeverDowngradesFeasible pins the stream-consistency
+// invariant: a later lower-merit point classified infeasible must not replace
+// a converged feasible minimum at the same basin. The feasible record stays in
+// the store (and its streamed minima entry stays valid) instead of becoming a
+// stale entry that disagrees with the final feasible set and best_index.
+func TestStoreRecordInfeasibleNeverDowngradesFeasible(t *testing.T) {
+	s := NewStore(testParams())
+	s.Record(Point{X: []float64{0.5}, Merit: 4, Status: MinStatusFeasibleLocalMinimum})
+	idx, kind, improved := s.Record(Point{X: []float64{0.50001}, Merit: 1, Status: MinStatusInfeasibleBasin, InvalidReason: ReasonConstraintViolation})
+	if idx != 0 || kind != "repeat" || improved {
+		t.Fatalf("infeasible Record = (%d, %q, %v), want (0, repeat, false)", idx, kind, improved)
+	}
+	if p, _ := s.Best(); p.Merit != 4 || p.Status != MinStatusFeasibleLocalMinimum {
+		t.Fatalf("infeasible point overwrote feasible minimum: %+v", p)
+	}
+	// A better feasible point still replaces it.
+	idx, kind, improved = s.Record(Point{X: []float64{0.50002}, Merit: 2, Status: MinStatusFeasibleLocalMinimum})
+	if idx != 0 || kind != "improved" || !improved {
+		t.Fatalf("feasible improvement = (%d, %q, %v), want (0, improved, true)", idx, kind, improved)
+	}
+	if p, _ := s.Best(); p.Merit != 2 || p.Status != MinStatusFeasibleLocalMinimum {
+		t.Fatalf("feasible improvement not stored: %+v", p)
+	}
+}
+
 // TestStoreRecordPartialNeverReplacesConvergedMinimum pins the interrupted
 // snapshot policy: a partial point may be stored, but it never downgrades a
 // converged point at the same basin to interrupted_partial.
