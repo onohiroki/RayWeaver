@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hiroki/rayweaver/internal/constraint"
 	"github.com/hiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
@@ -111,11 +112,40 @@ func TestOptimizeSnapUsesPhysicalTrace(t *testing.T) {
 	}
 }
 
-// TestOptimizeSurfaceCrossingRelaxation pins the default-on optimisation
-// relaxation end to end and its allow_surface_crossing: false escape hatch:
-// the relaxed run sees the crossed marginal rays (higher starting merit) and
-// converges to a better final design than the physical-only run.
+// TestOptimizeSurfaceCrossingRelaxation pins the search relaxation and the
+// implicit surface-gap barrier end to end: the default relaxed run and the
+// physical-only allow_surface_crossing: false run both return a design whose
+// glass edge stays above the default small positive margin, and the disabled
+// setting is preserved in the output. (The relaxation only keeps a crossed
+// trial's merit continuous; it is no longer allowed to ship a crossed final
+// design.)
 func TestOptimizeSurfaceCrossingRelaxation(t *testing.T) {
+	checkSeparated := func(name, out string) {
+		t.Helper()
+		var parsed types.Output
+		if err := yaml.Unmarshal([]byte(out), &parsed); err != nil {
+			t.Fatalf("%s output yaml.Unmarshal: %v", name, err)
+		}
+		if parsed.OptResults == nil || parsed.OptResults.SurfaceSeparation == nil {
+			t.Fatalf("%s missing opt_results.surface_separation", name)
+		}
+		sep := parsed.OptResults.SurfaceSeparation
+		if len(sep.Violations) != 0 {
+			t.Errorf("%s final surface separation violations = %+v", name, sep.Violations)
+		}
+		if sep.MinGap < sep.Margin-1e-6 {
+			t.Errorf("%s min gap = %v, want >= margin %v", name, sep.MinGap, sep.Margin)
+		}
+		if len(parsed.Configs) == 0 {
+			t.Fatalf("%s output has no configs", name)
+		}
+		for _, g := range constraint.SurfaceGaps(parsed.Configs[0].Surfaces, nil, 1, 0) {
+			if g.Gap < sep.Margin-1e-6 {
+				t.Errorf("%s output pair %d->%d gap = %v, want >= %v", name, g.Front, g.Back, g.Gap, sep.Margin)
+			}
+		}
+	}
+
 	onOut, onErr, exit := runCLI(t, []string{"optimize"}, crossingOptimizeYAML)
 	if exit != 0 {
 		t.Fatalf("default optimize exited %d\nstderr:\n%s", exit, onErr)
@@ -123,6 +153,7 @@ func TestOptimizeSurfaceCrossingRelaxation(t *testing.T) {
 	if strings.Contains(onOut, "allow_surface_crossing") {
 		t.Errorf("default run echoed allow_surface_crossing even though it was unset")
 	}
+	checkSeparated("default", onOut)
 
 	offYAML := strings.Replace(crossingOptimizeYAML, "  method: dls\n", "  method: dls\n  allow_surface_crossing: false\n", 1)
 	offOut, offErr, exit := runCLI(t, []string{"optimize"}, offYAML)
@@ -132,15 +163,50 @@ func TestOptimizeSurfaceCrossingRelaxation(t *testing.T) {
 	if !strings.Contains(offOut, "allow_surface_crossing: false") {
 		t.Errorf("allow_surface_crossing: false was not preserved in the output")
 	}
+	checkSeparated("physical", offOut)
+}
 
-	beforeOn := parseSummaryMerit(t, onErr, "Before:")
-	afterOn := parseSummaryMerit(t, onErr, "After:")
-	beforeOff := parseSummaryMerit(t, offErr, "Before:")
-	afterOff := parseSummaryMerit(t, offErr, "After:")
-	if !(beforeOn > beforeOff) {
-		t.Errorf("relaxed Before = %v, physical Before = %v; the crossed marginal rays were not included", beforeOn, beforeOff)
+// TestOptimizeFailsWhenSurfaceGapCannotBeRepaired pins that a crossed design
+// whose variables cannot clear the gap is reported as a failed geometry (exit
+// 1 and status infeasible_geometry), never as a successful converged result.
+func TestOptimizeFailsWhenSurfaceGapCannotBeRepaired(t *testing.T) {
+	fixed := crossingOptimizeYAML
+	fixed = strings.Replace(fixed,
+		"    - name: s1_curvature\n      target: {type: surface, id: 1, param: curvature}\n      min: 0.05\n      max: 0.2\n",
+		"    - name: s1_curvature\n      target: {type: surface, id: 1, param: curvature}\n      min: 0.1\n      max: 0.1\n", 1)
+	fixed = strings.Replace(fixed,
+		"    - name: s2_curvature\n      target: {type: surface, id: 2, param: curvature}\n      min: 0.0\n      max: 0.08\n",
+		"    - name: s2_curvature\n      target: {type: surface, id: 2, param: curvature}\n      min: 0.01\n      max: 0.01\n", 1)
+	out, errOut, exit := runCLI(t, []string{"optimize"}, fixed)
+	if exit == 0 {
+		t.Fatalf("unrepairable crossed geometry exited 0\nstderr:\n%s", errOut)
 	}
-	if !(afterOn < afterOff) {
-		t.Errorf("relaxed After = %v, physical After = %v; the relaxation did not improve the final design", afterOn, afterOff)
+	if !strings.Contains(out, "status: infeasible_geometry") {
+		t.Errorf("output does not carry status infeasible_geometry:\n%s", out)
+	}
+	if !strings.Contains(errOut, "surface separation could not be repaired") {
+		t.Errorf("stderr lacks the surface-separation failure message:\n%s", errOut)
+	}
+}
+
+// TestOptimizeSurfaceGapMarginOption pins the optimization.surface_gap_margin
+// override: the configured floor is written to the result and enforced on the
+// final geometry.
+func TestOptimizeSurfaceGapMarginOption(t *testing.T) {
+	doc := strings.Replace(crossingOptimizeYAML, "  method: dls\n", "  method: dls\n  surface_gap_margin: 0.05\n", 1)
+	out, errOut, exit := runCLI(t, []string{"optimize"}, doc)
+	if exit != 0 {
+		t.Fatalf("optimize with surface_gap_margin exited %d\nstderr:\n%s", exit, errOut)
+	}
+	var parsed types.Output
+	if err := yaml.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("output yaml.Unmarshal: %v", err)
+	}
+	if parsed.OptResults == nil || parsed.OptResults.SurfaceSeparation == nil {
+		t.Fatal("missing opt_results.surface_separation")
+	}
+	sep := parsed.OptResults.SurfaceSeparation
+	if sep.Margin != 0.05 || sep.MinGap < 0.05-1e-6 {
+		t.Errorf("surface separation = %+v, want margin 0.05 and min_gap >= 0.05", sep)
 	}
 }

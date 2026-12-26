@@ -17,6 +17,38 @@ import (
 // TestBadField pins the field-height verdict the validator uses: a field the
 // document declares by image_height that the chief solver could not resolve is
 // reported by index; angle-declared fields report Resolved and pass.
+// TestEscapeValidatorRejectsCrossedSurface pins the physical surface-gap gate
+// in escape/PSO feasibility: a fixed crossed singlet is never accepted as a
+// feasible local minimum, matching the optimize final audit.
+func TestEscapeValidatorRejectsCrossedSurface(t *testing.T) {
+	var input types.Input
+	if err := yaml.Unmarshal([]byte(crossingOptimizeYAML), &input); err != nil {
+		t.Fatal(err)
+	}
+	gc, _ := openGlass(&input, "")
+	surfaces := input.Configs[0].Surfaces
+	surface.Precompute(surfaces)
+	variables := buildOptimizeVariables(input.Optimization, gc)
+	meritTerms := buildMeritTerms(input)
+	gctx := buildGlassPhaseContext(&input)
+	cfg := singleEscapeConfig(input, surfaces, variables, meritTerms, gc, gctx, validationNopLogger{})
+	cfg.MinThroughputRatio = input.Optimization.MinThroughputRatio
+	opt := optimize.NewOptimizer(cfg)
+	opt.SetSurfaceGapOptions(optimize.DefaultSurfaceGapMargin, optimize.DefaultSurfaceGapWeight)
+	x := opt.InitialState()
+	if len(opt.SurfaceGapViolations(x)) == 0 {
+		t.Fatal("setup: crossing geometry has no surface-gap violation")
+	}
+
+	settings := globalSettings{config: &types.GlobalConfig{}}
+	fallback := func([]float64) ([]types.Surface, *glass.Catalog) { return surfaces, gc }
+	validate := escapeValidator(input, settings, gc, "config1", fallback)
+	st, reason := validate(x, 0, opt)
+	if st != escape.MinStatusInfeasibleBasin || reason != escape.ReasonGeometryViolation {
+		t.Fatalf("escape validation verdict = (%v, %v), want infeasible/geometry_violation", st, reason)
+	}
+}
+
 func TestBadField(t *testing.T) {
 	if got := badField(nil); got != -1 {
 		t.Fatalf("empty results = %d, want -1", got)

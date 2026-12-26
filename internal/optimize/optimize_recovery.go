@@ -31,28 +31,44 @@ const (
 )
 
 // RepairFeasibility implements dls.FeasibilityRepairer for the optimisation
-// search. When the outermost field's rays no longer pass at x, it restores
-// feasibility by a local soft-margin recovery: the physical traces are run with
-// SoftTrace so every aperture, TIR and missed-surface condition
-// yields a signed margin, then a bounded projected ascent on the worst margin
-// moves the active variables in a small trust region until the hard search
-// trace passes again. The smallest feasible local move is returned. When the
-// rays already pass, recovery is disabled, or no local move improves the
-// margin, x is returned unchanged. It is called only by the DLS solver during
-// optimisation; post-solve reports and all non-optimisation commands keep the
-// physical geometry.
+// search. It first clears any negative adjacent-surface separation (a
+// geometry-only local repair that runs for every optimiser), then, when the
+// opt-in max-field recovery is enabled and the outermost field's rays no
+// longer pass at x, restores ray survival by a local soft-margin recovery: the
+// physical traces are run with SoftTrace so every aperture, TIR and
+// missed-surface condition yields a signed margin, then a bounded projected
+// ascent on the worst margin moves the active variables in a small trust
+// region until the hard search trace passes again. The smallest feasible local
+// move is returned. When the rays already pass, recovery is disabled, or no
+// local move improves the margin, x is returned unchanged (or gap-repaired
+// only). It is called only by the DLS solver during optimisation; post-solve
+// reports and all non-optimisation commands keep the physical geometry.
 func (o *Optimizer) RepairFeasibility(x []float64) ([]float64, bool) {
-	if !o.maxFieldRecoveryEnabled || len(x) != len(o.variables) {
+	if len(x) != len(o.variables) {
 		return x, false
 	}
+	changed := false
+	// Geometry-only surface-gap repair runs for every optimisation search (the
+	// DLS solver calls this at the initial point and on trial steps), so a
+	// crossed trial cannot become the final incumbent. It is independent of
+	// the opt-in max-field recovery below.
+	if o.surfaceGapBarrierActive() && len(o.SurfaceGapViolations(x)) > 0 {
+		if rx, _, ok := o.repairSurfaceSeparation(x); ok {
+			x = rx
+			changed = true
+		}
+	}
+	if !o.maxFieldRecoveryEnabled {
+		return x, changed
+	}
 	if o.maxFieldPasses(x) {
-		return x, false
+		return x, changed
 	}
 	o.recoveryAttempts++
 	repaired, ok := o.localSoftMarginRecovery(x)
 	if !ok {
 		o.recoveryFailed++
-		return x, false
+		return x, changed
 	}
 	o.recoveryRepairs++
 	return repaired, true

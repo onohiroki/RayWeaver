@@ -1450,6 +1450,24 @@ func applySurfaceCrossing(opt *optimize.Optimizer, oc *types.OptimizationConfig)
 	opt.SetAllowSurfaceCrossing(*oc.AllowSurfaceCrossing)
 }
 
+// applySurfaceGap copies optimization.surface_gap_margin/weight onto the
+// optimiser. An absent margin keeps the optimiser's built-in small positive
+// floor; an explicit 0 disables the implicit barrier (the final audit still
+// reports crossing).
+func applySurfaceGap(opt *optimize.Optimizer, oc *types.OptimizationConfig) {
+	if opt == nil || oc == nil {
+		return
+	}
+	if oc.SurfaceGapMargin == nil && oc.SurfaceGapWeight == 0 {
+		return
+	}
+	margin := optimize.DefaultSurfaceGapMargin
+	if oc.SurfaceGapMargin != nil {
+		margin = *oc.SurfaceGapMargin
+	}
+	opt.SetSurfaceGapOptions(margin, oc.SurfaceGapWeight)
+}
+
 // applyMaxFieldRecovery copies optimization.max_field_recovery onto the
 // optimiser. Absent keeps the default (opt-in: off).
 func applyMaxFieldRecovery(opt *optimize.Optimizer, oc *types.OptimizationConfig) {

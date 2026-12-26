@@ -455,6 +455,7 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	}
 	applyDegenerate(opt, input.Optimization.Degenerate)
 	applySurfaceCrossing(opt, input.Optimization)
+	applySurfaceGap(opt, input.Optimization)
 	applyMaxFieldRecovery(opt, input.Optimization)
 
 	// Validate the conditional merit schedule and the glass_role kind before
@@ -585,6 +586,20 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 		fmt.Fprintf(os.Stderr, "  Max-field recovery: %d attempt(s), %d repair(s), %d step(s), %d failed\n",
 			mr.Attempts, mr.Repairs, mr.Steps, mr.Failed)
 	}
+	if ss := result.SurfaceSeparation; ss != nil {
+		if ss.Repaired {
+			fmt.Fprintf(os.Stderr, "  Surface separation: repaired (%d step(s), min_gap=%.4g mm, margin=%.4g mm)\n",
+				ss.RepairSteps, ss.MinGap, ss.Margin)
+		}
+		if len(ss.Violations) > 0 {
+			fmt.Fprintf(os.Stderr, "  WARNING: surface separation not satisfied after repair (%d pair(s) below %.4g mm):\n",
+				len(ss.Violations), ss.Margin)
+			for _, v := range ss.Violations {
+				fmt.Fprintf(os.Stderr, "    config %q %s %d->%d: gap=%.4g mm (need >= %.4g)\n",
+					v.Config, v.Kind, v.Surface, v.BackSurface, v.Gap, v.Required)
+			}
+		}
+	}
 
 	finalX := finalXFromStates(result.Variables)
 
@@ -690,10 +705,11 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	// Report the final measured value of every active constraint (e.g. the
 	// vignetting factor) so callers can gate on what the optimizer enforced.
 	optResults := &types.OptimizationResult{
-		Status:      result.Status,
-		Iterations:  result.Iterations,
-		Interrupted: interrupted,
-		Constraints: opt.FinalConstraintMeasurements(finalX),
+		Status:            result.Status,
+		Iterations:        result.Iterations,
+		Interrupted:       interrupted,
+		Constraints:       opt.FinalConstraintMeasurements(finalX),
+		SurfaceSeparation: result.SurfaceSeparation,
 	}
 	if active, weights, changes, metricVal, effNumRays := opt.MeritScheduleState(); active != "" {
 		optResults.ActiveMode = active
@@ -733,6 +749,9 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	}
 
 	writeYAML(&output)
+	if ss := result.SurfaceSeparation; ss != nil && len(ss.Violations) > 0 {
+		errExitf("Error: surface separation could not be repaired (%d pair(s) remain below %.4g mm)", len(ss.Violations), ss.Margin)
+	}
 }
 
 // warnApertureTargetConflicts reports a diameter variable on the resolved

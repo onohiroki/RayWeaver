@@ -86,6 +86,9 @@ func (o *Optimizer) SetBackFocusSolve(cfg *types.BackFocusSolveConfig) {
 		return
 	}
 	o.backFocusSolve = cfg
+	// Back-focus solves move a thickness after every variable application, so
+	// gaps can move even without a thickness variable.
+	o.surfaceGapActive = true
 	if !backFocusTypeValid(cfg.Type) {
 		Warnf("warning: optimization.back_focus_solve.type %q is not a known solve type (paraxial | wavefront | spot | white); the paraxial solve is used", cfg.Type)
 	}

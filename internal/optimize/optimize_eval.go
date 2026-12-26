@@ -1045,6 +1045,11 @@ func (o *Optimizer) configMerit(cfg *config, surfaces []types.Surface, gc *glass
 		diff := (val - term.residualTarget()) / term.normDivisor()
 		cfgMerit += st.autoScale * st.scale * term.weight * term.fieldWeight * term.wavWeight * diff * diff
 	}
+	// Geometry-only surface-gap barrier: zero for a separated design, a
+	// quadratic residual for a trial that lets an edge or rim cross. It is
+	// part of the smooth search merit (same residual path as the terms), not a
+	// post-solve report; the final physical audit gates the returned point.
+	cfgMerit += o.configSurfaceGapPenalty(cfg, surfaces, gc, p.dia)
 	return cfgMerit
 }
 
@@ -1106,6 +1111,16 @@ func (o *Optimizer) MeritBreakdown(x []float64) map[string]float64 {
 			}
 			out[key] = contrib
 			objTotal += cfg.weight * contrib
+		}
+		// Keep the breakdown reconcilable with EvaluateMerit when the implicit
+		// surface-gap barrier is active. It is omitted at zero so a separated
+		// design's breakdown keeps exactly its merit terms.
+		if gapPenalty := o.configSurfaceGapPenalty(cfg, surfaces, gc, p.dia); gapPenalty != 0 {
+			if cfg.weight != 1 {
+				gapPenalty *= cfg.weight
+			}
+			out["surface_gap"] += gapPenalty
+			objTotal += gapPenalty
 		}
 	}
 
@@ -1278,6 +1293,12 @@ func (o *Optimizer) ComputeResiduals(x []float64) []float64 {
 			} else {
 				val := o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
 				allR = append(allR, w*(val-term.residualTarget()))
+			}
+		}
+		if gapR := o.configSurfaceGapResiduals(cfg, surfaces, gc, p.dia); len(gapR) > 0 {
+			cw := math.Sqrt(cfg.weight)
+			for _, r := range gapR {
+				allR = append(allR, cw*r)
 			}
 		}
 	}

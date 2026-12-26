@@ -1200,6 +1200,16 @@ type OptimizationConfig struct {
 	// constraints (the DLS augmented Lagrangian / PSO penalty weight; <=0 uses
 	// the built-in default). It only applies when MinThroughputRatio > 0.
 	MinThroughputWeight float64 `yaml:"min_throughput_weight,omitempty"`
+	// SurfaceGapMargin is the minimum axial separation (mm) the optimisation
+	// search keeps at every glass edge and element-to-element air gap over the
+	// sampled rim/beam profile. nil = default 0.01 mm; 0 disables the implicit
+	// barrier; negative values are rejected by validation. This is a
+	// geometry-only search guard: constraints, reports and diagnostics keep the
+	// physical geometry and the final separation audit gates the returned point.
+	SurfaceGapMargin *float64 `yaml:"surface_gap_margin,omitempty"`
+	// SurfaceGapWeight is the merit weight of the implicit surface-gap barrier
+	// (<=0 uses the built-in default). It only applies while SurfaceGapMargin > 0.
+	SurfaceGapWeight float64 `yaml:"surface_gap_weight,omitempty"`
 	// LegacyApertureMargin / LegacyApertureMarginMM decode the removed margin
 	// keys only to reject them with the rename target.
 	LegacyApertureMargin   float64 `yaml:"aperture_margin,omitempty"`
@@ -1871,9 +1881,37 @@ type OptimizationResult struct {
 	// MaxFieldRecovery reports the outermost-field feasibility recovery counts
 	// (present only when recovery was attempted during the solve).
 	MaxFieldRecovery *MaxFieldRecoveryResult `yaml:"max_field_recovery,omitempty"`
+	// SurfaceSeparation reports the final physical edge/rim separation audit
+	// and any repair the optimizer applied before returning the design.
+	SurfaceSeparation *SurfaceSeparationResult `yaml:"surface_separation,omitempty"`
 	// ImageHeightTargets reports the stop-centre chief-ray image-height
 	// evaluation of every image-height field at the final geometry.
 	ImageHeightTargets []ImageHeightTargetResult `yaml:"image_height_targets,omitempty"`
+}
+
+// SurfaceGapViolation is one adjacent-surface pair whose axial separation is
+// below the required floor. Kind is "edge" (glass element) or "rim" (air gap
+// across a materialized stop, if any); Gap/Required are in mm.
+type SurfaceGapViolation struct {
+	Config      string  `yaml:"config,omitempty"`
+	Surface     int     `yaml:"surface"`
+	BackSurface int     `yaml:"back_surface"`
+	Kind        string  `yaml:"kind,omitempty"`
+	Gap         float64 `yaml:"gap"`
+	Required    float64 `yaml:"required"`
+}
+
+// SurfaceSeparationResult is the physical geometry audit of every adjacent
+// surface pair at the returned point. MinGap is the tightest measured
+// separation (mm) and Margin the required floor; Violations stays empty when
+// the design is separated. Repaired reports that the end-of-run repair moved
+// variables to clear a crossing.
+type SurfaceSeparationResult struct {
+	Margin      float64               `yaml:"margin"`
+	MinGap      float64               `yaml:"min_gap"`
+	Repaired    bool                  `yaml:"repaired,omitempty"`
+	RepairSteps int                   `yaml:"repair_steps,omitempty"`
+	Violations  []SurfaceGapViolation `yaml:"violations,omitempty"`
 }
 
 // MeritAutoWeightingResult is the final automatic merit-weight report: the

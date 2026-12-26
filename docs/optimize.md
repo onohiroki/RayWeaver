@@ -65,6 +65,8 @@ optimization:
   central_diff: true        # central-difference Jacobian (2nd-order, 2× cost)
   bfgs: true                # BFGS-augmented damping (μ·B⁻¹ instead of μD)
   allow_surface_crossing: true   # default; see Surface-crossing relaxation
+  surface_gap_margin: 0.01       # implicit edge/rim floor (mm; 0 = off)
+  surface_gap_weight: 1e4        # search barrier weight (0 = built-in default)
   adaptive_damping:         # per-variable adaptive damping (sensitivity-based)
     sensitivity_ema: 0.70
     classes:
@@ -144,6 +146,46 @@ spot-flatness/wavelength summaries and automatic-weight report),
 `zoom`, `trace`, `psf`, `wavefront`, `plot`, ...). Set
 `allow_surface_crossing: false` to restore the pre-relaxation physical rule
 for the merit objective too (useful for an A/B comparison).
+
+### Surface-gap barrier and final physical audit (`optimization.surface_gap_margin`)
+
+`allow_surface_crossing` only keeps the search merit continuous through a
+temporarily crossed trial. It does not by itself forbid the solver from
+returning a crossed design, so optimisation search also carries a
+**geometry-only** adjacent-surface barrier:
+
+- every glass element's edge (`front -> next surface`) and every
+  element-to-element air gap (`air rear -> next glass`, crossing any
+  materialized plane stop) is measured as
+  `vertex thickness + sag(back, r) - sag(front, r)`, taking the minimum over a
+  sampled radial profile up to the shared clear-aperture rim (or the prescribed
+  beam radius when neither side declares an aperture). The sag uses the real
+  surface profile (sphere, conic, polynomial/radial/Zernike asphere) clamped at
+  the hemisphere radius, so an edge crossing inside the aperture is caught; a
+  fixed diameter is not widened by the pupil.
+- a shortfall below the margin contributes `sqrt(weight) *
+  max(0, margin - gap)` to the smooth merit/residual path (zero above the
+  margin, so a separated design's merit and Jacobian are unchanged). The
+  barrier is present in every search evaluation (CPU/GPU batch scoring and
+  merit breakdown) when variables or in-run solves can move a gap; it is not
+  a user constraint and is never serialized.
+- the default floor is `surface_gap_margin: 0.01` mm with
+  `surface_gap_weight: 1e4`; set `surface_gap_margin: 0` to disable the
+  barrier and the requirement, or raise it for a larger buildability margin.
+- the DLS feasibility-repair hook also clears a crossed initial/trial point
+  locally inside the declared variable bounds. After the solve, `Optimize`
+  runs a **physical separation audit** at the returned point, repairs locally
+  if any pair remains below the margin, and re-audits. The result is always
+  reported in `opt_results.surface_separation` (`margin`, `min_gap`,
+  `repaired`, `repair_steps`, `violations[]`). If a crossed pair cannot be
+  cleared (for example, fixed geometry with no free variable that separates
+  it), the status becomes `infeasible_geometry`, `optimize` prints the
+  violating pair(s) and exits non-zero instead of reporting a successful
+  design. Escape/PSO feasibility validation rejects the same point with
+  `geometry_violation`.
+  Reports, `optimize snap` / `glass rank --merit-cost`, seed selection and all
+  performance commands never include the search barrier or the crossing
+  relaxation; their audits and geometry are physical.
 
 ### Outermost-field recovery (`optimization.max_field_recovery`)
 
@@ -1201,6 +1243,12 @@ rayweave query --jsonl --where 'event=="breakdown"' \
   escape/PSO feasibility and all reports/performance commands always keep the
   physical forward-only rule. Set `false` for the pre-relaxation merit trace. See
   [Surface-crossing relaxation](#surface-crossing-relaxation-optimizationallow_surface_crossing).
+- `optimization.surface_gap_margin` (default `0.01` mm; 0 disables) and
+  `surface_gap_weight` (default `1e4`) keep every glass edge and
+  element-to-element rim separated during search with a geometry-only merit
+  barrier, and the final physical separation audit repairs a crossed returned
+  point (or fails with `infeasible_geometry` if no variable can clear it). See
+  [Surface-gap barrier](#surface-gap-barrier-and-final-physical-audit-optimizationsurface_gap_margin).
 - `optimization.max_field_recovery` (opt-in, default off) raises the outermost
   field's worst signed soft-ray margin locally within the declared variable
   bounds when its rays stop passing during optimisation search, then resumes

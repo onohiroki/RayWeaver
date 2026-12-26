@@ -174,6 +174,9 @@ type Result struct {
 	// MaxFieldRecovery reports outermost-field feasibility recovery counts
 	// (nil when no recovery was attempted).
 	MaxFieldRecovery *types.MaxFieldRecoveryResult
+	// SurfaceSeparation reports the end-of-run physical edge/rim separation
+	// audit and whether the final repair cleared a crossing.
+	SurfaceSeparation *types.SurfaceSeparationResult
 }
 
 // config is the internal per-configuration state of the unified Optimizer.
@@ -372,6 +375,14 @@ type Optimizer struct {
 	centralDiff          bool
 	bfgs                 bool
 	allowSurfaceCrossing bool
+	// surfaceGapMargin/Weight/H active implement the geometry-only implicit
+	// barrier that keeps adjacent surfaces separated during search. The
+	// barrier is in the merit/residual path (zero when satisfied), so it does
+	// not alter a valid design's merit or add always-active augmented
+	// constraints; the final physical audit still runs even when this is off.
+	surfaceGapMargin float64
+	surfaceGapWeight float64
+	surfaceGapActive bool
 	// exemptReferenceAperture makes smooth merit-search traces ignore a clear
 	// aperture declared on the reference/image surface. Constraints, survival
 	// guards, recovery, validation, reports and physical modes (optimize snap,
@@ -1218,6 +1229,9 @@ func newOptimizer(configs []config, variables []Variable, linkedVars []LinkedVar
 		centralDiff:                 centralDiff,
 		bfgs:                        bfgs,
 		allowSurfaceCrossing:        true,
+		surfaceGapMargin:            DefaultSurfaceGapMargin,
+		surfaceGapWeight:            DefaultSurfaceGapWeight,
+		surfaceGapActive:            variablesAffectSurfaceGap(variablesCopy, linkedVars),
 		exemptReferenceAperture:     true,
 		maxFieldRecoveryEnabled:     false,
 		maxFieldRecoveryStep:        0.1,
@@ -1454,6 +1468,8 @@ func (o *Optimizer) SetCamCoupling(opts cam.Options, targets map[string]float64)
 		return
 	}
 	o.camLink = &camCoupling{opts: opts, targets: targets}
+	// The cam solve rewrites airspaces after variable application.
+	o.surfaceGapActive = true
 }
 
 // applyCamLink solves the cam airspaces of every coupled config in place. A
@@ -1569,15 +1585,49 @@ func (o *Optimizer) Optimize() Result {
 	// stale stop diameter from a stalled or rejected iterate.
 	o.UpdatePupils(x)
 
+	// End-of-run physical geometry audit. The search barrier keeps surfaces
+	// separated while optimizing, but a stalled / max-iteration solve can
+	// still return a crossed best point (or an initial fixed design may already
+	// be crossed). Repair locally inside the variable box, then re-audit; if it
+	// cannot be cleared the result is reported as infeasible_geometry rather
+	// than shipped as a converged design.
+	sep := o.SurfaceSeparation(x)
+	repaired := false
+	repairSteps := 0
+	if len(sep.Violations) > 0 {
+		if rx, steps, ok := o.repairSurfaceSeparation(x); ok {
+			x = rx
+			repaired = true
+			repairSteps = steps
+			o.UpdatePupils(x)
+			sep = o.SurfaceSeparation(x)
+			sep.Repaired = true
+			sep.RepairSteps = repairSteps
+		} else {
+			sep.RepairSteps = steps
+		}
+	}
+	status := dlsResult.Status
+	if len(sep.Violations) > 0 {
+		status = "infeasible_geometry"
+	}
+	afterMerit := dlsResult.AfterMerit
+	if repaired {
+		// The returned variables moved after DLS; report the merit of the
+		// actual delivered point (the gap penalty is zero once separated).
+		afterMerit = o.EvaluateMerit(x)
+	}
+
 	return Result{
-		BeforeMerit:      dlsResult.BeforeMerit,
-		AfterMerit:       dlsResult.AfterMerit,
-		Iterations:       dlsResult.Iterations,
-		Status:           dlsResult.Status,
-		Variables:        o.buildVariableStates(x),
-		AcceptedSteps:    dlsResult.AcceptedSteps,
-		Diagnostic:       dlsResult.Diagnostic,
-		MaxFieldRecovery: o.MaxFieldRecoveryStats(),
+		BeforeMerit:       dlsResult.BeforeMerit,
+		AfterMerit:        afterMerit,
+		Iterations:        dlsResult.Iterations,
+		Status:            status,
+		Variables:         o.buildVariableStates(x),
+		AcceptedSteps:     dlsResult.AcceptedSteps,
+		Diagnostic:        dlsResult.Diagnostic,
+		MaxFieldRecovery:  o.MaxFieldRecoveryStats(),
+		SurfaceSeparation: sep,
 	}
 }
 
