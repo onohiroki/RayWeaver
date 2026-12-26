@@ -115,8 +115,12 @@ func (s *escapeStream) record(idx int, p escape.Point, isNew bool, build func(po
 	if !isNew {
 		if _, streamed := s.pos[idx]; streamed {
 			s.improved[idx] = true
+			return
 		}
-		return
+		// Not streamed when first recorded (for example an infeasible basin
+		// that a later worker improved into a feasible minimum). A feasible
+		// point must still be appended now: dropping it would leave
+		// global_result.minima empty while global_complete reports a minimum.
 	}
 	// Only a feasible converged minimum is listed in global_result.minima.
 	// Infeasible basins stay in their own list; an interrupted partial point
