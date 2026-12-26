@@ -3,6 +3,8 @@ package analysis
 import (
 	"math"
 	"testing"
+
+	"github.com/hiroki/rayweaver/internal/types"
 )
 
 func TestKindRegistry(t *testing.T) {
@@ -17,6 +19,22 @@ func TestKindRegistry(t *testing.T) {
 	}
 	if IsKind("bogus") {
 		t.Error("IsKind accepted an unknown kind")
+	}
+}
+
+// TestDistortionAndColorRejectEmptyFieldSets pins the silent-empty-result
+// fix: before this, a document whose fields the chief solver could not
+// resolve produced `fields: []` / an empty lateral table with no error.
+func TestDistortionAndColorRejectEmptyFieldSets(t *testing.T) {
+	c := Context{
+		ReferenceWavelength: 0.00055,
+		Wavelengths:         []types.WavelengthSample{{Value: 0.00055}},
+	}
+	if _, err := Distortion(c, DistortionOptions{}); err == nil {
+		t.Error("Distortion with no fields returned nil error")
+	}
+	if _, err := Color(c); err == nil {
+		t.Error("Color with no fields returned nil error")
 	}
 }
 

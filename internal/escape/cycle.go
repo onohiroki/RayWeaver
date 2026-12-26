@@ -882,24 +882,40 @@ func (c *Cycle) recordInterrupted(res dls.Result, cyc int, phase string) {
 		"dls_status": res.Status,
 		"merit":      m,
 	})
-	idx, kind, _ := c.store.Record(Point{X: x, Merit: m})
+	// Classify the partial point explicitly. The zero MinStatus is
+	// MinStatusFeasibleLocalMinimum, so recording a bare Point here used to
+	// ship an unconverged, unvalidated DLS snapshot as a feasible solution.
+	// A validator may reject it as infeasible/evaluation failure; a point
+	// that merely has not converged stays MinStatusInterruptedPartial.
+	status := MinStatusInterruptedPartial
+	invalidReason := ReasonNone
+	if c.validateFn != nil {
+		if st, reason := c.validateFn(x, m, c.wrapper.inner); st == MinStatusInfeasibleBasin || st == MinStatusEvaluationFailure {
+			status, invalidReason = st, reason
+		}
+	}
+	idx, kind, _ := c.store.Record(Point{X: x, Merit: m, Status: status, InvalidReason: invalidReason})
 	if kind == "new" {
 		c.noteRecorded(m)
 		c.progress.Event("minimum", map[string]any{
-			"cycle":  cyc,
-			"worker": c.workerID,
-			"kind":   "interrupted",
-			"index":  idx,
-			"merit":  m,
+			"cycle":          cyc,
+			"worker":         c.workerID,
+			"kind":           "interrupted",
+			"index":          idx,
+			"merit":          m,
+			"min_status":     statusString(status),
+			"invalid_reason": reasonString(invalidReason),
 		})
 		return
 	}
 	c.progress.Event("minimum", map[string]any{
-		"cycle":  cyc,
-		"worker": c.workerID,
-		"kind":   kind,
-		"index":  idx,
-		"merit":  m,
+		"cycle":          cyc,
+		"worker":         c.workerID,
+		"kind":           kind,
+		"index":          idx,
+		"merit":          m,
+		"min_status":     statusString(status),
+		"invalid_reason": reasonString(invalidReason),
 	})
 }
 
@@ -934,6 +950,8 @@ func statusString(s MinStatus) string {
 		return "infeasible_basin"
 	case MinStatusEvaluationFailure:
 		return "evaluation_failure"
+	case MinStatusInterruptedPartial:
+		return "interrupted_partial"
 	default:
 		return "unknown"
 	}

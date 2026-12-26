@@ -466,8 +466,9 @@ document is written at the very end.
 1. **Stage 1** — the workers finish the running DLS (this can take minutes),
    then the run appends its completion block and exits 0.
 2. **Stage 2** (after `grace_seconds`, default 5) — that DLS aborts within one
-   iteration; the best point so far is still recorded and saved, and the run
-   still writes its document and exits 0.
+   iteration; the best point so far is saved to its `--save` file as an
+   interrupted partial (not a feasible solution), and the run still writes its
+   document and exits 0.
 
 On Unix the stages are SIGTERM twice; Windows has no SIGTERM, so the server
 writes the numbers to `jobs/<id>/stop` and the child watches that file (the same

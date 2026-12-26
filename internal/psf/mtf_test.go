@@ -87,6 +87,35 @@ func TestMTFEvaluated(t *testing.T) {
 	}
 }
 
+// TestMTFOutOfRangeOmitted pins the removal of the Nyquist clamp: a requested
+// frequency above the PSF grid's representable range must not be reported as
+// the last sample's value (which made a defocused/coarse grid look like a
+// plausible tiny MTF at 30 lp/mm). It is omitted and interpMTF returns NaN.
+func TestMTFOutOfRangeOmitted(t *testing.T) {
+	I, spec := gaussianGrid(64, 1e-3, 5e-3) // Nyquist 500 cycles/mm
+	cfg := &types.PSFMTFConfig{Frequencies: []float64{10, 1000}}
+	m := ComputeMTF(I, spec, cfg)
+	if m == nil {
+		t.Fatal("ComputeMTF returned nil")
+	}
+	if len(m.Sagittal.Evaluated) != 1 || m.Sagittal.Evaluated[0].Frequency != 10 {
+		t.Fatalf("sagittal evaluated = %+v, want only 10 cycles/mm", m.Sagittal.Evaluated)
+	}
+	if len(m.Tangential.Evaluated) != 1 || m.Tangential.Evaluated[0].Frequency != 10 {
+		t.Fatalf("tangential evaluated = %+v, want only 10 cycles/mm", m.Tangential.Evaluated)
+	}
+	if m.Sagittal.Nyquist <= 0 || m.Sagittal.Nyquist >= 500 {
+		t.Errorf("Nyquist = %v, want below the 500 cycles/mm grid limit (last sample)", m.Sagittal.Nyquist)
+	}
+	mtf := []float64{1, 0.5, 0.2}
+	if v := interpMTF(mtf, 100, 250); !math.IsNaN(v) {
+		t.Errorf("interpMTF beyond last sample = %v, want NaN", v)
+	}
+	if v := interpMTF(mtf, 100, 100); v != 0.5 {
+		t.Errorf("interpMTF in range = %v, want 0.5", v)
+	}
+}
+
 // analyticDiffractionMTF is the incoherent OTF of a diffraction-limited
 // circular aperture: 2/π·(acos(s/s0) - (s/s0)·√(1-(s/s0)²)).
 func analyticDiffractionMTF(s, s0 float64) float64 {

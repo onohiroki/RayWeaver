@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/hiroki/rayweaver/internal/types"
@@ -9,6 +10,9 @@ import (
 // Color computes axial colour (paraxial focus shift) and lateral colour
 // (chief-ray image-height shift) relative to the reference wavelength.
 func Color(c Context) (*types.ColorAnalysis, error) {
+	if len(c.Fields) == 0 {
+		return nil, fmt.Errorf("color: no fields to analyse")
+	}
 	res := &types.ColorAnalysis{Reference: c.ReferenceWavelength}
 	wls := c.wavelengths()
 	hasRef := false
@@ -79,6 +83,14 @@ func Color(c Context) (*types.ColorAnalysis, error) {
 				res.MaxLateralShiftMM = shift
 			}
 		}
+	}
+	if len(res.Lateral) == 0 {
+		// Axial colour is purely paraxial and is always present, but an
+		// empty lateral table means no chief ray reached the reference
+		// surface for any field/wavelength. Surface that as an error
+		// instead of silently reporting lateral colour as absent.
+		return nil, fmt.Errorf("color: no lateral-colour chief ray reached the reference surface (%d field(s) x %d wavelength(s); check chief.pass_through / --pass-through and the chief-ray definition)",
+			len(c.Fields), len(wls))
 	}
 	return res, nil
 }

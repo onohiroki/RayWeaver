@@ -496,10 +496,32 @@ func badField(results []chief.Result) int {
 	return -1
 }
 
+// validatorFieldDefs returns the fields the validator must judge: the
+// analysed config's own fields when it declares any, else configs[0]'s, else
+// the top-level chief list. Resolving only input.Chief.Fields skipped every
+// per-config field declaration, so the field-height gate saw no fields at all.
+func validatorFieldDefs(input types.Input, configID string) []types.FieldDef {
+	for i := range input.Configs {
+		if input.Configs[i].ID == configID {
+			if defs := fieldDefsFromItems(input.Configs[i].Fields); len(defs) > 0 {
+				return defs
+			}
+			break
+		}
+	}
+	if len(input.Configs) > 0 {
+		if defs := fieldDefsFromItems(input.Configs[0].Fields); len(defs) > 0 {
+			return defs
+		}
+	}
+	return chiefFieldDefs(input)
+}
+
 func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catalog, configID string,
 	fallback func(x []float64) ([]types.Surface, *glass.Catalog)) func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason) {
 
-	fieldDefs := input.Chief.Fields
+	fieldDefs := validatorFieldDefs(input, configID)
+	passThrough := input.Chief.PassThrough
 	refSurf := chiefRefSurface(input)
 	numRays := input.Optimization.NumRays
 	if numRays <= 0 {
@@ -565,7 +587,7 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 			results := chief.DetermineChiefRaysGridMode(
 				sys, fieldDefs, refSurf, fieldResolutionRays, gcForTrace,
 				types.NewCircularJones(true), wl,
-				false, types.GridPolar, nil, nil, nil, pm, 0, 0,
+				false, types.GridPolar, passThrough, nil, nil, pm, 0, 0,
 				rayDefinition,
 			)
 			if badField(results) >= 0 {
@@ -585,7 +607,7 @@ func escapeValidator(input types.Input, settings globalSettings, gc *glass.Catal
 			results := chief.DetermineChiefRaysGridMode(
 				sys, fieldDefs, refSurf, validationNumRays, gcForTrace,
 				types.NewCircularJones(true), wl,
-				false, types.GridPolar, nil, nil, nil, pm, 0, 0,
+				false, types.GridPolar, passThrough, nil, nil, pm, 0, 0,
 				rayDefinition,
 			)
 			for _, r := range results {
@@ -813,7 +835,9 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	// optimised entrance_pupil_* values applied (effectivePupilModel), so the
 	// validation grid matches the one the DLS merit traced.
 	var validateFn func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason)
-	if input.Chief != nil && len(input.Chief.Fields) > 0 {
+	// Fields may live only in configs[0].fields; gating the validator on
+	// chief.fields skipped all feasibility checks for those documents.
+	if input.Chief != nil && len(validatorFieldDefs(input, "config1")) > 0 {
 		validateFn = escapeValidator(input, settings, gc, "config1", func(x []float64) ([]types.Surface, *glass.Catalog) {
 			s, newGlasses := applyEscapeX(surfaces, variables, x, gc)
 			return s, catalogView(gc, newGlasses)
@@ -1040,7 +1064,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 	// hook, since that chief grid is shared by every config's validation
 	// closure.
 	var validateFn func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason)
-	if input.Chief != nil && len(input.Chief.Fields) > 0 && len(template) > 0 {
+	if input.Chief != nil && len(template) > 0 && len(validatorFieldDefs(input, template[0].ID)) > 0 {
 		primarySurfaces := template[0].Surfaces
 		validateFn = escapeValidator(input, settings, gc, template[0].ID, func(x []float64) ([]types.Surface, *glass.Catalog) {
 			configSurfaces := applyEscapeMulti(template, input.Optimization, x)
@@ -1814,6 +1838,8 @@ func statusString(s escape.MinStatus) string {
 		return string(types.StatusInfeasibleBasin)
 	case escape.MinStatusEvaluationFailure:
 		return string(types.StatusEvaluationFailure)
+	case escape.MinStatusInterruptedPartial:
+		return string(types.StatusInterruptedPartial)
 	default:
 		return "unknown"
 	}

@@ -29,6 +29,11 @@ const (
 	// MinStatusEvaluationFailure is a point where merit evaluation failed.
 	// It is not listed and does not receive an escape bump.
 	MinStatusEvaluationFailure
+	// MinStatusInterruptedPartial is the best point of a DLS solve aborted
+	// mid-iteration by a hard stop. It is not a converged local minimum: it
+	// is preserved for inspection (and the --save file) but is never listed
+	// as a feasible solution or given an escape bump.
+	MinStatusInterruptedPartial
 )
 
 // InvalidReason describes why an infeasible basin was classified as such.

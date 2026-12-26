@@ -775,6 +775,14 @@ func runFocusMTF(data []byte, args []string) {
 	if err != nil {
 		errExitf("Error: %v", err)
 	}
+	seenMTF := map[string]bool{}
+	for _, plane := range run.planes {
+		for _, k := range order {
+			if r := byPlane[plane][k]; r != nil {
+				warnMTFFrequencyOutOfRange("focus mtf", r.MTF, freqs, seenMTF)
+			}
+		}
+	}
 	rows := buildFocusMTFRows(byPlane, order, freqs)
 	if len(rows) == 0 {
 		errExitf("Error: no focus comparison rows computed (check fields/wavelengths/planes)")

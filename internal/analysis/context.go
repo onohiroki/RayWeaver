@@ -22,6 +22,7 @@ type Context struct {
 	NumRays             int
 	ReferenceSurface    int
 	ChiefDefinition     string
+	PassThrough         *types.PassThroughTarget
 	ObjectHeight        float64
 }
 
@@ -74,7 +75,7 @@ func (c Context) chiefs(fields []types.FieldDef, wavelength float64, numRays int
 	}
 	return chief.DetermineChiefRaysGridMode(
 		c.System, fields, c.ReferenceSurface, numRays, c.Glass, c.Polarization,
-		wavelength, dump, grid, nil, fan, nil, c.System.Pupil, rings, spokes, c.ChiefDefinition,
+		wavelength, dump, grid, c.PassThrough, fan, nil, c.System.Pupil, rings, spokes, c.ChiefDefinition,
 	)
 }
 

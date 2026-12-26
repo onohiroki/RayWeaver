@@ -407,6 +407,11 @@ func TestCycleHardStopInterruptsMidSolve(t *testing.T) {
 	if store.Len() < 1 {
 		t.Fatalf("expected the interrupted best-so-far to be recorded, store.Len()=%d", store.Len())
 	}
+	for _, p := range store.All() {
+		if p.Status == MinStatusFeasibleLocalMinimum {
+			t.Fatalf("interrupted best-so-far was recorded as feasible_local_minimum: %+v", p)
+		}
+	}
 }
 
 func TestParallelEscapeTimeBudget(t *testing.T) {
@@ -480,8 +485,16 @@ func TestParallelEscapeHardStop(t *testing.T) {
 		if res.TimedOut {
 			t.Fatal("a hard stop must not be reported as a time budget expiry")
 		}
-		if len(res.Minima) < 1 {
-			t.Fatalf("expected interrupted best-so-far points recorded, got %d minima", len(res.Minima))
+		if len(res.Minima) != 0 {
+			t.Fatalf("interrupted partial points must not be listed as feasible minima, got %d", len(res.Minima))
+		}
+		if len(res.PartialPoints) < 1 {
+			t.Fatalf("expected interrupted best-so-far points recorded as partials, got %d", len(res.PartialPoints))
+		}
+		for _, p := range res.PartialPoints {
+			if p.Status == MinStatusFeasibleLocalMinimum {
+				t.Fatalf("partial point carries feasible status: %+v", p)
+			}
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("ParallelEscape did not return after the hard stop")

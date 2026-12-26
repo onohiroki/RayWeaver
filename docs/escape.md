@@ -407,8 +407,11 @@ three escalating stages, and the first two still complete normally
 2. **Second signal** — mid-DLS stop. A JSONL `interrupt_dls` event is emitted
    and the running DLS solve is aborted within one iteration (at the iteration
    top, after the pupil update, inside the line search, and between Jacobian
-   column sweeps). The solve's **best point so far** is preserved as a minimum
-   and saved to the `--save` files. The run still exits 0 with `interrupted: true`.
+   column sweeps). The solve's **best point so far** is preserved as an
+   **interrupted partial** (`status: interrupted_partial` in its `--save`
+   file; validated as infeasible when the validator rejects it), not as a
+   feasible minimum: it is excluded from `global_result.minima` and
+   `best_index`. The run still exits 0 with `interrupted: true`.
 3. **Third signal** — force quit with exit 1.
 
 A detached launcher cannot always deliver a signal — on Windows there is no
@@ -483,6 +486,10 @@ categories differently:
    at its location so the search does not re-enter the same broken basin.
 3. **Evaluation failure** (`status: evaluation_failure`) — the merit is NaN or
    Inf; the point is not recorded at all (no bump, no solution).
+4. **Interrupted partial** (`status: interrupted_partial`) — the best point of
+   a DLS solve aborted mid-iteration by the second signal. It is neither a
+   converged minimum nor a solution: it is kept only in its `--save` file for
+   inspection and is excluded from `global_result.minima`.
 
 The default infeasibility rule: **any** field with fewer than 30 % of its pupil
 rays surviving the validation trace causes the point to be classified as

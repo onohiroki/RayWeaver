@@ -118,7 +118,11 @@ func (s *escapeStream) record(idx int, p escape.Point, isNew bool, build func(po
 		}
 		return
 	}
-	if p.Status == escape.MinStatusInfeasibleBasin {
+	// Only a feasible converged minimum is listed in global_result.minima.
+	// Infeasible basins stay in their own list; an interrupted partial point
+	// is preserved in its --save file (with status interrupted_partial) but
+	// must not be shipped as a solution.
+	if p.Status != escape.MinStatusFeasibleLocalMinimum {
 		return
 	}
 	position := len(s.pos)

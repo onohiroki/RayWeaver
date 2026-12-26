@@ -83,6 +83,13 @@ func runAnalysis(data []byte) {
 		}
 		input.Chief.ChiefRayDefinition = def
 	}
+	if opts.Int("pass-through") > 0 {
+		if input.Chief.PassThrough == nil {
+			input.Chief.PassThrough = &types.PassThroughTarget{Surface: opts.Int("pass-through"), Coordinate: types.Vec3{}}
+		} else {
+			input.Chief.PassThrough.Surface = opts.Int("pass-through")
+		}
+	}
 	ref := effectiveReferenceWavelength(input.Chief)
 	if opts.Set("wl") && opts.Float("wl") > 0 {
 		ref = opts.Float("wl")
@@ -111,6 +118,7 @@ func runAnalysis(data []byte) {
 		ReferenceWavelength: ref, Glass: gc, Polarization: pol,
 		NumRays: opts.Int("num-rays"), ReferenceSurface: input.Chief.ReferenceSurface,
 		ChiefDefinition: input.Chief.ChiefRayDefinition,
+		PassThrough:     input.Chief.PassThrough,
 	}
 	if ctx.NumRays <= 0 {
 		ctx.NumRays = input.Chief.NumRays

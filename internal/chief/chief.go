@@ -2601,12 +2601,18 @@ func computeSpotStats(grid []types.GridPoint) *types.SpotStats {
 	// vignetted off-axis fields where the meridian chief ray lands away from
 	// the bundle centroid. Two passes over the grid avoid allocating a
 	// temporary coordinate slice per field/wavelength.
+	type missKey struct {
+		code    string
+		surface int
+	}
+	misses := make(map[missKey]int)
 	var sumX, sumY float64
 	for i := range grid {
 		gp := &grid[i]
 		s.TotalRays++
 		if gp.ImageX == nil || gp.ImageY == nil {
 			s.MissedRays++
+			misses[missKey{code: gp.ErrorCode, surface: gp.ErrorSurface}]++
 			continue
 		}
 		s.TracedRays++
@@ -2625,6 +2631,23 @@ func computeSpotStats(grid []types.GridPoint) *types.SpotStats {
 		if y > s.MaxY {
 			s.MaxY = y
 		}
+	}
+	if len(misses) > 0 {
+		s.MissedDetails = make([]types.SpotMissCause, 0, len(misses))
+		for k, n := range misses {
+			s.MissedDetails = append(s.MissedDetails, types.SpotMissCause{
+				ErrorCode: k.code, Surface: k.surface, Count: n,
+			})
+		}
+		sort.Slice(s.MissedDetails, func(i, j int) bool {
+			if s.MissedDetails[i].Count != s.MissedDetails[j].Count {
+				return s.MissedDetails[i].Count > s.MissedDetails[j].Count
+			}
+			if s.MissedDetails[i].ErrorCode != s.MissedDetails[j].ErrorCode {
+				return s.MissedDetails[i].ErrorCode < s.MissedDetails[j].ErrorCode
+			}
+			return s.MissedDetails[i].Surface < s.MissedDetails[j].Surface
+		})
 	}
 	if s.TracedRays == 0 {
 		return s

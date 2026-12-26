@@ -353,6 +353,24 @@ func TestBackFocusSamplingUnstable(t *testing.T) {
 				c.name, c.applied, c.probe, got, c.wantUnstable)
 		}
 	}
+	// The save-path fallback fires only for a genuine branch change: the
+	// reported -5.345 mm vs +9.1689 mm sign reversal is severe, while a
+	// proportional difference on a large defocus shift is not.
+	severeCases := []struct {
+		name           string
+		applied, probe float64
+		want           bool
+	}{
+		{"reported sign reversal", -5.345, 9.1689, true},
+		{"v49 different extremum", 0.0321, 0.2870, true},
+		{"large defocus proportional", -56.0497, -54.5164, false},
+		{"v50 same extremum", -5.8848, -5.9509, false},
+	}
+	for _, c := range severeCases {
+		if got := backFocusSamplingSevere(c.applied, c.probe); got != c.want {
+			t.Errorf("%s: severe(%+.4f, %+.4f) = %v, want %v", c.name, c.applied, c.probe, got, c.want)
+		}
+	}
 }
 
 // TestSavedBackFocusLandsOnItsFixedPoint pins the save path's iteration: the

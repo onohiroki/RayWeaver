@@ -71,3 +71,27 @@ func TestStoreRecordKinds(t *testing.T) {
 		t.Fatalf("stored minima = %d, want 2", got)
 	}
 }
+
+// TestStoreRecordPartialNeverReplacesConvergedMinimum pins the interrupted
+// snapshot policy: a partial point may be stored, but it never downgrades a
+// converged point at the same basin to interrupted_partial.
+func TestStoreRecordPartialNeverReplacesConvergedMinimum(t *testing.T) {
+	s := NewStore(testParams())
+	s.Record(Point{X: []float64{0.5}, Merit: 4, Status: MinStatusFeasibleLocalMinimum})
+	idx, kind, improved := s.Record(Point{X: []float64{0.50001}, Merit: 1, Status: MinStatusInterruptedPartial})
+	if idx != 0 || kind != "repeat" || improved {
+		t.Fatalf("partial Record = (%d, %q, %v), want (0, repeat, false)", idx, kind, improved)
+	}
+	if p, _ := s.Best(); p.Merit != 4 || p.Status != MinStatusFeasibleLocalMinimum {
+		t.Fatalf("partial point overwrote converged minimum: %+v", p)
+	}
+
+	// A partial point in a fresh basin is stored with the partial status.
+	idx, kind, _ = s.Record(Point{X: []float64{1.5}, Merit: 2, Status: MinStatusInterruptedPartial})
+	if idx != 1 || kind != "new" {
+		t.Fatalf("fresh partial Record = (%d, %q), want (1, new)", idx, kind)
+	}
+	if p := s.All()[1]; p.Status != MinStatusInterruptedPartial {
+		t.Fatalf("fresh partial status = %v, want interrupted partial", p.Status)
+	}
+}
