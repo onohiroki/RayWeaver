@@ -365,6 +365,18 @@ func (slowShallow) ComputeConstraints(x []float64) []float64 { return nil }
 // TestCycleHardStopInterruptsMidSolve verifies that closing the mid-DLS stop
 // channel aborts the running solve promptly, marks the cycle interrupted, and
 // preserves the interrupted solve's best-so-far in the store.
+func TestReasonStringConstraintAndHeightReasons(t *testing.T) {
+	cases := map[InvalidReason]string{
+		ReasonConstraintViolation: "constraint_violation",
+		ReasonFieldHeightMismatch: "field_height_mismatch",
+	}
+	for r, want := range cases {
+		if got := reasonString(r); got != want {
+			t.Errorf("reasonString(%v) = %q, want %q", r, got, want)
+		}
+	}
+}
+
 func TestCycleHardStopInterruptsMidSolve(t *testing.T) {
 	cfg := types.EscapeConfig{
 		GlobalConfig: types.GlobalConfig{
