@@ -41,12 +41,10 @@ metadata:
     spot_phase_2 (the merit_schedule step switch between them is merit-identical).
 glass_catalog:
   entries:
-    - type: model
-      name: SK18
+    - name: SK18
       nd: 1.63854
       vd: 55.42
-    - type: model
-      name: SF12
+    - name: SF12
       nd: 1.64831
       vd: 33.84
 configs:
