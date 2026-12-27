@@ -4,9 +4,11 @@
 # Merit, validation and escape settings are the measured optimum for this
 # 6-element system:
 #   merit         : the spot merit plus one `pupil_fill` term per field in BOTH
-#                   merit modes. The measured weight optima are algorithm-
-#                   dependent: 1000 for escape (best recorded merit 4.9 with 10
-#                   gate-passing minima), 300 for PSO (best merit 4.1 with 8).
+#                   merit modes (spot_phase_1 / spot_phase_2, identical term
+#                   lists in the same order). The measured weight optima are
+#                   algorithm-dependent: 1000 for escape (best recorded merit
+#                   4.9 with 10 gate-passing minima), 300 for PSO (best merit
+#                   4.1 with 8).
 #   threshold     : `min_throughput_ratio` 0.9. The validation grid is the
 #                   PRESCRIBED (vignetting-masked) per-field grid, so ratio ~ 1
 #                   is a design that delivers its prescription; the
@@ -35,6 +37,8 @@ metadata:
     reached best recorded merit 4.87 with 10 gate-passing minima (only the budget stays this
     demo's max_cycles 4). The pupil_fill weight is algorithm-dependent: 1000 is the escape
     optimum (best merit 4.87, 10 gate passes) and 300 is the PSO optimum (best merit 4.12, 8).
+    Both merit_modes carry the same spot terms in the same order, named spot_phase_1 and
+    spot_phase_2 (the merit_schedule step switch between them is merit-identical).
 glass_catalog:
   entries:
     - type: model
@@ -190,7 +194,7 @@ configs:
         diameter: 50
     merit: null
     merit_modes:
-      - name: geometric
+      - name: spot_phase_1
         terms:
           - kind: spot_rms_t
             field: 0
@@ -415,7 +419,7 @@ configs:
           - kind: pupil_fill
             field: 4
             weight: 1000
-      - name: wavefront
+      - name: spot_phase_2
         terms:
           - kind: spot_rms_t
             field: 0
@@ -434,56 +438,6 @@ configs:
             wavelength: 0.0005876
             fraction: 0.8
             weight: 1200
-          - kind: spot_flatness
-            field: 0
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_flatness
-            field: 1
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_flatness
-            field: 2
-            wavelength: 0.0005876
-            weight: 480
-            target: 0
-          - kind: spot_flatness
-            field: 3
-            wavelength: 0.0005876
-            weight: 600
-            target: 0
-          - kind: spot_flatness
-            field: 4
-            wavelength: 0.0005876
-            weight: 720
-            target: 0
-          - kind: spot_astigmatism
-            field: 0
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_astigmatism
-            field: 1
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_astigmatism
-            field: 2
-            wavelength: 0.0005876
-            weight: 480
-            target: 0
-          - kind: spot_astigmatism
-            field: 3
-            wavelength: 0.0005876
-            weight: 600
-            target: 0
-          - kind: spot_astigmatism
-            field: 4
-            wavelength: 0.0005876
-            weight: 720
-            target: 0
           - kind: spot_rms_t
             field: 1
             wavelength: 0.0005876
@@ -620,8 +574,61 @@ configs:
             field: 4
             weight: 10000
             target: 1
-          # Same pupil_fill set as the geometric mode (weight 1000 = the escape
-          # optimum; the PSO optimum is 300).
+          - kind: spot_flatness
+            field: 0
+            wavelength: 0.0005876
+            weight: 400
+            target: 0
+          - kind: spot_flatness
+            field: 1
+            wavelength: 0.0005876
+            weight: 400
+            target: 0
+          - kind: spot_flatness
+            field: 2
+            wavelength: 0.0005876
+            weight: 480
+            target: 0
+          - kind: spot_flatness
+            field: 3
+            wavelength: 0.0005876
+            weight: 600
+            target: 0
+          - kind: spot_flatness
+            field: 4
+            wavelength: 0.0005876
+            weight: 720
+            target: 0
+          - kind: spot_astigmatism
+            field: 0
+            wavelength: 0.0005876
+            weight: 400
+            target: 0
+          - kind: spot_astigmatism
+            field: 1
+            wavelength: 0.0005876
+            weight: 400
+            target: 0
+          - kind: spot_astigmatism
+            field: 2
+            wavelength: 0.0005876
+            weight: 480
+            target: 0
+          - kind: spot_astigmatism
+            field: 3
+            wavelength: 0.0005876
+            weight: 600
+            target: 0
+          - kind: spot_astigmatism
+            field: 4
+            wavelength: 0.0005876
+            weight: 720
+            target: 0
+          # pupil_fill: unbounded pupil-coverage penalty, the companion of the
+          # bounded field_alive above (docs/merit-and-constraints.md 3.2). Weight
+          # 1000 is the escape optimum measured on this 6-element system; the PSO
+          # optimum is 300 (a strong weight distorts PSO's clean-phase
+          # refinement, while escape's perturbed restarts need it).
           - kind: pupil_fill
             field: 0
             weight: 1000
@@ -1168,17 +1175,19 @@ optimization:
       dominant_threshold: 0.5
     reference_surface: 12
   wavefront_reference: image_plane
+  # Both modes use the same spot terms in the same order, so this step switch
+  # changes only active_mode/mode_weights (the merit itself is unchanged).
   merit_schedule:
     metric: spot_diffraction
     curve: step
     anchor_from: 1
     anchor_to: 0.1
     modes:
-      - name: geometric
+      - name: spot_phase_1
         weight_from: 1
         weight_to: 0
         back_focus_type: spot
-      - name: wavefront
+      - name: spot_phase_2
         weight_from: 0
         weight_to: 1
         back_focus_type: spot

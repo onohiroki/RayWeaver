@@ -3,7 +3,7 @@ doc = document
 
 doc.section(:metadata).tool.version = "dev"
 doc.section(:metadata).created_at = "2026-10-01T19:30:00Z"
-doc.section(:metadata).notes = "Escape optimization v52 demo: 6-element double-Gauss, stated entrance pupil.\nv52 = v51 with three input changes (same start point, constraints, gates, glass_hull, power_solve, merit_schedule, num_rays 256, central_diff+bfgs, initial_perturb 0.10):\n(1) MERIT: wavefront family replaced by spot-based low-order terms in both merit_modes. wavefront_defocus x5 -> spot_flatness x5 (same weights 400/400/480/600/720, target 0); spot_astigmatism x5 added (same weights, target 0); wavefront_rms_residual and wavefront_shift_sag/_tan x10 removed. Remaining: spot_rms_t/_s/worst/ee_radius + lateral/longitudinal colour + glass_role + field_alive + spot_flatness/spot_astigmatism.\n(2) BACK FOCUS: back_focus_solve.type wavefront -> spot, num_rays 400 -> 256; both merit_modes back_focus_type -> spot.\n(3) vp_z variable range -20..50 -> 0..30 mm.\nDemo variant: max_cycles 4 (the v52 prod run found its best gate-passing minimum at cycle 3). Merit numbers are not comparable with v51 (different term set).\nThis file: the merit gains one pupil_fill term per field (weight 1000) in both modes and\nmin_throughput_ratio becomes 0.9 -- the measured optimum for this 6-element system, which\nreached best recorded merit 4.87 with 10 gate-passing minima (only the budget stays this\ndemo's max_cycles 4). The pupil_fill weight is algorithm-dependent: 1000 is the escape\noptimum (best merit 4.87, 10 gate passes) and 300 is the PSO optimum (best merit 4.12, 8)."
+doc.section(:metadata).notes = "Escape optimization v52 demo: 6-element double-Gauss, stated entrance pupil.\nv52 = v51 with three input changes (same start point, constraints, gates, glass_hull, power_solve, merit_schedule, num_rays 256, central_diff+bfgs, initial_perturb 0.10):\n(1) MERIT: wavefront family replaced by spot-based low-order terms in both merit_modes. wavefront_defocus x5 -> spot_flatness x5 (same weights 400/400/480/600/720, target 0); spot_astigmatism x5 added (same weights, target 0); wavefront_rms_residual and wavefront_shift_sag/_tan x10 removed. Remaining: spot_rms_t/_s/worst/ee_radius + lateral/longitudinal colour + glass_role + field_alive + spot_flatness/spot_astigmatism.\n(2) BACK FOCUS: back_focus_solve.type wavefront -> spot, num_rays 400 -> 256; both merit_modes back_focus_type -> spot.\n(3) vp_z variable range -20..50 -> 0..30 mm.\nDemo variant: max_cycles 4 (the v52 prod run found its best gate-passing minimum at cycle 3). Merit numbers are not comparable with v51 (different term set).\nThis file: the merit gains one pupil_fill term per field (weight 1000) in both modes and\nmin_throughput_ratio becomes 0.9 -- the measured optimum for this 6-element system, which\nreached best recorded merit 4.87 with 10 gate-passing minima (only the budget stays this\ndemo's max_cycles 4). The pupil_fill weight is algorithm-dependent: 1000 is the escape\noptimum (best merit 4.87, 10 gate passes) and 300 is the PSO optimum (best merit 4.12, 8).\nBoth merit_modes carry the same spot terms in the same order, named spot_phase_1 and\nspot_phase_2 (the merit_schedule step switch between them is merit-identical)."
 
 glass "SK18", nd: 1.63854, vd: 55.42
 glass "SF12", nd: 1.64831, vd: 33.84
@@ -34,7 +34,7 @@ config id: "config0", name: "nominal", weight: 0, active: true do |cfg|
   cfg.merit = nil
   cfg.merit_modes = [
     {
-      name: "geometric",
+      name: "spot_phase_1",
       terms: [
         { kind: "spot_rms_t", field: 0, wavelength: 0.0005876, weight: 1600 },
         { kind: "spot_rms_s", field: 0, wavelength: 0.0005876, weight: 1600 },
@@ -90,22 +90,12 @@ config id: "config0", name: "nominal", weight: 0, active: true do |cfg|
       ],
     },
     {
-      name: "wavefront",
+      name: "spot_phase_2",
       terms: [
         { kind: "spot_rms_t", field: 0, wavelength: 0.0005876, weight: 1600 },
         { kind: "spot_rms_s", field: 0, wavelength: 0.0005876, weight: 1600 },
         { kind: "spot_rms_worst", field: 0, wavelength: 0.0005876, weight: 1200 },
         { kind: "spot_ee_radius", field: 0, wavelength: 0.0005876, fraction: 0.8, weight: 1200 },
-        { kind: "spot_flatness", field: 0, wavelength: 0.0005876, weight: 400, target: 0 },
-        { kind: "spot_flatness", field: 1, wavelength: 0.0005876, weight: 400, target: 0 },
-        { kind: "spot_flatness", field: 2, wavelength: 0.0005876, weight: 480, target: 0 },
-        { kind: "spot_flatness", field: 3, wavelength: 0.0005876, weight: 600, target: 0 },
-        { kind: "spot_flatness", field: 4, wavelength: 0.0005876, weight: 720, target: 0 },
-        { kind: "spot_astigmatism", field: 0, wavelength: 0.0005876, weight: 400, target: 0 },
-        { kind: "spot_astigmatism", field: 1, wavelength: 0.0005876, weight: 400, target: 0 },
-        { kind: "spot_astigmatism", field: 2, wavelength: 0.0005876, weight: 480, target: 0 },
-        { kind: "spot_astigmatism", field: 3, wavelength: 0.0005876, weight: 600, target: 0 },
-        { kind: "spot_astigmatism", field: 4, wavelength: 0.0005876, weight: 720, target: 0 },
         { kind: "spot_rms_t", field: 1, wavelength: 0.0005876, weight: 1600 },
         { kind: "spot_rms_s", field: 1, wavelength: 0.0005876, weight: 1600 },
         { kind: "spot_rms_worst", field: 1, wavelength: 0.0005876, weight: 1200 },
@@ -138,6 +128,16 @@ config id: "config0", name: "nominal", weight: 0, active: true do |cfg|
         { kind: "field_alive", field: 2, weight: 10000, target: 1 },
         { kind: "field_alive", field: 3, weight: 10000, target: 1 },
         { kind: "field_alive", field: 4, weight: 10000, target: 1 },
+        { kind: "spot_flatness", field: 0, wavelength: 0.0005876, weight: 400, target: 0 },
+        { kind: "spot_flatness", field: 1, wavelength: 0.0005876, weight: 400, target: 0 },
+        { kind: "spot_flatness", field: 2, wavelength: 0.0005876, weight: 480, target: 0 },
+        { kind: "spot_flatness", field: 3, wavelength: 0.0005876, weight: 600, target: 0 },
+        { kind: "spot_flatness", field: 4, wavelength: 0.0005876, weight: 720, target: 0 },
+        { kind: "spot_astigmatism", field: 0, wavelength: 0.0005876, weight: 400, target: 0 },
+        { kind: "spot_astigmatism", field: 1, wavelength: 0.0005876, weight: 400, target: 0 },
+        { kind: "spot_astigmatism", field: 2, wavelength: 0.0005876, weight: 480, target: 0 },
+        { kind: "spot_astigmatism", field: 3, wavelength: 0.0005876, weight: 600, target: 0 },
+        { kind: "spot_astigmatism", field: 4, wavelength: 0.0005876, weight: 720, target: 0 },
         { kind: "pupil_fill", field: 0, weight: 1000 },
         { kind: "pupil_fill", field: 1, weight: 1000 },
         { kind: "pupil_fill", field: 2, weight: 1000 },
@@ -244,8 +244,8 @@ doc.optimization = {
     anchor_from: 1,
     anchor_to: 0.1,
     modes: [
-      { name: "geometric", weight_from: 1, weight_to: 0, back_focus_type: "spot" },
-      { name: "wavefront", weight_from: 0, weight_to: 1, back_focus_type: "spot" },
+      { name: "spot_phase_1", weight_from: 1, weight_to: 0, back_focus_type: "spot" },
+      { name: "spot_phase_2", weight_from: 0, weight_to: 1, back_focus_type: "spot" },
     ],
   },
   escape: {
