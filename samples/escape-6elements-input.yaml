@@ -3,12 +3,11 @@
 #
 # Merit, validation and escape settings are the measured optimum for this
 # 6-element system:
-#   merit         : the spot merit plus one `pupil_fill` term per field in BOTH
-#                   merit modes (spot_phase_1 / spot_phase_2, identical term
-#                   lists in the same order). The measured weight optima are
-#                   algorithm-dependent: 1000 for escape (best recorded merit
-#                   4.9 with 10 gate-passing minima), 300 for PSO (best merit
-#                   4.1 with 8).
+#   merit         : the spot merit plus one `pupil_fill` term per field in a
+#                   single fixed weighted_sum merit. The measured weight optima
+#                   are algorithm-dependent: 1000 for escape (best recorded
+#                   merit 4.9 with 10 gate-passing minima), 300 for PSO (best
+#                   merit 4.1 with 8).
 #   threshold     : `min_throughput_ratio` 0.9. The validation grid is the
 #                   PRESCRIBED (vignetting-masked) per-field grid, so ratio ~ 1
 #                   is a design that delivers its prescription; the
@@ -32,13 +31,14 @@ metadata:
     (2) BACK FOCUS: back_focus_solve.type wavefront -> spot, num_rays 400 -> 256; both merit_modes back_focus_type -> spot.
     (3) vp_z variable range -20..50 -> 0..30 mm.
     Demo variant: max_cycles 4 (the v52 prod run found its best gate-passing minimum at cycle 3). Merit numbers are not comparable with v51 (different term set).
-    This file: the merit gains one pupil_fill term per field (weight 1000) in both modes and
-    min_throughput_ratio becomes 0.9 -- the measured optimum for this 6-element system, which
-    reached best recorded merit 4.87 with 10 gate-passing minima (only the budget stays this
-    demo's max_cycles 4). The pupil_fill weight is algorithm-dependent: 1000 is the escape
-    optimum (best merit 4.87, 10 gate passes) and 300 is the PSO optimum (best merit 4.12, 8).
-    Both merit_modes carry the same spot terms in the same order, named spot_phase_1 and
-    spot_phase_2 (the merit_schedule step switch between them is merit-identical).
+    This file: the merit gains one pupil_fill term per field (weight 1000) in the fixed
+    weighted_sum merit and min_throughput_ratio becomes 0.9 -- the measured optimum for this
+    6-element system, which reached best recorded merit 4.87 with 10 gate-passing minima (only
+    the budget stays this demo's max_cycles 4). The pupil_fill weight is algorithm-dependent:
+    1000 is the escape optimum (best merit 4.87, 10 gate passes) and 300 is the PSO optimum
+    (best merit 4.12, 8). The input uses a single fixed merit: the former identical
+    spot_phase_1 / spot_phase_2 modes and their merit-identical merit_schedule step switch
+    have been folded into one weighted_sum merit with the same terms in the same order.
 glass_catalog:
   entries:
     - name: SK18
@@ -190,458 +190,232 @@ configs:
         thickness: 0
         material: AIR
         diameter: 50
-    merit: null
-    merit_modes:
-      - name: spot_phase_1
-        terms:
-          - kind: spot_rms_t
-            field: 0
-            wavelength: 0.0005876
-            weight: 1600
-          - kind: spot_rms_s
-            field: 0
-            wavelength: 0.0005876
-            weight: 1600
-          - kind: spot_rms_worst
-            field: 0
-            wavelength: 0.0005876
-            weight: 1200
-          - kind: spot_ee_radius
-            field: 0
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 1200
-          - kind: spot_rms_t
-            field: 1
-            wavelength: 0.0005876
-            weight: 1600
-          - kind: spot_rms_s
-            field: 1
-            wavelength: 0.0005876
-            weight: 1600
-          - kind: spot_rms_worst
-            field: 1
-            wavelength: 0.0005876
-            weight: 1200
-          - kind: spot_ee_radius
-            field: 1
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 1200
-          - kind: spot_rms_t
-            field: 2
-            wavelength: 0.0005876
-            weight: 1920
-          - kind: spot_rms_s
-            field: 2
-            wavelength: 0.0005876
-            weight: 1920
-          - kind: spot_rms_worst
-            field: 2
-            wavelength: 0.0005876
-            weight: 1440
-          - kind: spot_ee_radius
-            field: 2
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 1440
-          - kind: spot_rms_t
-            field: 3
-            wavelength: 0.0005876
-            weight: 2400
-          - kind: spot_rms_s
-            field: 3
-            wavelength: 0.0005876
-            weight: 2400
-          - kind: spot_rms_worst
-            field: 3
-            wavelength: 0.0005876
-            weight: 1800
-          - kind: spot_ee_radius
-            field: 3
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 1800
-          - kind: spot_rms_t
-            field: 4
-            wavelength: 0.0005876
-            weight: 2880
-          - kind: spot_rms_s
-            field: 4
-            wavelength: 0.0005876
-            weight: 2880
-          - kind: spot_rms_worst
-            field: 4
-            wavelength: 0.0005876
-            weight: 2160
-          - kind: spot_ee_radius
-            field: 4
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 2160
-          - kind: lateral_color
-            field: 1
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 25
-          - kind: lateral_color
-            field: 2
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 25
-          - kind: lateral_color
-            field: 3
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 15
-          - kind: lateral_color
-            field: 4
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 15
-          - kind: longitudinal_color
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 400
-          - kind: glass_role
-            surface_set:
-              - 1
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 3
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 5
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 7
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 9
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 11
-            weight: 0.0005
-          - kind: field_alive
-            field: 0
-            weight: 10000
-            target: 1
-          - kind: field_alive
-            field: 1
-            weight: 10000
-            target: 1
-          - kind: field_alive
-            field: 2
-            weight: 10000
-            target: 1
-          - kind: field_alive
-            field: 3
-            weight: 10000
-            target: 1
-          - kind: field_alive
-            field: 4
-            weight: 10000
-            target: 1
-          - kind: spot_flatness
-            field: 0
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_flatness
-            field: 1
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_flatness
-            field: 2
-            wavelength: 0.0005876
-            weight: 480
-            target: 0
-          - kind: spot_flatness
-            field: 3
-            wavelength: 0.0005876
-            weight: 600
-            target: 0
-          - kind: spot_flatness
-            field: 4
-            wavelength: 0.0005876
-            weight: 720
-            target: 0
-          - kind: spot_astigmatism
-            field: 0
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_astigmatism
-            field: 1
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_astigmatism
-            field: 2
-            wavelength: 0.0005876
-            weight: 480
-            target: 0
-          - kind: spot_astigmatism
-            field: 3
-            wavelength: 0.0005876
-            weight: 600
-            target: 0
-          - kind: spot_astigmatism
-            field: 4
-            wavelength: 0.0005876
-            weight: 720
-            target: 0
-          # pupil_fill: unbounded pupil-coverage penalty, the companion of the
-          # bounded field_alive above (docs/merit-and-constraints.md 3.2). Weight
-          # 1000 is the escape optimum measured on this 6-element system; the PSO
-          # optimum is 300 (a strong weight distorts PSO's clean-phase
-          # refinement, while escape's perturbed restarts need it).
-          - kind: pupil_fill
-            field: 0
-            weight: 1000
-          - kind: pupil_fill
-            field: 1
-            weight: 1000
-          - kind: pupil_fill
-            field: 2
-            weight: 1000
-          - kind: pupil_fill
-            field: 3
-            weight: 1000
-          - kind: pupil_fill
-            field: 4
-            weight: 1000
-      - name: spot_phase_2
-        terms:
-          - kind: spot_rms_t
-            field: 0
-            wavelength: 0.0005876
-            weight: 1600
-          - kind: spot_rms_s
-            field: 0
-            wavelength: 0.0005876
-            weight: 1600
-          - kind: spot_rms_worst
-            field: 0
-            wavelength: 0.0005876
-            weight: 1200
-          - kind: spot_ee_radius
-            field: 0
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 1200
-          - kind: spot_rms_t
-            field: 1
-            wavelength: 0.0005876
-            weight: 1600
-          - kind: spot_rms_s
-            field: 1
-            wavelength: 0.0005876
-            weight: 1600
-          - kind: spot_rms_worst
-            field: 1
-            wavelength: 0.0005876
-            weight: 1200
-          - kind: spot_ee_radius
-            field: 1
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 1200
-          - kind: spot_rms_t
-            field: 2
-            wavelength: 0.0005876
-            weight: 1920
-          - kind: spot_rms_s
-            field: 2
-            wavelength: 0.0005876
-            weight: 1920
-          - kind: spot_rms_worst
-            field: 2
-            wavelength: 0.0005876
-            weight: 1440
-          - kind: spot_ee_radius
-            field: 2
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 1440
-          - kind: spot_rms_t
-            field: 3
-            wavelength: 0.0005876
-            weight: 2400
-          - kind: spot_rms_s
-            field: 3
-            wavelength: 0.0005876
-            weight: 2400
-          - kind: spot_rms_worst
-            field: 3
-            wavelength: 0.0005876
-            weight: 1800
-          - kind: spot_ee_radius
-            field: 3
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 1800
-          - kind: spot_rms_t
-            field: 4
-            wavelength: 0.0005876
-            weight: 2880
-          - kind: spot_rms_s
-            field: 4
-            wavelength: 0.0005876
-            weight: 2880
-          - kind: spot_rms_worst
-            field: 4
-            wavelength: 0.0005876
-            weight: 2160
-          - kind: spot_ee_radius
-            field: 4
-            wavelength: 0.0005876
-            fraction: 0.8
-            weight: 2160
-          - kind: lateral_color
-            field: 1
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 25
-          - kind: lateral_color
-            field: 2
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 25
-          - kind: lateral_color
-            field: 3
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 15
-          - kind: lateral_color
-            field: 4
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 15
-          - kind: longitudinal_color
-            wavelength: 0.0004861
-            comparison_wavelength: 0.0006563
-            weight: 400
-          - kind: glass_role
-            surface_set:
-              - 1
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 3
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 5
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 7
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 9
-            weight: 0.0005
-          - kind: glass_role
-            surface_set:
-              - 11
-            weight: 0.0005
-          - kind: field_alive
-            field: 0
-            weight: 10000
-            target: 1
-          - kind: field_alive
-            field: 1
-            weight: 10000
-            target: 1
-          - kind: field_alive
-            field: 2
-            weight: 10000
-            target: 1
-          - kind: field_alive
-            field: 3
-            weight: 10000
-            target: 1
-          - kind: field_alive
-            field: 4
-            weight: 10000
-            target: 1
-          - kind: spot_flatness
-            field: 0
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_flatness
-            field: 1
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_flatness
-            field: 2
-            wavelength: 0.0005876
-            weight: 480
-            target: 0
-          - kind: spot_flatness
-            field: 3
-            wavelength: 0.0005876
-            weight: 600
-            target: 0
-          - kind: spot_flatness
-            field: 4
-            wavelength: 0.0005876
-            weight: 720
-            target: 0
-          - kind: spot_astigmatism
-            field: 0
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_astigmatism
-            field: 1
-            wavelength: 0.0005876
-            weight: 400
-            target: 0
-          - kind: spot_astigmatism
-            field: 2
-            wavelength: 0.0005876
-            weight: 480
-            target: 0
-          - kind: spot_astigmatism
-            field: 3
-            wavelength: 0.0005876
-            weight: 600
-            target: 0
-          - kind: spot_astigmatism
-            field: 4
-            wavelength: 0.0005876
-            weight: 720
-            target: 0
-          # pupil_fill: unbounded pupil-coverage penalty, the companion of the
-          # bounded field_alive above (docs/merit-and-constraints.md 3.2). Weight
-          # 1000 is the escape optimum measured on this 6-element system; the PSO
-          # optimum is 300 (a strong weight distorts PSO's clean-phase
-          # refinement, while escape's perturbed restarts need it).
-          - kind: pupil_fill
-            field: 0
-            weight: 1000
-          - kind: pupil_fill
-            field: 1
-            weight: 1000
-          - kind: pupil_fill
-            field: 2
-            weight: 1000
-          - kind: pupil_fill
-            field: 3
-            weight: 1000
-          - kind: pupil_fill
-            field: 4
-            weight: 1000
+    merit:
+      type: weighted_sum
+      terms:
+        - kind: spot_rms_t
+          field: 0
+          wavelength: 0.0005876
+          weight: 1600
+        - kind: spot_rms_s
+          field: 0
+          wavelength: 0.0005876
+          weight: 1600
+        - kind: spot_rms_worst
+          field: 0
+          wavelength: 0.0005876
+          weight: 1200
+        - kind: spot_ee_radius
+          field: 0
+          wavelength: 0.0005876
+          fraction: 0.8
+          weight: 1200
+        - kind: spot_rms_t
+          field: 1
+          wavelength: 0.0005876
+          weight: 1600
+        - kind: spot_rms_s
+          field: 1
+          wavelength: 0.0005876
+          weight: 1600
+        - kind: spot_rms_worst
+          field: 1
+          wavelength: 0.0005876
+          weight: 1200
+        - kind: spot_ee_radius
+          field: 1
+          wavelength: 0.0005876
+          fraction: 0.8
+          weight: 1200
+        - kind: spot_rms_t
+          field: 2
+          wavelength: 0.0005876
+          weight: 1920
+        - kind: spot_rms_s
+          field: 2
+          wavelength: 0.0005876
+          weight: 1920
+        - kind: spot_rms_worst
+          field: 2
+          wavelength: 0.0005876
+          weight: 1440
+        - kind: spot_ee_radius
+          field: 2
+          wavelength: 0.0005876
+          fraction: 0.8
+          weight: 1440
+        - kind: spot_rms_t
+          field: 3
+          wavelength: 0.0005876
+          weight: 2400
+        - kind: spot_rms_s
+          field: 3
+          wavelength: 0.0005876
+          weight: 2400
+        - kind: spot_rms_worst
+          field: 3
+          wavelength: 0.0005876
+          weight: 1800
+        - kind: spot_ee_radius
+          field: 3
+          wavelength: 0.0005876
+          fraction: 0.8
+          weight: 1800
+        - kind: spot_rms_t
+          field: 4
+          wavelength: 0.0005876
+          weight: 2880
+        - kind: spot_rms_s
+          field: 4
+          wavelength: 0.0005876
+          weight: 2880
+        - kind: spot_rms_worst
+          field: 4
+          wavelength: 0.0005876
+          weight: 2160
+        - kind: spot_ee_radius
+          field: 4
+          wavelength: 0.0005876
+          fraction: 0.8
+          weight: 2160
+        - kind: lateral_color
+          field: 1
+          wavelength: 0.0004861
+          comparison_wavelength: 0.0006563
+          weight: 25
+        - kind: lateral_color
+          field: 2
+          wavelength: 0.0004861
+          comparison_wavelength: 0.0006563
+          weight: 25
+        - kind: lateral_color
+          field: 3
+          wavelength: 0.0004861
+          comparison_wavelength: 0.0006563
+          weight: 15
+        - kind: lateral_color
+          field: 4
+          wavelength: 0.0004861
+          comparison_wavelength: 0.0006563
+          weight: 15
+        - kind: longitudinal_color
+          wavelength: 0.0004861
+          comparison_wavelength: 0.0006563
+          weight: 400
+        - kind: glass_role
+          surface_set:
+            - 1
+          weight: 0.0005
+        - kind: glass_role
+          surface_set:
+            - 3
+          weight: 0.0005
+        - kind: glass_role
+          surface_set:
+            - 5
+          weight: 0.0005
+        - kind: glass_role
+          surface_set:
+            - 7
+          weight: 0.0005
+        - kind: glass_role
+          surface_set:
+            - 9
+          weight: 0.0005
+        - kind: glass_role
+          surface_set:
+            - 11
+          weight: 0.0005
+        - kind: field_alive
+          field: 0
+          weight: 10000
+          target: 1
+        - kind: field_alive
+          field: 1
+          weight: 10000
+          target: 1
+        - kind: field_alive
+          field: 2
+          weight: 10000
+          target: 1
+        - kind: field_alive
+          field: 3
+          weight: 10000
+          target: 1
+        - kind: field_alive
+          field: 4
+          weight: 10000
+          target: 1
+        - kind: spot_flatness
+          field: 0
+          wavelength: 0.0005876
+          weight: 400
+          target: 0
+        - kind: spot_flatness
+          field: 1
+          wavelength: 0.0005876
+          weight: 400
+          target: 0
+        - kind: spot_flatness
+          field: 2
+          wavelength: 0.0005876
+          weight: 480
+          target: 0
+        - kind: spot_flatness
+          field: 3
+          wavelength: 0.0005876
+          weight: 600
+          target: 0
+        - kind: spot_flatness
+          field: 4
+          wavelength: 0.0005876
+          weight: 720
+          target: 0
+        - kind: spot_astigmatism
+          field: 0
+          wavelength: 0.0005876
+          weight: 400
+          target: 0
+        - kind: spot_astigmatism
+          field: 1
+          wavelength: 0.0005876
+          weight: 400
+          target: 0
+        - kind: spot_astigmatism
+          field: 2
+          wavelength: 0.0005876
+          weight: 480
+          target: 0
+        - kind: spot_astigmatism
+          field: 3
+          wavelength: 0.0005876
+          weight: 600
+          target: 0
+        - kind: spot_astigmatism
+          field: 4
+          wavelength: 0.0005876
+          weight: 720
+          target: 0
+        # pupil_fill: unbounded pupil-coverage penalty, the companion of the
+        # bounded field_alive above (docs/merit-and-constraints.md 3.2). Weight
+        # 1000 is the escape optimum measured on this 6-element system; the PSO
+        # optimum is 300 (a strong weight distorts PSO's clean-phase
+        # refinement, while escape's perturbed restarts need it).
+        - kind: pupil_fill
+          field: 0
+          weight: 1000
+        - kind: pupil_fill
+          field: 1
+          weight: 1000
+        - kind: pupil_fill
+          field: 2
+          weight: 1000
+        - kind: pupil_fill
+          field: 3
+          weight: 1000
+        - kind: pupil_fill
+          field: 4
+          weight: 1000
 optimization:
   method: dls
   max_iter: 1000
@@ -1173,22 +947,6 @@ optimization:
       dominant_threshold: 0.5
     reference_surface: 12
   wavefront_reference: image_plane
-  # Both modes use the same spot terms in the same order, so this step switch
-  # changes only active_mode/mode_weights (the merit itself is unchanged).
-  merit_schedule:
-    metric: spot_diffraction
-    curve: step
-    anchor_from: 1
-    anchor_to: 0.1
-    modes:
-      - name: spot_phase_1
-        weight_from: 1
-        weight_to: 0
-        back_focus_type: spot
-      - name: spot_phase_2
-        weight_from: 0
-        weight_to: 1
-        back_focus_type: spot
   escape:
     max_cycles: 4
     global_workers: 8
