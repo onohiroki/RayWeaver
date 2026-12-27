@@ -980,6 +980,10 @@ func reasonString(r InvalidReason) string {
 		return "numerical_failure"
 	case ReasonGlassHullViolation:
 		return "glass_hull_violation"
+	case ReasonConstraintViolation:
+		return "constraint_violation"
+	case ReasonFieldHeightMismatch:
+		return "field_height_mismatch"
 	default:
 		return "unknown"
 	}

@@ -173,10 +173,7 @@ func (s *Store) Record(p Point) (int, string, bool) {
 	if s.params.WMult != 0 {
 		cur.W *= s.params.WMult
 	}
-	if p.Merit < cur.Merit && !(p.Status == MinStatusInterruptedPartial && cur.Status != MinStatusInterruptedPartial) {
-		// A partial snapshot never replaces a converged point: its merit is
-		// not comparable (the solve stopped mid-iteration), and downgrading
-		// the stored classification would misreport the so-far best solve.
+	if p.Merit < cur.Merit && !storeWouldDowngrade(cur.Status, p.Status) {
 		cur.X = p.X
 		cur.Merit = p.Merit
 		cur.Status = p.Status
@@ -191,6 +188,24 @@ func (s *Store) Record(p Point) (int, string, bool) {
 		return nearest, "improved", true
 	}
 	return nearest, "repeat", false
+}
+
+// storeWouldDowngrade reports whether replacing a stored point with a new
+// lower-merit point at the same basin would lose its classification. A
+// converged feasible point is the deliverable solution for that basin and must
+// not be replaced by a point the validator now rejects: a streamed feasible
+// minimum cannot be withdrawn from the append-only minima list, so allowing
+// feasible→infeasible replacement left a stale feasible entry, an inconsistent
+// best_index and a mismatch between minima and the final feasible set. A
+// partial snapshot likewise never replaces a converged point.
+func storeWouldDowngrade(cur, next MinStatus) bool {
+	if next == MinStatusInterruptedPartial && cur != MinStatusInterruptedPartial {
+		return true
+	}
+	if cur == MinStatusFeasibleLocalMinimum && next != MinStatusFeasibleLocalMinimum {
+		return true
+	}
+	return false
 }
 
 // Add appends a new point and returns its index. The caller is responsible
