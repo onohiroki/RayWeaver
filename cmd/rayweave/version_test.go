@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestFormatVersion(t *testing.T) {
 	cases := []struct {
@@ -35,5 +38,18 @@ func TestVersionTextUsesCommitOverride(t *testing.T) {
 	Commit = "deadbeefcafe"
 	if got, want := versionText(), "1.2.3+deadbeefcafe"; got != want {
 		t.Fatalf("versionText() = %q, want %q", got, want)
+	}
+}
+
+func TestHelpShowsVersion(t *testing.T) {
+	oldVersion, oldCommit := Version, Commit
+	defer func() { Version, Commit = oldVersion, oldCommit }()
+
+	Version = "1.2.3"
+	Commit = "deadbeefcafe"
+
+	text := captureHelp(t, func() { printHelp("") })
+	if want := "Version: 1.2.3+deadbeefcafe\n"; !strings.Contains(text, want) {
+		t.Fatalf("top-level help does not contain %q:\n%s", want, text)
 	}
 }

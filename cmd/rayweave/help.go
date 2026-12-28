@@ -2479,7 +2479,9 @@ Examples:
 		fmt.Print(`Usage: rayweave <subcommand> [< input.yaml]
 
 RayWeave — geometric ray tracing and optical design toolkit.
-
+`)
+		fmt.Printf("Version: %s\n", versionText())
+		fmt.Print(`
 Subcommands:
   chief      Determine chief rays (spot centroid) for each field
   trace      Trace ray(s) through the system
