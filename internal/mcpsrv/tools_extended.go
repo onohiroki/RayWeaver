@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/analysis"
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/exporter"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/onohiroki/rayweaver/internal/analysis"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/exporter"
 )
 
 func (s *server) registerExtendedTools() {

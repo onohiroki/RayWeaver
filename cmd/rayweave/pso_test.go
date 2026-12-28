@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/pso"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/pso"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestBuildPSOConfigDefaults verifies that an empty PSOConfig keeps the

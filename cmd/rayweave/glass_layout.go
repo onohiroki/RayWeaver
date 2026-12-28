@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/optimize"
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/psf"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/optimize"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/psf"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // glassAdjust selects the layout repair a glass combination goes through

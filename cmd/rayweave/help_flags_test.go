@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/clispec"
 )
 
 // The help text is hand-written (help.go), so a flag can drift out of it in two

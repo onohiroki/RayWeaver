@@ -7,10 +7,10 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/ray"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/ray"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
 

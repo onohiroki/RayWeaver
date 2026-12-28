@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
-	"github.com/hiroki/rayweaver/internal/seedgpu"
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
 	"os"
 
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/escape"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/escape"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // escapeTail is the second half of an escape/pso run, shared by the

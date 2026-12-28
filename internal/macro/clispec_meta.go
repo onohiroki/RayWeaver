@@ -3,7 +3,7 @@ package macro
 import (
 	"encoding/json"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/clispec"
 )
 
 type cliFlagMeta struct {

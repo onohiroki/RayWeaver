@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/hiroki/rayweaver/internal/schema"
+	"github.com/onohiroki/rayweaver/internal/schema"
 )
 
 // runSchema implements the `schema` subcommand:

@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/mesh"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/mesh"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // makeCurvedSamples builds a polar pupil footprint on z = sag*(x^2+y^2),

@@ -3,9 +3,9 @@ package ray
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/raymath"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/raymath"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TraceBackward traces a ray in the backward (-Z) beam-frame direction through

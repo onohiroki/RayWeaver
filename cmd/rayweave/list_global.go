@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // GlobalEventRow is one run-level event of an escape/pso run log (only

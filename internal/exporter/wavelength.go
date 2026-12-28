@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // exportWavelengths returns the selected config's wavelength table and the

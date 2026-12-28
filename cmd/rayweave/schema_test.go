@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	docschema "github.com/hiroki/rayweaver/internal/schema"
+	docschema "github.com/onohiroki/rayweaver/internal/schema"
 	"gopkg.in/yaml.v3"
 )
 

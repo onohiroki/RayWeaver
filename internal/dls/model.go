@@ -1,6 +1,6 @@
 package dls
 
-import "github.com/hiroki/rayweaver/internal/types"
+import "github.com/onohiroki/rayweaver/internal/types"
 
 const (
 	MeritSpotRMS      = "spot_rms"

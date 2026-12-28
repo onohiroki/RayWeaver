@@ -5,8 +5,8 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/hiroki/rayweaver/internal/ray"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/ray"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // BeamEnvelope traces every grid point of the given chief results through all

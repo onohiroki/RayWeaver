@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Warn is the callback writers use to report unrepresentable or lossy

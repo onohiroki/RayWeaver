@@ -1,4 +1,4 @@
-module github.com/hiroki/rayweaver
+module github.com/onohiroki/rayweaver
 
 go 1.26.4
 

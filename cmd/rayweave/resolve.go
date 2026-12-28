@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/spectral"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/spectral"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // resolveConfig finds the config whose id matches val (by string id or 0-based index).

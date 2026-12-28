@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/hiroki/rayweaver/internal/escape"
-	"github.com/hiroki/rayweaver/internal/pso"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/escape"
+	"github.com/onohiroki/rayweaver/internal/pso"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // runPSO runs the PSO global optimisation: a plain multi-start swarm search

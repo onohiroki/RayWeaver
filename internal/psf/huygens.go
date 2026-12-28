@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // ImageGridSpec describes the flat image-plane sampling. The grid is square

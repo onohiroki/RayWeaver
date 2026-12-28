@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/hiroki/rayweaver/internal/coating"
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/raymath"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/coating"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/raymath"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func runTMM(data []byte) {

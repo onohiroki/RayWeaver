@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/runctl"
+	"github.com/onohiroki/rayweaver/internal/runctl"
 )
 
 func TestExpandAliasesRewritesShortFlagsBeforeSeparator(t *testing.T) {

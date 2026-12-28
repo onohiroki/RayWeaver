@@ -1,6 +1,6 @@
 package clispec
 
-import "github.com/hiroki/rayweaver/internal/types"
+import "github.com/onohiroki/rayweaver/internal/types"
 
 // GlassRank ranks catalog glasses for model-glass nd/vd slots.
 var GlassRank = Spec{Command: "glass rank", Flags: []Flag{

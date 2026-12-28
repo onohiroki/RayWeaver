@@ -5,8 +5,8 @@ import (
 	"flag"
 	"os"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // removedField is one result section `clean` (and `stop`, which invalidates the

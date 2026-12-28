@@ -1,9 +1,9 @@
 package constraint
 
 import (
-	"github.com/hiroki/rayweaver/internal/chief"
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/chief"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // ChiefRayOptions configures the stop-centre chief-ray constraint measures

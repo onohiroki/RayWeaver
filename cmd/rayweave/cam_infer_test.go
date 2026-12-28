@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // camInferConfigYAML is one position with an efl equality constraint.

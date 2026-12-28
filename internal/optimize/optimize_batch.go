@@ -4,9 +4,9 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/seedgpu"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // evalPrep is one particle's prepared merit state: the surfaces and pupils for

@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/ray"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/ray"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // SpotFocusResult is one geometric spot-RMS focus solve's report: the image

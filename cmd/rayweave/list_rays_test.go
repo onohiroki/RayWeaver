@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // errorRayResult builds a RayResult that stopped at surface 1 with an

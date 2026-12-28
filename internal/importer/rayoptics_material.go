@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // rayOpticsMediumAttrs holds the attributes used by the opticalglass medium

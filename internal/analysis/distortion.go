@@ -5,9 +5,9 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/raymath"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/raymath"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // DistortionOptions controls the real-chief vs paraxial-ideal comparison.

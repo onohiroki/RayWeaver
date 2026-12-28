@@ -23,9 +23,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/hiroki/rayweaver/internal/mcpsrv"
-	"github.com/hiroki/rayweaver/internal/runctl"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/onohiroki/rayweaver/internal/mcpsrv"
+	"github.com/onohiroki/rayweaver/internal/runctl"
 )
 
 // Version is set at build time with -ldflags '-X main.Version=...'.

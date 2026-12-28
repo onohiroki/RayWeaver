@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/raymath"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/raymath"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // survivingGrid builds a grid of pupil points (relative to the grid centre,

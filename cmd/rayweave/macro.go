@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/macro"
+	"github.com/onohiroki/rayweaver/internal/macro"
 )
 
 const macroHelpText = `Usage: rayweave macro [OPTIONS] [--] [SCRIPT [ARGV...]]

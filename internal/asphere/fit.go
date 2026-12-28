@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // FitAsphereCoeffsJoint converts the exact-ray joint fit into physical asphere

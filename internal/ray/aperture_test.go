@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // apertureTrack is a flat plate with one aperture surface (ID 2) and an image

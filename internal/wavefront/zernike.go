@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/psf"
-	"github.com/hiroki/rayweaver/internal/raymath"
+	"github.com/onohiroki/rayweaver/internal/psf"
+	"github.com/onohiroki/rayweaver/internal/raymath"
 )
 
 // Zernike is a Fringe-Zernike decomposition of a wavefront residual.

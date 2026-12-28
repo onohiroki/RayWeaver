@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	docschema "github.com/hiroki/rayweaver/internal/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	docschema "github.com/onohiroki/rayweaver/internal/schema"
 )
 
 var (

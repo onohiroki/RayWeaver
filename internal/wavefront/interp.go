@@ -3,7 +3,7 @@ package wavefront
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/mesh"
+	"github.com/onohiroki/rayweaver/internal/mesh"
 )
 
 // Grid is a regular grid specification for a wavefront map.

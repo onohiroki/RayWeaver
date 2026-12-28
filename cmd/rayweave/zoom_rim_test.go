@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/constraint"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/constraint"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestZoomMinRimGap pins the zoom summary's mechanical clearance: the air gap

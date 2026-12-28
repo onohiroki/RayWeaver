@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestSeedStopVariableFindsSharedDiameter pins the handover's form as a seed

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Field is one chief field together with its 0-based position in the document.

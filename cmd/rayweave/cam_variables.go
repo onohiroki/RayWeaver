@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/cam"
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/cam"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // camVariablesMode says what cam prune does with the thickness variables of an

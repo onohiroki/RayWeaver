@@ -3,7 +3,7 @@ package ray
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func ResolveRay(ray *types.Ray, surfaces []types.Surface, engine *Engine) {

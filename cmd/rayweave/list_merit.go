@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	psoopt "github.com/hiroki/rayweaver/internal/pso"
-	"github.com/hiroki/rayweaver/internal/types"
+	psoopt "github.com/onohiroki/rayweaver/internal/pso"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // listMerit renders the merit function definition (terms, modes, constraints)

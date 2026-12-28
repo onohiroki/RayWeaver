@@ -1,8 +1,8 @@
 package clispec
 
 import (
-	"github.com/hiroki/rayweaver/internal/types"
-	"github.com/hiroki/rayweaver/internal/vignette"
+	"github.com/onohiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/vignette"
 )
 
 // Vignette is the flag surface of `rayweave vignette`.

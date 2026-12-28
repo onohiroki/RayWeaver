@@ -6,10 +6,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -342,6 +344,69 @@ func normalizeCLI(s string) string {
 	return createdAtRE.ReplaceAllString(s, "")
 }
 
+// numberRE finds numbers in golden output lines so floating-point values can
+// be compared with a small relative tolerance across OS/architecture/toolchain
+// differences.
+var numberRE = regexp.MustCompile(`[-+]?(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)(?:[eE][-+]?[0-9]+)?`)
+
+func numericTokensClose(want, got string) bool {
+	if want == got {
+		return true
+	}
+	// Keep integer tokens exact; tolerances are only for float formatting noise.
+	if !strings.ContainsAny(want, ".eE") || !strings.ContainsAny(got, ".eE") {
+		return false
+	}
+	wf, err := strconv.ParseFloat(want, 64)
+	if err != nil {
+		return false
+	}
+	gf, err := strconv.ParseFloat(got, 64)
+	if err != nil {
+		return false
+	}
+	diff := math.Abs(wf - gf)
+	scale := math.Max(math.Abs(wf), math.Abs(gf))
+	return diff <= 1e-12 || diff <= 1e-6*scale
+}
+
+// goldenLineEqual compares one golden line, allowing tiny floating-point
+// differences but requiring all non-numeric text and integer tokens to match.
+func goldenLineEqual(want, got string) bool {
+	if want == got {
+		return true
+	}
+	wi := numberRE.FindAllStringIndex(want, -1)
+	gi := numberRE.FindAllStringIndex(got, -1)
+	if len(wi) != len(gi) {
+		return false
+	}
+	wpos, gpos := 0, 0
+	for i := range wi {
+		if want[wpos:wi[i][0]] != got[gpos:gi[i][0]] {
+			return false
+		}
+		if !numericTokensClose(want[wi[i][0]:wi[i][1]], got[gi[i][0]:gi[i][1]]) {
+			return false
+		}
+		wpos, gpos = wi[i][1], gi[i][1]
+	}
+	return want[wpos:] == got[gpos:]
+}
+
+func goldenEqual(want, got string) bool {
+	wl, gl := strings.Split(want, "\n"), strings.Split(got, "\n")
+	if len(wl) != len(gl) {
+		return false
+	}
+	for i := range wl {
+		if !goldenLineEqual(wl[i], gl[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 // runPipeline executes the case's steps, feeding each stdout to the next stdin.
 func runPipeline(t *testing.T, c cliCase) (stdout, stderr string, exit int) {
 	t.Helper()
@@ -408,7 +473,7 @@ func firstDiffLine(want, got string) string {
 		if i < len(gl) {
 			g = gl[i]
 		}
-		if w != g {
+		if !goldenLineEqual(w, g) {
 			return fmt.Sprintf("line %d:\n  want: %q\n  got:  %q", i+1, w, g)
 		}
 	}
@@ -440,7 +505,7 @@ func TestCLIMatrix(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read %s: %v (regenerate with -update-cli-goldens)", path, err)
 			}
-			if string(want) != got {
+			if !goldenEqual(string(want), got) {
 				t.Fatalf("CLI output changed for %s (%s)\n%s\n\ngolden: %s",
 					c.name, strings.Join(c.steps[len(c.steps)-1], " "), firstDiffLine(string(want), got), path)
 			}

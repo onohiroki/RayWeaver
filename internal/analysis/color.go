@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Color computes axial colour (paraxial focus shift) and lateral colour

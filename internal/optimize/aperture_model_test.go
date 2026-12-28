@@ -4,9 +4,9 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestFieldAliveUsesPrescribedPupil pins the one-vig contract: field_alive and

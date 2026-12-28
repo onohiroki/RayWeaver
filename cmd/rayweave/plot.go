@@ -10,12 +10,12 @@ import (
 	"github.com/gogpu/gg"
 	"gopkg.in/yaml.v3"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/render"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/svgmeta"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/render"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/svgmeta"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // defaultMultiConfigLimit is how many configs `plot --multi-config` draws when

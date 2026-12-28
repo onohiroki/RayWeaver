@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/importer"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/importer"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // testInput returns a small triplet-like system: two cemented lenses, angle

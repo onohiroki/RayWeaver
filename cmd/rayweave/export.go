@@ -4,9 +4,9 @@ import (
 	"flag"
 	"os"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/exporter"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/exporter"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // runExport renders a pipeline YAML document back out as a native lens file

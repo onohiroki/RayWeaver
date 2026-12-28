@@ -4,9 +4,9 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // A virtual entrance pupil may sit at exactly Z=0 and the -20..+50 sweep

@@ -3,7 +3,7 @@ package dls
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/mesh"
+	"github.com/onohiroki/rayweaver/internal/mesh"
 )
 
 // Wavefront-shift merit kinds.

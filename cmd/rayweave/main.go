@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/svgmeta"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/svgmeta"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // currentCmd holds the active subcommand so stderr output can be attributed

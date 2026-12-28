@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/clispec"
 )
 
 // captureHelp runs fn and returns the text it wrote to stdout.

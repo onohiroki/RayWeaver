@@ -5,7 +5,7 @@ import (
 
 	"github.com/gogpu/gg"
 
-	"github.com/hiroki/rayweaver/internal/viewwindow"
+	"github.com/onohiroki/rayweaver/internal/viewwindow"
 )
 
 // closeStdoutForWindow closes stdout after the pipeline output has been

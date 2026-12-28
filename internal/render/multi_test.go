@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/svgmeta"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/svgmeta"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // panelSurfaces builds a small two-element system whose image plane sits at

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/escape"
+	"github.com/onohiroki/rayweaver/internal/escape"
 	"gopkg.in/yaml.v3"
 )
 

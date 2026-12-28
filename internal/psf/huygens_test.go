@@ -6,8 +6,8 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/mesh"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/mesh"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 const testWavelength = 0.00058756 // 587.56 nm in mm

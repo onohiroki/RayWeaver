@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/runctl"
+	"github.com/onohiroki/rayweaver/internal/runctl"
 )
 
 // captureStdout runs fn with os.Stdout redirected and returns what it printed.

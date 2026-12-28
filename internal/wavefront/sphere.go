@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/psf"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/psf"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Sphere is the best-focus reference sphere described by its focus point. The

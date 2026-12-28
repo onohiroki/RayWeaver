@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/seedgpu"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Result is the outcome of a parallel escape search: every discovered local

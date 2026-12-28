@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func TestNewCatalog(t *testing.T) {

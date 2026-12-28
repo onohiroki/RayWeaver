@@ -4,7 +4,7 @@ import (
 	"flag"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func bind(t *testing.T, spec Spec, args ...string) *Options {

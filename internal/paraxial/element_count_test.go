@@ -3,7 +3,7 @@ package paraxial
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestElementCountBefore pins the element grouping the seed's stop marker

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/onohiroki/rayweaver/internal/clispec"
 )
 
 // ViewOut is the structured result of a read-only view (validate/list/query)

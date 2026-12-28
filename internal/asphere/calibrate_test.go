@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // syntheticMerit returns (base, asphere, deriv) for the exact quadratic merit

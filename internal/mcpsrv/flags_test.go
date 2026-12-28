@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/clispec"
 )
 
 // The MCP tools re-declare the CLI's flag surface one line per flag (floatFlag,

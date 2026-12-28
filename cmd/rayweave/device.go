@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 
-	"github.com/hiroki/rayweaver/internal/seedgpu"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func resolveOptimizationDevice(mode, adapter string, allowSoftware bool, defaultMode string) (*seedgpu.Device, error) {

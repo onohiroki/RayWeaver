@@ -7,8 +7,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // wavefrontGraphYAMLFile is the subset of a `wavefront --yaml` file the OPD

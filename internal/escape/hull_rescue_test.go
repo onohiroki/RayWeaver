@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // hullWell wraps the twoWell merit with a fake "glass hull": inside means

@@ -7,15 +7,15 @@ import (
 	"os"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/chief"
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/importer"
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/ray"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/chief"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/importer"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/ray"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func runImport(data []byte) {

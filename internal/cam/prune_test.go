@@ -5,9 +5,9 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // pruneSurfacesWithPlane splits the fixture's first airspace with a zero-power

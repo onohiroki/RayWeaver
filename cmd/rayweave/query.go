@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/clispec"
 	"gopkg.in/yaml.v3"
 )
 

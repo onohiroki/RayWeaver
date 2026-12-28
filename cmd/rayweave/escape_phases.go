@@ -3,7 +3,7 @@ package main
 import (
 	"strconv"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // The global cycle has one switchable closing phase: the clean DLS that ends

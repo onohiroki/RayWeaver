@@ -3,7 +3,7 @@ package optimize
 import (
 	"fmt"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // DefaultMinThroughputWeight is the default weight of the constraints

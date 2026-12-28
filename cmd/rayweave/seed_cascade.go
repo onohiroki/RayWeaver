@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/cluster"
+	"github.com/onohiroki/rayweaver/internal/cluster"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/optimize"
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/seed"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/optimize"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/seed"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // seedCascade keeps the samples that came closest to passing the gates, so a

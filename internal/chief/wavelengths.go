@@ -3,7 +3,7 @@ package chief
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // SummarizeWavelengths attaches the resolved set's labels and weights to a

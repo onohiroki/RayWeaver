@@ -13,8 +13,8 @@ import (
 
 	"github.com/gogpu/gg"
 
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/svgmeta"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/svgmeta"
 )
 
 func testGraph() *graph.Graph {

@@ -6,10 +6,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/asphere"
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/asphere"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // runAsphere implements the `asphere` subcommand: it ranks candidate surfaces

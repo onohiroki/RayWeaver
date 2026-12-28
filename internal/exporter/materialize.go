@@ -1,10 +1,10 @@
 package exporter
 
 import (
-	"github.com/hiroki/rayweaver/internal/chief"
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/stop"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/chief"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/stop"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // withMaterializedStop returns a copy of input with a physical stop inserted

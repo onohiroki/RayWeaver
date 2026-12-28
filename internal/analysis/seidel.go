@@ -3,8 +3,8 @@ package analysis
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Seidel computes signed per-surface third-order coefficients and their sum.

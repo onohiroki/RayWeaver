@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // twoWell is a 1D function f(x) = (x² - 0.25)² with two global minima at

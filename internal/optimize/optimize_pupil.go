@@ -3,9 +3,9 @@ package optimize
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/chief"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/chief"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // resolvePupilZ returns the pupil Z used to centre grid traces for a config:

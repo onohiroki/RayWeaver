@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/onohiroki/rayweaver/internal/clispec"
 )
 
 // globalToolArgs are the flags shared by the two global-search commands.

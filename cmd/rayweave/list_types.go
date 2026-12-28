@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // SurfaceListRow is one row of the `list surfaces` table. Radius is nil for a

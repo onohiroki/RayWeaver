@@ -1,7 +1,7 @@
 package mesh
 
 import (
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // triArea3D returns the area of the triangle formed by the three 3D points.

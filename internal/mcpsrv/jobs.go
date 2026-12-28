@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/runctl"
+	"github.com/onohiroki/rayweaver/internal/runctl"
 )
 
 // JobMeta is the on-disk record of a detached global search. The files are the

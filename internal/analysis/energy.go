@@ -5,7 +5,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // EncircledEnergy computes energy-weighted geometric EE radii from a polar

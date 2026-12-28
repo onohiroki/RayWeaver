@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // removeRequest builds a RemoveRequest from a materialization report: the

@@ -1,6 +1,6 @@
 package clispec
 
-import "github.com/hiroki/rayweaver/internal/types"
+import "github.com/onohiroki/rayweaver/internal/types"
 
 // Trace is the flag surface of `rayweave trace` (the pipeline trace; the
 // one-ray `trace single` subcommand has its own table).

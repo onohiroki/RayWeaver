@@ -6,9 +6,9 @@ import (
 	"math"
 	"os"
 
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/types"
-	"github.com/hiroki/rayweaver/internal/vignette"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/vignette"
 )
 
 func runVignette(data []byte) {

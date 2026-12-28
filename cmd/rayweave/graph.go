@@ -12,15 +12,15 @@ import (
 	"github.com/gogpu/gg"
 	"gopkg.in/yaml.v3"
 
-	"github.com/hiroki/rayweaver/internal/chief"
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/graph/ggrender"
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/spectral"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/svgmeta"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/chief"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/graph/ggrender"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/spectral"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/svgmeta"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // runGraph draws one graph sheet. The kind comes from the sub-sub-command

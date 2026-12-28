@@ -6,7 +6,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // ColorLongitudinal is the reference-wavelength colour of the longitudinal

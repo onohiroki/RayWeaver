@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // gridSamples builds N samples on a flat reference surface (a disk of radius

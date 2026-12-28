@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // d/F/C spectral lines in mm (the internal wavelength unit).

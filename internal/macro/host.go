@@ -13,7 +13,7 @@ import (
 
 	"github.com/onohiroki/go-mrbvm/mrbvm"
 
-	"github.com/hiroki/rayweaver/internal/graph/plot"
+	"github.com/onohiroki/rayweaver/internal/graph/plot"
 )
 
 // Runtime holds host state shared by native functions during one macro run.

@@ -3,9 +3,9 @@ package psf
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/fft"
-	"github.com/hiroki/rayweaver/internal/spectral"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/fft"
+	"github.com/onohiroki/rayweaver/internal/spectral"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // mtfPadFactor is the zero-padding factor applied to the image grid before

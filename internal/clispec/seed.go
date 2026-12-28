@@ -1,6 +1,6 @@
 package clispec
 
-import "github.com/hiroki/rayweaver/internal/types"
+import "github.com/onohiroki/rayweaver/internal/types"
 
 // Seed is the flag surface of `rayweave seed run`.
 var Seed = Spec{Command: "seed", Flags: []Flag{

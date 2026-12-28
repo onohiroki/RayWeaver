@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // MTFField is one MTF result loaded from a `psf --yaml` file: one field,

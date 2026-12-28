@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/runctl"
+	"github.com/onohiroki/rayweaver/internal/runctl"
 )
 
 func TestStopFileEnvMatchesTheLauncher(t *testing.T) {

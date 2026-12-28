@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // osloNXTInput is a minimal OSLO NXT lens carrying a model glass ("MOD G1")

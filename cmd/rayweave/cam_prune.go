@@ -6,9 +6,9 @@ import (
 	"math"
 	"os"
 
-	"github.com/hiroki/rayweaver/internal/cam"
-	"github.com/hiroki/rayweaver/internal/clispec"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/cam"
+	"github.com/onohiroki/rayweaver/internal/clispec"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // runCamPrune reduces a document's cam surface set: it chooses which of the

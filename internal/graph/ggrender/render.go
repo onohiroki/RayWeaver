@@ -19,8 +19,8 @@ import (
 	"github.com/gogpu/gg/text"
 	"golang.org/x/image/font/gofont/goregular"
 
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/svgmeta"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/svgmeta"
 )
 
 // Input is the SVG side of a render: the graph, the document to embed and the

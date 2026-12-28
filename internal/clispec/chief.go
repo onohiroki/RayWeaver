@@ -1,7 +1,7 @@
 package clispec
 
 import (
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Chief is the flag surface of `rayweave chief`.

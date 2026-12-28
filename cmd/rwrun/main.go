@@ -42,7 +42,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/runctl"
+	"github.com/onohiroki/rayweaver/internal/runctl"
 )
 
 func main() {

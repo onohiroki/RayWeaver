@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/image/vector"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // LensPNG rasterizes a single configuration on the fixed one-diagram canvas.

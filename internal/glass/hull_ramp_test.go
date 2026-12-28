@@ -3,7 +3,7 @@ package glass
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestConvexHullPenaltyRampsOutside guards the P3 fix: the penalty was a flat

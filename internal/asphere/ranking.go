@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // ScoreOptions carries the cross-surface quantities needed to normalise a

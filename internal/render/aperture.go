@@ -3,7 +3,7 @@ package render
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // displayAperture is the resolved drawing geometry of one panel: the

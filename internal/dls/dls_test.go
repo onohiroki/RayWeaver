@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func TestComputeSpotRMS(t *testing.T) {

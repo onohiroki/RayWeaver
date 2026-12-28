@@ -1,8 +1,8 @@
 package surface
 
 import (
-	"github.com/hiroki/rayweaver/internal/raymath"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/raymath"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // frameRotation accumulates the frame-bending rotations of a surface's decenter

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/optimize"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/optimize"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestSeedLegacyKeysRejected pins the migration contract: a document written

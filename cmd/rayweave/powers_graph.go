@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // extractElementPowerSeries pulls element-power fingerprints from the

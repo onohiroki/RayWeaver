@@ -5,7 +5,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // roMat3 decodes a 3x3 rotation matrix written as a json_tricks __ndarray__

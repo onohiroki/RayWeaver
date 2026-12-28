@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func writeMinimalPSFFile(t *testing.T, dir, name string, index int, angle float64, strehl float64) string {

@@ -3,7 +3,7 @@ package raymath
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func Reflect(d, n types.Vec3) types.Vec3 {

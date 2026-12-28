@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/spectral"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/spectral"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // gaussianGrid builds an image-plane grid of an unnormalized Gaussian PSF

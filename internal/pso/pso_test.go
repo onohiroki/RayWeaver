@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/dls"
 )
 
 // --- Simple test models implementing dls.Model ---

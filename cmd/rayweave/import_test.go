@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/importer"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/importer"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func TestImportedReferenceWavelength_ExplicitREF(t *testing.T) {

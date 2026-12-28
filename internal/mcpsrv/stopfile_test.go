@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/runctl"
+	"github.com/onohiroki/rayweaver/internal/runctl"
 )
 
 // TestStopFileStopsEscapeGracefully drives the CLI directly with the control

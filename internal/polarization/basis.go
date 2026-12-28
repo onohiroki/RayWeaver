@@ -3,7 +3,7 @@ package polarization
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // SPBasis is the local s/p polarization frame of a ray at a surface.

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/ray"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/ray"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func tracePath(surfaces []types.Surface) []int {

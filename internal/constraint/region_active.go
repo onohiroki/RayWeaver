@@ -3,7 +3,7 @@ package constraint
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // RegionActiveState holds the region-active state for one constraint: the

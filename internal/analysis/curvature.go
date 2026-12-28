@@ -4,8 +4,8 @@ import (
 	"math"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // FieldCurvature computes tangential/sagittal focus and an RMS-spot best focus

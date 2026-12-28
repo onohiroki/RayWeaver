@@ -3,7 +3,7 @@ package psf
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // BestFocusShift returns the image-plane shift δ (mm) that maximizes the

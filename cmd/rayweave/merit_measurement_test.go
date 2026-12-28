@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/optimize"
-	"github.com/hiroki/rayweaver/internal/psf"
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
-	"github.com/hiroki/rayweaver/internal/wavefront"
+	"github.com/onohiroki/rayweaver/internal/optimize"
+	"github.com/onohiroki/rayweaver/internal/psf"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/wavefront"
 )
 
 // TestMeritWavefrontMeasurementConsistency is the golden measurement harness

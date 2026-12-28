@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func TestWriteBackOptimizationDevice(t *testing.T) {

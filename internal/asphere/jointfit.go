@@ -15,7 +15,7 @@ package asphere
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/raymath"
+	"github.com/onohiroki/rayweaver/internal/raymath"
 )
 
 // effWeight returns a ray's effective fit weight: field weight scaled by the

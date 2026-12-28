@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/resource"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/resource"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestResourceGuardSelectWorker verifies the gradual-retirement policy: the

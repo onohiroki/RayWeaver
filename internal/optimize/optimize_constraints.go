@@ -3,10 +3,10 @@ package optimize
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/constraint"
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/constraint"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // evaluateConstraintValue evaluates one constraint operand, routing the

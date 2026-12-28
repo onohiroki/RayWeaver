@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/analysis"
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/analysis"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Kind selects the input or the output schema of a subcommand.

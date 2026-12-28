@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/pso"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/pso"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // The swarm's global best can be ranked on the plain merit or on the

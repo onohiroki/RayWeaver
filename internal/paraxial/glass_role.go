@@ -3,8 +3,8 @@ package paraxial
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Glass-role tuning constants for the role-based glass_role merit kind. The

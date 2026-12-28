@@ -3,7 +3,7 @@ package graph
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 func TestDistortionGraphGroupsWavelengths(t *testing.T) {

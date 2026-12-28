@@ -5,7 +5,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Wavelength-set modes understood by a Resolver.

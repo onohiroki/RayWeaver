@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	docschema "github.com/hiroki/rayweaver/internal/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	docschema "github.com/onohiroki/rayweaver/internal/schema"
 )
 
 // registerResources exposes the manuals, the demo inputs and every produced

@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/runctl"
+	"github.com/onohiroki/rayweaver/internal/runctl"
 )
 
 // Call is one synchronous rayweave invocation: the subcommand, its flags, and
@@ -90,16 +90,23 @@ func (r *Runner) Run(ctx context.Context, c Call) (RunResult, error) {
 	}
 	stdout := &lockedBuffer{}
 	cmd.Stdout = stdout
-	errPipe, err := cmd.StderrPipe()
+	// Use our own pipe instead of cmd.StderrPipe: Wait closes StderrPipe as
+	// soon as the process exits, which can race the scanner and drop the last
+	// diagnostics (notably on fast Linux runs).
+	errPipe, errWrite, err := os.Pipe()
 	if err != nil {
 		return res, err
 	}
+	cmd.Stderr = errWrite
 	sink := &lineSink{maxLogs: 200}
 
 	started := time.Now()
 	if err := cmd.Start(); err != nil {
+		errPipe.Close()
+		errWrite.Close()
 		return res, fmt.Errorf("start rayweave: %w", err)
 	}
+	errWrite.Close()
 	pid := cmd.Process.Pid
 
 	progress := c.Progress
@@ -122,6 +129,7 @@ func (r *Runner) Run(ctx context.Context, c Call) (RunResult, error) {
 	go func() {
 		defer close(scanDone)
 		scanStderr(errPipe, sink, report)
+		errPipe.Close()
 	}()
 
 	waitCh := make(chan error, 1)

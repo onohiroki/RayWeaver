@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/escape"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/escape"
+	"github.com/onohiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
 

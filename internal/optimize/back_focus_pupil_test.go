@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/surface"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/surface"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // backFocusApertureTriplet is the power-solve triplet with the ID-5 stop

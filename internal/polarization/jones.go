@@ -1,7 +1,7 @@
 package polarization
 
 import (
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // JonesMatrix is a 2x2 complex matrix acting on a JonesVector in the local

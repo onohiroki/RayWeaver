@@ -5,8 +5,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // WriteCodeV renders a system as a CODE V SEQ file (compact mode, millimetres,

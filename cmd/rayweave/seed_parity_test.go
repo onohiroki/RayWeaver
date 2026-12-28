@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/seedgpu"
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
 )
 
 // TestDeviceFeasibleIsSubsetOfCPU pins Phase A on a real adapter: the screen's

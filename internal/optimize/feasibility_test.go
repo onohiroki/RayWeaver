@@ -3,7 +3,7 @@ package optimize
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // TestFeasibilityConstraintViolationsRelative verifies the scale-free rule

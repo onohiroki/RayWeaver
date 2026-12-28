@@ -100,7 +100,7 @@ func TestRunnerCancellationUsesSIGTERM(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	res, err := r.Run(ctx, Call{Command: "-c", Args: []string{"sleep 30"}})
+	res, err := r.Run(ctx, Call{Command: "-c", Args: []string{"exec sleep 30"}})
 	if err != nil {
 		t.Fatal(err)
 	}

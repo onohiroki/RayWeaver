@@ -6,8 +6,8 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/hiroki/rayweaver/internal/resource"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/resource"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // Trend-detection tuning: a heap-slope change of at least this many MB/min in

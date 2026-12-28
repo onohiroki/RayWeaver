@@ -3,7 +3,7 @@ package main
 import (
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // writeBackMeritAutoWeighting records the effective --merit-auto-weighting

@@ -3,7 +3,7 @@ package surface
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // EffectivePhaseNormRadius returns the normalisation radius the trace uses for

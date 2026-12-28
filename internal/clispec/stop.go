@@ -1,6 +1,6 @@
 package clispec
 
-import "github.com/hiroki/rayweaver/internal/types"
+import "github.com/onohiroki/rayweaver/internal/types"
 
 // Stop is the flag surface of `rayweave stop insert` and `rayweave stop
 // remove`: convert between the stated entrance-pupil plane and a real plane

@@ -7,7 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/hiroki/rayweaver/internal/seedgpu"
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
 )
 
 // TestGlassSweepFreezeFields runs the fixed-field CPU path and checks that

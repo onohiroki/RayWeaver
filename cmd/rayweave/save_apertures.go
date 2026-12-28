@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/optimize"
-	"github.com/hiroki/rayweaver/internal/types"
-	"github.com/hiroki/rayweaver/internal/vignette"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/optimize"
+	"github.com/onohiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/vignette"
 )
 
 // finalizeSavedApertures makes the clear apertures in a document that is about

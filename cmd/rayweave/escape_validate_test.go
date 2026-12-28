@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // stubFinalState implements the FinalConfigs capability the escape

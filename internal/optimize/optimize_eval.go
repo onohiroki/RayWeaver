@@ -2,19 +2,19 @@ package optimize
 
 import (
 	"fmt"
-	"github.com/hiroki/rayweaver/internal/seedgpu"
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
 	"math"
 	"runtime"
 	"sort"
 	"sync"
 
-	"github.com/hiroki/rayweaver/internal/dls"
-	"github.com/hiroki/rayweaver/internal/glass"
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/psf"
-	"github.com/hiroki/rayweaver/internal/spectral"
-	"github.com/hiroki/rayweaver/internal/types"
-	"github.com/hiroki/rayweaver/internal/wavefront"
+	"github.com/onohiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/glass"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/psf"
+	"github.com/onohiroki/rayweaver/internal/spectral"
+	"github.com/onohiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/wavefront"
 )
 
 // MeritTerm is a pre-resolved single-config merit term (weights and field

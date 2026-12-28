@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hiroki/rayweaver/internal/escape"
-	"github.com/hiroki/rayweaver/internal/optimize"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/escape"
+	"github.com/onohiroki/rayweaver/internal/optimize"
+	"github.com/onohiroki/rayweaver/internal/types"
 	"gopkg.in/yaml.v3"
 )
 

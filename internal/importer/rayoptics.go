@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // RayOptics .roa files are json_tricks dumps: objects carry

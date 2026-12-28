@@ -5,7 +5,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // WavefrontField is one wavefront result (field × wavelength × polarization)

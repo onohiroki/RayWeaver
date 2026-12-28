@@ -3,7 +3,7 @@ package schema
 import (
 	"reflect"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // enumByType constrains fields whose Go type is a named string enum.

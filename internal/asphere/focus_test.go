@@ -1,7 +1,7 @@
 package asphere
 
 import (
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 	"testing"
 )
 

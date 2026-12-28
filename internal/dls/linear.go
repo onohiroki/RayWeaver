@@ -3,7 +3,7 @@ package dls
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/raymath"
+	"github.com/onohiroki/rayweaver/internal/raymath"
 )
 
 // solveLinearSystem solves H·x = -g for the step direction. The normal

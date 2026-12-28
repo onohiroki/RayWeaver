@@ -14,9 +14,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hiroki/rayweaver/internal/graph"
-	"github.com/hiroki/rayweaver/internal/graph/ggrender"
-	"github.com/hiroki/rayweaver/internal/svgmeta"
+	"github.com/onohiroki/rayweaver/internal/graph"
+	"github.com/onohiroki/rayweaver/internal/graph/ggrender"
+	"github.com/onohiroki/rayweaver/internal/svgmeta"
 )
 
 // Spec is the JSON-serialisable plot description produced by the macro layer.

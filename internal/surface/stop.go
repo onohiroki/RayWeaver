@@ -3,7 +3,7 @@ package surface
 import (
 	"math"
 
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 // ComputeStopZ returns the physical Z of the explicitly specified stop surface,

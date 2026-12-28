@@ -3,7 +3,7 @@ package escape
 import (
 	"testing"
 
-	"github.com/hiroki/rayweaver/internal/seedgpu"
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
 )
 
 // gpuSpy records the device the wrapper hands its inner model, so a test can

@@ -1,7 +1,7 @@
 # RayWeave — sample data
 
 This directory contains sample optical system data and demo scripts for the
-[RayWeave](https://github.com/hiroki/rayweaver) ray tracing toolkit.
+[RayWeave](https://github.com/onohiroki/rayweaver) ray tracing toolkit.
 
 ## Source files (input data and demo scripts)
 

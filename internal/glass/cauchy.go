@@ -1,6 +1,6 @@
 package glass
 
-import "github.com/hiroki/rayweaver/internal/raymath"
+import "github.com/onohiroki/rayweaver/internal/raymath"
 
 type Cauchy struct {
 	A, B, C, D float64

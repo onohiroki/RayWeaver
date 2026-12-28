@@ -5,8 +5,8 @@ import (
 	"math"
 	"sort"
 
-	"github.com/hiroki/rayweaver/internal/paraxial"
-	"github.com/hiroki/rayweaver/internal/types"
+	"github.com/onohiroki/rayweaver/internal/paraxial"
+	"github.com/onohiroki/rayweaver/internal/types"
 )
 
 type PupilAberrationOptions struct {

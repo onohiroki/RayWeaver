@@ -10,7 +10,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/hiroki/rayweaver/internal/dls"
+	"github.com/onohiroki/rayweaver/internal/dls"
 )
 
 // particleResult holds the per-particle evaluation output. Every particle
