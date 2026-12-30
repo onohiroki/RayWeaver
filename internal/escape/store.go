@@ -306,6 +306,19 @@ func (s *Store) Strengthen(idx int) Point {
 	return *p
 }
 
+// PointAt returns a copy of the recorded point at idx, under the store lock.
+func (s *Store) PointAt(idx int) (Point, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if idx < 0 || idx >= len(s.points) {
+		return Point{}, false
+	}
+	p := s.points[idx]
+	p.X = append([]float64(nil), p.X...)
+	p.Fingerprint = append([]float64(nil), p.Fingerprint...)
+	return p, true
+}
+
 // All returns a snapshot of all recorded points.
 func (s *Store) All() []Point {
 	s.mu.RLock()

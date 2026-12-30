@@ -74,6 +74,8 @@ func runEscape(data []byte, glassDir string, glassFiles []string, verbose bool, 
 type globalSettings struct {
 	config *types.GlobalConfig
 	tuning *escape.Tuning
+	// diagnostics is the resolved --diagnostics level for this run.
+	diagnostics string
 }
 
 // resolveGlobalSettings selects the output section for the running command and
@@ -170,6 +172,11 @@ func runEscapeCore(input types.Input, gc *glass.Catalog, progress *escape.Progre
 	applyMemLimit(&input, optEscapeMemLimit)
 
 	settings, defaultedSection := resolveGlobalSettings(&input, command)
+	diagFlag := optEscapeDiagnostics
+	if command == "pso" {
+		diagFlag = optPSODiagnostics
+	}
+	settings.diagnostics = resolveDiagnosticsLevel(diagFlag)
 	if defaultedSection {
 		errOut("Warning: no optimization.%s section: using the built-in defaults (global_workers %d, max_cycles %d, max_seconds %g = 1 h); set the section to change them",
 			command, settings.config.GlobalWorkers, settings.config.MaxCycles, settings.config.MaxSeconds)
@@ -691,6 +698,7 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 		cfgCopy.Variables = append([]optimize.Variable{}, cfg.Variables...)
 		cfgCopy.Surfaces = append([]types.Surface{}, cfg.Surfaces...)
 		opt := optimize.NewOptimizer(cfgCopy)
+		opt.SetDiagnosticsLevel(settings.diagnostics)
 		applySurfaceCrossing(opt, input.Optimization)
 		applySurfaceGap(opt, input.Optimization)
 		applyMaxFieldRecovery(opt, input.Optimization)
@@ -835,36 +843,44 @@ func runEscapeSingle(input types.Input, gc *glass.Catalog, settings globalSettin
 	// optimised entrance_pupil_* values applied (effectivePupilModel), so the
 	// validation grid matches the one the DLS merit traced.
 	var validateFn func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason)
+	var validateDetailedFn func(x []float64, merit float64, inner dls.Model) escape.ValidationReport
 	// Fields may live only in configs[0].fields; gating the validator on
 	// chief.fields skipped all feasibility checks for those documents.
 	if input.Chief != nil && len(validatorFieldDefs(input, "config1")) > 0 {
-		validateFn = escapeValidator(input, settings, gc, "config1", func(x []float64) ([]types.Surface, *glass.Catalog) {
+		fallback := func(x []float64) ([]types.Surface, *glass.Catalog) {
 			s, newGlasses := applyEscapeX(surfaces, variables, x, gc)
 			return s, catalogView(gc, newGlasses)
-		})
+		}
+		if settings.diagnostics != "off" && settings.diagnostics != "" {
+			validateDetailedFn = escapeValidatorDetailed(input, settings, gc, "config1", fallback)
+		} else {
+			validateFn = escapeValidator(input, settings, gc, "config1", fallback)
+		}
 	}
 
 	runEscapeTail(escapeTail{
-		input:           &input,
-		command:         command,
-		settings:        settings,
-		progress:        progress,
-		factory:         factory,
-		seeds:           seedStartsOrExit(sel, factory(), seedLimit, noSeeds),
-		fingerprint:     fingerprint,
-		validateFn:      validateFn,
-		ctx:             ctx,
-		hardStop:        hardStop,
-		gctx:            gctx,
-		debug:           debug,
-		newExplorer:     newExplorer,
-		onRecord:        onRecord,
-		saver:           saver,
-		keepInfeasible:  keepInfeasible,
-		streamChief:     hasEntrancePupilVariables(variables),
-		buildMinimum:    buildMinimum,
-		buildInfeasible: buildInfeasible,
-		explorationGPU:  currentExploreGPU,
+		input:              &input,
+		command:            command,
+		settings:           settings,
+		progress:           progress,
+		factory:            factory,
+		seeds:              seedStartsOrExit(sel, factory(), seedLimit, noSeeds),
+		fingerprint:        fingerprint,
+		validateFn:         validateFn,
+		validateDetailedFn: validateDetailedFn,
+		diagnostics:        settings.diagnostics,
+		ctx:                ctx,
+		hardStop:           hardStop,
+		gctx:               gctx,
+		debug:              debug,
+		newExplorer:        newExplorer,
+		onRecord:           onRecord,
+		saver:              saver,
+		keepInfeasible:     keepInfeasible,
+		streamChief:        hasEntrancePupilVariables(variables),
+		buildMinimum:       buildMinimum,
+		buildInfeasible:    buildInfeasible,
+		explorationGPU:     currentExploreGPU,
 		applyBest: func(input *types.Input, res escape.Result) {
 			// Apply the best solution to the top-level surfaces (pipeline-compatible).
 			bestSurfaces := make([]types.Surface, len(surfaces))
@@ -928,6 +944,7 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 		configsCopy := make([]optimize.ConfigInput, len(configs))
 		copy(configsCopy, configs)
 		opt := optimize.NewMultiOptimizer(configsCopy, sharedVars, localVars, input.Optimization.VariableLinks, gc, maxIter, mu, tol, epsilon, gridMargin, numRays, muConMax, jacobianWorkers, dlsLogger, hull, hullMargin, hullWeight, input.Optimization.CentralDiff, input.Optimization.BFGS, input.Optimization.AdaptiveDamping, input.Optimization.RegionActive)
+		opt.SetDiagnosticsLevel(settings.diagnostics)
 		applyDegenerate(opt, input.Optimization.Degenerate)
 		applySurfaceCrossing(opt, input.Optimization)
 		applySurfaceGap(opt, input.Optimization)
@@ -1064,37 +1081,45 @@ func runEscapeMulti(input types.Input, gc *glass.Catalog, settings globalSetting
 	// hook, since that chief grid is shared by every config's validation
 	// closure.
 	var validateFn func(x []float64, merit float64, inner dls.Model) (escape.MinStatus, escape.InvalidReason)
+	var validateDetailedFn func(x []float64, merit float64, inner dls.Model) escape.ValidationReport
 	if input.Chief != nil && len(template) > 0 && len(validatorFieldDefs(input, template[0].ID)) > 0 {
 		primarySurfaces := template[0].Surfaces
-		validateFn = escapeValidator(input, settings, gc, template[0].ID, func(x []float64) ([]types.Surface, *glass.Catalog) {
+		fallback := func(x []float64) ([]types.Surface, *glass.Catalog) {
 			configSurfaces := applyEscapeMulti(template, input.Optimization, x)
 			if s, ok := configSurfaces[template[0].ID]; ok {
 				return s, gc
 			}
 			return primarySurfaces, gc
-		})
+		}
+		if settings.diagnostics != "off" && settings.diagnostics != "" {
+			validateDetailedFn = escapeValidatorDetailed(input, settings, gc, template[0].ID, fallback)
+		} else {
+			validateFn = escapeValidator(input, settings, gc, template[0].ID, fallback)
+		}
 	}
 
 	runEscapeTail(escapeTail{
-		input:           &input,
-		command:         command,
-		settings:        settings,
-		progress:        progress,
-		factory:         factory,
-		seeds:           seedStartsOrExit(sel, factory(), seedLimit, noSeeds),
-		fingerprint:     fingerprint,
-		validateFn:      validateFn,
-		ctx:             ctx,
-		hardStop:        hardStop,
-		gctx:            gctx,
-		debug:           debug,
-		newExplorer:     newExplorer,
-		onRecord:        onRecord,
-		saver:           saver,
-		keepInfeasible:  keepInfeasible,
-		streamChief:     hasEntrancePupilVariablesMulti(input.Optimization),
-		buildMinimum:    buildMinimum,
-		buildInfeasible: buildInfeasible,
+		input:              &input,
+		command:            command,
+		settings:           settings,
+		progress:           progress,
+		factory:            factory,
+		seeds:              seedStartsOrExit(sel, factory(), seedLimit, noSeeds),
+		fingerprint:        fingerprint,
+		validateFn:         validateFn,
+		validateDetailedFn: validateDetailedFn,
+		diagnostics:        settings.diagnostics,
+		ctx:                ctx,
+		hardStop:           hardStop,
+		gctx:               gctx,
+		debug:              debug,
+		newExplorer:        newExplorer,
+		onRecord:           onRecord,
+		saver:              saver,
+		keepInfeasible:     keepInfeasible,
+		streamChief:        hasEntrancePupilVariablesMulti(input.Optimization),
+		buildMinimum:       buildMinimum,
+		buildInfeasible:    buildInfeasible,
 		applyBest: func(input *types.Input, res escape.Result) {
 			// Apply the best solution to the top-level configs.
 			if len(res.Minima) > 0 {

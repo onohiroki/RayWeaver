@@ -9,6 +9,8 @@ func runCommonFlags() []Flag {
 			Help: "print progress to stderr as compact JSONL"},
 		{Name: "log", Kind: String, Role: RoleOutput,
 			Help: "write the full JSONL progress stream to FILE"},
+		{Name: "diagnostics", Kind: String, Role: RoleSetting,
+			Help: "per-cycle tuning diagnostics: off (default), summary or full"},
 		GlassDirFlag,
 		GlassFileFlag,
 		{Name: "power-solve", Kind: Bool, Role: RoleAction,

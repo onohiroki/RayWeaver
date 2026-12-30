@@ -39,6 +39,8 @@ var globalLogEventNames = map[string]bool{
 	"params":          true,
 	"start":           true,
 	"cycle":           true,
+	"cycle_report":    true,
+	"cycle_detail":    true,
 	"minimum":         true,
 	"minimum_saved":   true,
 	"worker_done":     true,

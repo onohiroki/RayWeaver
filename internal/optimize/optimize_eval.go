@@ -1272,55 +1272,8 @@ func (o *Optimizer) WavelengthBreakdown(x []float64) []types.WavelengthSummaryRo
 }
 
 func (o *Optimizer) ComputeResiduals(x []float64) []float64 {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
-	gc := effectiveGC(o.gc, tempGC)
-
-	var allR []float64
-	cache := newEvalGridCacheWithOptions(o.traceOptions())
-	for ci := range o.configs {
-		cfg := &o.configs[ci]
-		surfaces := configSurfaces[cfg.id]
-		p := pupils[cfg.id]
-
-		o.precomputeGrids(cfg, surfaces, gc, cache, p)
-
-		for _, st := range o.scheduledTerms(cfg) {
-			term := st.term
-			w := math.Sqrt(cfg.weight*st.autoScale*st.scale*term.weight*term.fieldWeight*term.wavWeight) / term.normDivisor()
-			if isGridKind(term.kind) {
-				val := o.evaluateGridKind(cfg, term, surfaces, gc, cache, p)
-				allR = append(allR, w*(val-term.residualTarget()))
-			} else {
-				val := o.evaluateKindTerm(cfg, term, surfaces, gc, cache, p)
-				allR = append(allR, w*(val-term.residualTarget()))
-			}
-		}
-		if gapR := o.configSurfaceGapResiduals(cfg, surfaces, gc, p.dia); len(gapR) > 0 {
-			cw := math.Sqrt(cfg.weight)
-			for _, r := range gapR {
-				allR = append(allR, cw*r)
-			}
-		}
-	}
-
-	if o.hull != nil && !o.skipHull {
-		// sqrt of the phase factor so that residual² equals the scaled merit
-		// contribution added by EvaluateMerit/MeritBreakdown.
-		hf := math.Sqrt(o.hullPhaseFactor())
-		for _, pair := range o.hullPairs {
-			allR = append(allR, hf*o.hull.Residual(x[pair.ndIndex], x[pair.vdIndex], o.hullMargin, o.hullWeight))
-		}
-	}
-	if o.catalogField != nil && o.catalogField.CatalogFieldCount() > 0 && !o.skipAttraction && o.attractionWeight > 0 {
-		for i, pair := range o.hullPairs {
-			w := o.attractionWeight
-			if i < len(o.attractionScales) {
-				w *= o.attractionScales[i]
-			}
-			allR = append(allR, glass.Residual(o.catalogField, x[pair.ndIndex], x[pair.vdIndex], o.attractionSigmaND, o.attractionSigmaVD, 0, w, o.attractionKernel))
-		}
-	}
-	return allR
+	r, _ := o.evaluateResidualsDetailed(x, false)
+	return r
 }
 
 // WarnBeamClipping reports the fixed clear apertures the prescribed beam leaves

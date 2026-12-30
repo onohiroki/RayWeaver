@@ -76,6 +76,13 @@ type RunOptions struct {
 	// model is passed so the callback can call EvaluateMerit to re-check
 	// under the current variable state if needed.
 	ValidateFn func(x []float64, merit float64, inner dls.Model) (MinStatus, InvalidReason)
+	// ValidateDetailedFn, when set, supersedes ValidateFn and supplies the full
+	// validation report (failures, throughput table, constraint violations) for
+	// per-cycle diagnostics.
+	ValidateDetailedFn func(x []float64, merit float64, inner dls.Model) ValidationReport
+	// Diagnostics enables per-cycle cycle_report/cycle_detail events at the
+	// given level ("summary"/"full"; ""/"off" disables).
+	Diagnostics string
 	// Context cancels the search: workers stop at the next cycle boundary
 	// once the current DLS run finishes (nil = run to completion).
 	Context context.Context
@@ -376,6 +383,8 @@ func ParallelEscape(newModel func() dls.Model, cfg types.GlobalConfig, opts RunO
 		}
 		retires[i] = make(chan struct{})
 		cycle := NewCycle(wrapper, store, workerParams, maxCycles, seed, progress, deadline, opts.Context, opts.HardStop, opts.ValidateFn, explorer, opts.Debug)
+		cycle.SetDetailedValidator(opts.ValidateDetailedFn)
+		cycle.SetDiagnostics(opts.Diagnostics)
 		cycle.SetRetire(retires[i], &reasons[i], midDLS)
 		cycle.SetNextStart(seedQueue.take)
 		cycles[i] = cycle

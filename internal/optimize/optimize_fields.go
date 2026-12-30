@@ -609,6 +609,9 @@ type FieldThroughput struct {
 	// Points is the number of grid points sampled; 0 means the field's grid
 	// could not be built at all (an unreachable field).
 	Points int
+	// Valid and Total are the surviving and launched grid counts behind Ratio.
+	Valid int
+	Total int
 }
 
 // evalWavelengths returns the wavelengths an evaluation must cover: every
@@ -700,14 +703,20 @@ func (o *Optimizer) FieldThroughputs(x []float64, rayCount int) []FieldThroughpu
 			// declares vignetting is measured on the full pupil here, because
 			// this is the feasibility gate ("how much of the declared pupil is
 			// delivered"), not the optical merit's ellipsed sampling.
-			ratio, points := dls.PrescribedSurvivalPoints(gc, surfaces, cfg.stopSurface, pupilZ, angle,
-				[]float64{0, 1}, wl, rayCount, o.gridRotation, o.gridWorkers(), p.dia)
+			valid, total := dls.PrescribedSurvivalCountsOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle,
+				[]float64{0, 1}, wl, rayCount, o.gridRotation, o.gridWorkers(), p.dia, types.TraceOptions{})
+			ratio := 0.0
+			if total > 0 {
+				ratio = float64(valid) / float64(total)
+			}
 			out = append(out, FieldThroughput{
 				Config: cfg.id,
 				Field:  fi,
 				Angle:  angle,
 				Ratio:  ratio,
-				Points: points,
+				Points: total,
+				Valid:  valid,
+				Total:  total,
 			})
 		}
 	}

@@ -158,9 +158,43 @@ func DefaultConfig() Config {
 
 // Explorer implements escape.Explorer using global-best PSO.
 type Explorer struct {
-	cfg      Config
-	seed     int64
-	progress func(event string, fields map[string]any)
+	cfg         Config
+	seed        int64
+	progress    func(event string, fields map[string]any)
+	lastSummary map[string]any
+}
+
+// LastSummary returns the most recent swarm summary (penalised/unpenalised
+// gbest, swarm fitness spread, restarts, feasibility count and penalty
+// setting) for the cycle diagnostics report. The caller owns the returned map.
+func (e *Explorer) LastSummary() map[string]any {
+	if e == nil || e.lastSummary == nil {
+		return nil
+	}
+	out := make(map[string]any, len(e.lastSummary))
+	for k, v := range e.lastSummary {
+		out[k] = v
+	}
+	return out
+}
+
+func (e *Explorer) updateSummary(swarmSize, maxIter, iter int, gbestFit, gbestMerit, swarmMin, swarmMean, swarmMax float64, restarts, feasible, evalCount int) {
+	if e == nil {
+		return
+	}
+	e.lastSummary = map[string]any{
+		"swarm_size":         swarmSize,
+		"pso_iterations":     maxIter,
+		"gbest_merit":        gbestFit,
+		"gbest_true":         gbestMerit,
+		"swarm_min":          swarmMin,
+		"swarm_mean":         swarmMean,
+		"swarm_max":          swarmMax,
+		"restarts":           restarts,
+		"feasible_particles": feasible,
+		"constraint_penalty": e.cfg.ConstraintPenalty,
+		"eval_count":         evalCount,
+	}
 }
 
 // NewExplorer creates a PSO explorer. The progress callback receives JSONL
@@ -326,6 +360,7 @@ func (e *Explorer) Explore(model dls.Model, x0 []float64) dls.Result {
 	}
 
 	// PSO iteration loop.
+	evalCount := 0
 	for iter := 0; iter < maxIter; iter++ {
 		// Check stop channel (via model.Options().Stop).
 		opts := model.Options()
@@ -380,11 +415,13 @@ func (e *Explorer) Explore(model dls.Model, x0 []float64) dls.Result {
 
 		// Phase 2: evaluate all particles in parallel (dominant cost).
 		results := e.evalSwarm(model, pos, variables, scales, skipConstraints)
+		evalCount += len(results)
 
 		// Phase 3: update personal and global bests (sequential, lightweight).
 		swarmSum := 0.0
 		swarmMin := math.MaxFloat64
 		swarmMax := -math.MaxFloat64
+		feasible := 0
 		for i := 0; i < swarmSize; i++ {
 			if results[i].f < pbestFit[i] {
 				pbestFit[i] = results[i].f
@@ -403,7 +440,11 @@ func (e *Explorer) Explore(model dls.Model, x0 []float64) dls.Result {
 			if results[i].f > swarmMax {
 				swarmMax = results[i].f
 			}
+			if math.Abs(results[i].f-results[i].merit) <= 1e-12*math.Max(1, math.Abs(results[i].merit)) {
+				feasible++
+			}
 		}
+		e.updateSummary(swarmSize, maxIter, iter+1, gbestFit, gbestMerit, swarmMin, swarmSum/float64(swarmSize), swarmMax, restarts, feasible, evalCount)
 
 		// Emit pso_iter every 10 iterations for progress tracking.
 		// gbest_merit is the penalised fitness the swarm ranks by; gbest_true
@@ -473,6 +514,7 @@ func (e *Explorer) Explore(model dls.Model, x0 []float64) dls.Result {
 					}
 					// Re-evaluate reinitialized particles.
 					reResults := e.evalSwarm(model, pos, variables, scales, skipConstraints)
+					evalCount += len(reResults)
 					for k := 0; k < half; k++ {
 						i := idx[k]
 						results[i] = reResults[i]
@@ -485,6 +527,26 @@ func (e *Explorer) Explore(model dls.Model, x0 []float64) dls.Result {
 						}
 					}
 					restarts++
+					{
+						sum, mn, mx := 0.0, math.MaxFloat64, -math.MaxFloat64
+						feas := 0
+						for i := 0; i < swarmSize; i++ {
+							sum += results[i].f
+							if results[i].f < mn {
+								mn = results[i].f
+							}
+							if results[i].f > mx {
+								mx = results[i].f
+							}
+							if math.Abs(results[i].f-results[i].merit) <= 1e-12*math.Max(1, math.Abs(results[i].merit)) {
+								feas++
+							}
+						}
+						e.updateSummary(swarmSize, maxIter, iter+1, gbestFit, gbestMerit, mn, sum/float64(swarmSize), mx, restarts, feas, evalCount)
+						if e.lastSummary != nil {
+							e.lastSummary["reinitialized"] = half
+						}
+					}
 					// Emit pso_restart event.
 					if e.progress != nil {
 						e.progress("pso_restart", map[string]any{
