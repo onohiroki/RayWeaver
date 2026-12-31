@@ -80,6 +80,9 @@ type LaunchSpec struct {
 	// SoftTrace forwards types.Ray.SoftTrace: every surface failure is recorded
 	// as a signed margin instead of ending the trace.
 	SoftTrace bool
+	// SkipField forwards types.Ray.SkipField: skip the 3D field transport for
+	// grid traces that only consume position/OPL/intensity.
+	SkipField bool
 	// TraceOptions carries non-physical relaxations for optimisation traces
 	// (forwarded to types.Ray).
 	TraceOptions types.TraceOptions
@@ -117,6 +120,8 @@ type Sample struct {
 	// SoftTrace traces through every failure recording signed margins
 	// (types.Ray.SoftTrace).
 	SoftTrace bool
+	// SkipField skips the 3D field transport (types.Ray.SkipField).
+	SkipField bool
 	// TraceOptions forwards non-physical optimisation relaxations to the ray.
 	TraceOptions types.TraceOptions
 	// Filled by Trace.
@@ -417,6 +422,7 @@ func LaunchInto(spec LaunchSpec, dst []Sample) []Sample {
 			IgnoreOpenApertureCaps:    spec.IgnoreOpenApertureCaps,
 			VirtualMiss:               spec.VirtualMiss,
 			SoftTrace:                 spec.SoftTrace,
+			SkipField:                 spec.SkipField,
 			TraceOptions:              spec.TraceOptions,
 		}
 		if spec.HeightOrigin != nil {
@@ -577,6 +583,7 @@ func (tb *traceBatch) traceOne(i int) {
 		IgnoreOpenApertureCaps:    s.IgnoreOpenApertureCaps,
 		VirtualMiss:               s.VirtualMiss,
 		SoftTrace:                 s.SoftTrace,
+		SkipField:                 s.SkipField,
 		AllowSurfaceCrossing:      s.TraceOptions.AllowSurfaceCrossing,
 		ExemptApertureSurface:     s.TraceOptions.ExemptApertureSurface,
 	}

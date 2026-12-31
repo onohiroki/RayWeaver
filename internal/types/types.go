@@ -368,6 +368,11 @@ type Ray struct {
 	// geometric-envelope (extents) trace's scaffolding for feasibility
 	// continuation; a physical merit trace leaves it false.
 	VirtualMiss bool `yaml:"-"`
+	// SkipField omits the 3D polarization-field propagation (SurfaceResult.Field
+	// stays zero). Grid traces reduce each ray to position/OPL/intensity, so the
+	// per-surface Jones basis transport is dead work there; every field-using
+	// trace (wavefront, PSF, `list rays`) leaves it false.
+	SkipField bool `yaml:"-"`
 	// SoftTrace, when true, traces the ray through every surface recording the
 	// signed clearance of each failure condition (aperture, TIR, missed
 	// surface) instead of stopping: an over-aperture ray still refracts, a TIR

@@ -274,6 +274,7 @@ func TraceFieldExtents8Rays(gc *glass.Catalog, surfaces []types.Surface, stopSur
 			Dir:               rayDir,
 			OPLDelta:          wavefrontC.Subtract(origin).Dot(rayDir),
 			SkipApertureCheck: true,
+			SkipField:         true,
 		}
 	}
 
@@ -606,6 +607,7 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 		SkipComputedApertureCheck: skipComputedApertureCheck,
 		VirtualMiss:               virtualMiss,
 		SoftTrace:                 soft,
+		SkipField:                 true,
 		TraceOptions:              opts,
 		Vig:                       vig,
 	}

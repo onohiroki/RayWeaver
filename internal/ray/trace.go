@@ -194,10 +194,15 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 	// field is the propagated 3D complex electric field in global coordinates.
 	// It starts from the ray's Jones vector (global XY convention) unless the
 	// caller supplied an explicit 3D field (e.g. a transverse-to-chief-ray
-	// frame for an off-axis field).
-	field := types.Vec3C{X: ray.Jones.Ex, Y: ray.Jones.Ey}
-	if ray.InitialField != nil {
-		field = *ray.InitialField
+	// frame for an off-axis field). Grid traces set SkipField: they consume
+	// only position, OPL and intensity, so the per-surface basis transport is
+	// dead work there.
+	var field types.Vec3C
+	if !ray.SkipField {
+		field = types.Vec3C{X: ray.Jones.Ex, Y: ray.Jones.Ey}
+		if ray.InitialField != nil {
+			field = *ray.InitialField
+		}
 	}
 
 	// In Lenient mode, aperture checks still run but each failure is recorded
@@ -258,10 +263,6 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 
 		localOrigin := currentSurf.GlobalToLocal.MultiplyPoint(state.Origin)
 		localDir := currentSurf.GlobalToLocal.MultiplyVector(state.Direction).Normalize()
-
-		// The incoming global direction at this surface, used for the
-		// polarization s/p frame.
-		incidentGlobal := state.Direction
 
 		t, ok := intersect(currentSurf, localOrigin, localDir, ray.AllowSurfaceCrossing)
 		if !ok {
@@ -470,6 +471,11 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			tirMargin = crit - math.Acos(cosI)
 			hasTIRMargin = true
 		}
+		// The incoming global direction at this surface, used for the
+		// polarization s/p frame. Captured before the interaction below
+		// replaces state.Direction with the outgoing direction.
+		incidentGlobal := state.Direction
+
 		if holographic {
 			phaseNormal := surface.Normal(*currentSurf, hitPoint)
 			h := currentSurf.Holographic
@@ -613,21 +619,23 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		// The surface normal in global coordinates, oriented against the
 		// incident ray. The s vector (d×n) is invariant across the surface;
 		// the p direction rotates with the outgoing ray.
-		nGlobal := currentSurf.LocalToGlobal.MultiplyVector(normal).Normalize()
-		dOut := state.Direction
-		if interaction == types.Reflect && currentSurf.Reflects() {
-			// Ideal fold mirror: reflect the field vector across the surface
-			// normal (|E| preserved, correct transverse orientation).
-			field = polarization.MirrorReflect(field, nGlobal)
-			if coatingApplied {
+		if !ray.SkipField {
+			nGlobal := currentSurf.LocalToGlobal.MultiplyVector(normal).Normalize()
+			dOut := state.Direction
+			if interaction == types.Reflect && currentSurf.Reflects() {
+				// Ideal fold mirror: reflect the field vector across the surface
+				// normal (|E| preserved, correct transverse orientation).
+				field = polarization.MirrorReflect(field, nGlobal)
+				if coatingApplied {
+					b := polarization.ComputeSPBasis(incidentGlobal, nGlobal)
+					es, ep := b.Project(field)
+					field = polarization.FromSP(b.S, b.OutgoingP(dOut), ampS*es, ampP*ep)
+				}
+			} else {
 				b := polarization.ComputeSPBasis(incidentGlobal, nGlobal)
 				es, ep := b.Project(field)
 				field = polarization.FromSP(b.S, b.OutgoingP(dOut), ampS*es, ampP*ep)
 			}
-		} else {
-			b := polarization.ComputeSPBasis(incidentGlobal, nGlobal)
-			es, ep := b.Project(field)
-			field = polarization.FromSP(b.S, b.OutgoingP(dOut), ampS*es, ampP*ep)
 		}
 
 		globalPos := currentSurf.LocalToGlobal.MultiplyPoint(hitPoint)
