@@ -220,9 +220,13 @@ the inserted stop actually delivers; `ep_z_error_mm` / `epd_error_mm` are the
 residuals against the declared pupil (zero for the reference config by
 construction, and the EPD zero for every config). The verification compares the
 reference config's per-field chief-ray spot RMS in the entrance-pupil and
-materialized systems; a large delta means the stop no longer selects the same
-rays (check the warning). Other configs deliver the same EPD but their entrance
-pupil position follows their own front group, as the warnings report.
+materialized systems. The entrance-pupil position and EPD are preserved by
+construction (the residuals report any solve error); the two grids sample the
+same first-order beam but on different planes, so a small spot-RMS delta from
+pupil aberration is expected, and a large delta means the stop no longer
+selects the same rays (check the warning). Other configs deliver the same EPD
+but their entrance pupil position follows their own front group, as the
+warnings report.
 
 ## `stop remove`
 
@@ -332,15 +336,17 @@ stop_remove_result:
       - {index: 0, before_spot_rms_mm: 0.062899, after_spot_rms_mm: 0.066868}
     max_spot_rms_delta_mm: 0.00723
     max_spot_rms_delta_rel: 0.0656
-    warning: the converted system's chief spot RMS differs by up to 0.0072 mm (6.6%); check the stop conversion
+    warning: the converted system's chief spot RMS differs by up to 0.0130 mm (8.6%); check the stop conversion
   warnings:
     - 'config config0: surface 7 carried no role: "stop" (the declared pupil named it)'
     - removed the deleted stop 7 from 8 explicit ray path(s)
 ```
 
 The verification compares the physical stop with the declared plane. A small
-delta is expected when the stop clipped aberrated rays that the paraxial pupil
-plane does not: the two are equivalent to first order, not ray for ray.
+delta is expected because an `aperture_stop` samples the grid on the stop clear
+aperture while an `entrance_pupil_position` samples the stated plane: the two
+are equivalent to first order (same entrance-pupil position and EPD), not ray
+for ray under pupil aberration.
 
 ## Round trip
 

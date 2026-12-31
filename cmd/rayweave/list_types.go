@@ -70,10 +70,13 @@ type RaySummaryRow struct {
 // TcumS/TcumP are the cumulative transmittance from the entrance (intensity
 // 1 at the object plane).
 type RayDetailRow struct {
-	RayID            string            `json:"ray_id" yaml:"ray_id"`
-	SurfaceID        int               `json:"surface_id" yaml:"surface_id"`
-	Position         [3]float64        `json:"position" yaml:"position"`
-	Direction        [3]float64        `json:"direction" yaml:"direction"`
+	RayID     string     `json:"ray_id" yaml:"ray_id"`
+	SurfaceID int        `json:"surface_id" yaml:"surface_id"`
+	Position  [3]float64 `json:"position" yaml:"position"`
+	Direction [3]float64 `json:"direction" yaml:"direction"`
+	// SegmentMM is the straight-line distance from the previous surface hit
+	// along the ray (nil for the object plane / first row).
+	SegmentMM        *float64          `json:"segment_mm,omitempty" yaml:"segment_mm,omitempty"`
 	Interaction      string            `json:"interaction" yaml:"interaction"`
 	Thickness        float64           `json:"thickness" yaml:"thickness"`
 	OPL              float64           `json:"opl" yaml:"opl"`
@@ -104,10 +107,68 @@ type RayDetailRow struct {
 	ErrorCode         string   `json:"error_code,omitempty" yaml:"error_code,omitempty"`
 }
 
+// RayDefinitionRow describes one declared ray (rays[] or a chief_rays[] entry)
+// and whether a matching result is present in results[].
+type RayDefinitionRow struct {
+	Source      string                   `json:"source" yaml:"source"`
+	Config      string                   `json:"config,omitempty" yaml:"config,omitempty"`
+	ID          string                   `json:"id" yaml:"id"`
+	Kind        string                   `json:"kind" yaml:"kind"`
+	FieldIndex  *int                     `json:"field_index,omitempty" yaml:"field_index,omitempty"`
+	FieldAngle  *float64                 `json:"field_angle,omitempty" yaml:"field_angle,omitempty"`
+	Wavelength  float64                  `json:"wavelength" yaml:"wavelength"`
+	Origin      [3]float64               `json:"origin" yaml:"origin"`
+	Direction   [3]float64               `json:"direction" yaml:"direction"`
+	Aim         *[3]float64              `json:"aim,omitempty" yaml:"aim,omitempty"`
+	PassThrough *types.PassThroughTarget `json:"pass_through,omitempty" yaml:"pass_through,omitempty"`
+	Path        []int                    `json:"path" yaml:"path"`
+	Lenient     bool                     `json:"lenient" yaml:"lenient"`
+	Traced      bool                     `json:"traced" yaml:"traced"`
+}
+
+// ChiefGridMiss is one missed-grid cause recorded for a chief field.
+type ChiefGridMiss struct {
+	ErrorCode string `json:"error_code" yaml:"error_code"`
+	Surface   int    `json:"surface,omitempty" yaml:"surface,omitempty"`
+	Count     int    `json:"count" yaml:"count"`
+}
+
+// ChiefGridRow summarises the full prescribed grid of one chief field, so a
+// list rays view cannot hide grid losses behind the traced results[] subset.
+type ChiefGridRow struct {
+	Config     string          `json:"config,omitempty" yaml:"config,omitempty"`
+	Field      int             `json:"field" yaml:"field"`
+	FieldAngle float64         `json:"field_angle" yaml:"field_angle"`
+	Traced     int             `json:"traced" yaml:"traced"`
+	Total      int             `json:"total" yaml:"total"`
+	Missed     int             `json:"missed" yaml:"missed"`
+	Details    []ChiefGridMiss `json:"details,omitempty" yaml:"details,omitempty"`
+}
+
+// GapListRow is one adjacent surface pair in `list gaps`.
+type GapListRow struct {
+	Front          int      `json:"front_surface" yaml:"front_surface"`
+	Back           int      `json:"back_surface" yaml:"back_surface"`
+	Kind           string   `json:"kind" yaml:"kind"`
+	VertexGapMM    float64  `json:"vertex_gap_mm" yaml:"vertex_gap_mm"`
+	MinGapMM       float64  `json:"min_gap_mm" yaml:"min_gap_mm"`
+	MinAtRadiusMM  float64  `json:"min_at_radius_mm" yaml:"min_at_radius_mm"`
+	MaxRadiusMM    float64  `json:"max_radius_mm" yaml:"max_radius_mm"`
+	CrossingRadius *float64 `json:"crossing_radius_mm,omitempty" yaml:"crossing_radius_mm,omitempty"`
+	Crossed        bool     `json:"crossed" yaml:"crossed"`
+}
+
+// gapsListOutput is the structured (yaml/json) shape of `list gaps`.
+type gapsListOutput struct {
+	Gaps []GapListRow `json:"gaps" yaml:"gaps"`
+}
+
 // raysListOutput is the structured (yaml/json) shape of `list rays`.
 type raysListOutput struct {
-	Summary []RaySummaryRow `json:"summary" yaml:"summary"`
-	Details []RayDetailRow  `json:"details,omitempty" yaml:"details,omitempty"`
+	Summary     []RaySummaryRow    `json:"summary" yaml:"summary"`
+	Details     []RayDetailRow     `json:"details,omitempty" yaml:"details,omitempty"`
+	Definitions []RayDefinitionRow `json:"definitions,omitempty" yaml:"definitions,omitempty"`
+	ChiefGrids  []ChiefGridRow     `json:"chief_grids,omitempty" yaml:"chief_grids,omitempty"`
 }
 
 // ThicknessDiffRow is one (config, surface) record of the cross-config

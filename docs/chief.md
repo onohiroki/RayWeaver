@@ -67,7 +67,7 @@ chief:
     coordinate: [0, 0, 0]      #   (default [0, 0, 0] = surface centre)
   pupil:                       # optional: where the entrance pupil is
     mode: aperture_stop        #   aperture_stop | entrance_pupil_position
-    stop_surface: 5            #   aperture_stop: the stop's paraxial image
+    stop_surface: 5            #   aperture_stop: stop surface (entrance pupil = its paraxial image)
   # OR
   pupil:
     mode: entrance_pupil_position
@@ -100,7 +100,7 @@ always uses the field list that belongs to the system it traced. Fields given as
 
 **An unreachable `image_height` is an error, never a substitution.** The
 inversion can fail: the requested height may lie beyond the field's traceable
-range (the beam clips at the stop or a surface aperture as the angle grows), and
+range (the beam clips at a surface aperture or misses a surface as the angle grows), and
 the traced height is not necessarily monotone or continuous — the chief ray can
 switch branch, leaving a step that no angle lands on. A command that measures
 the field then exits 1, naming the field, the height asked for and the closest
@@ -217,6 +217,13 @@ drops the stop designation), `--epd D` (sets `chief.aperture`), and `--fnum N`
 `chief.aperture` stated; they do not change the pupil mode (an aperture stop
 keeps its stop and solves its clear diameter from the new brightness).
 
+For an `aperture_stop` the reported entrance pupil stays the stop's paraxial
+image, but the pupil grid is sampled on the stop surface's clear aperture: each
+grid point is solved through the front group to cross the stop at its target
+point, so grid rays pass the stop fully and only other surfaces' fixed
+apertures or geometry vignette the field. An `entrance_pupil_position` (or a
+derived stop-free) document keeps the entrance-pupil-plane grid.
+
 To turn a stated entrance-pupil plane into a physical stop — solving the stop
 plane whose paraxial image is the requested entrance pupil and the clear
 diameter that keeps the EPD — run [`rayweave stop insert`](stop.md).
@@ -256,7 +263,11 @@ Augmented YAML with a `chief_rays[]` section, one entry per field:
   intensity, OPL, and the origin/direction for re-tracing. A ray that does not
   reach the reference surface carries `error_code` and `error_surface`, the
   surface whose aperture or geometry stopped it, so a clipped field can be
-  diagnosed surface by surface
+  diagnosed surface by surface. For an `aperture_stop` the grid is sampled on
+  the stop's clear aperture and `pupil_x`/`pupil_y` are its entrance-pupil-scale
+  coordinates, so a stop that has a clear diameter does not produce
+  `aperture_stop` grid losses — any loss names the other surface that clipped
+  or blocked the ray
 - `ray_fan` (with `--ray-fan`) — meridional / sagittal / rotated fans for the
   reference wavelength; when the run evaluates more than one wavelength (the
   config's wavelength table, `chief.wavelength_set` or `--wavelengths`),

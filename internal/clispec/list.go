@@ -20,4 +20,6 @@ var List = Spec{Command: "list", Flags: []Flag{
 		Help: "for paraxial: also show the element roles table"},
 	{Name: "summary", Kind: Bool, Role: RoleOutput,
 		Help: "for rays: show only the summary (no per-surface detail)"},
+	{Name: "definitions", Kind: Bool, Role: RoleOutput,
+		Help: "for rays: also list the declared ray definitions (rays[] and chief_rays[])"},
 }}

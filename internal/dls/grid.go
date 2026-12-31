@@ -610,6 +610,7 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 		SkipField:                 true,
 		TraceOptions:              opts,
 		Vig:                       vig,
+		StopGrid:                  pupil.StopGridFor(surfaces, stopSurface, engine, wavelength),
 	}
 	if fanRays > 0 {
 		fx, fy := raymath.FieldAzimuth(fieldDir)

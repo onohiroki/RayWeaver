@@ -82,6 +82,7 @@ func TestBackFocusSolveForwardsVirtualPupil(t *testing.T) {
 	// A failed analysis must be reported, never swallowed: the plane keeps the
 	// thickness it had and the caller learns why.
 	clipped := backFocusApertureTriplet(2.0)
+	clipped[0].Diameter = 0.5 // a front element, not the stop, clips the beam
 	warnings := captureOptimizeWarnings(t)
 	if ApplyBackFocusSolve(clipped, bf, "wavefront", 5, 0, fieldItems, nil, gc, "", pupil) {
 		t.Error("ApplyBackFocusSolve reported success although the wavefront analysis failed")

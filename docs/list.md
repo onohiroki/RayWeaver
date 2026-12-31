@@ -6,7 +6,7 @@ formatted tables by default, not pipeline YAML.
 
 ```
 rayweave list [--format table|yaml|json|csv] [--config ID]
-              [--glass-dir DIR] [--curvature] [--computed-aperture] [--all-glasses] [--roles] [--summary]
+              [--glass-dir DIR] [--curvature] [--computed-aperture] [--all-glasses] [--roles] [--summary] [--definitions]
               [TARGET...] < input.yaml
 ```
 
@@ -67,6 +67,7 @@ rayweave list surfaces glass paraxial fields < lens.yaml  # all four (same as de
 | Target | Description |
 |---|---|
 | `surfaces` | Surface table of the selected config. Includes asphere coefficients and thickness differences when applicable. |
+| `gaps` | Adjacent-surface clearance table of the selected config: glass edge thickness and element-to-element rim gap, with vertex gap, minimum gap, radius at the minimum, maximum measured radius, first crossing radius and `OK`/`CROSSED` status. A negative gap means the two surfaces cross; see [§14](#14-gaps-section--adjacent-surface-clearance). |
 | `glass` | Refractive-index table of the glasses used by the selected config, the ranked candidate slots from optimization.glass.candidates, and the glass campaign results (glass_sweep_result, glass_rank_result, glass_assign_result, glass_selection_result). See [§5](#5-glass-section--catalog-candidates-and-results). |
 | `paraxial` | First-order optical properties (EFL, F/#, NA, EPD, BFL, …). With `--roles`, appends the per-element glass-role table. |
 | `fields` | Field-of-view definitions from `chief.fields[]` (or `configs[].fields[]` as fallback). Shows each field's type (`angle`, `image_height`, `height`) with input values from the YAML and computed values (actual angle, image height) from the real-ray chief trace. When input and computed values match, only one is shown; when they differ (e.g. `image_height` mode where the angle is solved iteratively), both are shown as `input (computed)`. |
@@ -85,7 +86,7 @@ explicit keyword `default` expands to this set **in place**, preserving the
 order of the remaining targets — `rayweave list default merit` shows the
 default targets followed by merit, and `rayweave list merit default` shows
 merit first. The explicit keyword `all` expands to all targets
-(`surfaces`, `glass`, `paraxial`, `fields`, `wavelengths`, `rays`, `merit`,
+(`surfaces`, `gaps`, `glass`, `paraxial`, `fields`, `wavelengths`, `rays`, `merit`,
 `optimization`, `seed`, `global`, `focus`) and implies `--computed-aperture`,
 `--all-glasses`, and `--roles`
 so every optional detail is shown without specifying each flag individually.
@@ -126,6 +127,7 @@ rayweave optimize < lens.yaml | rayweave list optimization  # + optimization res
 | `--all-glasses` | For `glass`: show all glasses, including the `glass_catalog` entries not used by any surface. |
 | `--roles` | For `paraxial`: append the per-element glass-role table. |
 | `--summary` | For `rays`: show only the summary table (no per-surface detail). |
+| `--definitions` | For `rays`: also list the declared ray definitions (`rays[]` and `chief_rays[]`, origin/direction/aim/pass-through/path, traced flag). |
 
 Flags may appear before or after the target arguments.
 
@@ -505,6 +507,7 @@ the pipeline document.
 ```sh
 rayweave trace single --origin 0,2,-100 --direction 0,0,1 < lens.yaml | rayweave list rays
 rayweave chief | rayweave trace | rayweave list rays --summary
+rayweave chief --dump-map | rayweave list rays --definitions
 ```
 
 With no `results[]` present, `list rays` aborts with a hint:
@@ -539,6 +542,24 @@ chief_0deg    5.8756e-04  132.049964  1.000000  1.000000  0.694194  0.694194    
 A ray whose trace failed keeps its error in the summary (and its stopping
 surface carries the `error_code` in the detail table).
 
+### Ray definitions and chief-grid coverage
+
+`--definitions` prepends a `Ray Definitions:` table listing every declared
+`rays[]` entry and every `chief_rays[]` entry (with its synthetic
+`chief_<angle>deg` result id): source, id, field/angle for chief rays,
+origin/direction, aim/pass-through when present, path, lenient and whether a
+matching entry exists in `results[]`. Per-config ray sections
+(`configs[].rays[]` / `configs[].chief_rays[]`) are shown when present, matching
+the precedence `trace` uses.
+
+Independently of `--definitions`, `list rays` always prints a `Chief Grids:`
+table when `chief_rays[]` carries full-prescribed-grid counts:
+`Field`, `Angle[deg]`, `Traced`, `Total`, `Missed` and the miss details
+(`surface 11 missed_surface ×8`). This makes grid losses visible even though
+`results[]` may only contain the chief/marginal subset. The structured output
+carries the same rows under `chief_grids`, and `definitions` is included when
+`--definitions` is given.
+
 ### Per-surface detail
 
 Unless `--summary` is given, `list rays` prints a `Detail — <id>:` block per
@@ -549,10 +570,13 @@ Detail — trace_single:
 Surf  x  y          z           dx  dy        dz  Interact  OPL[mm]  Is  Ip  Jones  Tcum s  Tcum p  ...
 ```
 
-Base columns: `Surf`, `x`, `y`, `z` (intersection position), `dx`, `dy`, `dz`
-(propagated direction), `Interact` (`TRANSMIT`/`REFLECT`/`MISSED`), `OPL[mm]`,
-per-surface intensity `Is`/`Ip`, the Jones vector, and the cumulative
-transmittance `Tcum s`/`Tcum p` from the entrance.
+Base columns: `Surf`, `x`, `y`, `z` (intersection position), `Seg[mm]` (the
+straight-line distance from the previous surface hit, `-` for the object
+plane), `dx`, `dy`, `dz` (propagated direction), `Interact`
+(`TRANSMIT`/`REFLECT`/`MISSED`), `OPL[mm]`, per-surface intensity `Is`/`Ip`,
+the Jones vector, and the cumulative transmittance `Tcum s`/`Tcum p` from the
+entrance. A near-zero `Seg[mm]` between two surfaces exposes a closing air gap
+(for example `9.2700e-06` at a surface pair just inside its crossing height).
 
 When the trace recorded a clear aperture at any reached surface, two more
 columns follow: `Eff.Ø[mm]` (the effective diameter the trace enforced there:
@@ -598,6 +622,7 @@ details:
     - ray_id: trace_single
       surface_id: 0
       position: [0, 2, -100]
+      segment_mm: 12.5            # absent on the object-plane row
       direction: [0, 0, 1]
       interaction: TRANSMIT
       thickness: 0
@@ -621,8 +646,9 @@ aperture and on trace results written before these fields; the csv detail block
 carries them as `effective_diameter,aperture_margin` columns before `error_code`
 with empty cells when absent.
 
-CSV emits a `Ray Summary:` block followed by a `Ray Detail:` block with
-one header row each.
+CSV emits an optional `Ray Definitions:` block, `Ray Summary:`, an optional
+`Chief Grids:` block, and `Ray Detail:` with one header row each. The detail
+block has a `segment_mm` column after `position_z`.
 
 ---
 
@@ -1338,7 +1364,47 @@ same yaml-tagged values, so its keys match the pipeline document (`params`,
 
 ---
 
-## 14. Output formats
+## 14. Gaps section — adjacent-surface clearance
+
+`list gaps` reports every adjacent surface pair whose axial separation can
+become negative: the glass edge inside one element (`edge`) and the air rim
+clearance between two elements (`rim`, crossing any materialized plane stop).
+It reuses the same `constraint.SurfaceGaps` geometry as the `rim_gap` /
+`edge_thickness` constraints and `zoom`'s `min_rim_gap`, without tracing rays.
+
+```sh
+rayweave list gaps --config wide < zoom.yaml
+rayweave list gaps --config wide --format yaml < zoom.yaml
+```
+
+```text
+Gaps:
+Front  Back  Kind  Vertex[mm]  MinGap[mm]    AtR[mm]   HMax[mm]  CrossR[mm]  Status
+    1     2  edge    9.289441    9.289441          0  40.742030           -  OK
+    2     3  rim    14.479662    2.511168  38.406709  38.406709           -  OK
+...
+   10    11  rim     0.200000   -0.339844  13.235710  13.235710    8.058161  CROSSED
+```
+
+| Column | Meaning |
+|---|---|
+| `Front` / `Back` | surface IDs of the pair (front names the pair, matching `rim_gap` / `edge_thickness`) |
+| `Kind` | `edge` (glass thickness) or `rim` (element-to-element air clearance) |
+| `Vertex[mm]` | axial gap between the surface vertices (summed across a plane stop) |
+| `MinGap[mm]` | minimum axial separation over the sampled radial profile up to `HMax`; negative means the surfaces cross |
+| `AtR[mm]` | radial height where `MinGap` occurs |
+| `HMax[mm]` | shared clear-aperture rim radius, or the prescribed beam radius when no diameter is declared |
+| `CrossR[mm]` | first radial height where the gap reaches zero; `-` when the pair does not cross |
+| `Status` | `CROSSED` when `MinGap < 0`, else `OK` |
+
+Structured output (`--format yaml|json`) carries `gaps[]` with
+`front_surface`, `back_surface`, `kind`, `vertex_gap_mm`, `min_gap_mm`,
+`min_at_radius_mm`, `max_radius_mm`, `crossing_radius_mm` (when crossing) and
+`crossed`.
+
+---
+
+## 15. Output formats
 
 ### Table (default)
 
@@ -1415,7 +1481,7 @@ rayweave list --format json < lens.yaml
 
 ---
 
-## 15. Examples
+## 16. Examples
 
 ```sh
 # Full listing (surfaces + glass + paraxial + fields)

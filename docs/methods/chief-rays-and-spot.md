@@ -9,20 +9,29 @@ apertures and — via the optimizer — the merit function.
 There is no implicit aperture stop. The pupil is resolved once from
 `chief.pupil` and `chief.aperture`:
 
-- **`aperture_stop`** — the entrance-pupil radius for sampling is the radius
-  of the stop's paraxial image, so the F-number is preserved and image-side
-  fixed surfaces that comfortably exceed the local beam do not shrink the
-  pupil. The reported `entrance_pupil` centre sits on the paraxial
-  entrance-pupil plane (`paraxial.EntrancePupil`) — the stop's paraxial image,
-  not the stop itself. `chief.aperture` re-solves the stop's clear diameter so
-  the delivered EPD is the stated one.
+- **`aperture_stop`** — the reported entrance pupil is the stop's paraxial
+  image: its centre sits on the paraxial entrance-pupil plane
+  (`paraxial.EntrancePupil`) and `chief.aperture` re-solves the stop's clear
+  diameter so the delivered EPD is the stated one. The **sampling grid** is
+  defined by the stop's own clear aperture (`pupil.StopGridSpec`): every grid
+  point is a target on the stop surface and its launch state is solved back
+  through the front group so the ray crosses the stop at that point, including
+  the aperture rim. A grid ray therefore passes the stop fully unless another
+  surface clips it; pupil aberration cannot push it outside the stop. Sample
+  pupil coordinates stay on the entrance-pupil scale (`ApertureRadius`), so
+  downstream pupil conventions are unchanged. With `stop_reference: true` the
+  stop diameter is cleared and the grid stays on the entrance-pupil plane.
 - **`entrance_pupil_position`** — the pupil is the stated plane
-  (`axial_position`) and the stated diameter.
-- **no `chief.pupil`** — the document is prepared once (below).
+  (`axial_position`) and the stated diameter; the grid is sampled on that
+  plane exactly as before.
+- **no `chief.pupil`** — the document is prepared once (below) into the same
+  entrance-pupil-plane grid.
 
 Because the resolver produces the pupil before the grid is launched, the grid
 aim, `chief`, `paraxial` and the optimiser all report the same EPD and
 location; reporting the stop plane or re-deriving per consumer was the old bug.
+The stop-plane grid changes only where the ray bundle is sampled for an
+`aperture_stop`, never the reported entrance-pupil position or diameter.
 
 A document with no declared pupil is **prepared once**, not run in
 a dynamic mode. The estimator locates the aperture plane (the first fixed
@@ -119,6 +128,16 @@ centre (`pupil.OPLLaunch`; the projection itself is
 wavefront and carries no launch-geometry tilt. For finite conjugate fields the
 grid is centred on the object-projected pupil and the rays launch from the
 object point (`pupil.HeightOrigin`).
+
+For a physical stop (`aperture_stop` with a fixed clear diameter) `LaunchSpec.StopGrid`
+replaces the entrance-pupil sampling with a Newton shot through the front
+group: the grid pattern (polar/square/hex/fan, vignetting clip and ellipse
+remap included) is laid over the stop clear aperture, and each point's launch
+intercept (or direction for finite-conjugate `HeightOrigin`) is solved so the
+ray crosses the stop at that point. The reported `Sample.PupilX/PupilY` are
+scaled to the entrance-pupil radius, matching an entrance-pupil launch. If a
+target is unreachable the solver walks it toward the stop centre rather than
+reverting to an entrance-pupil launch that could miss the stop.
 
 Each pupil point becomes a ray. Rays are traced in parallel; rays that miss or
 are vignetted are recorded with a nil image and `error_code`, so vignetting is
@@ -220,8 +239,10 @@ The estimate is only accepted when the re-laid grid itself survives as well as
 the legacy probe guarantees (≥ `gridSurviveFraction` of `num_rays`, and ≥ 8
 survivors for the fit); otherwise the adaptive concentric radius probe
 (`probeGridRadius`, shrinking by 0.8 per step until 25% survive) takes over and
-nothing is reported. A field that is not clipped that heavily never reports an
-`effective_vignetting`.
+nothing is reported. A physical-stop grid already samples the stop clear
+aperture, so it skips the concentric probe: if the ellipse fit cannot be
+honoured, the full grid is kept without `effective_vignetting`. A field that is
+not clipped that heavily never reports an `effective_vignetting`.
 
 Neither fallback may deliver less than the full grid: if the probe's shrunken
 grid reaches fewer rays than the full-aperture grid, the full grid is kept as

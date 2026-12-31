@@ -1,4 +1,4 @@
 exit: 0
 stderr:
-probe -r analysis_results[0].psf_results[0].strehl_ratio: 0.40420805818295735
-probe -r analysis_results[0].psf_results[0].fwhm_x: 0.005395224438346606
+probe -r analysis_results[0].psf_results[0].strehl_ratio: 0.4089298677824928
+probe -r analysis_results[0].psf_results[0].fwhm_x: 0.0053924956053934174

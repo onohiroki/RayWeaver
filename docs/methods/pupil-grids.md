@@ -32,6 +32,14 @@ type LaunchSpec struct {
     OPLMode           OPLMode        // OPLLaunch | OPLScalar
     SkipApertureCheck bool
     HeightOrigin      *types.Vec3    // finite-conjugate bundle origin
+    StopGrid          *StopGridSpec  // physical-stop clear-aperture sampling
+}
+
+type StopGridSpec struct {
+    SurfaceID  int
+    Surfaces   []types.Surface // precomputed
+    Engine     *ray.Engine
+    Wavelength float64
 }
 ```
 
@@ -39,6 +47,17 @@ type LaunchSpec struct {
 `Area` pupil-cell weight, `Origin`, `Dir`, `OPLDelta`) and, once traced,
 `OK`/`Err`/`ErrorCode`, `OPL`, `Intensity` (mean transmitted s/p intensity at
 the last surface) and `Surfaces` (every `types.SurfaceResult` along the path).
+
+When `StopGrid` is non-nil (a physical stop with a positive clear diameter) the
+grid pattern is laid over the stop surface's clear aperture instead of the
+entrance-pupil plane. Each target is solved by Newton shooting through the
+front group — launch intercept for angle fields, direction from `HeightOrigin`
+for finite-conjugate fields — so the traced ray crosses the stop exactly at the
+target point. The vignetting clip and ellipse remap apply in stop-radius
+fractions, and `Sample.PupilX/PupilY` are rescaled to `ApertureRadius` so all
+downstream pupil coordinates keep the entrance-pupil convention. A target the
+front geometry cannot reach is walked toward the stop centre rather than
+falling back to an entrance-pupil launch that might miss the stop.
 
 ## 2. Grid generation and centring
 
@@ -67,7 +86,10 @@ stop's paraxial image, `chief.pupil.axial_position`, or the derived pupil
 prepared for a stop-free document (with `ApertureRadius = diameter / 2`).
 The estimator inside `chief.DetermineChiefRaysGrid` runs only during
 preparation; `chief`, `paraxial`, `analysis psf` and `analysis wavefront` all see the same fixed
-plane.
+plane. For an explicit `aperture_stop` the plane still supplies the reported
+entrance pupil and its radius, while `StopGrid` samples the stop's physical
+clear aperture; an `entrance_pupil_position` document has no `StopGrid` and
+keeps the plane grid unchanged.
 
 ## 3. Launch modes
 
