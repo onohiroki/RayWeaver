@@ -460,9 +460,11 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		tir := false
 		var tirMargin float64
 		hasTIRMargin := false
-		if interaction == types.Transmit && !idealElement && n1 > n2 && n2 > 0 {
+		if soft && interaction == types.Transmit && !idealElement && n1 > n2 && n2 > 0 {
 			// TIR is possible only from a denser to a rarer medium; the signed
-			// angular clearance is critical − incidence (rad).
+			// angular clearance is critical − incidence (rad). Only the soft
+			// trace records the margin; skipping the two trig calls on the
+			// ordinary hard trace leaves its result unchanged.
 			crit := math.Asin(n2 / n1)
 			cosI := math.Max(-1, math.Min(1, cosTheta1))
 			tirMargin = crit - math.Acos(cosI)
