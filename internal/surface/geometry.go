@@ -5,6 +5,23 @@ import (
 	"github.com/onohiroki/rayweaver/internal/types"
 )
 
+// SagAt returns the surface's sag at height h without allocating a closure.
+// It is the direct form of SagFunc(s)(h).
+func SagAt(s types.Surface, h float64) float64 {
+	switch s.Type {
+	case types.AspherePolynomial:
+		return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, s.Coefficients)
+	case types.RadialPolynomial:
+		return raymath.RadialPolynomialSag(h, s.Radius(), s.Conic, s.Coefficients)
+	case types.AsphereZernike:
+		return raymath.ZernikeAsphereSag(h, s.Radius(), s.Conic, s.Coefficients, s.NormRadius)
+	case types.PhaseFresnel:
+		return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, s.Coefficients)
+	default:
+		return raymath.PolynomialAsphereSag(h, s.Radius(), s.Conic, nil)
+	}
+}
+
 // SagFunc returns the sag function for a surface: its height-dependent
 // deviation from the vertex plane along the optical axis.
 func SagFunc(s types.Surface) func(h float64) float64 {
@@ -36,7 +53,8 @@ func SagFunc(s types.Surface) func(h float64) float64 {
 func Normal(s types.Surface, p types.Vec3) types.Vec3 {
 	switch s.Type {
 	case types.AspherePolynomial, types.RadialPolynomial, types.AsphereZernike, types.PhaseFresnel:
-		return raymath.AsphereNormal(p, SagFunc(s))
+		sag := func(h float64) float64 { return SagAt(s, h) }
+		return raymath.AsphereNormal(p, sag)
 	default:
 		if s.Radius() == 0 {
 			return types.Vec3{Z: 1}
@@ -58,7 +76,8 @@ func Intersect(s types.Surface, origin, dir types.Vec3) (float64, bool) {
 func IntersectWithMode(s types.Surface, origin, dir types.Vec3, allowSurfaceCrossing bool) (float64, bool) {
 	switch s.Type {
 	case types.AspherePolynomial, types.RadialPolynomial, types.AsphereZernike, types.PhaseFresnel:
-		return raymath.IntersectAsphereMode(origin, dir, SagFunc(s), s.Radius(), 50, 1e-12, allowSurfaceCrossing)
+		sag := func(h float64) float64 { return SagAt(s, h) }
+		return raymath.IntersectAsphereMode(origin, dir, sag, s.Radius(), 50, 1e-12, allowSurfaceCrossing)
 	default:
 		return raymath.IntersectSphereMode(origin, dir, s.Radius(), allowSurfaceCrossing)
 	}

@@ -143,6 +143,13 @@ var surfaceResultSlabs struct {
 	free [][]types.SurfaceResult
 }
 
+// surfaceResultSlabPoolSize keeps enough slabs for every concurrently running
+// pupil trace (gridTraceSem bounds those to GOMAXPROCS, and nested traces can
+// hold a couple per worker). The old cap of 4 was smaller than the common
+// concurrency, so every trace past the fourth reallocated its whole
+// nRays×nSurfaces slab and fed it to the GC.
+var surfaceResultSlabPoolSize = max(16, 4*runtime.GOMAXPROCS(0))
+
 // GridCentre returns the grid centre on the zStart plane whose ray in the
 // given direction passes through the entrance-pupil centre (0, 0, pupilZ).
 // Vector-based (no tanθ), degrading to the wavefront plane through the pupil
@@ -396,7 +403,7 @@ func Release(samples []Sample) {
 	// backing arrays across GC cycles instead of relying on sync.Pool (which
 	// is drained at every collection) so repeated grids reuse one slab.
 	surfaceResultSlabs.Lock()
-	if len(surfaceResultSlabs.free) < 4 {
+	if len(surfaceResultSlabs.free) < surfaceResultSlabPoolSize {
 		surfaceResultSlabs.free = append(surfaceResultSlabs.free, slab[:0])
 	}
 	surfaceResultSlabs.Unlock()

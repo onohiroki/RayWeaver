@@ -633,26 +633,8 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			IntensityP:  intensityP,
 		}
 		if detail {
-			aoi := math.Acos(cosTheta1) * 180 / math.Pi
-			sr.AngleOfIncidence = &aoi
-			sr.N1 = &n1
-			sr.N2 = &n2
-			rsd, rpd, tsd, tpd := rs, rp, ts, tp
-			sr.Rs = &rsd
-			sr.Rp = &rpd
-			sr.Ts = &tsd
-			sr.Tp = &tpd
-			irs := rs * rs
-			irp := rp * rp
-			sr.IntensityRs = &irs
-			sr.IntensityRp = &irp
-			if coatingApplied {
-				crs, crp, cts, ctp := coatingRs, coatingRp, coatingTs, coatingTp
-				sr.CoatingRs = &crs
-				sr.CoatingRp = &crp
-				sr.CoatingTs = &cts
-				sr.CoatingTp = &ctp
-			}
+			fillSurfaceDetail(&sr, cosTheta1, n1, n2, rs, rp, ts, tp,
+				coatingRs, coatingRp, coatingTs, coatingTp, coatingApplied)
 		}
 		if tir {
 			sr.ErrorCode = string(ErrTIR)
@@ -679,6 +661,36 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 	}
 
 	return surfs, ""
+}
+
+// fillSurfaceDetail populates the optional per-surface detail pointers. It is
+// kept out of line so the pointers (and the values they point to) only escape
+// when detail reporting is requested; inlining the address-taking into
+// TraceRayInto made the compiler heap-allocate n1/n2 on every surface hit of
+// every optimisation ray even with detail=false.
+//
+//go:noinline
+func fillSurfaceDetail(sr *types.SurfaceResult, cosTheta1, n1, n2, rs, rp, ts, tp, coatingRs, coatingRp, coatingTs, coatingTp float64, coatingApplied bool) {
+	aoi := math.Acos(cosTheta1) * 180 / math.Pi
+	sr.AngleOfIncidence = &aoi
+	sr.N1 = &n1
+	sr.N2 = &n2
+	rsd, rpd, tsd, tpd := rs, rp, ts, tp
+	sr.Rs = &rsd
+	sr.Rp = &rpd
+	sr.Ts = &tsd
+	sr.Tp = &tpd
+	irs := rs * rs
+	irp := rp * rp
+	sr.IntensityRs = &irs
+	sr.IntensityRp = &irp
+	if coatingApplied {
+		crs, crp, cts, ctp := coatingRs, coatingRp, coatingTs, coatingTp
+		sr.CoatingRs = &crs
+		sr.CoatingRp = &crp
+		sr.CoatingTs = &cts
+		sr.CoatingTp = &ctp
+	}
 }
 
 func findSurface(surfaces []types.Surface, id int) *types.Surface {
