@@ -176,31 +176,8 @@ func (o *Optimizer) SetConstraintMultipliers(lambdas []float64) {
 func (o *Optimizer) ComputeConstraints(x []float64) []float64 {
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
-
-	var allC []float64
-	for ci := range o.configs {
-		cfg := &o.configs[ci]
-		surfaces := configSurfaces[cfg.id]
-		p := pupils[cfg.id]
-
-		for _, c := range cfg.constraints {
-			if !c.Active {
-				allC = append(allC, 0)
-				continue
-			}
-			angle := o.constraintFieldAngle(cfg, c, surfaces, gc)
-			// Constraints are guards: they always measure the physical trace,
-			// matching FinalConstraintMeasurements and escape validation.
-			value := o.evaluateConstraintValue(cfg, c, surfaces, gc, angle, p, types.TraceOptions{})
-			err := constraint.ComputeError(c.Kind, value, c)
-			w := c.Weight
-			if w <= 0 {
-				w = 1.0
-			}
-			allC = append(allC, math.Sqrt(w)*err)
-		}
-	}
-	return allC
+	res, _ := o.constraintResidualsDetailed(configSurfaces, gc, pupils, false)
+	return res
 }
 
 // HasConstraints reports whether any config has active constraints. When false,
@@ -265,20 +242,28 @@ func (o *Optimizer) FinalConstraintViolations(x []float64, tol float64) []Constr
 	return out
 }
 
-// FeasibilityConstraintViolations reports the active constraints violated
-// beyond the escape feasibility tolerance at x. Unlike FinalConstraintViolations
-// (absolute weighted residual, used by the optimize command's final report),
-// feasibility uses a scale-free rule: a constraint is violated when its
-// unweighted error exceeds 1% of its natural scale (target for equality,
-// bound for inequality/band). This is what escape feasibility applies — the
-// recorded merit does not include constraints, so feasibility is the only
-// place they are enforced. The weight is deliberately not involved: it is a
-// DLS priority knob, not a requirement knob.
-func (o *Optimizer) FeasibilityConstraintViolations(x []float64) []ConstraintViolation {
+// FeasibilityConstraintViolation is one active constraint the escape
+// feasibility gate rejects, with the measured value and the scale-free
+// relative violation reported by the per-cycle diagnostics.
+type FeasibilityConstraintViolation struct {
+	ID           string
+	Config       string
+	Kind         string
+	Measure      string
+	Value        float64
+	Error        float64
+	RelViolation float64
+	Residual     float64
+}
+
+// FeasibilityConstraintDetails evaluates every active constraint at x and
+// returns those violated beyond the escape feasibility tolerance, with the
+// measured value and relative violation for diagnostics.
+func (o *Optimizer) FeasibilityConstraintDetails(x []float64) []FeasibilityConstraintViolation {
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
 
-	var out []ConstraintViolation
+	var out []FeasibilityConstraintViolation
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
@@ -297,15 +282,43 @@ func (o *Optimizer) FeasibilityConstraintViolations(x []float64) []ConstraintVio
 			if scale <= 0 {
 				scale = 1
 			}
-			if math.Abs(err)/scale > 0.01 {
-				out = append(out, ConstraintViolation{
-					ID:       c.ID,
-					Config:   cfg.id,
-					Kind:     string(c.Kind),
-					Measure:  string(c.Measure),
-					Residual: err,
+			rel := err / scale
+			if math.Abs(rel) > 0.01 {
+				out = append(out, FeasibilityConstraintViolation{
+					ID:           c.ID,
+					Config:       cfg.id,
+					Kind:         string(c.Kind),
+					Measure:      string(c.Measure),
+					Value:        value,
+					Error:        err,
+					RelViolation: rel,
+					Residual:     err,
 				})
 			}
+		}
+	}
+	return out
+}
+
+// FeasibilityConstraintViolations reports the active constraints violated
+// beyond the escape feasibility tolerance at x. Unlike FinalConstraintViolations
+// (absolute weighted residual, used by the optimize command's final report),
+// feasibility uses a scale-free rule: a constraint is violated when its
+// unweighted error exceeds 1% of its natural scale (target for equality,
+// bound for inequality/band). This is what escape feasibility applies — the
+// recorded merit does not include constraints, so feasibility is the only
+// place they are enforced. The weight is deliberately not involved: it is a
+// DLS priority knob, not a requirement knob.
+func (o *Optimizer) FeasibilityConstraintViolations(x []float64) []ConstraintViolation {
+	details := o.FeasibilityConstraintDetails(x)
+	out := make([]ConstraintViolation, len(details))
+	for i, d := range details {
+		out[i] = ConstraintViolation{
+			ID:       d.ID,
+			Config:   d.Config,
+			Kind:     d.Kind,
+			Measure:  d.Measure,
+			Residual: d.Residual,
 		}
 	}
 	return out

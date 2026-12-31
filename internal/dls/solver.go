@@ -6,7 +6,9 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/onohiroki/rayweaver/internal/diag"
 	"github.com/onohiroki/rayweaver/internal/types"
 )
 
@@ -159,6 +161,8 @@ func Solve(m Model) Result {
 	lastCheckIter := 0
 	// Stall bookkeeping for the end-of-run diagnostic.
 	acceptedSteps := 0
+	rejectedSteps := 0
+	totalEvals := 0
 	lastImproveIter := 0
 	singularCount := 0
 	cond := jacobianConditioning{minNormRatio: 1.0, minNormIdx: -1, dupA: -1, dupB: -1}
@@ -237,7 +241,27 @@ func Solve(m Model) Result {
 			status = StatusInterrupted
 			break
 		}
-		J_opt, r_opt, J_con, c_con := computeJacobians(m, xNorm, variables, scales, opts.Epsilon, opts.CentralDiff, opts.Workers, opts.Stop)
+		diagLogger, _ := opts.Logger.(CycleDiagnosticsLogger)
+		muBefore := mu
+		// Snapshot the constraint state at the base point before the step
+		// updates lambdas/muConJ; the base evaluation details describe this
+		// point, so the logged constraint states must belong to it too.
+		var baseActive []bool
+		var baseLambda, baseMu []float64
+		if hasConstraints {
+			baseActive = make([]bool, nCon)
+			for _, j := range activeIndices {
+				if j >= 0 && j < nCon {
+					baseActive[j] = true
+				}
+			}
+			baseLambda = append([]float64(nil), lambdas...)
+			baseMu = append([]float64(nil), muConJ...)
+		}
+		jacStart := time.Now()
+		J_opt, r_opt, J_con, c_con, baseEval, jacEvals := computeJacobiansDetailed(m, xNorm, variables, scales, opts.Epsilon, opts.CentralDiff, opts.Workers, opts.Stop, opts.Diagnostics && diagLogger != nil)
+		jacMS := float64(time.Since(jacStart).Microseconds()) / 1000.0
+		totalEvals += jacEvals
 		if stopped(opts.Stop) {
 			status = StatusInterrupted
 			break
@@ -254,9 +278,12 @@ func Solve(m Model) Result {
 		for _, ri := range r_opt {
 			merit += ri * ri
 		}
+		baseConstraintPenalty := 0.0
 		if hasConstraints {
-			merit += sumConstraintTerms(c_con, activeIndices, lambdas, muConJ)
+			baseConstraintPenalty = nonMutatingConstraintPenalty(c_con, activeIndices, baseLambda, baseMu)
+			merit += baseConstraintPenalty
 		}
+		baseMerit := merit
 
 		J, r := J_opt, r_opt
 		if hasConstraints {
@@ -321,7 +348,7 @@ func Solve(m Model) Result {
 		}
 		// Record the conditioning of the undamped normal equations now: the
 		// damping added below would mask it.
-		cond.record(H, nVars)
+		condDiag := cond.observe(H, nVars, variables)
 		if opts.BFGS && bfgsB != nil {
 			// BFGS-augmented LM: replace μI with μ·B⁻¹.
 			// B⁻¹ is the Hessian approximation from the BFGS update.
@@ -354,7 +381,8 @@ func Solve(m Model) Result {
 		for j := 0; j < nVars; j++ {
 			gNorm += g[j] * g[j]
 		}
-		if math.Sqrt(gNorm) < opts.Tol {
+		gradientNorm := math.Sqrt(gNorm)
+		if gradientNorm < opts.Tol {
 			status = "converged_gradient"
 			break
 		}
@@ -365,8 +393,12 @@ func Solve(m Model) Result {
 				frozen[j] = true
 			}
 		}
+		frozenNames := make([]string, 0, 2)
 		for j := 0; j < nVars; j++ {
 			if frozen[j] {
+				if j < len(variables) {
+					frozenNames = append(frozenNames, variables[j].Name)
+				}
 				for k := 0; k < nVars; k++ {
 					H[j][k] = 0
 					H[k][j] = 0
@@ -383,6 +415,28 @@ func Solve(m Model) Result {
 			// path never moves and used to leave no trace at all.
 			singularCount++
 			mu *= 2.0
+			if diagLogger != nil {
+				singStats := IterationStats{
+					Iter:              totalIter + 1,
+					Accepted:          false,
+					MeritBefore:       baseMerit,
+					MeritAfter:        merit,
+					BestMerit:         bestMerit,
+					ConstraintPenalty: baseConstraintPenalty,
+					StepNorm:          0,
+					AppliedStepNorm:   0,
+					MuBefore:          muBefore,
+					MuAfter:           mu,
+					GradientNorm:      gradientNorm,
+					Singular:          true,
+					FrozenAtBounds:    frozenNames,
+					Conditioning:      condDiag,
+					Evals:             jacEvals,
+					JacobianMS:        jacMS,
+				}
+				singStats.Conditioning.SingularCount = singularCount
+				logIterationDiagnostics(diagLogger, totalIter+1, singStats, baseEval, c_con, baseActive, baseLambda, baseMu)
+			}
 			continue
 		}
 
@@ -391,11 +445,13 @@ func Solve(m Model) Result {
 			stepBeforeClamp += d * d
 		}
 		stepBeforeClamp = math.Sqrt(stepBeforeClamp)
+		stepClamped := false
 		if stepBeforeClamp > 0.5 {
 			backoff := 0.5 / stepBeforeClamp
 			for j := 0; j < nVars; j++ {
 				delta[j] *= backoff
 			}
+			stepClamped = true
 		}
 
 		xNormNew := make([]float64, nVars)
@@ -418,6 +474,10 @@ func Solve(m Model) Result {
 			copy(xNormNew, rn)
 		}
 
+		lineSearchStart := time.Now()
+		lineTries := 0
+		alphaUsed := 1.0
+		trialEvals := 1
 		meritNew := m.EvaluateMerit(xPhysNew)
 		var cNew []float64
 		if hasConstraints {
@@ -426,6 +486,7 @@ func Solve(m Model) Result {
 		}
 
 		actualReduction := merit - meritNew
+		lineAccepted := actualReduction > 0
 
 		lineStopped := false
 		if actualReduction <= 0 {
@@ -441,6 +502,8 @@ func Solve(m Model) Result {
 					break
 				}
 				alpha *= 0.5
+				lineTries++
+				trialEvals++
 				xTestNorm := make([]float64, nVars)
 				for j := 0; j < nVars; j++ {
 					xTestNorm[j] = xNorm[j] + alpha*delta[j]
@@ -472,6 +535,8 @@ func Solve(m Model) Result {
 					meritNew = meritTest
 					cNew = cTest
 					actualReduction = merit - meritNew
+					alphaUsed = alpha
+					lineAccepted = true
 					break
 				}
 
@@ -480,6 +545,11 @@ func Solve(m Model) Result {
 				}
 			}
 		}
+		if !lineAccepted {
+			alphaUsed = 0
+		}
+		lineSearchMS := float64(time.Since(lineSearchStart).Microseconds()) / 1000.0
+		totalEvals += trialEvals
 
 		if lineStopped {
 			status = StatusInterrupted
@@ -513,7 +583,13 @@ func Solve(m Model) Result {
 			mu *= 2.0
 		}
 
+		appliedStepNorm := 0.0
 		if actualReduction > 0 {
+			for j := 0; j < nVars; j++ {
+				d := xNormNew[j] - xNorm[j]
+				appliedStepNorm += d * d
+			}
+			appliedStepNorm = math.Sqrt(appliedStepNorm)
 			copy(xNorm, xNormNew)
 			merit = meritNew
 			if hasConstraints && cNew != nil {
@@ -552,6 +628,7 @@ func Solve(m Model) Result {
 			lastImproveIter = totalIter
 			adaptiveState.OnAccepted(delta, variables, *adDampingCfg)
 		} else {
+			rejectedSteps++
 			adaptiveState.OnRejected(g, delta, variables, *adDampingCfg)
 		}
 
@@ -576,6 +653,35 @@ func Solve(m Model) Result {
 		if dl, ok := opts.Logger.(DampingLogger); ok {
 			summary := buildDampingSummary(variables, adaptiveState)
 			dl.LogDamping(totalIter+1, mu, adaptiveState.lastRef, summary)
+		}
+
+		if diagLogger != nil {
+			condDiag.SingularCount = singularCount
+			stats := IterationStats{
+				Iter:               totalIter + 1,
+				Accepted:           actualReduction > 0,
+				MeritBefore:        baseMerit,
+				MeritAfter:         merit,
+				BestMerit:          bestMerit,
+				ConstraintPenalty:  baseConstraintPenalty,
+				LineSearchTries:    lineTries,
+				Alpha:              alphaUsed,
+				StepNorm:           stepNorm,
+				AppliedStepNorm:    appliedStepNorm,
+				StepClamped:        stepClamped,
+				ActualReduction:    actualReduction,
+				PredictedReduction: predictedReduction,
+				Rho:                rho,
+				MuBefore:           muBefore,
+				MuAfter:            mu,
+				GradientNorm:       gradientNorm,
+				FrozenAtBounds:     frozenNames,
+				Conditioning:       condDiag,
+				Evals:              jacEvals + trialEvals,
+				JacobianMS:         jacMS,
+				LineSearchMS:       lineSearchMS,
+			}
+			logIterationDiagnostics(diagLogger, totalIter+1, stats, baseEval, c_con, baseActive, baseLambda, baseMu)
 		}
 
 		if actualReduction > 0 {
@@ -769,6 +875,26 @@ func Solve(m Model) Result {
 		}
 	}
 
+	runStats := RunStats{
+		AcceptedSteps: acceptedSteps,
+		RejectedSteps: rejectedSteps,
+		SingularCount: singularCount,
+		Evaluations:   totalEvals,
+		FinalMu:       mu,
+	}
+	if cond.minNormIdx >= 0 {
+		runStats.WorstMinColRatio = cond.minNormRatio
+		if cond.minNormIdx < len(variables) {
+			runStats.WorstMinColVar = variables[cond.minNormIdx].Name
+		}
+	}
+	if cond.dupA >= 0 && cond.dupB >= 0 {
+		runStats.WorstMaxAbsCos = cond.maxAbsCos
+		if cond.dupA < len(variables) && cond.dupB < len(variables) {
+			runStats.WorstDupVars = []string{variables[cond.dupA].Name, variables[cond.dupB].Name}
+		}
+	}
+
 	return Result{
 		BeforeMerit:   beforeMerit,
 		AfterMerit:    bestMerit,
@@ -777,6 +903,7 @@ func Solve(m Model) Result {
 		Variables:     vars,
 		AcceptedSteps: acceptedSteps,
 		Diagnostic:    diagnostic,
+		RunStats:      runStats,
 	}
 }
 
@@ -794,13 +921,28 @@ type jacobianConditioning struct {
 	dupB      int
 }
 
-// record folds one iteration's normal equations into the worst-so-far
-// conditioning. H's diagonal is the squared column norm of J and its
-// off-diagonals the column inner products, so both statistics fall out of the
-// H = JᵀJ product the solver has already computed — no second pass over J.
-func (c *jacobianConditioning) record(H [][]float64, n int) {
+// conditioningMeasurement is one iteration's conditioning statistics.
+type conditioningMeasurement struct {
+	minNormRatio float64
+	minNormIdx   int
+	maxAbsCos    float64
+	dupA         int
+	dupB         int
+	valid        bool
+}
+
+// measureConditioning computes the undamped-normal-equation conditioning for
+// one H = JᵀJ product. It is the shared read of record and observe so the two
+// always agree.
+func measureConditioning(H [][]float64, n int) conditioningMeasurement {
+	m := conditioningMeasurement{
+		minNormRatio: 1.0,
+		minNormIdx:   -1,
+		dupA:         -1,
+		dupB:         -1,
+	}
 	if n == 0 {
-		return
+		return m
 	}
 	norms := make([]float64, n)
 	maxNorm := 0.0
@@ -813,15 +955,16 @@ func (c *jacobianConditioning) record(H [][]float64, n int) {
 		}
 	}
 	if maxNorm <= 0 {
-		return
+		return m
 	}
+	m.valid = true
 	for j := 0; j < n; j++ {
 		r := 0.0
 		if norms[j] > 0 {
 			r = norms[j] / maxNorm
 		}
-		if r < c.minNormRatio {
-			c.minNormRatio, c.minNormIdx = r, j
+		if r < m.minNormRatio {
+			m.minNormRatio, m.minNormIdx = r, j
 		}
 	}
 	for j := 0; j < n; j++ {
@@ -833,11 +976,109 @@ func (c *jacobianConditioning) record(H [][]float64, n int) {
 				continue
 			}
 			cos := math.Abs(H[j][k] / (norms[j] * norms[k]))
-			if cos > c.maxAbsCos {
-				c.maxAbsCos, c.dupA, c.dupB = cos, j, k
+			if cos > m.maxAbsCos {
+				m.maxAbsCos, m.dupA, m.dupB = cos, j, k
 			}
 		}
 	}
+	return m
+}
+
+func (c *jacobianConditioning) fold(m conditioningMeasurement) {
+	if !m.valid {
+		return
+	}
+	if m.minNormRatio < c.minNormRatio {
+		c.minNormRatio, c.minNormIdx = m.minNormRatio, m.minNormIdx
+	}
+	if m.maxAbsCos > c.maxAbsCos {
+		c.maxAbsCos, c.dupA, c.dupB = m.maxAbsCos, m.dupA, m.dupB
+	}
+}
+
+// record folds one iteration's normal equations into the worst-so-far
+// conditioning. H's diagonal is the squared column norm of J and its
+// off-diagonals the column inner products, so both statistics fall out of the
+// H = JᵀJ product the solver has already computed — no second pass over J.
+func (c *jacobianConditioning) record(H [][]float64, n int) {
+	c.fold(measureConditioning(H, n))
+}
+
+// observe folds one iteration and returns both the current iteration's
+// conditioning and the cumulative worst values, with variable names.
+func (c *jacobianConditioning) observe(H [][]float64, n int, vars []VariableInfo) ConditioningDiag {
+	m := measureConditioning(H, n)
+	c.fold(m)
+	name := func(idx int) string {
+		if idx >= 0 && idx < len(vars) {
+			return vars[idx].Name
+		}
+		return ""
+	}
+	out := ConditioningDiag{
+		MinColRatio: m.minNormRatio,
+		MinColVar:   name(m.minNormIdx),
+		MaxAbsCos:   m.maxAbsCos,
+	}
+	if m.dupA >= 0 && m.dupB >= 0 {
+		out.DupVars = []string{name(m.dupA), name(m.dupB)}
+	}
+	if c.minNormIdx >= 0 {
+		out.WorstMinColRatio = c.minNormRatio
+		out.WorstMinColVar = name(c.minNormIdx)
+	}
+	if c.dupA >= 0 && c.dupB >= 0 {
+		out.WorstMaxAbsCos = c.maxAbsCos
+		out.WorstDupVars = []string{name(c.dupA), name(c.dupB)}
+	}
+	return out
+}
+
+// logIterationDiagnostics fills the solver-side constraint state/penalty into
+// the base evaluation snapshot and forwards the iteration to the optional
+// diagnostics logger.
+func logIterationDiagnostics(l CycleDiagnosticsLogger, iter int, stats IterationStats, eval diag.Evaluation, cCon []float64, active []bool, lambdas, muCon []float64) {
+	if len(eval.Constraints) == 0 && len(cCon) > 0 {
+		eval.Constraints = make([]diag.Constraint, len(cCon))
+	}
+	if len(eval.Constraints) == len(cCon) {
+		for j := range eval.Constraints {
+			c := &eval.Constraints[j]
+			c.Index = j
+			c.Residual = cCon[j]
+			if j < len(active) {
+				c.RegionActive = active[j]
+			}
+			if j < len(lambdas) {
+				c.Lambda = lambdas[j]
+			}
+			if j < len(muCon) {
+				c.Mu = muCon[j]
+			}
+			if c.RegionActive && j < len(lambdas) && j < len(muCon) {
+				term := lambdas[j]*cCon[j] + 0.5*muCon[j]*cCon[j]*cCon[j]
+				if term < 0 {
+					term = 0.5 * muCon[j] * cCon[j] * cCon[j]
+				}
+				c.Penalty = term
+			} else {
+				c.Penalty = 0
+			}
+		}
+	}
+	if len(active) > 0 {
+		stats.ConstraintStates = make([]ConstraintDiagState, len(active))
+		for j := range active {
+			stats.ConstraintStates[j] = ConstraintDiagState{Active: active[j]}
+			if j < len(lambdas) {
+				stats.ConstraintStates[j].Lambda = lambdas[j]
+			}
+			if j < len(muCon) {
+				stats.ConstraintStates[j].Mu = muCon[j]
+			}
+		}
+	}
+	l.LogCycleDiagnostics(iter, stats, eval)
 }
 
 // stallDiagnostic explains a stalled solve: how long the merit has been flat
@@ -873,6 +1114,15 @@ func stallDiagnostic(stalledIters, iterations int, bestMerit float64, variables 
 //
 //	J[i][j] = (r(x+ε·e_j) - r(x)) / ε
 func computeJacobians(m Model, xNorm []float64, variables []VariableInfo, scales []float64, epsilon float64, centralDiff bool, workers int, stop <-chan struct{}) ([][]float64, []float64, [][]float64, []float64) {
+	Jopt, r0, Jcon, c0, _, _ := computeJacobiansDetailed(m, xNorm, variables, scales, epsilon, centralDiff, workers, stop, false)
+	return Jopt, r0, Jcon, c0
+}
+
+// computeJacobiansDetailed is computeJacobians with optional base-point
+// diagnostic capture. It returns the same Jacobian/residual/constraint values
+// (bit-identical for the same inputs) plus the detailed base evaluation and
+// the number of residual evaluations performed.
+func computeJacobiansDetailed(m Model, xNorm []float64, variables []VariableInfo, scales []float64, epsilon float64, centralDiff bool, workers int, stop <-chan struct{}, collectDetail bool) ([][]float64, []float64, [][]float64, []float64, diag.Evaluation, int) {
 	nVars := len(xNorm)
 	xPhys := denormalize(xNorm, variables, scales)
 
@@ -888,15 +1138,46 @@ func computeJacobians(m Model, xNorm []float64, variables []VariableInfo, scales
 		defer js.EndJacobian()
 	}
 
-	r0 := m.ComputeResiduals(xPhys)
+	var base diag.Evaluation
+	var r0 []float64
+	if collectDetail {
+		if de, ok := m.(DetailedEvaluator); ok {
+			r0, base = de.EvaluateDetailed(xPhys)
+		} else {
+			r0 = m.ComputeResiduals(xPhys)
+		}
+	} else {
+		r0 = m.ComputeResiduals(xPhys)
+	}
+	evals := 1
 	nOpt := len(r0)
 
 	skipCon := !hasModelConstraints(m)
 	var c0 []float64
 	if !skipCon {
-		c0 = m.ComputeConstraints(xPhys)
+		if collectDetail {
+			if dc, ok := m.(DetailedConstraintEvaluator); ok {
+				var cdet []diag.Constraint
+				c0, cdet = dc.ComputeConstraintsDetailed(xPhys)
+				base.Constraints = cdet
+			} else {
+				c0 = m.ComputeConstraints(xPhys)
+			}
+		} else {
+			c0 = m.ComputeConstraints(xPhys)
+		}
 	}
 	nCon := len(c0)
+	for j := range variables {
+		if variables[j].Max <= variables[j].Min {
+			continue
+		}
+		if centralDiff {
+			evals += 2
+		} else {
+			evals++
+		}
+	}
 
 	J_opt := make([][]float64, nOpt)
 	for i := 0; i < nOpt; i++ {
@@ -987,7 +1268,7 @@ func computeJacobians(m Model, xNorm []float64, variables []VariableInfo, scales
 		}
 	}
 
-	return J_opt, r0, J_con, c0
+	return J_opt, r0, J_con, c0, base, evals
 }
 
 // stopped reports whether the stop channel has been closed.
@@ -1054,6 +1335,24 @@ func constraintTerm(j int, cj float64, lambdas []float64, muConJ []float64) floa
 		term = 0.5 * muConJ[j] * cj * cj
 	}
 	return term
+}
+
+// nonMutatingConstraintPenalty is sumConstraintTerms without the side effect
+// on the lambda slice: diagnostics report the base-point penalty from
+// snapshot copies.
+func nonMutatingConstraintPenalty(c []float64, indices []int, lambdas, muConJ []float64) float64 {
+	s := 0.0
+	for _, j := range indices {
+		if j < 0 || j >= len(c) || j >= len(lambdas) || j >= len(muConJ) {
+			continue
+		}
+		term := lambdas[j]*c[j] + 0.5*muConJ[j]*c[j]*c[j]
+		if term < 0 {
+			term = 0.5 * muConJ[j] * c[j] * c[j]
+		}
+		s += term
+	}
+	return s
 }
 
 // sumConstraintTerms sums the augmented-Lagrangian penalty for the given

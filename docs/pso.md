@@ -12,7 +12,7 @@ handled by the fitness penalty described in
 best is ranked on is selected by `gbest`.
 
 ```
-rayweave pso [--verbose] [--log FILE] [--save FILE] [--glass-dir DIR]
+rayweave pso [--verbose] [--log FILE] [--diagnostics LEVEL] [--save FILE] [--glass-dir DIR]
              [--clean-dls BOOL] [--merit-auto-weighting MODE] < input.yaml
 rayweave pso extract --index N < pso-output.yaml
 ```
@@ -29,6 +29,7 @@ rayweave pso extract --index N < pso-output.yaml
 | `--gpu-list` | list the WebGPU adapters and exit |
 | `--verbose` | print PSO progress to stderr as compact JSONL |
 | `--log FILE` | write the full JSONL progress stream to FILE |
+| `--diagnostics LEVEL` | per-cycle tuning diagnostics: `off` (default), `summary` or `full`; same compact `cycle_report` / triggered `cycle_detail` policy as `escape`, with the PSO swarm summary (gbest penalised and true, swarm spread, restarts, feasible particles) in the `--log` cycle_report (see [methods/optimization-diagnostics.md](methods/optimization-diagnostics.md)) |
 | `--save FILE` | save every discovered local minimum to FILE0.yaml, FILE1.yaml, ... (or `.svg` files with an embedded document and marginal rays; see [escape.md](escape.md#saving-minima)) |
 | `--power-solve` | insert the power-preserving glass phase between each PSO and clean DLS |
 | `--power-solve-surfaces A,B,...` | surface IDs for the power-preserving solve |

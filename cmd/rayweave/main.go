@@ -320,6 +320,7 @@ func main() {
 			_ = o.Parse(args[1:])
 			optVerbose = o.Bool("verbose")
 			optLogFile = o.String("log")
+			optOptimizeDiagnostics = o.String("diagnostics")
 			optGlassDir = o.String("glass-dir")
 			optExcludeParams = o.String("exclude-param")
 			optPowerSolve = o.Bool("power-solve")
@@ -370,6 +371,7 @@ func main() {
 			o := clispec.Bind(clispec.Escape, fs)
 			_ = o.Parse(args[1:])
 			optEscapeVerbose = o.Bool("verbose")
+			optEscapeDiagnostics = o.String("diagnostics")
 			optEscapeGlassDir = o.String("glass-dir")
 			optEscapeGlassFiles = o.Strings("glass-file")
 			optEscapeLogFile = o.String("log")
@@ -434,6 +436,7 @@ func main() {
 			o := clispec.Bind(clispec.PSO, fs)
 			_ = o.Parse(args[1:])
 			optPSOVerbose = o.Bool("verbose")
+			optPSODiagnostics = o.String("diagnostics")
 			optPSOGlassDir = o.String("glass-dir")
 			optPSOGlassFiles = o.Strings("glass-file")
 			optPSOLogFile = o.String("log")
@@ -688,6 +691,29 @@ var (
 	optPSOMeritAutoWeighting         string
 	optPSOMeritAutoWeightingSet      bool
 )
+
+// --diagnostics (optimize/escape/pso): per-cycle tuning diagnostics level.
+// Empty/off keeps the existing output; each command parses its own flag set.
+var (
+	optOptimizeDiagnostics = ""
+	optEscapeDiagnostics   = ""
+	optPSODiagnostics      = ""
+)
+
+// resolveDiagnosticsLevel normalizes a --diagnostics value, rejecting unknown
+// levels early (an unrecognised tuning switch must not silently do nothing).
+func resolveDiagnosticsLevel(flagValue string) string {
+	v := strings.ToLower(strings.TrimSpace(flagValue))
+	switch v {
+	case "", "off":
+		return "off"
+	case "summary", "full":
+		return v
+	default:
+		errExitf("Error: --diagnostics %q: want off, summary or full", flagValue)
+		return "off"
+	}
+}
 
 // applyMemLimit applies the Go soft memory limit (runtime/debug.SetMemoryLimit)
 // for a long-running compute command. Precedence: the --mem-limit CLI flag, then

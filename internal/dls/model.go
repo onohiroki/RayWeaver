@@ -48,6 +48,9 @@ type Result struct {
 	// conditioning seen, so the caller can report the cause instead of leaving
 	// the user with a merit that never moved.
 	Diagnostic string
+	// RunStats aggregates per-iteration solver telemetry for callers that
+	// report per-phase diagnostics (escape/pso cycle summaries).
+	RunStats RunStats
 }
 
 type VariableState struct {
@@ -109,6 +112,10 @@ type Options struct {
 	// best point found so far with Status "interrupted" instead of a converged
 	// result. nil disables interruption.
 	Stop <-chan struct{}
+	// Diagnostics requests the base-evaluation diagnostic snapshot for each
+	// iteration (passed to a CycleDiagnosticsLogger). When false the solver
+	// takes the fast path and never calls the detailed evaluator hooks.
+	Diagnostics bool
 }
 
 type ConstraintState struct {

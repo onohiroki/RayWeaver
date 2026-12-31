@@ -102,8 +102,30 @@ func PrescribedSurvivalPoints(gc *glass.Catalog, surfaces []types.Surface, stopS
 // PrescribedSurvivalPointsOptions is PrescribedSurvivalPoints with
 // non-physical optimisation trace relaxations.
 func PrescribedSurvivalPointsOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ, fieldAngle float64, fieldDir []float64, wavelength float64, numRays int, rotationOffset float64, workers int, epdOverride float64, opts types.TraceOptions) (float64, int) {
+	valid, total := PrescribedSurvivalCountsOptions(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, numRays, rotationOffset, workers, epdOverride, opts)
+	if total == 0 {
+		return 0, 0
+	}
+	return float64(valid) / float64(total), total
+}
+
+// PrescribedSurvivalCountsOptions is PrescribedSurvivalPointsOptions returning
+// the number of surviving grid points and the launched total separately, so a
+// caller can report both the count and the fraction.
+func PrescribedSurvivalCountsOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ, fieldAngle float64, fieldDir []float64, wavelength float64, numRays int, rotationOffset float64, workers int, epdOverride float64, opts types.TraceOptions) (valid, total int) {
 	points, _ := traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, 1.0, numRays, rotationOffset, false, false, false, workers, types.GridHex, epdOverride, nil, 0, 0, 0, 0, opts)
-	return SurvivingFraction(points), len(points)
+	valid = countOK(points)
+	return valid, len(points)
+}
+
+func countOK(points []IPoint) int {
+	n := 0
+	for _, p := range points {
+		if p.OK {
+			n++
+		}
+	}
+	return n
 }
 
 // SurvivingFraction returns the fraction of a traced grid whose rays reached

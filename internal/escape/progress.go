@@ -30,6 +30,17 @@ func NewProgress() *Progress {
 	return &Progress{start: time.Now()}
 }
 
+// Enabled reports whether any writer (full or compact) is registered, so
+// callers can skip expensive diagnostic computation when nothing is listening.
+func (p *Progress) Enabled() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.writers) > 0 || len(p.compactWriters) > 0
+}
+
 // AddWriter registers a full JSONL output stream. Events are written to all
 // writers in registration order.
 func (p *Progress) AddWriter(w io.Writer) {
@@ -77,12 +88,19 @@ func (p *Progress) Event(name string, fields map[string]any) {
 			fmt.Fprintln(w, line)
 		}
 	}
-	if len(p.compactWriters) > 0 {
+	if len(p.compactWriters) > 0 && !fullOnlyEvents[name] {
 		line := marshalEventLine(m, true)
 		for _, w := range p.compactWriters {
 			fmt.Fprintln(w, line)
 		}
 	}
+}
+
+// fullOnlyEvents are emitted only to full writers (--log). The nested
+// cycle_detail snapshot is drill-down data; the compact --verbose stream keeps
+// only the per-cycle cycle_report line.
+var fullOnlyEvents = map[string]bool{
+	"cycle_detail": true,
 }
 
 // Warnf reports a non-fatal warning as a structured "warn" event carrying the
@@ -101,7 +119,9 @@ func (p *Progress) Warnf(format string, args ...any) {
 // compact streams.
 var eventKeyOrder = []string{
 	"cycle", "elapsed", "time", "event", "merit", "worker", "index", "kind",
-	"dls_status", "phase", "distance_threshold", "h", "h_mult", "w", "w_mult",
+	"dls_status", "phase", "outcome", "detail_key", "detail_emitted",
+	"worst_field_ratio", "worst_field_id", "violated_constraints", "elapsed_ms",
+	"distance_threshold", "h", "h_mult", "w", "w_mult",
 	"max_cycles", "max_seconds", "workers", "seeds", "explored", "recorded", "best_merit",
 	"cycles", "explorations", "minima",
 	// Minimum classification, the --save file name and the infeasible-basin

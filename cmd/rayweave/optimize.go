@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/onohiroki/rayweaver/internal/cam"
+	"github.com/onohiroki/rayweaver/internal/diag"
 	"github.com/onohiroki/rayweaver/internal/dls"
 	"github.com/onohiroki/rayweaver/internal/glass"
 	"github.com/onohiroki/rayweaver/internal/optimize"
@@ -386,6 +387,8 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	numRays := run.numRays
 	gridMargin := run.gridMargin
 
+	diagLevel := resolveDiagnosticsLevel(optOptimizeDiagnostics)
+	diagOn := diagLevel != "off"
 	var logger dls.Logger
 	logWriters := []struct {
 		name string
@@ -393,7 +396,7 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	}{}
 
 	if verbose {
-		logger = &jsonLogger{w: os.Stderr}
+		logger = &jsonLogger{w: os.Stderr, diagnostics: diagOn}
 	}
 
 	if logFile != "" {
@@ -406,9 +409,9 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 			w    *os.File
 		}{name: logFile, w: f})
 		if logger == nil {
-			logger = &jsonLogger{w: f}
+			logger = &jsonLogger{w: f, diagnostics: diagOn}
 		} else {
-			logger = &multiLogger{loggers: []dls.Logger{logger, &jsonLogger{w: f}}}
+			logger = &multiLogger{loggers: []dls.Logger{logger, &jsonLogger{w: f, diagnostics: diagOn}}}
 		}
 	}
 
@@ -420,6 +423,8 @@ func runOptimize(data []byte, verbose bool, logFile string, glassDir string, gla
 	// stalled solve ends converged_stalled with the best point. Global search
 	// belongs to escape / pso / seed.
 	opt.SetLocalOnly(true)
+	opt.SetDiagnosticsLevel(diagLevel)
+	opt.EnableIterationDiagnostics(diagOn)
 	if maybeListGPUs(optOptimizeGPUList) {
 		return
 	}
@@ -968,7 +973,9 @@ func loadFields(input types.Input) []types.FieldItem {
 }
 
 type jsonLogger struct {
-	w *os.File
+	w           *os.File
+	diagnostics bool
+	pending     *iterLog
 }
 
 func safeF(v float64) float64 {
@@ -997,12 +1004,196 @@ func (j *jsonLogger) LogIter(iter int, merit, improvement, stepNorm float64, var
 	if ci := constraintInfos(constraints); len(ci) > 0 {
 		entry.Constraints = ci
 	}
-	data, err := json.Marshal(entry)
+	if j.diagnostics {
+		// Hold the legacy iter record until LogCycleDiagnostics supplies the
+		// diagnostics object; emit one merged line per iteration.
+		j.pending = &entry
+		return
+	}
+	j.write(entry, fmt.Sprintf("iter=%d", iter))
+}
+
+func (j *jsonLogger) write(v any, label string) {
+	data, err := json.Marshal(v)
 	if err != nil {
-		fmt.Fprintf(j.w, "ERR iter=%d: %v\n", iter, err)
+		fmt.Fprintf(j.w, "ERR %s: %v\n", label, err)
 		return
 	}
 	fmt.Fprintln(j.w, string(data))
+}
+
+// LogCycleDiagnostics implements dls.CycleDiagnosticsLogger: merge the solver
+// stats and base-point diagnostic snapshot into the pending iter record (or
+// emit a standalone record for an iteration that had no LogIter, e.g. a
+// singular solve).
+func (j *jsonLogger) LogCycleDiagnostics(iter int, stats dls.IterationStats, eval diag.Evaluation) {
+	if !j.diagnostics {
+		return
+	}
+	d := buildIterDiagnostics(stats, eval)
+	if j.pending != nil {
+		j.pending.Diagnostics = d
+		entry := *j.pending
+		j.pending = nil
+		j.write(entry, fmt.Sprintf("iter=%d", iter))
+		return
+	}
+	entry := map[string]any{
+		"iter":        iter,
+		"merit":       safeF(stats.MeritAfter),
+		"improvement": safeF(stats.ActualReduction),
+		"step_norm":   safeF(stats.StepNorm),
+		"diagnostics": d,
+	}
+	j.write(entry, fmt.Sprintf("iter=%d", iter))
+}
+
+type iterDiagnosticsLog struct {
+	Anchor      string               `json:"anchor"`
+	Merit       diagMeritLog         `json:"merit"`
+	Terms       []diag.Term          `json:"terms,omitempty"`
+	Penalties   diag.Penalties       `json:"penalties"`
+	Fields      []diag.Field         `json:"fields,omitempty"`
+	Constraints []diag.Constraint    `json:"constraints,omitempty"`
+	Schedule    *diag.Schedule       `json:"schedule,omitempty"`
+	Solves      *diag.Solves         `json:"solves,omitempty"`
+	Step        iterStepLog          `json:"step"`
+	Jacobian    dls.ConditioningDiag `json:"jacobian"`
+}
+
+type diagMeritLog struct {
+	Before              float64 `json:"before"`
+	After               float64 `json:"after"`
+	InnerBefore         float64 `json:"inner_before"`
+	EscapeBumpBefore    float64 `json:"escape_bump_before,omitempty"`
+	ConstraintPenalty   float64 `json:"constraint_penalty,omitempty"`
+	Best                float64 `json:"best"`
+	Improvement         float64 `json:"improvement"`
+	RelativeImprovement float64 `json:"relative_improvement,omitempty"`
+}
+
+type iterStepLog struct {
+	Accepted           bool     `json:"accepted"`
+	LineSearchTries    int      `json:"line_search_tries"`
+	Alpha              float64  `json:"alpha"`
+	StepNorm           float64  `json:"step_norm"`
+	AppliedStepNorm    float64  `json:"applied_step_norm"`
+	StepClamped        bool     `json:"step_clamped,omitempty"`
+	ActualReduction    float64  `json:"actual_reduction"`
+	PredictedReduction float64  `json:"predicted_reduction"`
+	Rho                float64  `json:"rho"`
+	MuBefore           float64  `json:"mu_before"`
+	MuAfter            float64  `json:"mu_after"`
+	GradientNorm       float64  `json:"gradient_norm"`
+	Singular           bool     `json:"singular,omitempty"`
+	FrozenAtBounds     []string `json:"frozen_at_bounds,omitempty"`
+	Evals              int      `json:"evals,omitempty"`
+	JacobianMS         float64  `json:"jacobian_ms,omitempty"`
+	LineSearchMS       float64  `json:"line_search_ms,omitempty"`
+}
+
+func buildIterDiagnostics(stats dls.IterationStats, eval diag.Evaluation) *iterDiagnosticsLog {
+	innerBefore := stats.MeritBefore - stats.ConstraintPenalty
+	rel := 0.0
+	if stats.MeritBefore != 0 {
+		rel = stats.ActualReduction / math.Abs(stats.MeritBefore)
+	}
+	return &iterDiagnosticsLog{
+		Anchor: "iteration_start",
+		Merit: diagMeritLog{
+			Before:              safeF(stats.MeritBefore),
+			After:               safeF(stats.MeritAfter),
+			InnerBefore:         safeF(innerBefore),
+			ConstraintPenalty:   safeF(stats.ConstraintPenalty),
+			Best:                safeF(stats.BestMerit),
+			Improvement:         safeF(stats.ActualReduction),
+			RelativeImprovement: safeF(rel),
+		},
+		Terms:       sanitizeTerms(eval.Terms),
+		Penalties:   diag.Penalties{SurfaceGap: safeF(eval.Penalties.SurfaceGap), GlassHull: safeF(eval.Penalties.GlassHull), GlassAttraction: safeF(eval.Penalties.GlassAttraction)},
+		Fields:      sanitizeFields(eval.Fields),
+		Constraints: sanitizeConstraints(eval.Constraints),
+		Schedule:    eval.Schedule,
+		Solves:      eval.Solves,
+		Step: iterStepLog{
+			Accepted:           stats.Accepted,
+			LineSearchTries:    stats.LineSearchTries,
+			Alpha:              safeF(stats.Alpha),
+			StepNorm:           safeF(stats.StepNorm),
+			AppliedStepNorm:    safeF(stats.AppliedStepNorm),
+			StepClamped:        stats.StepClamped,
+			ActualReduction:    safeF(stats.ActualReduction),
+			PredictedReduction: safeF(stats.PredictedReduction),
+			Rho:                safeF(stats.Rho),
+			MuBefore:           safeF(stats.MuBefore),
+			MuAfter:            safeF(stats.MuAfter),
+			GradientNorm:       safeF(stats.GradientNorm),
+			Singular:           stats.Singular,
+			FrozenAtBounds:     stats.FrozenAtBounds,
+			Evals:              stats.Evals,
+			JacobianMS:         stats.JacobianMS,
+			LineSearchMS:       stats.LineSearchMS,
+		},
+		Jacobian: stats.Conditioning,
+	}
+}
+
+func sanitizeTerms(in []diag.Term) []diag.Term {
+	out := make([]diag.Term, len(in))
+	for i, t := range in {
+		t.Value = safeF(t.Value)
+		t.Target = safeF(t.Target)
+		t.Weight = safeF(t.Weight)
+		t.AutoFactor = safeF(t.AutoFactor)
+		t.EffectiveWeight = safeF(t.EffectiveWeight)
+		t.Residual = safeF(t.Residual)
+		t.Contribution = safeF(t.Contribution)
+		t.Share = safeF(t.Share)
+		out[i] = t
+	}
+	return out
+}
+
+func sanitizeFields(in []diag.Field) []diag.Field {
+	out := make([]diag.Field, len(in))
+	for i, f := range in {
+		f.AngleDeg = safeF(f.AngleDeg)
+		if len(f.MeritGrid) > 0 {
+			g := make([]diag.GridSurvival, len(f.MeritGrid))
+			for j, s := range f.MeritGrid {
+				s.Ratio = safeF(s.Ratio)
+				g[j] = s
+			}
+			f.MeritGrid = g
+		}
+		if f.Prescribed != nil {
+			p := *f.Prescribed
+			p.Ratio = safeF(p.Ratio)
+			f.Prescribed = &p
+		}
+		if f.WorstMargin != nil {
+			m := *f.WorstMargin
+			m.MM = safeF(m.MM)
+			f.WorstMargin = &m
+		}
+		out[i] = f
+	}
+	return out
+}
+
+func sanitizeConstraints(in []diag.Constraint) []diag.Constraint {
+	out := make([]diag.Constraint, len(in))
+	for i, c := range in {
+		c.Value = safeF(c.Value)
+		c.Error = safeF(c.Error)
+		c.Residual = safeF(c.Residual)
+		c.Penalty = safeF(c.Penalty)
+		c.RelViolation = safeF(c.RelViolation)
+		c.Lambda = safeF(c.Lambda)
+		c.Mu = safeF(c.Mu)
+		out[i] = c
+	}
+	return out
 }
 
 func (j *jsonLogger) LogFinal(iter int, status string, merit float64, stepNorm float64, variables []float64, constraints []dls.ConstraintState) {
@@ -1091,6 +1282,14 @@ func (m *multiLogger) LogFinal(iter int, status string, merit float64, stepNorm 
 	}
 }
 
+func (m *multiLogger) LogCycleDiagnostics(iter int, stats dls.IterationStats, eval diag.Evaluation) {
+	for _, l := range m.loggers {
+		if dl, ok := l.(dls.CycleDiagnosticsLogger); ok {
+			dl.LogCycleDiagnostics(iter, stats, eval)
+		}
+	}
+}
+
 func (m *multiLogger) LogModeChange(iter int, from, to string, weights map[string]float64, metric float64) {
 	for _, l := range m.loggers {
 		if ml, ok := l.(dls.ModeChangeLogger); ok {
@@ -1147,12 +1346,13 @@ type dampingLog struct {
 }
 
 type iterLog struct {
-	Iter        int              `json:"iter"`
-	Merit       float64          `json:"merit"`
-	Improvement float64          `json:"improvement"`
-	StepNorm    float64          `json:"step_norm"`
-	Constraints []constraintInfo `json:"constraints,omitempty"`
-	Variables   []float64        `json:"variables"`
+	Iter        int                 `json:"iter"`
+	Merit       float64             `json:"merit"`
+	Improvement float64             `json:"improvement"`
+	StepNorm    float64             `json:"step_norm"`
+	Constraints []constraintInfo    `json:"constraints,omitempty"`
+	Variables   []float64           `json:"variables"`
+	Diagnostics *iterDiagnosticsLog `json:"diagnostics,omitempty"`
 }
 
 type finalLog struct {

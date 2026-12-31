@@ -6,7 +6,7 @@ damped least-squares solver, and writes an optimized YAML document with the
 updated surface parameters.
 
 ```
-rayweave optimize [--verbose] [--log FILE] [--merit-auto-weighting MODE] [--glass-dir DIR] [--exclude-param LIST] < input.yaml
+rayweave optimize [--verbose] [--log FILE] [--diagnostics LEVEL] [--merit-auto-weighting MODE] [--glass-dir DIR] [--exclude-param LIST] < input.yaml
 rayweave optimize snap [--glass-dir DIR] < optimized.yaml
 ```
 
@@ -19,6 +19,7 @@ that does not run DLS.
 |---|---|
 | `--verbose` | print per-iteration progress to stderr (JSONL) |
 | `--log FILE` | write per-iteration progress to FILE (JSONL) |
+| `--diagnostics LEVEL` | per-cycle tuning diagnostics: `off` (default), `summary` or `full` (see [Per-cycle diagnostics](methods/optimization-diagnostics.md)) |
 | `--glass-dir DIR` | AGF glass catalog directory |
 | `--glass-file FILE` | AGF glass catalog file (repeatable) |
 | `--exclude-param LIST` | comma-separated target param names to drop from the optimization variables (e.g. `conic,a4,a6`) |
@@ -1050,6 +1051,16 @@ rayweave query --jsonl --where 'has("merit")' -r merit < opt.jsonl
 rayweave query --jsonl --where 'event=="breakdown"' \
   --each 'terms:key,value' --printf '  %s: %.6e' < opt.jsonl
 ```
+
+With `--diagnostics summary` (or `full`) each `iter` record also carries a
+`diagnostics` object for tuning: merit before/after/best, per-term
+value/target/weight/contribution, penalties, per-field merit-grid and
+prescribed-pupil survival counts, named constraint states (value, bound,
+error, residual, penalty, region-active flag, λ, μ), step/line-search/μ/ρ
+values and Jacobian conditioning. `full` additionally traces per-field ray
+failure reasons and the worst signed soft margin. The schema and tuning guide
+are in [methods/optimization-diagnostics.md](methods/optimization-diagnostics.md).
+`--diagnostics off` (the default) leaves the log unchanged.
 
 ## Notes
 

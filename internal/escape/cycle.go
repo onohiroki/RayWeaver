@@ -50,14 +50,20 @@ type Cycle struct {
 	ctx        context.Context
 	hardStop   <-chan struct{}
 	validateFn func(x []float64, merit float64, inner dls.Model) (MinStatus, InvalidReason)
-	explorer   Explorer
-	debug      bool
-	failures   int
-	retiredA   atomic.Bool
-	escapedA   atomic.Int64
-	recordedA  atomic.Int64
-	bestMeritA atomic.Uint64 // math.Float64bits of the best recorded merit; 0 = none
-	cycleA     atomic.Int64  // last cycle index this worker started
+	// validateDetailedFn, when set, returns the full validation report
+	// (identical primary status/reason plus failures/throughput/violations).
+	validateDetailedFn func(x []float64, merit float64, inner dls.Model) ValidationReport
+	diagLevel          string
+	prevFailureSig     string
+	lastDetailCycle    int
+	explorer           Explorer
+	debug              bool
+	failures           int
+	retiredA           atomic.Bool
+	escapedA           atomic.Int64
+	recordedA          atomic.Int64
+	bestMeritA         atomic.Uint64 // math.Float64bits of the best recorded merit; 0 = none
+	cycleA             atomic.Int64  // last cycle index this worker started
 	// retire is closed by the resource guard to request a graceful stop at the
 	// next cycle boundary. retireReason (when non-nil) is written by the guard
 	// before the close and read at exit to label the worker_retired event.
@@ -78,21 +84,69 @@ type Cycle struct {
 // logger can tag events with the current escape phase.
 func NewCycle(wrapper *Wrapper, store *Store, params Params, maxCycles int, seed int64, progress *Progress, deadline time.Time, ctx context.Context, hardStop <-chan struct{}, validateFn func(x []float64, merit float64, inner dls.Model) (MinStatus, InvalidReason), explorer Explorer, debug bool) *Cycle {
 	return &Cycle{
-		wrapper:    wrapper,
-		store:      store,
-		params:     params,
-		maxCycles:  maxCycles,
-		maxFail:    3,
-		seed:       seed,
-		workerID:   int(seed),
-		progress:   progress,
-		deadline:   deadline,
-		ctx:        ctx,
-		hardStop:   hardStop,
-		validateFn: validateFn,
-		explorer:   explorer,
-		debug:      debug,
+		wrapper:         wrapper,
+		store:           store,
+		params:          params,
+		maxCycles:       maxCycles,
+		maxFail:         3,
+		seed:            seed,
+		workerID:        int(seed),
+		progress:        progress,
+		deadline:        deadline,
+		ctx:             ctx,
+		hardStop:        hardStop,
+		validateFn:      validateFn,
+		explorer:        explorer,
+		debug:           debug,
+		lastDetailCycle: -1,
 	}
+}
+
+// SetDetailedValidator installs a detailed validation callback. When set it
+// supersedes validateFn for classification and supplies the diagnostic failure
+// list, throughput table and constraint violations.
+func (c *Cycle) SetDetailedValidator(fn func(x []float64, merit float64, inner dls.Model) ValidationReport) {
+	c.validateDetailedFn = fn
+}
+
+// SetDiagnostics enables cycle-level diagnostics at the given level
+// ("summary" or "full"; "" / "off" disables).
+func (c *Cycle) SetDiagnostics(level string) {
+	c.diagLevel = level
+}
+
+// validate runs the detailed validator when installed, else adapts the legacy
+// callback, else accepts every point.
+func (c *Cycle) validate(x []float64, merit float64) ValidationReport {
+	if c.validateDetailedFn != nil {
+		return c.validateDetailedFn(x, merit, c.wrapper.inner)
+	}
+	if c.validateFn != nil {
+		st, r := c.validateFn(x, merit, c.wrapper.inner)
+		return ValidationReport{Status: st, Reason: r}
+	}
+	return ValidationReport{Status: MinStatusFeasibleLocalMinimum, Reason: ReasonNone}
+}
+
+// phaseFromResult builds a phase summary from a dls.Result.
+func phaseFromResult(phase, status string, res dls.Result, elapsed time.Duration) PhaseSummary {
+	ps := PhaseSummary{
+		Phase:         phase,
+		Status:        status,
+		DLSStatus:     res.Status,
+		Iterations:    res.Iterations,
+		AcceptedSteps: res.AcceptedSteps,
+		BeforeMerit:   safeF(res.BeforeMerit),
+		AfterMerit:    safeF(res.AfterMerit),
+		ElapsedMS:     float64(elapsed.Microseconds()) / 1000.0,
+	}
+	if res.RunStats.AcceptedSteps > 0 || res.RunStats.RejectedSteps > 0 || res.RunStats.Evaluations > 0 || res.RunStats.SingularCount > 0 {
+		rs := res.RunStats
+		ps.AcceptedSteps = rs.AcceptedSteps
+		ps.RejectedSteps = rs.RejectedSteps
+		ps.Run = &rs
+	}
+	return ps
 }
 
 // Explored reports how many successful exploration steps this cycle performed.
@@ -413,6 +467,29 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 			})
 			break
 		}
+		// Per-cycle diagnostics tracking. The closures capture the variables of
+		// this cycle iteration; emitting happens on each exit path.
+		cycleStart := time.Now()
+		var diagPhases []PhaseSummary
+		var diagReport ValidationReport
+		var diagPSO map[string]any
+		emitDiag := func(outcome string, status MinStatus, reason InvalidReason, merit float64, point []float64, esc *escapeCycleSummary) {
+			c.emitCycleDiagnostics(cycleReportData{
+				cycle:      cyc,
+				worker:     c.workerID,
+				elapsedMS:  float64(time.Since(cycleStart).Microseconds()) / 1000.0,
+				outcome:    outcome,
+				status:     status,
+				reason:     reason,
+				merit:      merit,
+				bestMerit:  c.BestMerit(),
+				phases:     diagPhases,
+				report:     diagReport,
+				point:      point,
+				escapeInfo: esc,
+				psoInfo:    diagPSO,
+			})
+		}
 		// Step 1: exploration. The DLS escape path pushes away from every
 		// recorded minimum; a run driven by a pluggable explorer (PSO) carries
 		// no escape points at all and searches the plain merit landscape, while
@@ -424,6 +501,7 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 		c.wrapper.SetStop(c.stopCh())
 		phaseName := "escape_dls"
 		var escRes dls.Result
+		phaseStart := time.Now()
 		if c.explorer != nil {
 			phaseName = "pso"
 			c.setPhase("pso", cyc)
@@ -433,13 +511,19 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 			c.wrapper.ensurePhaseWeights() // install phase weights before beforeMerit
 			escRes = dls.Solve(c.wrapper)
 		}
+		phaseDur := time.Since(phaseStart)
+		if sp, ok := c.explorer.(interface{ LastSummary() map[string]any }); ok {
+			diagPSO = sp.LastSummary()
+		}
 		escapedX := extractX(escRes)
 		if escRes.Status == dls.StatusInterrupted {
+			diagPhases = append(diagPhases, phaseFromResult(phaseName, "interrupted", escRes, phaseDur))
 			c.recordInterrupted(escRes, cyc, phaseName)
 			c.stopped = true
 			break
 		}
 		if !c.acceptable(escRes.Status, escapedX) {
+			diagPhases = append(diagPhases, phaseFromResult(phaseName, "rejected", escRes, phaseDur))
 			c.failures++
 			fields := map[string]any{
 				"cycle":      cyc,
@@ -450,13 +534,16 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 			}
 			enrich(fields, c.debugCycleFields(escapedX, escRes, phaseName))
 			c.progress.Event("cycle", fields)
+			emitDiag("failed", MinStatusInfeasibleBasin, ReasonNone, escRes.AfterMerit, escapedX, c.escapeSummaryFor(escapedX, restartAmp, repeatStreak))
 			if c.failures >= c.maxFail {
 				break
 			}
 			currentX = c.perturb(currentX, cyc, restartAmp)
 			continue
 		}
+		diagPhases = append(diagPhases, phaseFromResult(phaseName, "accepted", escRes, phaseDur))
 		escapeMerit := c.wrapper.InnerMerit(escapedX)
+		diagPhases[len(diagPhases)-1].InnerAfter = safeF(escapeMerit)
 		fields := map[string]any{
 			"cycle":      cyc,
 			"worker":     c.workerID,
@@ -484,9 +571,12 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 			c.wrapper.SetStop(c.stopCh())
 			c.setPhase("glass_dls", cyc)
 			c.wrapper.ensurePhaseWeights() // install phase weights before beforeMerit
+			glassStart := time.Now()
 			glassRes := dls.Solve(c.wrapper)
+			glassDur := time.Since(glassStart)
 			glassX := extractX(glassRes)
 			if glassRes.Status == dls.StatusInterrupted {
+				diagPhases = append(diagPhases, phaseFromResult("glass_dls", "interrupted", glassRes, glassDur))
 				c.recordInterrupted(glassRes, cyc, "glass_dls")
 				c.stopped = true
 				break
@@ -521,6 +611,10 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 				glassImproved := endGlass < startGlass*0.99 || startGlass < 1e-10
 				if mainOK && glassImproved {
 					cleanStart = settled
+					gs := phaseFromResult("glass_dls", "accepted", glassRes, glassDur)
+					gs.InnerBefore = safeF(startMain)
+					gs.InnerAfter = safeF(endMain)
+					diagPhases = append(diagPhases, gs)
 					fields := map[string]any{
 						"cycle":        cyc,
 						"worker":       c.workerID,
@@ -536,6 +630,10 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 					enrich(fields, c.debugCycleFields(settled, glassRes, "glass_dls"))
 					c.progress.Event("cycle", fields)
 				} else {
+					gs := phaseFromResult("glass_dls", "rejected", glassRes, glassDur)
+					gs.InnerBefore = safeF(startMain)
+					gs.InnerAfter = safeF(endMain)
+					diagPhases = append(diagPhases, gs)
 					fields := map[string]any{
 						"cycle":      cyc,
 						"worker":     c.workerID,
@@ -550,6 +648,7 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 					c.progress.Event("cycle", fields)
 				}
 			} else {
+				diagPhases = append(diagPhases, phaseFromResult("glass_dls", "rejected", glassRes, glassDur))
 				fields := map[string]any{
 					"cycle":      cyc,
 					"worker":     c.workerID,
@@ -587,14 +686,18 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 		// "the exploration point was recorded as-is" in the events below.
 		var cleanRes dls.Result
 		if c.params.CleanDLS {
+			cleanStartT := time.Now()
 			cleanRes = dls.Solve(c.wrapper)
+			cleanDur := time.Since(cleanStartT)
 			trueX = extractX(cleanRes)
 			if cleanRes.Status == dls.StatusInterrupted {
+				diagPhases = append(diagPhases, phaseFromResult("clean_dls", "interrupted", cleanRes, cleanDur))
 				c.recordInterrupted(cleanRes, cyc, "clean_dls")
 				c.stopped = true
 				break
 			}
 			if !c.acceptable(cleanRes.Status, trueX) {
+				diagPhases = append(diagPhases, phaseFromResult("clean_dls", "rejected", cleanRes, cleanDur))
 				c.failures++
 				fields := map[string]any{
 					"cycle":      cyc,
@@ -605,19 +708,23 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 				}
 				enrich(fields, c.debugCycleFields(trueX, cleanRes, "clean_dls"))
 				c.progress.Event("cycle", fields)
+				emitDiag("failed", MinStatusInfeasibleBasin, ReasonNone, cleanRes.AfterMerit, trueX, c.escapeSummaryFor(trueX, restartAmp, repeatStreak))
 				if c.failures >= c.maxFail {
 					break
 				}
 				currentX = c.perturb(cleanStart, cyc, restartAmp)
 				continue
 			}
+			diagPhases = append(diagPhases, phaseFromResult("clean_dls", "accepted", cleanRes, cleanDur))
+			cleanInner := c.wrapper.InnerMerit(trueX)
+			diagPhases[len(diagPhases)-1].InnerAfter = safeF(cleanInner)
 			fields = map[string]any{
 				"cycle":      cyc,
 				"worker":     c.workerID,
 				"phase":      "clean_dls",
 				"status":     "accepted",
 				"dls_status": cleanRes.Status,
-				"merit":      c.wrapper.InnerMerit(trueX),
+				"merit":      cleanInner,
 			}
 			enrich(fields, c.debugCycleFields(trueX, cleanRes, "clean_dls"))
 			c.progress.Event("cycle", fields)
@@ -647,9 +754,12 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 				c.wrapper.SetStop(c.stopCh())
 				c.setPhase("clean_dls_retry", cyc)
 				c.wrapper.ensurePhaseWeights() // install phase weights before beforeMerit
+				retryStart := time.Now()
 				retryRes := dls.Solve(c.wrapper)
+				retryDur := time.Since(retryStart)
 				retryX := extractX(retryRes)
 				if retryRes.Status == dls.StatusInterrupted {
+					diagPhases = append(diagPhases, phaseFromResult("clean_dls_retry", "interrupted", retryRes, retryDur))
 					c.recordInterrupted(retryRes, cyc, "clean_dls_retry")
 					c.stopped = true
 					break
@@ -658,6 +768,9 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 					retryMerit := c.wrapper.InnerMerit(retryX)
 					if retryMerit < cleanMerit {
 						trueX = retryX
+						rp := phaseFromResult("clean_dls_retry", "accepted", retryRes, retryDur)
+						rp.InnerAfter = safeF(retryMerit)
+						diagPhases = append(diagPhases, rp)
 						retryAcceptedFields := map[string]any{
 							"cycle":      cyc,
 							"worker":     c.workerID,
@@ -669,6 +782,9 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 						enrich(retryAcceptedFields, c.debugCycleFields(retryX, retryRes, "clean_dls_retry"))
 						c.progress.Event("cycle", retryAcceptedFields)
 					} else {
+						rp := phaseFromResult("clean_dls_retry", "no_improvement", retryRes, retryDur)
+						rp.InnerAfter = safeF(retryMerit)
+						diagPhases = append(diagPhases, rp)
 						c.progress.Event("cycle", map[string]any{
 							"cycle":  cyc,
 							"worker": c.workerID,
@@ -678,6 +794,7 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 						})
 					}
 				} else {
+					diagPhases = append(diagPhases, phaseFromResult("clean_dls_retry", "rejected", retryRes, retryDur))
 					retryRejectedFields := map[string]any{
 						"cycle":      cyc,
 						"worker":     c.workerID,
@@ -690,12 +807,19 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 				}
 			}
 		} else {
+			skippedMerit := c.wrapper.InnerMerit(trueX)
+			diagPhases = append(diagPhases, PhaseSummary{
+				Phase:      "clean_dls",
+				Status:     "skipped",
+				InnerAfter: safeF(skippedMerit),
+				AfterMerit: safeF(skippedMerit),
+			})
 			c.progress.Event("cycle", map[string]any{
 				"cycle":  cyc,
 				"worker": c.workerID,
 				"phase":  "clean_dls",
 				"status": "skipped",
-				"merit":  c.wrapper.InnerMerit(trueX),
+				"merit":  skippedMerit,
 			})
 		}
 
@@ -708,9 +832,8 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 		// evaluation failure. When validateFn is nil, every point is feasible.
 		status := MinStatusFeasibleLocalMinimum
 		invalidReason := ReasonNone
-		if c.validateFn != nil {
-			status, invalidReason = c.validateFn(trueX, trueMerit, c.wrapper.inner)
-		}
+		diagReport = c.validate(trueX, trueMerit)
+		status, invalidReason = diagReport.Status, diagReport.Reason
 
 		// Evaluation failures are not recorded (no escape bump placed).
 		if status == MinStatusEvaluationFailure {
@@ -735,6 +858,7 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 				ef["dls_status"] = cleanRes.Status
 			}
 			c.progress.Event("cycle", ef)
+			emitDiag("evaluation_failure", status, invalidReason, trueMerit, trueX, c.escapeSummaryFor(trueX, restartAmp, repeatStreak))
 			currentX = c.perturb(trueX, cyc, restartAmp)
 			continue
 		}
@@ -760,10 +884,13 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 					c.wrapper.SetStop(c.stopCh())
 					c.setPhase("hull_rescue", cyc)
 					c.wrapper.ensurePhaseWeights() // install phase weights before beforeMerit
+					rescueStartT := time.Now()
 					rescueRes := dls.Solve(c.wrapper)
+					rescueDur := time.Since(rescueStartT)
 					c.wrapper.SetRescueMode(false)
 					rescueX := extractX(rescueRes)
 					if rescueRes.Status == dls.StatusInterrupted {
+						diagPhases = append(diagPhases, phaseFromResult("hull_rescue", "interrupted", rescueRes, rescueDur))
 						c.recordInterrupted(rescueRes, cyc, "hull_rescue")
 						c.stopped = true
 						break
@@ -774,14 +901,19 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 						"phase":      "hull_rescue",
 						"dls_status": rescueRes.Status,
 					}
+					rescuePhase := phaseFromResult("hull_rescue", "rejected", rescueRes, rescueDur)
 					if c.acceptable(rescueRes.Status, rescueX) {
 						rescueMerit := c.wrapper.InnerMerit(rescueX)
-						rst, rreason := c.validateFn(rescueX, rescueMerit, c.wrapper.inner)
+						rescueReport := c.validate(rescueX, rescueMerit)
+						rst, rreason := rescueReport.Status, rescueReport.Reason
+						rescuePhase.InnerAfter = safeF(rescueMerit)
 						if rst == MinStatusFeasibleLocalMinimum {
 							trueX = rescueX
 							trueMerit = rescueMerit
 							status = rst
 							invalidReason = rreason
+							diagReport = rescueReport
+							rescuePhase.Status = "accepted"
 							fields["status"] = "accepted"
 							fields["merit"] = rescueMerit
 						} else {
@@ -792,6 +924,7 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 					} else {
 						fields["status"] = "rejected"
 					}
+					diagPhases = append(diagPhases, rescuePhase)
 					c.progress.Event("cycle", fields)
 				}
 			}
@@ -845,6 +978,14 @@ func (c *Cycle) Run(x0 []float64) ([]float64, float64) {
 			copy(bestX, trueX)
 		}
 
+		outcome := "repeat"
+		if status == MinStatusInfeasibleBasin {
+			outcome = "infeasible"
+		} else if kind == "new" || kind == "improved" {
+			outcome = kind
+		}
+		emitDiag(outcome, status, invalidReason, trueMerit, trueX, c.escapeSummaryFor(trueX, restartAmp, repeatStreak))
+
 		// Nudge away from the freshly recorded minimum: the escape bump is
 		// flat at its own centre, so restarting exactly there would stall.
 		currentX = c.perturb(trueX, cyc, restartAmp)
@@ -889,10 +1030,9 @@ func (c *Cycle) recordInterrupted(res dls.Result, cyc int, phase string) {
 	// that merely has not converged stays MinStatusInterruptedPartial.
 	status := MinStatusInterruptedPartial
 	invalidReason := ReasonNone
-	if c.validateFn != nil {
-		if st, reason := c.validateFn(x, m, c.wrapper.inner); st == MinStatusInfeasibleBasin || st == MinStatusEvaluationFailure {
-			status, invalidReason = st, reason
-		}
+	rep := c.validate(x, m)
+	if rep.Status == MinStatusInfeasibleBasin || rep.Status == MinStatusEvaluationFailure {
+		status, invalidReason = rep.Status, rep.Reason
 	}
 	idx, kind, _ := c.store.Record(Point{X: x, Merit: m, Status: status, InvalidReason: invalidReason})
 	if kind == "new" {

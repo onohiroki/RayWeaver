@@ -697,7 +697,7 @@ trace then plot:
   rayweave vignette < lens.yaml | rayweave trace | rayweave plot --multi-config -o zoom.svg
 `)
 	case "optimize":
-		fmt.Print(`Usage: rayweave optimize [--verbose] [--log FILE]
+		fmt.Print(`Usage: rayweave optimize [--verbose] [--log FILE] [--diagnostics LEVEL]
                       [--merit-auto-weighting MODE] < input.yaml
        rayweave optimize snap [--glass-dir DIR] < optimized.yaml
 
@@ -712,6 +712,10 @@ Sub-subcommand:
 Options:
   --verbose        print per-iteration progress to stderr (JSONL)
   --log FILE       write per-iteration progress to FILE (JSONL)
+  --diagnostics LEVEL  per-cycle tuning diagnostics: off (default), summary or full.
+                   summary adds a diagnostics object to each iter record (merit
+                   terms, field survival, named constraint states, step/Jacobian);
+                   full also traces failure reasons and worst soft margins
   --glass-dir DIR  AGF glass catalog directory
   --glass-file FILE  AGF glass catalog file (repeatable)
   --exclude-param LIST  comma-separated target param names to drop from the
@@ -819,7 +823,7 @@ the file named by $RAYWEAVE_STOP_FILE (one stage number per line); rwrun and
 the MCP server use that on Windows, where SIGTERM does not exist.
 `)
 	case "escape":
-		fmt.Print(`Usage: rayweave escape [--verbose] [--log FILE] [--save FILE]
+		fmt.Print(`Usage: rayweave escape [--verbose] [--log FILE] [--diagnostics LEVEL] [--save FILE]
                      [--keep-infeasible] [--stream BOOL] [--power-solve]
                      [--power-solve-surfaces SURFACES]
                      [--glass-variables] [--glass-dir DIR]
@@ -841,6 +845,13 @@ Options:
                    kept, so "list global" reads a --verbose capture)
   --log FILE       write the full JSONL progress stream to FILE (same fields,
                    keys ordered as the compact form)
+  --diagnostics LEVEL  per-cycle tuning diagnostics: off (default), summary or full.
+                   summary emits one compact cycle_report per cycle (scalar root
+                   fields in --verbose; --log adds phase summaries and the
+                   escape/PSO object) plus a triggered cycle_detail snapshot in
+                   --log only (validation failures, terms, fields, constraints) on
+                   new/improved minima, changed failure signatures, a heartbeat and
+                   the last cycle; full adds failure reasons and worst soft margins
   --debug          emit all DLS-internal JSONL events (iter, final,
                    adaptive_damping, mode_change) plus enriched cycle diagnostics
                    (iterations, before/after merit, escape count, nearest distance,
@@ -959,7 +970,7 @@ every discovered local minimum with its full surfaces.
   rayweave escape extract --index 1 < escape-output.yaml | rayweave chief | rayweave plot -o min1.svg
 `)
 	case "pso":
-		fmt.Print(`Usage: rayweave pso [--verbose] [--log FILE] [--save FILE]
+		fmt.Print(`Usage: rayweave pso [--verbose] [--log FILE] [--diagnostics LEVEL] [--save FILE]
                      [--keep-infeasible] [--stream BOOL] [--power-solve]
                      [--power-solve-surfaces SURFACES]
                      [--glass-variables] [--glass-dir DIR]
@@ -988,6 +999,10 @@ particle can never become gbest on a lower raw merit.
 Options:
   --verbose        print PSO progress to stderr as compact JSONL
   --log FILE       write the full JSONL progress stream to FILE
+  --diagnostics LEVEL  per-cycle tuning diagnostics: off (default), summary or full.
+                   Same cycle_report / triggered cycle_detail policy as escape;
+                   the cycle report carries the PSO swarm summary (gbest penalised
+                   and true, swarm spread, restarts, feasible particles)
   --save FILE      save each discovered local minimum to FILE0.yaml, FILE1.yaml, ...
                    (use .svg extension for SVG with embedded document + marginal rays)
   --device MODE    merit ray-trace device for the swarm exploration phase only:

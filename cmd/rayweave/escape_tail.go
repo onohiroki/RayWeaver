@@ -19,21 +19,23 @@ import (
 // arrive as callbacks. Everything after them — including the streamed and
 // one-shot output forms, which must stay identical — is one implementation.
 type escapeTail struct {
-	input          *types.Input
-	command        string
-	settings       globalSettings
-	progress       *escape.Progress
-	factory        func() dls.Model
-	fingerprint    func([]float64) []float64
-	validateFn     func([]float64, float64, dls.Model) (escape.MinStatus, escape.InvalidReason)
-	ctx            context.Context
-	hardStop       <-chan struct{}
-	gctx           glassPhaseCtx
-	debug          bool
-	newExplorer    func(*escape.Progress, int64) escape.Explorer
-	onRecord       escape.RecordHandler
-	saver          *escapeFileSaver
-	keepInfeasible bool
+	input              *types.Input
+	command            string
+	settings           globalSettings
+	progress           *escape.Progress
+	factory            func() dls.Model
+	fingerprint        func([]float64) []float64
+	validateFn         func([]float64, float64, dls.Model) (escape.MinStatus, escape.InvalidReason)
+	validateDetailedFn func([]float64, float64, dls.Model) escape.ValidationReport
+	diagnostics        string
+	ctx                context.Context
+	hardStop           <-chan struct{}
+	gctx               glassPhaseCtx
+	debug              bool
+	newExplorer        func(*escape.Progress, int64) escape.Explorer
+	onRecord           escape.RecordHandler
+	saver              *escapeFileSaver
+	keepInfeasible     bool
 	// streamChief reports whether the streamed header carries a chief tail
 	// (the run optimises the entrance pupil).
 	streamChief     bool
@@ -72,19 +74,21 @@ func runEscapeTail(t escapeTail) {
 	}
 
 	res := escape.ParallelEscape(factory, *settings.config, escape.RunOptions{
-		Tuning:         settings.tuning,
-		Progress:       progress,
-		OnRecord:       onRecord,
-		Fingerprint:    t.fingerprint,
-		ValidateFn:     t.validateFn,
-		Context:        t.ctx,
-		HardStop:       t.hardStop,
-		GlassPhase:     t.gctx.enabled,
-		Debug:          t.debug,
-		NewPhaseLog:    newPhaseLogIfDebug(progress, t.debug),
-		NewExplorer:    t.newExplorer,
-		ExplorationGPU: t.explorationGPU,
-		Seeds:          t.seeds,
+		Tuning:             settings.tuning,
+		Progress:           progress,
+		OnRecord:           onRecord,
+		Fingerprint:        t.fingerprint,
+		ValidateFn:         t.validateFn,
+		ValidateDetailedFn: t.validateDetailedFn,
+		Diagnostics:        t.diagnostics,
+		Context:            t.ctx,
+		HardStop:           t.hardStop,
+		GlassPhase:         t.gctx.enabled,
+		Debug:              t.debug,
+		NewPhaseLog:        newPhaseLogIfDebug(progress, t.debug),
+		NewExplorer:        t.newExplorer,
+		ExplorationGPU:     t.explorationGPU,
+		Seeds:              t.seeds,
 	})
 	progress.Event("done", map[string]any{
 		"workers":      res.Workers,

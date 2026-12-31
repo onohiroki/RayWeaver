@@ -357,21 +357,27 @@ type Optimizer struct {
 	// surfaceScratch is the reuse buffer behind FinalConfigsScratch: the seed
 	// applies the variables tens of thousands of times per batch, and the copy
 	// of every surface of every config is its largest allocation.
-	surfaceScratch       map[string][]types.Surface
-	configs              []config
-	variables            []Variable
-	gc                   *glass.Catalog
-	maxIter              int
-	mu                   float64
-	tol                  float64
-	epsilon              float64
-	numRays              int
-	baseNumRays          int
-	gridMargin           float64
-	muConMax             float64
-	workers              int
-	gridRotation         float64
-	logger               dls.Logger
+	surfaceScratch map[string][]types.Surface
+	configs        []config
+	variables      []Variable
+	gc             *glass.Catalog
+	maxIter        int
+	mu             float64
+	tol            float64
+	epsilon        float64
+	numRays        int
+	baseNumRays    int
+	gridMargin     float64
+	muConMax       float64
+	workers        int
+	gridRotation   float64
+	logger         dls.Logger
+	// diagLevel enables diagnostic collection ("" / "off" = disabled;
+	// "summary" or "full"). diagIter requests per-iteration solver diagnostics
+	// (the optimize command); escape/pso use cycle-level diagnostics only so
+	// their DLS sub-solves never collect extra traces per iteration.
+	diagLevel            string
+	diagIter             bool
 	centralDiff          bool
 	bfgs                 bool
 	allowSurfaceCrossing bool
@@ -1442,6 +1448,7 @@ func (o *Optimizer) Options() dls.Options {
 		AdaptiveDamping:    o.adaptiveDamping,
 		DisableStallEscape: o.localOnly,
 		StopOnStall:        o.localOnly,
+		Diagnostics:        o.diagIter && o.diagEnabled(),
 	}
 }
 
