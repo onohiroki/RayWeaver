@@ -61,10 +61,10 @@ type FocusResult struct {
 //   - Tangential fan: pupil coordinates along the field azimuth (dx, dy)
 //   - Sagittal fan: pupil coordinates perpendicular to field azimuth (-dy, dx)
 //
-// Each fan samples n points along the entrance pupil through the centre, and
-// the pupil offset follows the same wavefront-plane projection as the main
-// asphere grid so OPL is launch-tilt-free.
-func launchFans(f Field, numSamples int, radius float64, pupilZ float64) (tangential []pupil.Sample, sagittal []pupil.Sample) {
+// Each fan samples n points along the prescribed pupil through the centre,
+// following the same wavefront-plane projection and (for a physical stop)
+// stop-plane targeting as the main asphere grid.
+func launchFans(f Field, numSamples int, radius float64, pupilZ float64, stopSurface int, surfaces []types.Surface, gc *glass.Catalog, wavelength float64, engine *ray.Engine) (tangential []pupil.Sample, sagittal []pupil.Sample) {
 	if numSamples < 3 {
 		numSamples = 3
 	}
@@ -73,44 +73,22 @@ func launchFans(f Field, numSamples int, radius float64, pupilZ float64) (tangen
 	// Field azimuth direction and its perpendicular.
 	tx, ty := raymath.FieldAzimuth(f.Direction)
 	sx, sy := -ty, tx // sagittal = rotate 90°
-
 	pupilOffsetX, pupilOffsetY := pupil.GridCentre(dir, pupilZ, zStart)
-
-	// Normalised fan coordinates: linspace(-1, 1, numSamples).
-	for i := 0; i < numSamples; i++ {
-		u := -1.0 + 2.0*float64(i)/float64(numSamples-1)
-		px := pupilOffsetX + u*radius*tx
-		py := pupilOffsetY + u*radius*ty
-		origin := raymath.ProjectOntoWavefront(
-			types.Vec3{X: px, Y: py, Z: zStart},
-			types.Vec3{X: pupilOffsetX, Y: pupilOffsetY, Z: zStart},
-			dir,
-		)
-		tangential = append(tangential, pupil.Sample{
-			PupilX: u * radius * tx,
-			PupilY: u * radius * ty,
-			Area:   1.0,
-			Origin: origin,
-			Dir:    dir,
-		})
+	spec := pupil.LaunchSpec{
+		FanRays:        numSamples,
+		FanInset:       1,
+		ApertureRadius: radius,
+		RayDir:         dir,
+		CentreX:        pupilOffsetX,
+		CentreY:        pupilOffsetY,
+		ZStart:         zStart,
+		OPLMode:        pupil.OPLLaunch,
+		StopGrid:       pupil.StopGridFor(surfaces, stopSurface, engine, wavelength),
 	}
-	for i := 0; i < numSamples; i++ {
-		u := -1.0 + 2.0*float64(i)/float64(numSamples-1)
-		px := pupilOffsetX + u*radius*sx
-		py := pupilOffsetY + u*radius*sy
-		origin := raymath.ProjectOntoWavefront(
-			types.Vec3{X: px, Y: py, Z: zStart},
-			types.Vec3{X: pupilOffsetX, Y: pupilOffsetY, Z: zStart},
-			dir,
-		)
-		sagittal = append(sagittal, pupil.Sample{
-			PupilX: u * radius * sx,
-			PupilY: u * radius * sy,
-			Area:   1.0,
-			Origin: origin,
-			Dir:    dir,
-		})
-	}
+	spec.FanDirX, spec.FanDirY = tx, ty
+	tangential = pupil.Launch(spec)
+	spec.FanDirX, spec.FanDirY = sx, sy
+	sagittal = pupil.Launch(spec)
 	return tangential, sagittal
 }
 
@@ -359,7 +337,7 @@ func minimize1DFocus(f func(float64) float64, lo, hi float64) (bestX, bestF floa
 // wavelength) pair and finds the best-focus Z for each fan by minimizing the
 // RMS line width. The search window is centred on refImageZ.
 func ComputeFieldFocus(surfaces []types.Surface, fields []Field, wavelengths []float64,
-	refImageZ float64, cfg FocusConfig, gc *glass.Catalog, surfaceID int, pupilZs []float64) FocusResult {
+	refImageZ float64, cfg FocusConfig, gc *glass.Catalog, stopSurface, surfaceID int, pupilZs []float64) FocusResult {
 
 	if len(wavelengths) == 0 {
 		wavelengths = []float64{types.DefaultWavelength}
@@ -378,7 +356,7 @@ func ComputeFieldFocus(surfaces []types.Surface, fields []Field, wavelengths []f
 				ReferenceImageZ: refImageZ,
 			}
 
-			radius := dls.ApertureRadiusForGrid(surfaces, 0, wl, gc, 1.0, 0)
+			radius := dls.ApertureRadiusForGrid(surfaces, stopSurface, wl, gc, 1.0, 0)
 			if radius <= 0 {
 				radius = surface.MinApertureRadius(surfaces)
 			}
@@ -393,7 +371,8 @@ func ComputeFieldFocus(surfaces []types.Surface, fields []Field, wavelengths []f
 			tx, ty := raymath.FieldAzimuth(f.Direction)
 			sx, sy := -ty, tx // sagittal = rotate 90°
 
-			tSamples, sSamples := launchFans(f, cfg.NumSamples, radius, pupilZ)
+			engine := ray.NewEngine(gc, nil)
+			tSamples, sSamples := launchFans(f, cfg.NumSamples, radius, pupilZ, stopSurface, surfaces, gc, wl, engine)
 			if cfg.Tangential {
 				traceFanRays(tSamples, surfaces, wl, gc)
 				dir := rayDirection(f)
@@ -485,10 +464,10 @@ func findBestFocus(samples []pupil.Sample, chiefDir, fanDir types.Vec3, refImage
 // system where the given surface carries the trial asphere coefficients.
 func ComputeFieldFocusTrial(surfaces []types.Surface, fields []Field, wavelengths []float64,
 	refImageZ float64, cfg FocusConfig, gc *glass.Catalog,
-	surfaceID int, coeffs types.AsphereCoeffs, pupilZs []float64) FocusResult {
+	stopSurface, surfaceID int, coeffs types.AsphereCoeffs, pupilZs []float64) FocusResult {
 
 	trial := withAsphere(surfaces, surfaceID, coeffs)
-	return ComputeFieldFocus(trial, fields, wavelengths, refImageZ, cfg, gc, surfaceID, pupilZs)
+	return ComputeFieldFocus(trial, fields, wavelengths, refImageZ, cfg, gc, stopSurface, surfaceID, pupilZs)
 }
 
 // FocusGains computes the relative improvement of the trial system over the

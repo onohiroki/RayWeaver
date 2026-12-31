@@ -1236,6 +1236,32 @@ const gridSurviveFraction = 0.25
 //
 // The emitted grid stays full-aperture either way for the envelope
 // measurement.
+// stopGridActive reports whether the system's pupil grid is defined on a
+// physical stop aperture (a stop surface with a clear diameter).
+func stopGridActive(system types.System) bool {
+	return physicalStopGridID(system) > 0
+}
+
+// physicalStopGridID returns the surface ID whose clear aperture defines the
+// pupil grid, or 0 when the grid stays on the entrance-pupil plane. Only the
+// physical-stop model (chief.pupil.mode aperture_stop) samples the stop; an
+// entrance_pupil_position (or derived) pupil keeps its stated plane even if the
+// surface list carries other fixed apertures.
+func physicalStopGridID(system types.System) int {
+	if system.StopSurface <= 0 {
+		return 0
+	}
+	if system.Pupil != nil && system.Pupil.Mode == types.PupilModeEntrancePupilPosition {
+		return 0
+	}
+	for i := range system.Surfaces {
+		if system.Surfaces[i].ID == system.StopSurface && system.Surfaces[i].Diameter > 0 {
+			return system.StopSurface
+		}
+	}
+	return 0
+}
+
 func centroidGrid(
 	system types.System,
 	engine *ray.Engine,
@@ -1278,6 +1304,11 @@ func centroidGrid(
 			float64(traced) >= float64(numRays)*gridSurviveFraction {
 			return scx, scy, grid, stats, eff, heights
 		}
+	}
+	if stopGridActive(system) {
+		// The physical stop grid is already the prescribed aperture; it cannot
+		// be shrunk concentrically (the launch samples the stop disc itself).
+		return cx, cy, grid, grid, nil, heights
 	}
 	radius := probeGridRadius(system, engine, path,
 		pupilCenterX, pupilCenterY, zStart, rayDir,
@@ -2481,6 +2512,7 @@ func tracePupilGridHeights(
 			Remap:          remap,
 			HeightOrigin:   &rayOrigin,
 			TraceOptions:   system.TraceOptions,
+			StopGrid:       pupil.StopGridFor(system.Surfaces, physicalStopGridID(system), engine, wavelength),
 		})
 	} else {
 		samples = pupil.Launch(pupil.LaunchSpec{
@@ -2499,6 +2531,7 @@ func tracePupilGridHeights(
 			Vig:            vig,
 			Remap:          remap,
 			TraceOptions:   system.TraceOptions,
+			StopGrid:       pupil.StopGridFor(system.Surfaces, physicalStopGridID(system), engine, wavelength),
 		})
 	}
 	pupil.Trace(engine, path, system.Surfaces, samples, wavelength, pol, system.GridWorkers)

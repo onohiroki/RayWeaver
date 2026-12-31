@@ -1357,10 +1357,11 @@ func TestStopFreeDerivationMatchesExplicitStop(t *testing.T) {
 		if explicit[i].SpotStats == nil || derived[i].SpotStats == nil {
 			t.Fatalf("field %d: missing spot stats", i)
 		}
-		// A physical stop aims the chief ray at the stop itself, while a
-		// derived pupil has no stop to aim at; the two bundles are the same to
-		// first order but not bit-identical, so the spot is compared loosely.
-		if e, d := explicit[i].SpotStats.RMS_R, derived[i].SpotStats.RMS_R; math.Abs(e-d) > 1e-2*math.Max(e, 1e-9) {
+		// A physical stop samples its grid on the stop aperture, while a
+		// derived pupil (no physical stop) keeps the entrance-pupil grid; the
+		// two bundles are the same to first order but deliberately differ by
+		// pupil aberration, so the spot is only checked for comparable scale.
+		if e, d := explicit[i].SpotStats.RMS_R, derived[i].SpotStats.RMS_R; math.Abs(e-d) > 0.15*math.Max(e, 1e-9) {
 			t.Errorf("field %d spot RMS: explicit %v, derived %v", i, e, d)
 		}
 	}

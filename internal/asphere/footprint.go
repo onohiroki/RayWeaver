@@ -56,12 +56,14 @@ type FieldFootprintData struct {
 // and returns per-ray image OPL plus per-surface intersection data. The grid
 // radius and centring follow the same conventions as the chief/optimize grid
 // traces (dls.ApertureRadiusForGrid plus a per-field pupil offset), so the
-// beam fills the entrance pupil for every field. pupilZs gives each field's
-// entrance-pupil Z (the aperture position) used to centre its grid. It uses
+// beam fills the prescribed pupil for every field; with a physical stop
+// (stopSurface > 0) the grid is solved onto the stop clear aperture instead of
+// the entrance-pupil plane. pupilZs gives each field's entrance-pupil Z (the
+// aperture position) used to centre its grid. It uses
 // the pupil package's wavefront-plane launch (OPLLaunch): the projected origin
 // carries no launch-geometry tilt, and the recorded OPL is the raw OPLTotal
 // (OPLDelta is zero for the projected launch).
-func GenerateFootprints(surfaces []types.Surface, fields []Field, wavelengths []float64, pupilSamples int, gc *glass.Catalog, pupilZs []float64) []FieldFootprintData {
+func GenerateFootprints(surfaces []types.Surface, fields []Field, wavelengths []float64, pupilSamples int, gc *glass.Catalog, stopSurface int, pupilZs []float64) []FieldFootprintData {
 	if len(wavelengths) == 0 {
 		wavelengths = []float64{types.DefaultWavelength}
 	}
@@ -79,7 +81,7 @@ func GenerateFootprints(surfaces []types.Surface, fields []Field, wavelengths []
 		for _, wl := range wavelengths {
 			fd := FieldFootprintData{FieldID: f.ID, Wavelength: wl, Weight: f.Weight, Direction: f.Direction}
 
-			radius := dls.ApertureRadiusForGrid(surfaces, 0, wl, gc, 1.0, 0)
+			radius := dls.ApertureRadiusForGrid(surfaces, stopSurface, wl, gc, 1.0, 0)
 			if radius <= 0 {
 				radius = surface.MinApertureRadius(surfaces)
 			}
@@ -97,6 +99,7 @@ func GenerateFootprints(surfaces []types.Surface, fields []Field, wavelengths []
 				CentreY:        offsetY,
 				ZStart:         zStart,
 				OPLMode:        pupil.OPLLaunch,
+				StopGrid:       pupil.StopGridFor(surfaces, stopSurface, engine, wl),
 			})
 			pupil.Trace(engine, path, surfaces, samples, wl, types.NewCircularJones(true), runtime.GOMAXPROCS(0))
 

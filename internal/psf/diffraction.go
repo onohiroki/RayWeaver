@@ -48,6 +48,7 @@ func FrozenPupilGrid(system types.System, gc *glass.Catalog, fd types.FieldDef,
 		ZStart:         zStart,
 		OPLMode:        pupil.OPLLaunch,
 		Vig:            vig,
+		StopGrid:       pupil.StopGridFor(system.Surfaces, system.StopSurface, ray.NewEngine(gc, nil), wavelength),
 	})
 	grid := make([]types.GridPoint, len(samples))
 	for i, s := range samples {

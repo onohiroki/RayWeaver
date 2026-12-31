@@ -36,8 +36,8 @@ func withAsphere(surfaces []types.Surface, surfaceID int, coeffs types.AsphereCo
 // given surfaces and returns the weighted RMS OPD over all rays. The OPD is
 // referenced per field (piston removed); tilt/defocus removal follow the
 // analysis configuration so the merit is comparable to the cell fit.
-func traceMerit(surfaces []types.Surface, fields []Field, wavelengths []float64, samples int, gc *glass.Catalog, pupilZs []float64, cfg Config) float64 {
-	fps := GenerateFootprints(surfaces, fields, wavelengths, samples, gc, pupilZs)
+func traceMerit(surfaces []types.Surface, fields []Field, wavelengths []float64, samples int, gc *glass.Catalog, stopSurface int, pupilZs []float64, cfg Config) float64 {
+	fps := GenerateFootprints(surfaces, fields, wavelengths, samples, gc, stopSurface, pupilZs)
 	PreprocessOPD(fps, cfg.RemoveTilt, cfg.RemoveDefocus)
 	var sse, wsum float64
 	for _, fd := range fps {
@@ -60,8 +60,8 @@ func traceMerit(surfaces []types.Surface, fields []Field, wavelengths []float64,
 }
 
 // traceAsphereMerit is traceMerit on the surface carrying the given asphere.
-func traceAsphereMerit(surfaces []types.Surface, fields []Field, wavelengths []float64, samples int, gc *glass.Catalog, pupilZs []float64, surfaceID int, coeffs types.AsphereCoeffs, cfg Config) float64 {
-	return traceMerit(withAsphere(surfaces, surfaceID, coeffs), fields, wavelengths, samples, gc, pupilZs, cfg)
+func traceAsphereMerit(surfaces []types.Surface, fields []Field, wavelengths []float64, samples int, gc *glass.Catalog, stopSurface int, pupilZs []float64, surfaceID int, coeffs types.AsphereCoeffs, cfg Config) float64 {
+	return traceMerit(withAsphere(surfaces, surfaceID, coeffs), fields, wavelengths, samples, gc, stopSurface, pupilZs, cfg)
 }
 
 // Sensitivity computes the finite-difference sensitivity of the traced merit
@@ -71,8 +71,8 @@ func traceAsphereMerit(surfaces []types.Surface, fields []Field, wavelengths []f
 // candidate; passing it avoids re-tracing the base system per surface. The
 // pupil Zs are frozen (shared between base point and perturbations) so the
 // derivatives are consistent, mirroring the DLS Jacobian convention.
-func Sensitivity(surfaces []types.Surface, fields []Field, wavelengths []float64, samples int, gc *glass.Catalog, pupilZs []float64, surfaceID int, coeffs types.AsphereCoeffs, cfg Config, base float64) types.AsphereSensitivityMatrix {
-	asp := traceAsphereMerit(surfaces, fields, wavelengths, samples, gc, pupilZs, surfaceID, coeffs, cfg)
+func Sensitivity(surfaces []types.Surface, fields []Field, wavelengths []float64, samples int, gc *glass.Catalog, stopSurface int, pupilZs []float64, surfaceID int, coeffs types.AsphereCoeffs, cfg Config, base float64) types.AsphereSensitivityMatrix {
+	asp := traceAsphereMerit(surfaces, fields, wavelengths, samples, gc, stopSurface, pupilZs, surfaceID, coeffs, cfg)
 
 	terms := CoefficientSet(coeffs)
 	deriv := make([]float64, len(terms))
@@ -84,8 +84,8 @@ func Sensitivity(surfaces []types.Surface, fields []Field, wavelengths []float64
 		lo := coeffs
 		applyCoeffStep(&up, j, +step)
 		applyCoeffStep(&lo, j, -step)
-		mUp := traceAsphereMerit(surfaces, fields, wavelengths, samples, gc, pupilZs, surfaceID, up, cfg)
-		mLo := traceAsphereMerit(surfaces, fields, wavelengths, samples, gc, pupilZs, surfaceID, lo, cfg)
+		mUp := traceAsphereMerit(surfaces, fields, wavelengths, samples, gc, stopSurface, pupilZs, surfaceID, up, cfg)
+		mLo := traceAsphereMerit(surfaces, fields, wavelengths, samples, gc, stopSurface, pupilZs, surfaceID, lo, cfg)
 		deriv[j] = (mUp - mLo) / (2 * step)
 	}
 
@@ -174,7 +174,7 @@ func isFinite(v float64) bool {
 // when nothing verifies better (pick-min property). The calibrated improvement
 // is the verified relative merit reduction, floored at 0 so an overshooting
 // probe can never feed a negative sensitivity term into the ranking.
-func calibrateSensitivity(surfaces []types.Surface, fields []Field, wavelengths []float64, cfg Config, gc *glass.Catalog, pupilZs []float64, surfaceID int, coeffs types.AsphereCoeffs, base float64, sens types.AsphereSensitivityMatrix) types.AsphereSensitivityMatrix {
+func calibrateSensitivity(surfaces []types.Surface, fields []Field, wavelengths []float64, cfg Config, gc *glass.Catalog, stopSurface int, pupilZs []float64, surfaceID int, coeffs types.AsphereCoeffs, base float64, sens types.AsphereSensitivityMatrix) types.AsphereSensitivityMatrix {
 	var cands []float64
 	if len(cfg.ScaleProbes) > 0 {
 		cands = append(cands, cfg.ScaleProbes...)
@@ -190,7 +190,7 @@ func calibrateSensitivity(surfaces []types.Surface, fields []Field, wavelengths 
 		if beta <= 0 || beta > 1 {
 			continue
 		}
-		m := traceAsphereMerit(surfaces, fields, wavelengths, cfg.SensitivitySamples, gc, pupilZs, surfaceID, ScaleCoefficients(coeffs, beta), cfg)
+		m := traceAsphereMerit(surfaces, fields, wavelengths, cfg.SensitivitySamples, gc, stopSurface, pupilZs, surfaceID, ScaleCoefficients(coeffs, beta), cfg)
 		if !isFinite(m) {
 			continue
 		}

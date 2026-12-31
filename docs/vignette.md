@@ -64,10 +64,15 @@ The system must carry a `chief` section providing the fields (`fields` or
 `reference_surface`). `--config ID` selects one config; without it every config
 is analysed (so a zoom lens is sized to the union of all positions). Each config
 supplies its own `fields` first, exactly as `chief` does, so a zoom position is
-analysed with its own field list. When the pupil is an `aperture_stop`, it is the stop's
-paraxial image, shared by every field. A stop-free document is prepared as a
-derived entrance pupil (the aperture plane imaged through the front group);
-**there is no implicit aperture stop**.
+analysed with its own field list. When the pupil is an `aperture_stop`, the
+reported entrance pupil is the stop's paraxial image, shared by every field,
+and the pupil grid is sampled on the stop's own clear aperture (`StopGrid`):
+each grid ray is solved through the front group to cross the stop at its grid
+point, so the stop itself does not clip the grid and losses are attributed to
+other surfaces' fixed apertures, computed apertures, frames, misses or TIR. An
+`entrance_pupil_position` document keeps the stated-plane grid. A stop-free
+document is prepared as a derived entrance pupil (the aperture plane imaged
+through the front group); **there is no implicit aperture stop**.
 
 ```yaml
 chief:
@@ -147,8 +152,8 @@ cause, the surface and, for an aperture clip, the effective diameter and worst
 signed margin:
 
 ```text
-rayweave[vignette]: config "config0": field 1 (10°): 250/262 survive, 12 lost — surface 7 (stop, Ø17.5 mm) ×12, worst margin -0.4901 mm
-rayweave[vignette]: config "config0": field 2 (16°): 244/262 survive, 18 lost — surface 7 (stop, Ø17.5 mm) ×14, worst margin -0.5448 mm; miss at surface 3 ×4
+rayweave[vignette]: config "config0": field 1 (10°): 250/262 survive, 12 lost — surface 3 (fixed, Ø12.0 mm) ×12, worst margin -0.4901 mm
+rayweave[vignette]: config "config0": field 2 (16°): 244/262 survive, 18 lost — surface 3 (fixed, Ø12.0 mm) ×14, worst margin -0.5448 mm; miss at surface 4 ×4
 ```
 
 A field with no lost rays prints nothing. Causes are `aperture` (labelled
@@ -183,8 +188,8 @@ vignetting_result:
       marginal_y_lower: 6.79067084459  # this field's +Y/−Y marginal-ray heights there
       marginal_y_upper: -6.79067084459
       clipping:                        # omitted when no grid ray was lost
-        - {cause: aperture, surface_id: 7, aperture_kind: stop,
-           effective_diameter: 17.5, count: 9, worst_margin: -0.101}
+        - {cause: aperture, surface_id: 3, aperture_kind: fixed,
+           effective_diameter: 12.0, count: 9, worst_margin: -0.101}
         - {cause: frame, count: 3}
     - field_index: 1
       angle_deg: 10
@@ -204,7 +209,7 @@ Per-field fields:
 | `exit_pupil_z` | exit pupil Z from the image-side chief-ray crossing (omitted when unreliable) |
 | `bound_lower` / `bound_upper` | field 0's marginal-ray envelope at this field's entrance-pupil plane, re-centred on this field's chief ray |
 | `marginal_y_lower` / `marginal_y_upper` | this field's marginal-ray heights there (within the bounds ⇒ not additionally vignetted) |
-| `clipping` | lost grid rays broken down by cause (`aperture`, `frame`, `miss`, `tir`, `other`), sorted by `count` descending and omitted when none were lost. An aperture entry carries `surface_id`, `aperture_kind` (`stop`/`fixed`/`computed`/`max`), `effective_diameter` and the most negative `worst_margin` [mm]; a `miss`/`tir` entry names `surface_id` |
+| `clipping` | lost grid rays broken down by cause (`aperture`, `frame`, `miss`, `tir`, `other`), sorted by `count` descending and omitted when none were lost. An aperture entry carries `surface_id`, `aperture_kind` (`stop`/`fixed`/`computed`/`max`), `effective_diameter` and the most negative `worst_margin` [mm]; a `miss`/`tir` entry names `surface_id`. An `aperture_stop` grid samples the stop clear aperture, so a stop with a positive fixed diameter does not produce `aperture_kind: stop` entries |
 
 `diameters[]` lists each fit-managed surface's `before`/`after`
 `computed_diameter`.

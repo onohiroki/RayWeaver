@@ -255,10 +255,12 @@ plot renderer), using `samples/asphere-demo-input.yaml` as its starting system.
 
 - A `chief` section with fields is required; without one the command exits with
   an error.
-- Without an `aperture_stop`, the grid centring uses the **derived entrance
-  pupil**: the estimator locates the aperture plane (the tightest fixed limiter,
-  or the chief-ray crossing) and images it through the front group, the same
-  convention as `chief`.
+- With an `aperture_stop`, the footprint/focus grids are sampled on the stop's
+  clear aperture (each point solved through the front group, as in `chief`), so
+  the stop itself does not clip; without one, the grid centring uses the
+  **derived entrance pupil**: the estimator locates the aperture plane (the
+  tightest fixed limiter, or the chief-ray crossing) and images it through the
+  front group, the same convention as `chief`.
 - The fit is an approximation (`dz ≈ −O/(n2−n1)`, radius normalised to the
   footprint, ridge-regularised); it estimates a *start*, not a final design. Use
   the returned coefficients as `optimize` variables and re-optimise.

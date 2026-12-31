@@ -181,7 +181,7 @@ func Run(surfaces []types.Surface, fields []Field, wavelengths []float64, cfg Co
 	}
 
 	pupilZs := computePupilZs(surfaces, fields, gc, stopSurface, refSurface)
-	footprints := GenerateFootprints(surfaces, fields, wavelengths, cfg.PupilSamplesRadial, gc, pupilZs)
+	footprints := GenerateFootprints(surfaces, fields, wavelengths, cfg.PupilSamplesRadial, gc, stopSurface, pupilZs)
 	PreprocessOPD(footprints, cfg.RemoveTilt, cfg.RemoveDefocus)
 
 	primaryWL := types.DefaultWavelength
@@ -229,7 +229,7 @@ func Run(surfaces []types.Surface, fields []Field, wavelengths []float64, cfg Co
 	measuredH := make(map[int]float64, len(candidates))
 	sensitivity := make(map[int]types.AsphereSensitivityMatrix, len(candidates))
 	if cfg.SensitivitySamples > 0 {
-		base := traceMerit(surfaces, fields, wavelengths, cfg.SensitivitySamples, gc, pupilZs, cfg)
+		base := traceMerit(surfaces, fields, wavelengths, cfg.SensitivitySamples, gc, stopSurface, pupilZs, cfg)
 		for _, s := range candidates {
 			pair := index[s.ID]
 			coeffs, _ := FitAsphereCoeffsJoint(metricsBySurf[s.ID].Joint, s, pair[0], pair[1], cfg)
@@ -237,9 +237,9 @@ func Run(surfaces []types.Surface, fields []Field, wavelengths []float64, cfg Co
 			// Always measure, even for a zero (unfit) asphere: such a surface
 			// gets improvement ≈ 0 and is correctly demoted instead of falling
 			// back to the analytic proxy.
-			sens := Sensitivity(surfaces, fields, wavelengths, cfg.SensitivitySamples, gc, pupilZs, s.ID, scaled, cfg, base)
+			sens := Sensitivity(surfaces, fields, wavelengths, cfg.SensitivitySamples, gc, stopSurface, pupilZs, s.ID, scaled, cfg, base)
 			if cfg.CalibrateScale {
-				sens = calibrateSensitivity(surfaces, fields, wavelengths, cfg, gc, pupilZs, s.ID, coeffs, base, sens)
+				sens = calibrateSensitivity(surfaces, fields, wavelengths, cfg, gc, stopSurface, pupilZs, s.ID, coeffs, base, sens)
 			}
 			if !math.IsNaN(sens.Improvement) {
 				h := sens.Improvement
@@ -273,7 +273,7 @@ func Run(surfaces []types.Surface, fields []Field, wavelengths []float64, cfg Co
 		refImageZ := computeRefImageZ(surfaces)
 		for _, candidate := range candidates {
 			baseFocusBySurface[candidate.ID] = ComputeFieldFocus(surfaces, fields, wavelengths,
-				refImageZ, *focusCfg, gc, candidate.ID, pupilZs)
+				refImageZ, *focusCfg, gc, stopSurface, candidate.ID, pupilZs)
 		}
 	}
 
@@ -320,7 +320,7 @@ func Run(surfaces []types.Surface, fields []Field, wavelengths []float64, cfg Co
 				trialCoeffs = rs.CalibratedCoefficients
 			}
 			trialFocus := ComputeFieldFocusTrial(surfaces, fields, wavelengths,
-				baseFocus.ReferenceImageZ, *focusCfg, gc, rs.SurfaceID, trialCoeffs, pupilZs)
+				baseFocus.ReferenceImageZ, *focusCfg, gc, stopSurface, rs.SurfaceID, trialCoeffs, pupilZs)
 			trialFocusMap[rs.SurfaceID] = trialFocus
 			fcGain, astGain, tangGain, sagGain := FocusGains(baseFocus.PerField, trialFocus.PerField)
 			baseMeanRMS, baseTSRMS := FocusRMS(baseFocus.PerField)

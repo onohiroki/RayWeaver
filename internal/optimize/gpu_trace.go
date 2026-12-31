@@ -4,6 +4,7 @@ import (
 	"github.com/onohiroki/rayweaver/internal/dls"
 	"github.com/onohiroki/rayweaver/internal/glass"
 	"github.com/onohiroki/rayweaver/internal/pupil"
+	"github.com/onohiroki/rayweaver/internal/ray"
 	"github.com/onohiroki/rayweaver/internal/raymath"
 	"github.com/onohiroki/rayweaver/internal/seedgpu"
 	"github.com/onohiroki/rayweaver/internal/types"
@@ -51,6 +52,7 @@ func (o *Optimizer) gpuFieldGridInput(gc *glass.Catalog, surfaces []types.Surfac
 		VirtualMiss:       false,
 		Vig:               vig,
 		TraceOptions:      opts,
+		StopGrid:          pupil.StopGridFor(surfaces, cfg.stopSurface, ray.NewEngine(gc, nil), wavelength),
 	})
 
 	// Resolve refractive indices (n2 per surface) for this wavelength.

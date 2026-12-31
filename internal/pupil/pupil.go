@@ -96,6 +96,24 @@ type LaunchSpec struct {
 	// keeping the flux weight of the remapped cell. Nil keeps the plain grid;
 	// the vignetting clip below is still applied afterwards.
 	Remap *types.VignettingDef
+	// StopGrid, when non-nil, defines the grid on the clear aperture of the
+	// physical stop instead of the entrance-pupil plane. The grid radius is the
+	// stop's Diameter/2; every grid point is a target on the stop surface
+	// (surface-local X/Y) and the launch state is solved so the traced ray
+	// passes through that point exactly. ApertureRadius is still the entrance-
+	// pupil-scale radius used to report Sample.PupilX/PupilY (the launch itself
+	// is not restricted to it).
+	StopGrid *StopGridSpec
+}
+
+// StopGridSpec names the physical stop whose clear aperture defines a launch
+// grid. The surfaces must be precomputed (GlobalToLocal/PhysicalZ) and the
+// engine carries the glass catalog used to solve the launch rays.
+type StopGridSpec struct {
+	SurfaceID  int
+	Surfaces   []types.Surface
+	Engine     *ray.Engine
+	Wavelength float64
 }
 
 // Sample is one pupil ray: the absolute launch offset, the launch state, the
@@ -156,6 +174,11 @@ func GridCentre(rayDir types.Vec3, pupilZ, zStart float64) (x, y float64) {
 // applying the vignetting clip and the OPL normalization selection. It does
 // not trace anything. The returned samples are in a deterministic order.
 func Launch(spec LaunchSpec) []Sample {
+	if spec.StopGrid != nil {
+		if samples := launchStopGrid(spec); samples != nil {
+			return samples
+		}
+	}
 	var pts []raymath.GridPoint
 	switch {
 	case spec.FanRays > 0:
