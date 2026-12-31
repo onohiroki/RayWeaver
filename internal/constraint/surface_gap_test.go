@@ -122,3 +122,42 @@ func TestSurfaceGapAsphereProfile(t *testing.T) {
 		t.Errorf("asphere gap = %v, want 3 (front sag 2 mm at rim)", aspGap.Gap)
 	}
 }
+
+func TestSurfaceGapReportsCrossingRadius(t *testing.T) {
+	// The two surfaces meet at r≈8.058: 0.2 mm vertex gap, front convex
+	// (+0.0047606) and back concave (-0.0013977), both 20+ mm clear.
+	s := []types.Surface{
+		{ID: 10, Curvature: 0.0047606164151620224, Thickness: 0.2, Diameter: 26.471420699547803},
+		{ID: 11, Curvature: -0.0013976917448186245, Thickness: 5, Diameter: 44.866990553972364},
+	}
+	g, ok := SurfaceGapBetween(s, 10, 11, SurfaceGapRim, nil, 0, 0, 0)
+	if !ok {
+		t.Fatal("SurfaceGapBetween failed")
+	}
+	if g.Gap >= 0 {
+		t.Fatalf("gap = %v, want a crossed pair", g.Gap)
+	}
+	if g.CrossRadius == nil {
+		t.Fatal("CrossRadius = nil, want the crossing height")
+	}
+	if math.Abs(*g.CrossRadius-8.05816) > 1e-3 {
+		t.Errorf("CrossRadius = %v, want ~8.05816 mm", *g.CrossRadius)
+	}
+	// Just inside the crossing the profile is still separated; just outside
+	// it is overlapped — pin the root rather than trusting one sample.
+	if got := g.VertexGap + gapSag(&s[1], *g.CrossRadius-1e-3) - gapSag(&s[0], *g.CrossRadius-1e-3); got <= 0 {
+		t.Errorf("gap just inside crossing = %v, want positive", got)
+	}
+	if got := g.VertexGap + gapSag(&s[1], *g.CrossRadius+1e-3) - gapSag(&s[0], *g.CrossRadius+1e-3); got >= 0 {
+		t.Errorf("gap just outside crossing = %v, want negative", got)
+	}
+	// Flat separated surfaces never cross.
+	flat := []types.Surface{
+		{ID: 1, Thickness: 2, Diameter: 20},
+		{ID: 2, Thickness: 5, Diameter: 20},
+	}
+	fg, _ := SurfaceGapBetween(flat, 1, 2, SurfaceGapRim, nil, 0, 0, 0)
+	if fg.CrossRadius != nil {
+		t.Errorf("flat pair reported crossing radius %v", *fg.CrossRadius)
+	}
+}

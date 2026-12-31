@@ -55,7 +55,7 @@ func runList(data []byte) {
 	defaultListTargets := []string{"surfaces", "glass", "paraxial", "fields"}
 	// allListTargets is the full target set; the "all" keyword expands to it
 	// and implies --computed-aperture, --all-glasses, and --roles.
-	allListTargets := []string{"surfaces", "glass", "paraxial", "fields", "wavelengths", "rays", "merit", "optimization", "seed", "global", "focus"}
+	allListTargets := []string{"surfaces", "gaps", "glass", "paraxial", "fields", "wavelengths", "rays", "merit", "optimization", "seed", "global", "focus"}
 
 	targets := args.positional
 	if len(targets) == 0 {
@@ -128,8 +128,10 @@ func runList(data []byte) {
 			listGlass(surfaces, input, output, gc, opts.String("format"), opts.Bool("all-glasses"))
 		case "paraxial":
 			listParaxial(data, input, gc, opts.String("format"), configFlag, opts.Bool("roles"))
+		case "gaps":
+			listGaps(input, gc, opts.String("format"), configFlag)
 		case "rays":
-			listRays(output, opts.Bool("summary"), opts.String("format"))
+			listRays(output, opts.Bool("summary"), opts.String("format"), opts.Bool("definitions"))
 		case "fields":
 			listFields(input, opts.String("format"), opts.String("glass-dir"), opts.Strings("glass-file"), configFlag)
 		case "wavelengths":
@@ -149,7 +151,7 @@ func runList(data []byte) {
 		case "summary":
 			listSummary(data, opts.String("format"))
 		default:
-			errExitf("Error: unknown list target %q (supported: surfaces, glass, paraxial, fields, wavelengths, rays, merit, optimization, seed, global, focus, cam, summary, \"default\", or \"all\")", target)
+			errExitf("Error: unknown list target %q (supported: surfaces, gaps, glass, paraxial, fields, wavelengths, rays, merit, optimization, seed, global, focus, cam, summary, \"default\", or \"all\")", target)
 		}
 	}
 }

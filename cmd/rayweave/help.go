@@ -1815,7 +1815,7 @@ Examples:
 	case "list":
 		fmt.Print(`Usage: rayweave list [--format table|yaml|json|csv] [--config ID]
                    [--glass-dir DIR] [--curvature] [--computed-aperture] [--all-glasses]
-                   [--roles] [--summary] [TARGET...] < input.yaml
+                   [--roles] [--summary] [--definitions] [TARGET...] < input.yaml
 
 Read-only listing of an optical system's definition data. Unlike the pipeline
 subcommands, list never traces rays and prints formatted tables by default,
@@ -1829,6 +1829,11 @@ and implies --computed-aperture, --all-glasses, and --roles):
   surfaces   surface table of the selected config (object plane 0 excluded)
               With --computed-aperture, also shows the per-surface
               computed_diameter (the last fit result; empty = never fitted)
+  gaps       adjacent-surface clearance table of the selected config: glass
+             edge thickness and element-to-element rim gap, with vertex gap,
+             minimum gap, radius at the minimum, maximum measured radius,
+             first crossing radius and OK/CROSSED status. Negative gap marks
+             two surfaces that cross.
   glass      refractive-index table of the glasses used by the selected
              config's surfaces (first-use order) plus unresolved keys.
              With --all-glasses, also includes the remaining glass_catalog entries.
@@ -1854,7 +1859,11 @@ and implies --computed-aperture, --all-glasses, and --roles):
              from entrance (Tcum s/p), and with --details data: reflection
              intensity Irs/Irp, angle of incidence, n1/n2, Fresnel coefficients)
              when the data contains surface results. Use --summary to show only
-             the summary table.
+             the summary table; --definitions also lists the declared ray
+             definitions (rays[] and chief_rays[], origin/direction/path,
+             traced flag). Detail rows include Seg[mm], the distance from the
+             previous surface hit, and the output always carries Chief Grids
+             when chief_rays[] holds full-grid survival/miss counts.
   merit      merit function definition from configs[].merit, configs[].merit_modes
              and configs[].constraints. Shows merit terms (kind, field, wavelength,
              weight, target), merit modes with term counts, and constraints.
@@ -1928,11 +1937,18 @@ Options:
                                  glass_catalog entries not used by any surface
   --roles                        for paraxial: also show element roles table
   --summary                      for rays: show only summary (no per-surface detail)
+  --definitions                  for rays: also list the declared ray definitions
+                                 (rays[] and chief_rays[])
 
 surfaces columns: ID, Type, Radius[mm] (or Curvature[1/mm] with --curvature),
 Thickness[mm], Material, Diameter[mm], and with --computed-aperture a
 Computed[mm] column (the last fit result). A flat surface has no finite
 radius: it is shown as "inf" in tables and null/empty in yaml/json/csv.
+
+gaps columns: Front, Back, Kind (edge | rim), Vertex[mm], MinGap[mm],
+AtR[mm] (radius where the minimum occurs), HMax[mm] (measured rim/beam
+radius), CrossR[mm] (first radius where the surfaces meet, "-" if none) and
+Status (OK | CROSSED). Structured output carries the same fields under gaps[].
 
 When the config contains aspheric surfaces (asphere_polynomial /
 asphere_zernike), an "Asphere Coefficients:" section follows the Surfaces:

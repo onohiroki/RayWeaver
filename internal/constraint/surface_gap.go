@@ -45,6 +45,10 @@ type SurfaceGap struct {
 	Radius    float64
 	VertexGap float64
 	HMax      float64
+	// CrossRadius is the first radial height at which the axial gap between
+	// the two surfaces reaches zero (the surfaces intersect there and overlap
+	// beyond it). Nil means the pair does not cross within HMax.
+	CrossRadius *float64
 }
 
 const (
@@ -178,15 +182,55 @@ func SurfaceGapBetween(surfaces []types.Surface, frontID, backID int, kind Surfa
 			}
 		}
 	}
+	cross := gapCrossingRadius(front, back, vertexGap, hmax)
 	return SurfaceGap{
-		Front:     frontID,
-		Back:      backID,
-		Kind:      kind,
-		Gap:       best,
-		Radius:    bestR,
-		VertexGap: vertexGap,
-		HMax:      hmax,
+		Front:       frontID,
+		Back:        backID,
+		Kind:        kind,
+		Gap:         best,
+		Radius:      bestR,
+		VertexGap:   vertexGap,
+		HMax:        hmax,
+		CrossRadius: cross,
 	}, true
+}
+
+// gapCrossingRadius returns the first radius in [0, hmax] where the axial
+// separation between front and back reaches zero, or nil when they do not
+// cross. The profile is sampled before bisection so a non-monotonic aspheric
+// pair whose gap dips negative and recovers is still caught.
+func gapCrossingRadius(front, back *types.Surface, vertexGap, hmax float64) *float64 {
+	if hmax <= 0 {
+		return nil
+	}
+	gapAt := func(r float64) float64 {
+		return vertexGap + gapSag(back, r) - gapSag(front, r)
+	}
+	if gapAt(0) <= 0 {
+		z := 0.0
+		return &z
+	}
+	const samples = 64
+	prevR := 0.0
+	for k := 1; k <= samples; k++ {
+		r := hmax * float64(k) / float64(samples)
+		if gapAt(r) > 0 {
+			prevR = r
+			continue
+		}
+		lo, hi := prevR, r
+		for iter := 0; iter < 60; iter++ {
+			mid := 0.5 * (lo + hi)
+			if gapAt(mid) > 0 {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		cross := 0.5 * (lo + hi)
+		return &cross
+	}
+	return nil
 }
 
 func gapRadius(s *types.Surface) float64 {

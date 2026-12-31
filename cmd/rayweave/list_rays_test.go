@@ -154,3 +154,67 @@ func TestPrintRayDetailTableAperture(t *testing.T) {
 		t.Errorf("legacy detail table gained aperture columns:\n%s", legacy)
 	}
 }
+
+func TestBuildRayDetailRowsSegment(t *testing.T) {
+	rs := []types.RayResult{{
+		ID: "r",
+		Surfaces: []types.SurfaceResult{
+			{SurfaceID: 0, Position: types.Vec3{Y: 2, Z: -100}},
+			{SurfaceID: 1, Position: types.Vec3{Y: 2, Z: 0}},
+			{SurfaceID: 2, Position: types.Vec3{Y: 6, Z: 3}},
+		},
+	}}
+	rows := buildRayDetailRows(rs)
+	if rows[0].SegmentMM != nil {
+		t.Errorf("first row segment = %v, want nil", *rows[0].SegmentMM)
+	}
+	if rows[1].SegmentMM == nil || *rows[1].SegmentMM != 100 {
+		t.Errorf("second row segment = %v, want 100", rows[1].SegmentMM)
+	}
+	if rows[2].SegmentMM == nil || *rows[2].SegmentMM != 5 {
+		t.Errorf("third row segment = %v, want 5", rows[2].SegmentMM)
+	}
+}
+
+func TestListRaysDefinitionsAndChiefGrids(t *testing.T) {
+	out := types.Output{
+		Input: types.Input{
+			Rays: &types.RayInput{Rays: []types.Ray{{
+				ID: "marginal_f1_Yplus", Wavelength: 0.00058756,
+				Initial: types.RayState{Origin: types.Vec3{Y: -70, Z: -100}, Direction: types.Vec3{Y: 0.4, Z: 0.9}},
+				Path:    []int{0, 1}, Lenient: true,
+			}}},
+		},
+		Results: []types.RayResult{{
+			ID: "marginal_f1_Yplus",
+			Surfaces: []types.SurfaceResult{
+				{SurfaceID: 0, Position: types.Vec3{Y: -70, Z: -100}},
+				{SurfaceID: 1, Position: types.Vec3{Y: -60, Z: -75}},
+			},
+		}},
+		ChiefRays: []types.ChiefRayResult{{
+			FieldAngle:      24.527,
+			ChiefRay:        types.Ray{Wavelength: 0.00058756, Initial: types.RayState{Origin: types.Vec3{Z: -100}, Direction: types.Vec3{Z: 1}}, Path: []int{0, 1}},
+			PrescribedTotal: 64, PrescribedTraced: 56,
+			SpotStats: &types.SpotStats{TotalRays: 64, TracedRays: 56, MissedDetails: []types.SpotMissCause{{ErrorCode: "missed_surface", Surface: 11, Count: 8}}},
+		}},
+	}
+	text := string(captureStdout(t, func() { listRays(out, false, "table", true) }))
+	for _, want := range []string{
+		"Ray Definitions:", "marginal_f1_Yplus", "chief_25deg", "Field",
+		"Chief Grids:", "surface 11 missed_surface ×8", "Seg[mm]",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("list rays table missing %q:\n%s", want, text)
+		}
+	}
+	// Without --definitions the definitions table is omitted, while the chief
+	// grid coverage remains visible.
+	plain := string(captureStdout(t, func() { listRays(out, false, "table", false) }))
+	if strings.Contains(plain, "Ray Definitions:") {
+		t.Errorf("definitions table shown without --definitions:\n%s", plain)
+	}
+	if !strings.Contains(plain, "Chief Grids:") || !strings.Contains(plain, "Surface 11") && !strings.Contains(plain, "surface 11") {
+		t.Errorf("chief grids missing from default output:\n%s", plain)
+	}
+}
