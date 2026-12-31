@@ -147,6 +147,33 @@ func missMargin(surf *types.Surface, localOrigin, localDir types.Vec3) (float64,
 	return r - math.Sqrt(d2), true
 }
 
+// appendTraceError appends an error surface into the slab for the given
+// surface ID and returns the extended slab, so the caller always gets at least
+// one entry for extent calculations.
+func appendTraceError(surfs []types.SurfaceResult, errCode string, surfID int) []types.SurfaceResult {
+	sr := types.SurfaceResult{
+		SurfaceID:   surfID,
+		Interaction: types.Missed,
+		OPL:         0,
+		ErrorCode:   errCode,
+	}
+	if n := len(surfs); n > 0 {
+		last := &surfs[n-1]
+		sr.OPL = last.OPL
+		sr.Position = last.Position
+		sr.Direction = last.Direction
+		sr.Thickness = last.Thickness
+	}
+	return append(surfs, sr)
+}
+
+func prevOPLOf(surfs []types.SurfaceResult) float64 {
+	if n := len(surfs); n > 0 {
+		return surfs[n-1].OPL
+	}
+	return 0
+}
+
 // TraceRayInto is like TraceRay but appends per-surface results into dst and
 // returns the extended slice plus an error code (empty on success). When dst
 // is nil a new slice is allocated (same as TraceRay). Callers that trace many
@@ -161,49 +188,21 @@ func missMargin(surf *types.Surface, localOrigin, localDir types.Vec3) (float64,
 func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bool, dst []types.SurfaceResult) ([]types.SurfaceResult, string) {
 	surfs := dst
 
-	// errAppend appends an error surface into the slab for the given surface
-	// ID and returns the extended slab. Used by error return paths so the
-	// caller always gets at least one entry for extent calculations.
-	errAppend := func(errCode string, surfID int) []types.SurfaceResult {
-		sr := types.SurfaceResult{
-			SurfaceID:   surfID,
-			Interaction: types.Missed,
-			OPL:         0,
-			ErrorCode:   errCode,
-		}
-		if n := len(surfs); n > 0 {
-			last := &surfs[n-1]
-			sr.OPL = last.OPL
-			sr.Position = last.Position
-			sr.Direction = last.Direction
-			sr.Thickness = last.Thickness
-		}
-		return append(surfs, sr)
-	}
-
-	// Fast path: use the previous surface's OPL as the base for cumulative OPL.
-	prevOPL := func() float64 {
-		if n := len(surfs); n > 0 {
-			return surfs[n-1].OPL
-		}
-		return 0
-	}
-
-	// record is a shorthand that appends a SurfaceResult.
-	record := func(sr types.SurfaceResult) {
-		surfs = append(surfs, sr)
-	}
-
 	state := ray.Initial
 	jones := ray.Jones
 
 	// field is the propagated 3D complex electric field in global coordinates.
 	// It starts from the ray's Jones vector (global XY convention) unless the
 	// caller supplied an explicit 3D field (e.g. a transverse-to-chief-ray
-	// frame for an off-axis field).
-	field := types.Vec3C{X: ray.Jones.Ex, Y: ray.Jones.Ey}
-	if ray.InitialField != nil {
-		field = *ray.InitialField
+	// frame for an off-axis field). Grid traces set SkipField: they consume
+	// only position, OPL and intensity, so the per-surface basis transport is
+	// dead work there.
+	var field types.Vec3C
+	if !ray.SkipField {
+		field = types.Vec3C{X: ray.Jones.Ex, Y: ray.Jones.Ey}
+		if ray.InitialField != nil {
+			field = *ray.InitialField
+		}
 	}
 
 	// In Lenient mode, aperture checks still run but each failure is recorded
@@ -223,13 +222,17 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 	// the stack avoids a per-ray heap allocation on the hot pupil-trace path.
 	var rankBuf [16]int
 	var ranks []int
-	if len(ray.Path) <= len(rankBuf) {
-		ranks = rankBuf[:len(ray.Path)]
+	if ray.PathRanks != nil && len(ray.PathRanks) == len(ray.Path) {
+		ranks = ray.PathRanks
 	} else {
-		ranks = make([]int, len(ray.Path))
-	}
-	for i, id := range ray.Path {
-		ranks[i] = indexOfSurface(surfaces, id)
+		if len(ray.Path) <= len(rankBuf) {
+			ranks = rankBuf[:len(ray.Path)]
+		} else {
+			ranks = make([]int, len(ray.Path))
+		}
+		for i, id := range ray.Path {
+			ranks[i] = indexOfSurface(surfaces, id)
+		}
 	}
 
 	for i := 0; i < len(ray.Path); i++ {
@@ -242,27 +245,24 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 				Direction:   state.Direction.Normalize(),
 				Interaction: types.Transmit,
 				Thickness:   0,
-				OPL:         prevOPL(),
+				OPL:         prevOPLOf(surfs),
 				Jones:       jones,
 				Field:       field,
 				IntensityS:  1.0,
 				IntensityP:  1.0,
 			}
-			record(sr)
+			surfs = append(surfs, sr)
 			continue
 		}
 
-		currentSurf := findSurface(surfaces, currentID)
-		if currentSurf == nil {
-			return errAppend(string(ErrSurfaceNotFound), currentID), string(ErrSurfaceNotFound)
+		rank := ranks[i]
+		if rank < 0 || rank >= len(surfaces) || surfaces[rank].ID != currentID {
+			return appendTraceError(surfs, string(ErrSurfaceNotFound), currentID), string(ErrSurfaceNotFound)
 		}
+		currentSurf := &surfaces[rank]
 
 		localOrigin := currentSurf.GlobalToLocal.MultiplyPoint(state.Origin)
 		localDir := currentSurf.GlobalToLocal.MultiplyVector(state.Direction).Normalize()
-
-		// The incoming global direction at this surface, used for the
-		// polarization s/p frame.
-		incidentGlobal := state.Direction
 
 		t, ok := intersect(currentSurf, localOrigin, localDir, ray.AllowSurfaceCrossing)
 		if !ok {
@@ -279,7 +279,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 						Direction:   state.Direction,
 						Interaction: types.Virtual,
 						Thickness:   vt,
-						OPL:         prevOPL(),
+						OPL:         prevOPLOf(surfs),
 						Jones:       jones,
 						ErrorCode:   string(ErrMissedSurface),
 					}
@@ -287,7 +287,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 						sr.HasMissMargin = true
 						sr.MissMargin = margin
 					}
-					record(sr)
+					surfs = append(surfs, sr)
 					state.Origin = globalPos
 					continue
 				}
@@ -299,7 +299,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					Direction:   state.Direction,
 					Interaction: types.Missed,
 					Thickness:   0,
-					OPL:         prevOPL(),
+					OPL:         prevOPLOf(surfs),
 					Jones:       jones,
 					ErrorCode:   string(ErrMissedSurface),
 				}
@@ -307,10 +307,10 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					sr.HasMissMargin = true
 					sr.MissMargin = margin
 				}
-				record(sr)
+				surfs = append(surfs, sr)
 				continue
 			}
-			return errAppend(string(ErrMissedSurface), currentID), string(ErrMissedSurface)
+			return appendTraceError(surfs, string(ErrMissedSurface), currentID), string(ErrMissedSurface)
 		}
 		if i == 0 && t < 1e-12 {
 			if soft || ray.Lenient {
@@ -320,7 +320,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					Direction:   state.Direction,
 					Interaction: types.Missed,
 					Thickness:   t,
-					OPL:         prevOPL(),
+					OPL:         prevOPLOf(surfs),
 					Jones:       jones,
 					ErrorCode:   string(ErrMissedSurface),
 				}
@@ -330,10 +330,10 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 						sr.MissMargin = margin
 					}
 				}
-				record(sr)
+				surfs = append(surfs, sr)
 				continue
 			}
-			return errAppend(string(ErrMissedSurface), currentID), string(ErrMissedSurface)
+			return appendTraceError(surfs, string(ErrMissedSurface), currentID), string(ErrMissedSurface)
 		}
 
 		hitPoint := types.Vec3{
@@ -369,14 +369,14 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 							Direction:         state.Direction,
 							Interaction:       types.Missed,
 							Thickness:         t,
-							OPL:               prevOPL(),
+							OPL:               prevOPLOf(surfs),
 							Jones:             jones,
 							ErrorCode:         string(ErrApertureStop),
 							EffectiveDiameter: apertureDiameter,
 							ApertureMargin:    apertureMargin,
 							HasApertureMargin: true,
 						}
-						record(sr)
+						surfs = append(surfs, sr)
 						continue
 					}
 					// Record the hit before failing: the ray did reach this
@@ -385,13 +385,13 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					// it; returning the previous surface's position instead
 					// made a clipped fixed aperture look like a surface the
 					// beam never reached.
-					record(types.SurfaceResult{
+					surfs = append(surfs, types.SurfaceResult{
 						SurfaceID:         currentID,
 						Position:          currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
 						Direction:         state.Direction,
 						Interaction:       types.Missed,
 						Thickness:         t,
-						OPL:               prevOPL(),
+						OPL:               prevOPLOf(surfs),
 						Jones:             jones,
 						ErrorCode:         string(ErrApertureStop),
 						EffectiveDiameter: apertureDiameter,
@@ -431,13 +431,28 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		// leaving into M[i-1]. Fold-mirror surfaces rotate the beam frame so
 		// the ray keeps travelling +Z locally; localDir.Z < 0 therefore
 		// identifies ghost backward travel.
-		n1mat := materialBefore(surfaces, currentID)
-		n2mat := currentSurf.Material
-		if localDir.Z < 0 {
-			n1mat, n2mat = n2mat, n1mat
+		var n1, n2 float64
+		if ray.SurfaceIndices != nil && len(ray.SurfaceIndices) == len(surfaces) {
+			n2 = ray.SurfaceIndices[rank]
+			n1 = 1.0
+			for k := rank - 1; k >= 0; k-- {
+				if !surfaces[k].Reflects() {
+					n1 = ray.SurfaceIndices[k]
+					break
+				}
+			}
+			if localDir.Z < 0 {
+				n1, n2 = n2, n1
+			}
+		} else {
+			n1mat := materialBefore(surfaces, currentID)
+			n2mat := currentSurf.Material
+			if localDir.Z < 0 {
+				n1mat, n2mat = n2mat, n1mat
+			}
+			n1 = e.indexOf(ray, n1mat)
+			n2 = e.indexOf(ray, n2mat)
 		}
-		n1 := e.indexOf(ray, n1mat)
-		n2 := e.indexOf(ray, n2mat)
 
 		holographic := currentSurf.Holographic != nil && interaction == types.Transmit
 		thinLens := currentSurf.Type == types.ThinLens && interaction == types.Transmit && !holographic
@@ -446,14 +461,21 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		tir := false
 		var tirMargin float64
 		hasTIRMargin := false
-		if interaction == types.Transmit && !idealElement && n1 > n2 && n2 > 0 {
+		if soft && interaction == types.Transmit && !idealElement && n1 > n2 && n2 > 0 {
 			// TIR is possible only from a denser to a rarer medium; the signed
-			// angular clearance is critical − incidence (rad).
+			// angular clearance is critical − incidence (rad). Only the soft
+			// trace records the margin; skipping the two trig calls on the
+			// ordinary hard trace leaves its result unchanged.
 			crit := math.Asin(n2 / n1)
 			cosI := math.Max(-1, math.Min(1, cosTheta1))
 			tirMargin = crit - math.Acos(cosI)
 			hasTIRMargin = true
 		}
+		// The incoming global direction at this surface, used for the
+		// polarization s/p frame. Captured before the interaction below
+		// replaces state.Direction with the outgoing direction.
+		incidentGlobal := state.Direction
+
 		if holographic {
 			phaseNormal := surface.Normal(*currentSurf, hitPoint)
 			h := currentSurf.Holographic
@@ -473,7 +495,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					interaction = types.Reflect
 					state.Direction = raymath.Reflect(localDir, normal)
 				} else {
-					surfs = errAppend(string(ErrTIR), currentID)
+					surfs = appendTraceError(surfs, string(ErrTIR), currentID)
 					if hasApertureMargin {
 						last := &surfs[len(surfs)-1]
 						last.HasApertureMargin = true
@@ -597,21 +619,23 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		// The surface normal in global coordinates, oriented against the
 		// incident ray. The s vector (d×n) is invariant across the surface;
 		// the p direction rotates with the outgoing ray.
-		nGlobal := currentSurf.LocalToGlobal.MultiplyVector(normal).Normalize()
-		dOut := state.Direction
-		if interaction == types.Reflect && currentSurf.Reflects() {
-			// Ideal fold mirror: reflect the field vector across the surface
-			// normal (|E| preserved, correct transverse orientation).
-			field = polarization.MirrorReflect(field, nGlobal)
-			if coatingApplied {
+		if !ray.SkipField {
+			nGlobal := currentSurf.LocalToGlobal.MultiplyVector(normal).Normalize()
+			dOut := state.Direction
+			if interaction == types.Reflect && currentSurf.Reflects() {
+				// Ideal fold mirror: reflect the field vector across the surface
+				// normal (|E| preserved, correct transverse orientation).
+				field = polarization.MirrorReflect(field, nGlobal)
+				if coatingApplied {
+					b := polarization.ComputeSPBasis(incidentGlobal, nGlobal)
+					es, ep := b.Project(field)
+					field = polarization.FromSP(b.S, b.OutgoingP(dOut), ampS*es, ampP*ep)
+				}
+			} else {
 				b := polarization.ComputeSPBasis(incidentGlobal, nGlobal)
 				es, ep := b.Project(field)
 				field = polarization.FromSP(b.S, b.OutgoingP(dOut), ampS*es, ampP*ep)
 			}
-		} else {
-			b := polarization.ComputeSPBasis(incidentGlobal, nGlobal)
-			es, ep := b.Project(field)
-			field = polarization.FromSP(b.S, b.OutgoingP(dOut), ampS*es, ampP*ep)
 		}
 
 		globalPos := currentSurf.LocalToGlobal.MultiplyPoint(hitPoint)
@@ -633,26 +657,8 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			IntensityP:  intensityP,
 		}
 		if detail {
-			aoi := math.Acos(cosTheta1) * 180 / math.Pi
-			sr.AngleOfIncidence = &aoi
-			sr.N1 = &n1
-			sr.N2 = &n2
-			rsd, rpd, tsd, tpd := rs, rp, ts, tp
-			sr.Rs = &rsd
-			sr.Rp = &rpd
-			sr.Ts = &tsd
-			sr.Tp = &tpd
-			irs := rs * rs
-			irp := rp * rp
-			sr.IntensityRs = &irs
-			sr.IntensityRp = &irp
-			if coatingApplied {
-				crs, crp, cts, ctp := coatingRs, coatingRp, coatingTs, coatingTp
-				sr.CoatingRs = &crs
-				sr.CoatingRp = &crp
-				sr.CoatingTs = &cts
-				sr.CoatingTp = &ctp
-			}
+			fillSurfaceDetail(&sr, cosTheta1, n1, n2, rs, rp, ts, tp,
+				coatingRs, coatingRp, coatingTs, coatingTp, coatingApplied)
 		}
 		if tir {
 			sr.ErrorCode = string(ErrTIR)
@@ -674,11 +680,41 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			sr.OPL = prev.OPL + segmentOPL
 		}
 
-		record(sr)
+		surfs = append(surfs, sr)
 		state.Origin = globalPos
 	}
 
 	return surfs, ""
+}
+
+// fillSurfaceDetail populates the optional per-surface detail pointers. It is
+// kept out of line so the pointers (and the values they point to) only escape
+// when detail reporting is requested; inlining the address-taking into
+// TraceRayInto made the compiler heap-allocate n1/n2 on every surface hit of
+// every optimisation ray even with detail=false.
+//
+//go:noinline
+func fillSurfaceDetail(sr *types.SurfaceResult, cosTheta1, n1, n2, rs, rp, ts, tp, coatingRs, coatingRp, coatingTs, coatingTp float64, coatingApplied bool) {
+	aoi := math.Acos(cosTheta1) * 180 / math.Pi
+	sr.AngleOfIncidence = &aoi
+	sr.N1 = &n1
+	sr.N2 = &n2
+	rsd, rpd, tsd, tpd := rs, rp, ts, tp
+	sr.Rs = &rsd
+	sr.Rp = &rpd
+	sr.Ts = &tsd
+	sr.Tp = &tpd
+	irs := rs * rs
+	irp := rp * rp
+	sr.IntensityRs = &irs
+	sr.IntensityRp = &irp
+	if coatingApplied {
+		crs, crp, cts, ctp := coatingRs, coatingRp, coatingTs, coatingTp
+		sr.CoatingRs = &crs
+		sr.CoatingRp = &crp
+		sr.CoatingTs = &cts
+		sr.CoatingTp = &ctp
+	}
 }
 
 func findSurface(surfaces []types.Surface, id int) *types.Surface {

@@ -45,7 +45,8 @@ func seedPupilResolved(stopSurface int, pupilZ float64, pupilModel *types.Resolv
 // gets its clear diameter re-solved here: the spec is authoritative and the
 // iris is the dependent quantity.
 func (o *Optimizer) UpdatePupils(x []float64) {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	o.updateGlassRoles(configSurfaces, gc)
 
@@ -225,7 +226,8 @@ func (o *Optimizer) gridCentring(cfg *config, p appliedPupil, angle float64) flo
 // values applied. Entries exist only for configs that carry a pupil, so
 // callers can write the optimised pupil back into the pipeline output.
 func (o *Optimizer) FinalPupilModels(x []float64) map[string]types.ResolvedPupil {
-	_, _, pupils := o.applyVariables(x)
+	_, _, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	out := make(map[string]types.ResolvedPupil, len(pupils))
 	for id, p := range pupils {
 		cfg := o.findConfig(id)

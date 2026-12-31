@@ -122,7 +122,8 @@ func (o *Optimizer) ImageHeightTargetDiagnostics(x []float64) []types.ImageHeigh
 	if len(o.configs) == 0 {
 		return nil
 	}
-	configSurfaces, tempGC, _ := o.applyVariables(x)
+	configSurfaces, tempGC, _, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	var out []types.ImageHeightTargetResult
 	for ci := range o.configs {

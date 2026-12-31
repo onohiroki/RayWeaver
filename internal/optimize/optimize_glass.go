@@ -336,7 +336,8 @@ func (o *Optimizer) reanchorPowerSolve(x []float64) {
 	savedStats := o.backFocusStats.snapshot()
 	wasEnabled := o.powerSolveEnabled
 	o.powerSolveEnabled = false
-	cfgSurfaces, tempGC, _ := o.applyVariables(x)
+	cfgSurfaces, tempGC, _, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	o.powerSolveEnabled = wasEnabled
 	o.backFocusStats.restore(savedStats)
 
@@ -388,7 +389,8 @@ func (o *Optimizer) SettlePowerSolve(x []float64) []float64 {
 	savedStats := o.backFocusStats.snapshot()
 	wasEnabled := o.powerSolveEnabled
 	o.powerSolveEnabled = true
-	cfgSurfaces, _, _ := o.applyVariables(x)
+	cfgSurfaces, _, _, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	o.powerSolveEnabled = wasEnabled
 	o.backFocusStats.restore(savedStats)
 

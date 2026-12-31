@@ -216,8 +216,7 @@ func gapSag(s *types.Surface, r float64) float64 {
 			r = absR
 		}
 	}
-	f := surface.SagFunc(*s)
-	z := f(r) - f(0)
+	z := surface.SagAt(*s, r) - surface.SagAt(*s, 0)
 	if math.IsNaN(z) || math.IsInf(z, 0) {
 		return rimSag(s, r)
 	}

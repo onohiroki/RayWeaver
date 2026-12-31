@@ -48,6 +48,7 @@ func launchGridSamples(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 		ZStart:         zStart,
 		OPLMode:        pupil.OPLScalar,
 		SoftTrace:      soft,
+		SkipField:      true,
 	}
 	samples := pupil.Launch(spec)
 	pupil.Trace(engine, p, surfaces, samples, wavelength, types.NewCircularJones(true), workers)

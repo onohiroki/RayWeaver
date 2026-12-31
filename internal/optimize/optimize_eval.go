@@ -2,11 +2,13 @@ package optimize
 
 import (
 	"fmt"
-	"github.com/onohiroki/rayweaver/internal/seedgpu"
 	"math"
 	"runtime"
 	"sort"
 	"sync"
+	"sync/atomic"
+
+	"github.com/onohiroki/rayweaver/internal/seedgpu"
 
 	"github.com/onohiroki/rayweaver/internal/dls"
 	"github.com/onohiroki/rayweaver/internal/glass"
@@ -252,6 +254,9 @@ type gridKey struct {
 // on the Optimizer) to stay race-free; the cached traces are pure functions of
 // the evaluation's surfaces and frozen pupil.
 type evalGridCache struct {
+	// mu guards the maps while fillGridJobsCPU stores concurrently traced
+	// grids. Readers run after precomputeGrids has joined its workers.
+	mu sync.Mutex
 	// traceOptions are the trace relaxations this evaluation uses: the search
 	// evaluation sets the optimiser's options (crossed-surface rays allowed),
 	// while post-solve reports and diagnostics leave the zero value (physical).
@@ -279,6 +284,9 @@ type evalGridCache struct {
 	// terms. The MTF is derived from the cached grid at the requested
 	// frequency, so two frequencies do not repeat the Huygens integral.
 	whitePSF map[whitePSFKey]*psf.Result
+	// released guards the pool return so a shared cache released once per
+	// config does not enter the pool more than once.
+	released bool
 }
 
 // whitePSFKey identifies one polychromatic PSF evaluation. setKey is a stable
@@ -324,15 +332,47 @@ type wfKey struct {
 	frozenZ    float64
 }
 
-func newEvalGridCache() *evalGridCache {
+// release returns every cached grid-point slice to the dls pool. It is
+// idempotent so callers sharing one cache across several configs can release
+// it more than once safely.
+var evalGridCachePool = sync.Pool{New: func() any {
 	return &evalGridCache{
-		spots:       make(map[gridKey][]dls.IPoint),
+		spots:       make(map[gridKey][]dls.IPoint, 16),
 		wavefront:   make(map[wfKey]*wavefront.Entry),
 		diffraction: make(map[diffractionMTFKey]diffractionMTFValue),
 		spotScales:  make(map[flatKey]float64),
 		spotMeans:   make(map[flatKey]float64),
 		whitePSF:    make(map[whitePSFKey]*psf.Result),
 	}
+}}
+
+func (c *evalGridCache) release() {
+	if c == nil || c.released {
+		return
+	}
+	c.released = true
+	for _, pts := range c.spots {
+		if pts != nil {
+			dls.ReleaseGridPoints(pts)
+		}
+	}
+	clear(c.spots)
+	clear(c.wavefront)
+	clear(c.diffraction)
+	clear(c.spotScales)
+	clear(c.spotMeans)
+	clear(c.whitePSF)
+	c.traceOptions = types.TraceOptions{}
+	c.search = false
+	evalGridCachePool.Put(c)
+}
+
+func newEvalGridCache() *evalGridCache {
+	c := evalGridCachePool.Get().(*evalGridCache)
+	c.traceOptions = types.TraceOptions{}
+	c.search = false
+	c.released = false
+	return c
 }
 
 func newEvalGridCacheWithOptions(opts types.TraceOptions) *evalGridCache {
@@ -364,7 +404,7 @@ func (o *Optimizer) gridForTerm(cache *evalGridCache, gc *glass.Catalog, surface
 			return pts
 		}
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), types.GridPolar, opts)
+		points := dls.TraceFieldGridPointsWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), types.GridPolar, opts)
 		return points
 	}
 	if cache == nil {
@@ -391,7 +431,7 @@ func (o *Optimizer) softGridForTerm(cache *evalGridCache, gc *glass.Catalog, sur
 	opts := o.gridTraceOptionsFor(cache, cfg, surfaces, true)
 	trace := func() []dls.IPoint {
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width, opts)
+		points := dls.TraceFieldSoftGridPointsOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, o.gridMargin, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, o.fieldVignetting(cfg, term), width, opts)
 		return points
 	}
 	if cache == nil {
@@ -420,7 +460,7 @@ func (o *Optimizer) prescribedGridForTerm(cache *evalGridCache, gc *glass.Catalo
 			return pts
 		}
 		pupilZ := o.gridCentring(cfg, p, angle)
-		points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, 1.0, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, nil, types.GridHex, opts)
+		points := dls.TraceFieldGridPointsWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, angle, []float64{0, 1}, term.wavelength, 1.0, o.numRays, o.gridRotation, o.gridWorkers(), p.dia, nil, types.GridHex, opts)
 		return points
 	}
 	if cache == nil {
@@ -458,24 +498,30 @@ type gridJob struct {
 // cfg. It is separated from the trace so a batch evaluator can collect every
 // particle's grids first and trace them in one submission.
 func (o *Optimizer) collectGridJobs(cfg *config, surfaces []types.Surface, gc *glass.Catalog) []gridJob {
-	seen := make(map[gridKey]bool)
-	var jobs []gridJob
+	terms := o.scheduledTerms(cfg)
+	jobs := make([]gridJob, 0, len(terms))
+	seen := func(key gridKey) bool {
+		for i := range jobs {
+			if jobs[i].key == key {
+				return true
+			}
+		}
+		return false
+	}
 	enqueue := func(t *meritTerm) {
 		angle := o.termFieldAngle(cfg, t, surfaces, gc)
 		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength}
-		if seen[key] {
+		if seen(key) {
 			return
 		}
-		seen[key] = true
 		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t)})
 	}
 	enqueuePrescribed := func(t *meritTerm) {
 		angle := o.termFieldAngle(cfg, t, surfaces, gc)
 		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength, prescribed: true, physical: true}
-		if seen[key] {
+		if seen(key) {
 			return
 		}
-		seen[key] = true
 		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, prescribed: true, physical: true})
 	}
 	enqueueSoft := func(t *meritTerm) {
@@ -485,13 +531,12 @@ func (o *Optimizer) collectGridJobs(cfg *config, surfaces []types.Surface, gc *g
 			width = dls.DefaultSoftAperture
 		}
 		key := gridKey{configID: cfg.id, fieldIndex: t.fieldIndex, fieldAngle: angle, wavelength: t.wavelength, soft: true, softAperture: width, physical: true}
-		if seen[key] {
+		if seen(key) {
 			return
 		}
-		seen[key] = true
 		jobs = append(jobs, gridJob{key: key, angle: angle, wl: t.wavelength, vig: o.fieldVignetting(cfg, t), soft: true, softAperture: width, physical: true})
 	}
-	for _, st := range o.scheduledTerms(cfg) {
+	for _, st := range terms {
 		if !isGridTraceKind(st.term.kind) {
 			continue
 		}
@@ -588,33 +633,43 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 }
 
 // fillGridJobsCPU traces the jobs the device could not represent, in parallel
-// with bounded concurrency.
+// with bounded concurrency. The actual concurrent traces are bounded process-
+// wide by gridTraceSem inside traceGridJobCPU; the per-evaluation fan-out here
+// should therefore not shrink to GOMAXPROCS/jacobian_workers, or a sweep with
+// fewer active columns than jacobian_workers leaves most cores idle.
 func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) {
-	workers := o.gridWorkers()
-	if workers > len(jobs) {
-		workers = len(jobs)
+	workers := len(jobs)
+	if workers > runtime.GOMAXPROCS(0) {
+		workers = runtime.GOMAXPROCS(0)
 	}
 	if workers < 1 {
 		workers = 1
 	}
-	ch := make(chan gridJob, len(jobs))
-	for _, j := range jobs {
-		ch <- j
+	traceJob := func(job gridJob) {
+		opts := o.gridTraceOptionsFor(cache, cfg, surfaces, job.physical)
+		points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job, opts)
+		cache.mu.Lock()
+		cache.spots[job.key] = points
+		cache.mu.Unlock()
 	}
-	close(ch)
-
-	var mu sync.Mutex
+	if workers == 1 {
+		for _, job := range jobs {
+			traceJob(job)
+		}
+		return
+	}
+	var next int64
 	var wg sync.WaitGroup
 	for w := 0; w < workers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for job := range ch {
-				opts := o.gridTraceOptionsFor(cache, cfg, surfaces, job.physical)
-				points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job, opts)
-				mu.Lock()
-				cache.spots[job.key] = points
-				mu.Unlock()
+			for {
+				idx := int(atomic.AddInt64(&next, 1)) - 1
+				if idx >= len(jobs) {
+					return
+				}
+				traceJob(jobs[idx])
 			}
 		}()
 	}
@@ -627,14 +682,14 @@ func (o *Optimizer) traceGridJobCPU(cfg *config, surfaces []types.Surface, gc *g
 	defer func() { <-gridTraceSem }()
 	pupilZ := o.gridCentring(cfg, p, job.angle)
 	if job.soft {
-		pts, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, job.softAperture, opts)
+		pts := dls.TraceFieldSoftGridPointsOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, job.softAperture, opts)
 		return pts
 	}
 	if job.prescribed {
-		pts, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex, opts)
+		pts := dls.TraceFieldGridPointsWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, 1.0, o.numRays, o.gridRotation, 1, p.dia, nil, types.GridHex, opts)
 		return pts
 	}
-	pts, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, types.GridPolar, opts)
+	pts := dls.TraceFieldGridPointsWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ, job.angle, []float64{0, 1}, job.wl, o.gridMargin, o.numRays, o.gridRotation, 1, p.dia, job.vig, types.GridPolar, opts)
 	return pts
 }
 
@@ -949,9 +1004,11 @@ func (o *Optimizer) SpotFlatnessDiagnostics(x []float64) []types.SpotFlatnessRow
 		return nil
 	}
 
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	cache := newEvalGridCache()
+	defer cache.release()
 	var rows []types.SpotFlatnessRow
 	for _, n := range needs {
 		cfg := n.cfg
@@ -1015,10 +1072,12 @@ func (o *Optimizer) BeginJacobian(x []float64) {}
 func (o *Optimizer) EndJacobian() {}
 
 func (o *Optimizer) EvaluateMerit(x []float64) float64 {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	merit := 0.0
 	cache := newEvalGridCacheWithOptions(o.traceOptions())
+	defer cache.release()
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
@@ -1078,12 +1137,14 @@ func (o *Optimizer) outerMerit(x []float64, merit float64) float64 {
 // each merit term (and the objective total), so the value reported by DLS can
 // be reconciled against an external evaluation (e.g. `chief` spot RMS).
 func (o *Optimizer) MeritBreakdown(x []float64) map[string]float64 {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 
 	out := make(map[string]float64)
 	objTotal := 0.0
 	cache := newEvalGridCache()
+	defer cache.release()
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
@@ -1184,9 +1245,11 @@ func (o *Optimizer) WavelengthBreakdown(x []float64) []types.WavelengthSummaryRo
 		return nil
 	}
 
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	cache := newEvalGridCache()
+	defer cache.release()
 	type key struct {
 		config     string
 		wavelength float64
@@ -1306,7 +1369,8 @@ func (o *Optimizer) WarnBeamClipping(x []float64) {
 		needs    float64
 		capped   bool
 	}
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	// The envelope grid must reach at least the merit grid's outermost ring,
 	// which lies at rings/(rings+1) of the launched radius, while a hex grid

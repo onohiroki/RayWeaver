@@ -80,6 +80,9 @@ type LaunchSpec struct {
 	// SoftTrace forwards types.Ray.SoftTrace: every surface failure is recorded
 	// as a signed margin instead of ending the trace.
 	SoftTrace bool
+	// SkipField forwards types.Ray.SkipField: skip the 3D field transport for
+	// grid traces that only consume position/OPL/intensity.
+	SkipField bool
 	// TraceOptions carries non-physical relaxations for optimisation traces
 	// (forwarded to types.Ray).
 	TraceOptions types.TraceOptions
@@ -117,6 +120,8 @@ type Sample struct {
 	// SoftTrace traces through every failure recording signed margins
 	// (types.Ray.SoftTrace).
 	SoftTrace bool
+	// SkipField skips the 3D field transport (types.Ray.SkipField).
+	SkipField bool
 	// TraceOptions forwards non-physical optimisation relaxations to the ray.
 	TraceOptions types.TraceOptions
 	// Filled by Trace.
@@ -143,6 +148,206 @@ var surfaceResultSlabs struct {
 	free [][]types.SurfaceResult
 }
 
+// surfaceResultSlabPoolSize keeps enough slabs for every concurrently running
+// pupil trace (gridTraceSem bounds those to GOMAXPROCS, and nested traces can
+// hold a couple per worker). The old cap of 4 was smaller than the common
+// concurrency, so every trace past the fourth reallocated its whole
+// nRays×nSurfaces slab and fed it to the GC.
+var surfaceResultSlabPoolSize = max(16, 4*runtime.GOMAXPROCS(0))
+
+// gridPointsKey captures every LaunchSpec field that determines the pupil
+// grid geometry. Aperture radius is included because the point coordinates
+// depend on it; keeping the exact computed points (rather than rescaling a
+// unit grid) preserves bit-identical launch geometry.
+type gridPointsKey struct {
+	fanRays        int
+	fanInset       float64
+	fanDirX        float64
+	fanDirY        float64
+	gridRings      int
+	gridSpokes     int
+	numRays        int
+	gridType       types.GridType
+	rotationOffset float64
+	apertureRadius float64
+	numRings       int
+	numSpokes      int
+	outerRim       bool
+}
+
+// gridPointsCache memoises the deterministic launch grids. Optimisation traces
+// the same field/wavelength grids thousands of times; without the cache each
+// trace recomputes rings*spokes sin/cos pairs (the dominant allocation and a
+// measurable share of CPU in the demo profile). Entries are bounded so a run
+// whose aperture changes every iteration cannot grow the cache without limit.
+var gridPointsCache struct {
+	sync.Mutex
+	entries map[gridPointsKey][]raymath.GridPoint
+}
+
+const gridPointsCacheLimit = 32
+
+func cachedGridPoints(spec LaunchSpec) []raymath.GridPoint {
+	key := gridPointsKey{
+		fanRays:        spec.FanRays,
+		fanInset:       spec.FanInset,
+		fanDirX:        spec.FanDirX,
+		fanDirY:        spec.FanDirY,
+		gridRings:      spec.GridRings,
+		gridSpokes:     spec.GridSpokes,
+		numRays:        spec.NumRays,
+		gridType:       spec.GridType,
+		rotationOffset: spec.RotationOffset,
+		apertureRadius: spec.ApertureRadius,
+		numRings:       spec.NumRings,
+		numSpokes:      spec.NumSpokes,
+		outerRim:       spec.OuterRim,
+	}
+	gridPointsCache.Lock()
+	if pts, ok := gridPointsCache.entries[key]; ok {
+		gridPointsCache.Unlock()
+		return pts
+	}
+	gridPointsCache.Unlock()
+
+	var pts []raymath.GridPoint
+	switch {
+	case spec.FanRays > 0:
+		pts = raymath.FanGrid(spec.FanRays, spec.ApertureRadius, spec.FanInset, spec.FanDirX, spec.FanDirY)
+	case spec.GridRings > 0 && spec.GridSpokes > 0:
+		pts = raymath.PolarGridMid(spec.GridRings, spec.GridSpokes, spec.ApertureRadius, spec.RotationOffset, spec.OuterRim)
+	default:
+		pts = raymath.PupilGridOuter(spec.NumRays, spec.ApertureRadius, spec.GridType, spec.RotationOffset, spec.NumRings, spec.NumSpokes, spec.OuterRim)
+	}
+
+	gridPointsCache.Lock()
+	if gridPointsCache.entries == nil {
+		gridPointsCache.entries = make(map[gridPointsKey][]raymath.GridPoint)
+	}
+	if existing, ok := gridPointsCache.entries[key]; ok {
+		gridPointsCache.Unlock()
+		return existing
+	}
+	if len(gridPointsCache.entries) >= gridPointsCacheLimit {
+		clear(gridPointsCache.entries)
+	}
+	gridPointsCache.entries[key] = pts
+	gridPointsCache.Unlock()
+	return pts
+}
+
+// tracePrep holds the per-trace lookup tables shared by every ray: the
+// material->index map, per-surface indices and per-path surface ranks. They
+// are rebuilt for each Trace call (surfaces can change between calls) but the
+// backing map and slices are recycled to avoid allocating per grid trace.
+type tracePrep struct {
+	idxByMat   map[types.Material]float64
+	surfaceIdx []float64
+	pathRanks  []int
+}
+
+var tracePrepPool struct {
+	sync.Mutex
+	free []*tracePrep
+}
+
+var tracePrepPoolSize = max(16, 4*runtime.GOMAXPROCS(0))
+
+func acquireTracePrep() *tracePrep {
+	tracePrepPool.Lock()
+	defer tracePrepPool.Unlock()
+	if n := len(tracePrepPool.free); n > 0 {
+		p := tracePrepPool.free[n-1]
+		tracePrepPool.free[n-1] = nil
+		tracePrepPool.free = tracePrepPool.free[:n-1]
+		return p
+	}
+	return new(tracePrep)
+}
+
+func releaseTracePrep(p *tracePrep) {
+	if p == nil {
+		return
+	}
+	if p.idxByMat != nil {
+		clear(p.idxByMat)
+	}
+	p.surfaceIdx = p.surfaceIdx[:0]
+	p.pathRanks = p.pathRanks[:0]
+	tracePrepPool.Lock()
+	if len(tracePrepPool.free) < tracePrepPoolSize {
+		tracePrepPool.free = append(tracePrepPool.free, p)
+	}
+	tracePrepPool.Unlock()
+}
+
+// prepare fills p for one trace, matching IndexByMaterial and surfaceIndices
+// semantics exactly.
+func (p *tracePrep) prepare(engine *ray.Engine, path []int, surfaces []types.Surface, wavelength float64) (map[types.Material]float64, []float64, []int) {
+	var idxByMat map[types.Material]float64
+	if engine != nil && engine.Glass != nil && len(surfaces) > 0 {
+		if p.idxByMat == nil {
+			p.idxByMat = make(map[types.Material]float64, len(surfaces))
+		} else {
+			clear(p.idxByMat)
+		}
+		idxByMat = p.idxByMat
+		for i := range surfaces {
+			mat := surfaces[i].Material
+			if _, ok := idxByMat[mat]; ok {
+				continue
+			}
+			n, err := engine.Glass.RefractiveIndex(mat, wavelength)
+			if err != nil {
+				continue
+			}
+			idxByMat[mat] = n
+		}
+	} else {
+		idxByMat = nil
+	}
+
+	var surfaceIdx []float64
+	if len(surfaces) > 0 {
+		if cap(p.surfaceIdx) < len(surfaces) {
+			p.surfaceIdx = make([]float64, len(surfaces))
+		} else {
+			p.surfaceIdx = p.surfaceIdx[:len(surfaces)]
+		}
+		surfaceIdx = p.surfaceIdx
+		for i := range surfaces {
+			mat := surfaces[i].Material
+			if n, ok := idxByMat[mat]; ok {
+				surfaceIdx[i] = n
+				continue
+			}
+			if engine == nil || engine.Glass == nil {
+				surfaceIdx[i] = 1.0
+				continue
+			}
+			n, _ := engine.Glass.RefractiveIndex(mat, wavelength)
+			surfaceIdx[i] = n
+		}
+	}
+
+	if cap(p.pathRanks) < len(path) {
+		p.pathRanks = make([]int, len(path))
+	} else {
+		p.pathRanks = p.pathRanks[:len(path)]
+	}
+	pathRanks := p.pathRanks
+	for i, id := range path {
+		pathRanks[i] = -1
+		for k := range surfaces {
+			if surfaces[k].ID == id {
+				pathRanks[i] = k
+				break
+			}
+		}
+	}
+	return idxByMat, surfaceIdx, pathRanks
+}
+
 // GridCentre returns the grid centre on the zStart plane whose ray in the
 // given direction passes through the entrance-pupil centre (0, 0, pupilZ).
 // Vector-based (no tanθ), degrading to the wavefront plane through the pupil
@@ -156,15 +361,14 @@ func GridCentre(rayDir types.Vec3, pupilZ, zStart float64) (x, y float64) {
 // applying the vignetting clip and the OPL normalization selection. It does
 // not trace anything. The returned samples are in a deterministic order.
 func Launch(spec LaunchSpec) []Sample {
-	var pts []raymath.GridPoint
-	switch {
-	case spec.FanRays > 0:
-		pts = raymath.FanGrid(spec.FanRays, spec.ApertureRadius, spec.FanInset, spec.FanDirX, spec.FanDirY)
-	case spec.GridRings > 0 && spec.GridSpokes > 0:
-		pts = raymath.PolarGridMid(spec.GridRings, spec.GridSpokes, spec.ApertureRadius, spec.RotationOffset, spec.OuterRim)
-	default:
-		pts = raymath.PupilGridOuter(spec.NumRays, spec.ApertureRadius, spec.GridType, spec.RotationOffset, spec.NumRings, spec.NumSpokes, spec.OuterRim)
-	}
+	return LaunchInto(spec, nil)
+}
+
+// LaunchInto is Launch writing into a caller-owned sample buffer. When dst has
+// enough capacity the backing array is reused, so a caller that traces grids
+// repeatedly can avoid allocating a new []Sample for every field/wavelength.
+func LaunchInto(spec LaunchSpec, dst []Sample) []Sample {
+	pts := cachedGridPoints(spec)
 	wavefrontC := types.Vec3{X: spec.CentreX, Y: spec.CentreY, Z: spec.ZStart}
 
 	// Ellipse remap (LaunchSpec.Remap): a grid point p on the nominal pupil
@@ -190,7 +394,10 @@ func Launch(spec LaunchSpec) []Sample {
 		det = (ra / spec.ApertureRadius) * (rb / spec.ApertureRadius)
 	}
 
-	out := make([]Sample, 0, len(pts))
+	out := dst[:0]
+	if cap(out) < len(pts) {
+		out = make([]Sample, 0, len(pts))
+	}
 	for _, p := range pts {
 		x, y, area := p.X, p.Y, p.Area
 		if remap {
@@ -215,6 +422,7 @@ func Launch(spec LaunchSpec) []Sample {
 			IgnoreOpenApertureCaps:    spec.IgnoreOpenApertureCaps,
 			VirtualMiss:               spec.VirtualMiss,
 			SoftTrace:                 spec.SoftTrace,
+			SkipField:                 spec.SkipField,
 			TraceOptions:              spec.TraceOptions,
 		}
 		if spec.HeightOrigin != nil {
@@ -284,8 +492,11 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 
 	// Resolve each distinct surface material's refractive index once, then share
 	// the read-only map with every ray so TraceRay skips the catalog's locked
-	// index cache on the per-surface, per-ray hot path.
-	idxByMat := IndexByMaterial(engine, surfaces, wavelength)
+	// index cache on the per-surface, per-ray hot path. The lookup tables are
+	// recycled across calls.
+	prep := acquireTracePrep()
+	defer releaseTracePrep(prep)
+	idxByMat, surfaceIdx, pathRanks := prep.prepare(engine, path, surfaces, wavelength)
 
 	// Pre-allocate a single slab for all per-surface results and hand out
 	// sub-slices, one per ray.  This eliminates the per-ray allocation that
@@ -297,57 +508,24 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 	}
 	samples[0].Slab = slab // keep the backing array alive through the samples
 
-	// traceOne writes only its own slot, so the result is independent of the
-	// worker schedule (deterministic for any worker count).
-	traceOne := func(i int) {
-		s := &samples[i]
-		r := types.Ray{
-			Wavelength:                wavelength,
-			Initial:                   types.RayState{Origin: s.Origin, Direction: s.Dir},
-			Path:                      path,
-			Jones:                     pol,
-			IndexByMaterial:           idxByMat,
-			SkipApertureCheck:         s.SkipApertureCheck,
-			SkipComputedApertureCheck: s.SkipComputedApertureCheck,
-			IgnoreOpenApertureCaps:    s.IgnoreOpenApertureCaps,
-			VirtualMiss:               s.VirtualMiss,
-			SoftTrace:                 s.SoftTrace,
-			AllowSurfaceCrossing:      s.TraceOptions.AllowSurfaceCrossing,
-			ExemptApertureSurface:     s.TraceOptions.ExemptApertureSurface,
-		}
-		s.Surfaces, s.ErrorCode = engine.TraceRayInto(r, surfaces, false, s.Surfaces)
-
-		if s.ErrorCode != "" {
-			switch s.ErrorCode {
-			case string(ray.ErrMissedSurface):
-				s.Err = "ray missed surface"
-			case string(ray.ErrApertureStop):
-				s.Err = "ray missed surface (aperture stop)"
-			case string(ray.ErrTIR):
-				s.Err = "total internal reflection"
-			default:
-				s.Err = s.ErrorCode
-			}
-			return
-		}
-		last := s.Surfaces[len(s.Surfaces)-1]
-		s.OK = true
-		// A virtual hit is a point on the extended ray, not a physical
-		// intersection: the ray must not count as a survivor even though it
-		// reached the end of the path.
-		for _, sr := range s.Surfaces {
-			if sr.Interaction == types.Virtual {
-				s.OK = false
-				break
-			}
-		}
-		s.Intensity = (last.IntensityS + last.IntensityP) / 2
-		s.OPL = last.OPL - s.OPLDelta
+	// tb is passed by value to the tracing helpers so no per-trace closure is
+	// heap-allocated (the old traceOne closure escaped even on the workers==1
+	// path used by optimisation grid traces).
+	tb := traceBatch{
+		engine:     engine,
+		path:       path,
+		surfaces:   surfaces,
+		samples:    samples,
+		wavelength: wavelength,
+		pol:        pol,
+		idxByMat:   idxByMat,
+		surfaceIdx: surfaceIdx,
+		pathRanks:  pathRanks,
 	}
 
 	if workers <= 1 {
 		for i := 0; i < n; i++ {
-			traceOne(i)
+			tb.traceOne(i)
 		}
 		return
 	}
@@ -360,18 +538,83 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 	var wg sync.WaitGroup
 	wg.Add(workers)
 	for w := 0; w < workers; w++ {
-		go func() {
-			defer wg.Done()
-			for {
-				i := int(atomic.AddInt64(&next, 1)) - 1
-				if i >= n {
-					return
-				}
-				traceOne(i)
-			}
-		}()
+		go traceWorker(&wg, &next, n, tb)
 	}
 	wg.Wait()
+}
+
+type traceBatch struct {
+	engine     *ray.Engine
+	path       []int
+	surfaces   []types.Surface
+	samples    []Sample
+	wavelength float64
+	pol        types.JonesVector
+	idxByMat   map[types.Material]float64
+	surfaceIdx []float64
+	pathRanks  []int
+}
+
+func traceWorker(wg *sync.WaitGroup, next *int64, n int, tb traceBatch) {
+	defer wg.Done()
+	for {
+		i := int(atomic.AddInt64(next, 1)) - 1
+		if i >= n {
+			return
+		}
+		tb.traceOne(i)
+	}
+}
+
+// traceOne writes only its own slot, so the result is independent of the
+// worker schedule (deterministic for any worker count).
+func (tb *traceBatch) traceOne(i int) {
+	s := &tb.samples[i]
+	r := types.Ray{
+		Wavelength:                tb.wavelength,
+		Initial:                   types.RayState{Origin: s.Origin, Direction: s.Dir},
+		Path:                      tb.path,
+		Jones:                     tb.pol,
+		IndexByMaterial:           tb.idxByMat,
+		SurfaceIndices:            tb.surfaceIdx,
+		PathRanks:                 tb.pathRanks,
+		SkipApertureCheck:         s.SkipApertureCheck,
+		SkipComputedApertureCheck: s.SkipComputedApertureCheck,
+		IgnoreOpenApertureCaps:    s.IgnoreOpenApertureCaps,
+		VirtualMiss:               s.VirtualMiss,
+		SoftTrace:                 s.SoftTrace,
+		SkipField:                 s.SkipField,
+		AllowSurfaceCrossing:      s.TraceOptions.AllowSurfaceCrossing,
+		ExemptApertureSurface:     s.TraceOptions.ExemptApertureSurface,
+	}
+	s.Surfaces, s.ErrorCode = tb.engine.TraceRayInto(r, tb.surfaces, false, s.Surfaces)
+
+	if s.ErrorCode != "" {
+		switch s.ErrorCode {
+		case string(ray.ErrMissedSurface):
+			s.Err = "ray missed surface"
+		case string(ray.ErrApertureStop):
+			s.Err = "ray missed surface (aperture stop)"
+		case string(ray.ErrTIR):
+			s.Err = "total internal reflection"
+		default:
+			s.Err = s.ErrorCode
+		}
+		return
+	}
+	last := s.Surfaces[len(s.Surfaces)-1]
+	s.OK = true
+	// A virtual hit is a point on the extended ray, not a physical
+	// intersection: the ray must not count as a survivor even though it
+	// reached the end of the path.
+	for _, sr := range s.Surfaces {
+		if sr.Interaction == types.Virtual {
+			s.OK = false
+			break
+		}
+	}
+	s.Intensity = (last.IntensityS + last.IntensityP) / 2
+	s.OPL = last.OPL - s.OPLDelta
 }
 
 // Release returns Trace's shared per-surface result slab to the pool and drops
@@ -387,6 +630,8 @@ func Release(samples []Sample) {
 	for i := range samples {
 		samples[i].Surfaces = nil
 		samples[i].Slab = nil
+		samples[i].Err = ""
+		samples[i].ErrorCode = ""
 	}
 	if len(slab) == 0 {
 		return
@@ -396,7 +641,7 @@ func Release(samples []Sample) {
 	// backing arrays across GC cycles instead of relying on sync.Pool (which
 	// is drained at every collection) so repeated grids reuse one slab.
 	surfaceResultSlabs.Lock()
-	if len(surfaceResultSlabs.free) < 4 {
+	if len(surfaceResultSlabs.free) < surfaceResultSlabPoolSize {
 		surfaceResultSlabs.free = append(surfaceResultSlabs.free, slab[:0])
 	}
 	surfaceResultSlabs.Unlock()

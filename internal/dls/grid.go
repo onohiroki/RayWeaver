@@ -2,7 +2,9 @@ package dls
 
 import (
 	"math"
+	"runtime"
 	"sort"
+	"sync"
 
 	"github.com/onohiroki/rayweaver/internal/feasibility"
 	"github.com/onohiroki/rayweaver/internal/glass"
@@ -35,6 +37,15 @@ func TraceFieldGridWithTypeOptions(gc *glass.Catalog, surfaces []types.Surface, 
 	return traceGridRays(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, false, workers, gridType, epdOverride, vig, 0, 0, 0, 0, opts)
 }
 
+// TraceFieldGridPointsWithTypeOptions is TraceFieldGridWithTypeOptions for
+// callers that only need the grid points: it skips the per-surface extent
+// reduction, which otherwise walks every ray/surface result and allocates two
+// maps per grid trace.
+func TraceFieldGridPointsWithTypeOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, gridType types.GridType, opts types.TraceOptions) []IPoint {
+	points, _ := traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, false, workers, gridType, epdOverride, vig, 0, 0, 0, 0, false, 0, false, opts)
+	return points
+}
+
 // TraceFieldSoftGrid traces one field's optical merit grid in soft mode: every
 // ray continues through aperture, TIR and miss failures recording signed
 // margins, and the returned points carry their smooth survival weight
@@ -52,7 +63,17 @@ func TraceFieldSoftGridOptions(gc *glass.Catalog, surfaces []types.Surface, stop
 	if !(softAperture > 0) {
 		softAperture = DefaultSoftAperture
 	}
-	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, false, workers, types.GridPolar, epdOverride, vig, 0, 0, 0, 0, true, softAperture, opts)
+	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, false, workers, types.GridPolar, epdOverride, vig, 0, 0, 0, 0, true, softAperture, true, opts)
+}
+
+// TraceFieldSoftGridPointsOptions is TraceFieldSoftGridOptions without the
+// per-surface extent reduction.
+func TraceFieldSoftGridPointsOptions(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, workers int, epdOverride float64, vig *types.VignettingDef, softAperture float64, opts types.TraceOptions) []IPoint {
+	if !(softAperture > 0) {
+		softAperture = DefaultSoftAperture
+	}
+	points, _ := traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, false, false, false, workers, types.GridPolar, epdOverride, vig, 0, 0, 0, 0, true, softAperture, false, opts)
+	return points
 }
 
 // TraceFieldFan is TraceFieldGridWithType with a meridional fan of fanRays
@@ -253,6 +274,7 @@ func TraceFieldExtents8Rays(gc *glass.Catalog, surfaces []types.Surface, stopSur
 			Dir:               rayDir,
 			OPLDelta:          wavefrontC.Subtract(origin).Dot(rayDir),
 			SkipApertureCheck: true,
+			SkipField:         true,
 		}
 	}
 
@@ -433,12 +455,128 @@ func initialPath(s pupil.Sample, path []int) []types.Vec3 {
 }
 
 func traceGridRays(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int, opts types.TraceOptions) ([]IPoint, map[int]float64) {
-	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, skipApertureCheck, skipComputedApertureCheck, virtualMiss, workers, gridType, epdOverride, vig, fanRays, fanInset, gridRings, gridSpokes, false, 0, opts)
+	return traceGridRaysMode(gc, surfaces, stopSurface, pupilZ, fieldAngle, fieldDir, wavelength, apertureMargin, numRays, rotationOffset, skipApertureCheck, skipComputedApertureCheck, virtualMiss, workers, gridType, epdOverride, vig, fanRays, fanInset, gridRings, gridSpokes, false, 0, true, opts)
 }
 
-func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int, soft bool, softAperture float64, opts types.TraceOptions) ([]IPoint, map[int]float64) {
-	engine := ray.NewEngine(gc, nil)
-	p := BuildPath(surfaces)
+// sampleBufferPool reuses the []pupil.Sample launch buffers across grid
+// traces. TraceGridRaysMode is the dominant allocator in optimisation profiles
+// (172MB of []Sample on the demo run); the buffers are transient and cleared
+// before being returned to the pool.
+var sampleBufferPool struct {
+	sync.Mutex
+	free [][]pupil.Sample
+}
+
+var sampleBufferPoolSize = max(16, 4*runtime.GOMAXPROCS(0))
+
+func acquireSampleBuffer() []pupil.Sample {
+	sampleBufferPool.Lock()
+	defer sampleBufferPool.Unlock()
+	if n := len(sampleBufferPool.free); n > 0 {
+		s := sampleBufferPool.free[n-1]
+		sampleBufferPool.free[n-1] = nil
+		sampleBufferPool.free = sampleBufferPool.free[:n-1]
+		return s
+	}
+	return nil
+}
+
+// pointBufferPool reuses the []IPoint result slices handed out by
+// TraceField*Points*. IPoint has no pointer fields, so a released slice needs
+// no clearing. Callers that receive points must call ReleaseGridPoints when
+// done; callers that never release simply let the slice be collected as before.
+var pointBufferPool struct {
+	sync.Mutex
+	free [][]IPoint
+}
+
+var pointBufferPoolSize = max(16, 4*runtime.GOMAXPROCS(0))
+
+func acquirePointBuffer(n int) []IPoint {
+	pointBufferPool.Lock()
+	defer pointBufferPool.Unlock()
+	for i := len(pointBufferPool.free) - 1; i >= 0; i-- {
+		if cap(pointBufferPool.free[i]) >= n {
+			buf := pointBufferPool.free[i]
+			pointBufferPool.free[i] = pointBufferPool.free[len(pointBufferPool.free)-1]
+			pointBufferPool.free[len(pointBufferPool.free)-1] = nil
+			pointBufferPool.free = pointBufferPool.free[:len(pointBufferPool.free)-1]
+			return buf[:n:n]
+		}
+	}
+	return make([]IPoint, n)
+}
+
+// ReleaseGridPoints returns a grid-point slice from a TraceField*Points* call
+// to the reuse pool. The caller must not use points afterwards.
+func ReleaseGridPoints(points []IPoint) {
+	if cap(points) == 0 {
+		return
+	}
+	buf := points[:cap(points)]
+	pointBufferPool.Lock()
+	if len(pointBufferPool.free) < pointBufferPoolSize {
+		pointBufferPool.free = append(pointBufferPool.free, buf)
+	}
+	pointBufferPool.Unlock()
+}
+
+// gridTraceScratch holds the per-trace ray engine and path slice. Both are
+// constant for a trace and discarded afterwards; pooling them removes two
+// allocations from every grid trace (thousands per optimisation run).
+type gridTraceScratch struct {
+	engine ray.Engine
+	path   []int
+}
+
+var gridTraceScratchPool struct {
+	sync.Mutex
+	free []*gridTraceScratch
+}
+
+var gridTraceScratchPoolSize = max(16, 4*runtime.GOMAXPROCS(0))
+
+func acquireGridTraceScratch(gc *glass.Catalog, surfaces []types.Surface) *gridTraceScratch {
+	gridTraceScratchPool.Lock()
+	var s *gridTraceScratch
+	if n := len(gridTraceScratchPool.free); n > 0 {
+		s = gridTraceScratchPool.free[n-1]
+		gridTraceScratchPool.free[n-1] = nil
+		gridTraceScratchPool.free = gridTraceScratchPool.free[:n-1]
+	} else {
+		s = new(gridTraceScratch)
+	}
+	gridTraceScratchPool.Unlock()
+	s.engine = ray.Engine{Glass: gc}
+	s.path = BuildPathInto(s.path, surfaces)
+	return s
+}
+
+func releaseGridTraceScratch(s *gridTraceScratch) {
+	gridTraceScratchPool.Lock()
+	if len(gridTraceScratchPool.free) < gridTraceScratchPoolSize {
+		gridTraceScratchPool.free = append(gridTraceScratchPool.free, s)
+	}
+	gridTraceScratchPool.Unlock()
+}
+
+func releaseSampleBuffer(s []pupil.Sample) {
+	// pupil.Release has already dropped every pointer/string field; avoid a
+	// full clear of the large value structs, which cost ~0.1s of memory
+	// bandwidth on the demo run.
+	s = s[:0]
+	sampleBufferPool.Lock()
+	if len(sampleBufferPool.free) < sampleBufferPoolSize {
+		sampleBufferPool.free = append(sampleBufferPool.free, s)
+	}
+	sampleBufferPool.Unlock()
+}
+
+func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int, soft bool, softAperture float64, needExtents bool, opts types.TraceOptions) ([]IPoint, map[int]float64) {
+	scratch := acquireGridTraceScratch(gc, surfaces)
+	defer releaseGridTraceScratch(scratch)
+	engine := &scratch.engine
+	p := scratch.path
 
 	rayDir := raymath.DirectionFromField(fieldAngle, fieldDir)
 
@@ -469,6 +607,7 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 		SkipComputedApertureCheck: skipComputedApertureCheck,
 		VirtualMiss:               virtualMiss,
 		SoftTrace:                 soft,
+		SkipField:                 true,
 		TraceOptions:              opts,
 		Vig:                       vig,
 	}
@@ -482,13 +621,13 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 		spec.GridRings = gridRings
 		spec.GridSpokes = gridSpokes
 	}
-	samples := pupil.Launch(spec)
+	samples := pupil.LaunchInto(spec, acquireSampleBuffer())
 	pupil.Trace(engine, p, surfaces, samples, wavelength, types.NewCircularJones(true), workers)
 	if virtualMiss && !soft {
 		solveMissedNodes(samples, surfaces, wavelength, gc)
 	}
 
-	points := make([]IPoint, len(samples))
+	points := acquirePointBuffer(len(samples))
 	for i, s := range samples {
 		if soft {
 			// A soft ray may carry Virtual/Missed surface results and still
@@ -538,8 +677,12 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 			PupilY:    s.PupilY,
 		}
 	}
-	perSurfMax := surfaceExtents(samples, surfaces)
+	var perSurfMax map[int]float64
+	if needExtents {
+		perSurfMax = surfaceExtents(samples, surfaces)
+	}
 	pupil.Release(samples)
+	releaseSampleBuffer(samples)
 
 	return points, perSurfMax
 }

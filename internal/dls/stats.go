@@ -70,7 +70,12 @@ func ComputeSpotRMS(points []IPoint) float64 {
 }
 
 func BuildPath(surfaces []types.Surface) []int {
-	path := []int{0}
+	return BuildPathInto(nil, surfaces)
+}
+
+// BuildPathInto is BuildPath writing into dst when it has enough capacity.
+func BuildPathInto(dst []int, surfaces []types.Surface) []int {
+	path := append(dst[:0], 0)
 	for _, s := range surfaces {
 		if s.ID > 0 {
 			path = append(path, s.ID)

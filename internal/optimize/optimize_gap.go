@@ -190,7 +190,8 @@ func gapEvaluationSurfaces(cfg *config, surfaces []types.Surface) []types.Surfac
 // is physically separated. This is the end-of-run gate (and escape's
 // feasibility check), independent of the crossing search relaxation.
 func (o *Optimizer) SurfaceSeparation(x []float64) *types.SurfaceSeparationResult {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	margin := o.surfaceGapMargin
 	if margin < 0 {
@@ -235,7 +236,8 @@ func (o *Optimizer) SurfaceGapViolations(x []float64) []types.SurfaceGapViolatio
 // surfaceGapDeficit returns the sum of squared shortfalls (margin - gap)^2
 // over every adjacent pair at x, and whether the system has any pair to audit.
 func (o *Optimizer) surfaceGapDeficit(x []float64) (float64, bool) {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	margin := o.surfaceGapMargin
 	if margin <= 0 {
