@@ -1,7 +1,6 @@
 package escape
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -291,6 +290,3 @@ func (c *Cycle) escapeSummaryFor(x []float64, restartAmp float64, repeatStreak i
 	}
 	return info
 }
-
-// marshalReportJSON is used by tests to assert the report shape.
-func marshalReportJSON(r ValidationReport) ([]byte, error) { return json.Marshal(r) }
