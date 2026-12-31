@@ -139,6 +139,25 @@ i.e. a different field) and reported on stderr; the remaining fields still get
 fitted. `chief` and `zoom` treat the same situation as a hard error instead,
 because they measure the field.
 
+### Clipping diagnostics
+
+The final report pass accounts for every lost grid ray. When a field lost at
+least one ray, `vignette` writes one line per such field to stderr naming the
+cause, the surface and, for an aperture clip, the effective diameter and worst
+signed margin:
+
+```text
+rayweave[vignette]: config "config0": field 1 (10°): 250/262 survive, 12 lost — surface 7 (stop, Ø17.5 mm) ×12, worst margin -0.4901 mm
+rayweave[vignette]: config "config0": field 2 (16°): 244/262 survive, 18 lost — surface 7 (stop, Ø17.5 mm) ×14, worst margin -0.5448 mm; miss at surface 3 ×4
+```
+
+A field with no lost rays prints nothing. Causes are `aperture` (labelled
+`stop`, `fixed`, `computed` or `max`, with the enforced diameter and the most
+negative `margin`), `frame` (the off-axis envelope cut), `miss`, `tir` and
+`other`. The same breakdown is written to `vignetting_result.fields[].clipping`
+(see [Output](#output)); the stderr line and the YAML entries come from the
+same measurement.
+
 ## Output
 
 ```yaml
@@ -163,6 +182,10 @@ vignetting_result:
       bound_upper: 6.79067084459
       marginal_y_lower: 6.79067084459  # this field's +Y/−Y marginal-ray heights there
       marginal_y_upper: -6.79067084459
+      clipping:                        # omitted when no grid ray was lost
+        - {cause: aperture, surface_id: 7, aperture_kind: stop,
+           effective_diameter: 17.5, count: 9, worst_margin: -0.101}
+        - {cause: frame, count: 3}
     - field_index: 1
       angle_deg: 10
       vignetting: 1.0
@@ -181,6 +204,7 @@ Per-field fields:
 | `exit_pupil_z` | exit pupil Z from the image-side chief-ray crossing (omitted when unreliable) |
 | `bound_lower` / `bound_upper` | field 0's marginal-ray envelope at this field's entrance-pupil plane, re-centred on this field's chief ray |
 | `marginal_y_lower` / `marginal_y_upper` | this field's marginal-ray heights there (within the bounds ⇒ not additionally vignetted) |
+| `clipping` | lost grid rays broken down by cause (`aperture`, `frame`, `miss`, `tir`, `other`), sorted by `count` descending and omitted when none were lost. An aperture entry carries `surface_id`, `aperture_kind` (`stop`/`fixed`/`computed`/`max`), `effective_diameter` and the most negative `worst_margin` [mm]; a `miss`/`tir` entry names `surface_id` |
 
 `diameters[]` lists each fit-managed surface's `before`/`after`
 `computed_diameter`.

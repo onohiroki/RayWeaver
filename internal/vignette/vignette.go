@@ -16,6 +16,7 @@ package vignette
 import (
 	"fmt"
 	"math"
+	"sort"
 
 	"github.com/onohiroki/rayweaver/internal/chief"
 	"github.com/onohiroki/rayweaver/internal/dls"
@@ -71,6 +72,17 @@ type Result struct {
 	// Warnings lists surfaces a fit pass could not measure (the beam never
 	// reached them); their previous computed_diameter is kept.
 	Warnings []string
+}
+
+// clipEvent is one lost grid ray: why it was lost and, for an aperture clip,
+// which surface stopped it and by how much.
+type clipEvent struct {
+	cause        string
+	surfaceID    int
+	apertureKind string
+	diameter     float64
+	margin       float64
+	hasMargin    bool
 }
 
 // tracedRay is a surviving grid ray with its full per-surface positions.
@@ -209,8 +221,9 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 	path := dls.BuildPath(work)
 	engine := ray.NewEngine(gc, nil)
 
-	traceAt := func(wavelength float64) [][]tracedRay {
+	traceAt := func(wavelength float64) ([][]tracedRay, [][]clipEvent) {
 		all := make([][]tracedRay, len(results))
+		events := make([][]clipEvent, len(results))
 		for fi, r := range results {
 			for _, gp := range r.GridPoints {
 				tr := engine.TraceRay(types.Ray{
@@ -220,8 +233,27 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 					Jones:                     pol,
 					SkipComputedApertureCheck: openFit,
 					IgnoreOpenApertureCaps:    openFit,
+					IncludeErrorSurfaces:      true,
 				}, work, false)
 				if tr.Error != "" || len(tr.Surfaces) == 0 {
+					ev := clipEvent{cause: types.ClipCauseOther}
+					if len(tr.Surfaces) > 0 {
+						last := tr.Surfaces[len(tr.Surfaces)-1]
+						ev.surfaceID = last.SurfaceID
+						switch tr.ErrorCode {
+						case string(ray.ErrApertureStop):
+							ev.cause = types.ClipCauseAperture
+							ev.apertureKind = apertureKindFor(work, last.SurfaceID, opts.StopSurface)
+							ev.diameter = last.EffectiveDiameter
+							ev.margin = last.ApertureMargin
+							ev.hasMargin = last.EffectiveDiameter > 0
+						case string(ray.ErrMissedSurface):
+							ev.cause = types.ClipCauseMiss
+						case string(ray.ErrTIR):
+							ev.cause = types.ClipCauseTIR
+						}
+					}
+					events[fi] = append(events[fi], ev)
 					continue
 				}
 				ids := make([]int, len(tr.Surfaces))
@@ -241,9 +273,9 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 				})
 			}
 		}
-		return all
+		return all, events
 	}
-	all := traceAt(opts.Wavelength)
+	all, events := traceAt(opts.Wavelength)
 
 	// Envelope (for fitting): the full beam of every field, measured with the
 	// computed aperture and cap opened on fit surfaces, and with the surfaces
@@ -321,7 +353,9 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 				h, ok := rayHeightAtPlane(t.pos, frames[fi])
 				if !ok || (h >= lo-1e-9 && h <= hi+1e-9) {
 					keep = append(keep, t)
+					continue
 				}
+				events[fi] = append(events[fi], clipEvent{cause: types.ClipCauseFrame})
 			}
 			all[fi] = keep
 		}
@@ -340,6 +374,7 @@ func analyze(work []types.Surface, results []chief.Result, opts Options, wavelen
 				Vignetting:    vignettingRatio(kept, total),
 				GridTotal:     total,
 				GridSurviving: kept,
+				Clipping:      aggregateClipping(events[fi], total-kept),
 			},
 		}
 		// Also report the full prescribed-pupil survival (hex, no ellipse): the
@@ -389,6 +424,106 @@ func vignettingRatio(kept, total int) float64 {
 		return 0
 	}
 	return float64(kept) / float64(total)
+}
+
+// apertureKindFor names which surface field enforced the clip under the report
+// policy (fixed diameter, else computed diameter, else max cap). The stop is
+// labelled as such even though it is a fixed diameter.
+func apertureKindFor(surfaces []types.Surface, id, stop int) string {
+	if id == stop {
+		return types.ApertureKindStop
+	}
+	for i := range surfaces {
+		s := &surfaces[i]
+		if s.ID != id {
+			continue
+		}
+		if s.Diameter > 0 {
+			return types.ApertureKindFixed
+		}
+		if s.ComputedDiameter > 0 {
+			return types.ApertureKindComputed
+		}
+		if s.MaxDiameter > 0 {
+			return types.ApertureKindMax
+		}
+		break
+	}
+	return ""
+}
+
+// aggregateClipping folds the per-ray loss events into the report's
+// clipping[] list, sorted by count descending. want is the field's total lost
+// ray count (GridTotal - GridSurviving); if the events do not account for all
+// of it, the remainder is recorded as an "other" cause so the breakdown always
+// sums to the reported loss.
+func aggregateClipping(events []clipEvent, want int) []types.ClipCause {
+	type key struct {
+		cause     string
+		surfaceID int
+		kind      string
+		diameter  float64
+	}
+	type bucket struct {
+		count    int
+		hasWorst bool
+		worst    float64
+	}
+	buckets := make(map[key]*bucket)
+	for _, e := range events {
+		k := key{cause: e.cause, surfaceID: e.surfaceID, kind: e.apertureKind, diameter: e.diameter}
+		b := buckets[k]
+		if b == nil {
+			b = &bucket{}
+			buckets[k] = b
+		}
+		b.count++
+		if e.hasMargin && (!b.hasWorst || e.margin < b.worst) {
+			b.hasWorst = true
+			b.worst = e.margin
+		}
+	}
+	total := 0
+	out := make([]types.ClipCause, 0, len(buckets)+1)
+	for k, b := range buckets {
+		c := types.ClipCause{
+			Cause:        k.cause,
+			SurfaceID:    k.surfaceID,
+			ApertureKind: k.kind,
+			Count:        b.count,
+		}
+		if k.cause == types.ClipCauseAperture {
+			c.EffectiveDiameter = k.diameter
+			if b.hasWorst {
+				v := b.worst
+				c.WorstMargin = &v
+			}
+		}
+		total += b.count
+		out = append(out, c)
+	}
+	if total < want {
+		out = append(out, types.ClipCause{Cause: types.ClipCauseOther, Count: want - total})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		if out[i].Cause != out[j].Cause {
+			return out[i].Cause < out[j].Cause
+		}
+		if out[i].SurfaceID != out[j].SurfaceID {
+			return out[i].SurfaceID < out[j].SurfaceID
+		}
+		if out[i].ApertureKind != out[j].ApertureKind {
+			return out[i].ApertureKind < out[j].ApertureKind
+		}
+		return out[i].EffectiveDiameter < out[j].EffectiveDiameter
+	})
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // extremeRays returns the surviving traces with the maximum and minimum image Y

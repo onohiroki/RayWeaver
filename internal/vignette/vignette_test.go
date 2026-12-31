@@ -197,6 +197,81 @@ func TestVignetteConverges(t *testing.T) {
 	}
 }
 
+// TestVignetteClippingBreakdown verifies the report explains every lost grid
+// ray: per-field clipping[] sums to GridTotal - GridSurviving and names the
+// surface, aperture class and signed margin of a real fixed-aperture clip.
+func TestVignetteClippingBreakdown(t *testing.T) {
+	res := Run(tripletSurfaces(), tripletOptions(), tripletGC())
+	foundFixed := false
+	for _, f := range res.Fields {
+		lost := f.GridTotal - f.GridSurviving
+		sum := 0
+		for _, c := range f.Clipping {
+			sum += c.Count
+			if c.Cause != types.ClipCauseAperture {
+				continue
+			}
+			if c.SurfaceID == 5 && c.ApertureKind == types.ApertureKindFixed {
+				foundFixed = true
+				if math.Abs(c.EffectiveDiameter-3.78) > 1e-6 {
+					t.Errorf("field %d s5 effective diameter = %v, want 3.78", f.FieldIndex, c.EffectiveDiameter)
+				}
+				if c.WorstMargin == nil || *c.WorstMargin > 0 {
+					t.Errorf("field %d s5 worst margin = %v, want a negative clipped margin", f.FieldIndex, c.WorstMargin)
+				}
+			}
+		}
+		if sum != lost {
+			t.Errorf("field %d clipping counts sum = %d, want %d (grid_total - grid_surviving)", f.FieldIndex, sum, lost)
+		}
+		if lost == 0 && len(f.Clipping) != 0 {
+			t.Errorf("field %d has clipping causes with no lost rays: %+v", f.FieldIndex, f.Clipping)
+		}
+	}
+	if !foundFixed {
+		t.Errorf("no fixed-aperture cause at surface 5 in the clipping report: %+v", res.Fields)
+	}
+}
+
+// TestAggregateClipping checks grouping, worst-margin selection, sorting and
+// the remainder-to-other guard of the vignette clipping breakdown.
+func TestAggregateClipping(t *testing.T) {
+	events := []clipEvent{
+		{cause: types.ClipCauseAperture, surfaceID: 2, apertureKind: types.ApertureKindFixed, diameter: 4, margin: -0.5, hasMargin: true},
+		{cause: types.ClipCauseAperture, surfaceID: 2, apertureKind: types.ApertureKindFixed, diameter: 4, margin: -1.2, hasMargin: true},
+		{cause: types.ClipCauseFrame},
+		{cause: types.ClipCauseFrame},
+		{cause: types.ClipCauseMiss, surfaceID: 3},
+	}
+	got := aggregateClipping(events, 6)
+	if len(got) != 4 {
+		t.Fatalf("causes = %+v, want 4 (aperture, frame, miss, other remainder)", got)
+	}
+	sum := 0
+	for _, c := range got {
+		sum += c.Count
+	}
+	if sum != 6 {
+		t.Errorf("counts sum = %d, want 6", sum)
+	}
+	// Two counts of 2 tie; cause names break the tie alphabetically.
+	if got[0].Cause != types.ClipCauseAperture || got[0].Count != 2 {
+		t.Errorf("first cause = %+v, want aperture count 2", got[0])
+	}
+	if got[0].WorstMargin == nil || math.Abs(*got[0].WorstMargin-(-1.2)) > 1e-12 {
+		t.Errorf("aperture worst margin = %v, want -1.2 (most negative)", got[0].WorstMargin)
+	}
+	if got[0].ApertureKind != types.ApertureKindFixed || math.Abs(got[0].EffectiveDiameter-4) > 1e-12 {
+		t.Errorf("aperture descriptor = (%q, %v), want (fixed, 4)", got[0].ApertureKind, got[0].EffectiveDiameter)
+	}
+	if got[3].Cause != types.ClipCauseOther || got[3].Count != 1 {
+		t.Errorf("remainder cause = %+v, want other count 1", got[3])
+	}
+	if none := aggregateClipping(nil, 0); none != nil {
+		t.Errorf("no events = %+v, want nil", none)
+	}
+}
+
 // TestPrecomputeSmoke ensures surface precomputation is not required by callers.
 func TestPrecomputeSmoke(t *testing.T) {
 	s := tripletSurfaces()

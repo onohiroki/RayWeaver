@@ -78,6 +78,14 @@ coefficients, `interaction` (`TRANSMIT`/`REFLECT`), `thickness`, `opl`
 vector. The final surface's intensity and OPL are also summarised on the
 result.
 
+A surface result whose trace enforced a clear aperture also carries
+`effective_diameter` (the fixed diameter, else computed diameter, else max cap
+the trace actually used) and `aperture_margin` (mm, signed: `diameter/2 −`
+surface-local hit radius; positive inside, negative when that aperture clipped
+the ray). The fields are present on passing surfaces and on the `MISSED` result
+that stopped at an aperture; both are omitted on surfaces without an aperture.
+`list rays` renders them as its `Eff.Ø[mm]` and `Margin[mm]` detail columns.
+
 ## Multi-config runs
 
 No flag is needed: `trace` consumes whatever `chief` wrote. A document with

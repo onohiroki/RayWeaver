@@ -348,29 +348,33 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		// fit-managed: the solver (skipComputed) clips at max_diameter only,
 		// the fit measurement (ignoreOpenCaps) opens it entirely, and the
 		// report clips at computed_diameter / max_diameter.
-		var apertureMargin float64
+		// The effective aperture enforced at this surface and the signed
+		// radial clearance to its rim (surface-local, positive inside). It is
+		// recorded on every result that reached this surface, passing or
+		// clipped, so `list rays` can show the margin without re-tracing.
+		var apertureDiameter, apertureMargin float64
 		hasApertureMargin := false
 		if !skipAperture && currentID != ray.ExemptApertureSurface {
 			clip := currentSurf.ClipDiameter(skipComputed, ignoreOpenCaps)
 			if clip > 0 {
 				rHit := math.Sqrt(hitPoint.X*hitPoint.X + hitPoint.Y*hitPoint.Y)
-				if soft {
-					// Record the signed radial clearance and keep refracting as
-					// if the aperture were open: the soft survival weight,
-					// not the trace, decides how much the ray contributes.
-					hasApertureMargin = true
-					apertureMargin = clip/2 - rHit
-				} else if rHit > clip/2 {
+				hasApertureMargin = true
+				apertureDiameter = clip
+				apertureMargin = clip/2 - rHit
+				if !soft && rHit > clip/2 {
 					if ray.Lenient {
 						sr := types.SurfaceResult{
-							SurfaceID:   currentID,
-							Position:    currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
-							Direction:   state.Direction,
-							Interaction: types.Missed,
-							Thickness:   t,
-							OPL:         prevOPL(),
-							Jones:       jones,
-							ErrorCode:   string(ErrApertureStop),
+							SurfaceID:         currentID,
+							Position:          currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
+							Direction:         state.Direction,
+							Interaction:       types.Missed,
+							Thickness:         t,
+							OPL:               prevOPL(),
+							Jones:             jones,
+							ErrorCode:         string(ErrApertureStop),
+							EffectiveDiameter: apertureDiameter,
+							ApertureMargin:    apertureMargin,
+							HasApertureMargin: true,
 						}
 						record(sr)
 						continue
@@ -382,14 +386,17 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					// made a clipped fixed aperture look like a surface the
 					// beam never reached.
 					record(types.SurfaceResult{
-						SurfaceID:   currentID,
-						Position:    currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
-						Direction:   state.Direction,
-						Interaction: types.Missed,
-						Thickness:   t,
-						OPL:         prevOPL(),
-						Jones:       jones,
-						ErrorCode:   string(ErrApertureStop),
+						SurfaceID:         currentID,
+						Position:          currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
+						Direction:         state.Direction,
+						Interaction:       types.Missed,
+						Thickness:         t,
+						OPL:               prevOPL(),
+						Jones:             jones,
+						ErrorCode:         string(ErrApertureStop),
+						EffectiveDiameter: apertureDiameter,
+						ApertureMargin:    apertureMargin,
+						HasApertureMargin: true,
 					})
 					return surfs, string(ErrApertureStop)
 				}
@@ -466,7 +473,14 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					interaction = types.Reflect
 					state.Direction = raymath.Reflect(localDir, normal)
 				} else {
-					return errAppend(string(ErrTIR), currentID), string(ErrTIR)
+					surfs = errAppend(string(ErrTIR), currentID)
+					if hasApertureMargin {
+						last := &surfs[len(surfs)-1]
+						last.HasApertureMargin = true
+						last.EffectiveDiameter = apertureDiameter
+						last.ApertureMargin = apertureMargin
+					}
+					return surfs, string(ErrTIR)
 				}
 			} else {
 				state.Direction = newDir
@@ -643,11 +657,12 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		if tir {
 			sr.ErrorCode = string(ErrTIR)
 		}
+		if hasApertureMargin {
+			sr.HasApertureMargin = true
+			sr.EffectiveDiameter = apertureDiameter
+			sr.ApertureMargin = apertureMargin
+		}
 		if soft {
-			if hasApertureMargin {
-				sr.HasApertureMargin = true
-				sr.ApertureMargin = apertureMargin
-			}
 			if hasTIRMargin {
 				sr.HasTIRMargin = true
 				sr.TIRMargin = tirMargin

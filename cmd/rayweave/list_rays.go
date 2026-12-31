@@ -62,7 +62,7 @@ func listRays(output types.Output, summaryOnly bool, format string) {
 		if len(details) > 0 {
 			fmt.Println()
 			fmt.Println("Ray Detail:")
-			fmt.Println("ray_id,surface_id,position_x,position_y,position_z,direction_x,direction_y,direction_z,interaction,thickness,opl,intensity_s,intensity_p,intensity_rs,intensity_rp,jones_re_ex,jones_im_ex,jones_re_ey,jones_im_ey,tcum_s,tcum_p,angle_of_incidence,n1,n2,rs,rp,ts,tp,coating_rs,coating_rp,coating_ts,coating_tp,error_code")
+			fmt.Println("ray_id,surface_id,position_x,position_y,position_z,direction_x,direction_y,direction_z,interaction,thickness,opl,intensity_s,intensity_p,intensity_rs,intensity_rp,jones_re_ex,jones_im_ex,jones_re_ey,jones_im_ey,tcum_s,tcum_p,angle_of_incidence,n1,n2,rs,rp,ts,tp,coating_rs,coating_rp,coating_ts,coating_tp,effective_diameter,aperture_margin,error_code")
 			for _, r := range details {
 				cells := []string{
 					r.RayID,
@@ -100,6 +100,8 @@ func listRays(output types.Output, summaryOnly bool, format string) {
 				cells = appendOptionalFloat(cells, r.CoatingRp)
 				cells = appendOptionalFloat(cells, r.CoatingTs)
 				cells = appendOptionalFloat(cells, r.CoatingTp)
+				cells = appendOptionalFloat(cells, r.EffectiveDiameter)
+				cells = appendOptionalFloat(cells, r.ApertureMargin)
 				cells = append(cells, r.ErrorCode)
 				fmt.Println(strings.Join(quoteCSV(cells), ","))
 			}
@@ -276,6 +278,12 @@ func buildRayDetailRows(results []types.RayResult) []RayDetailRow {
 				v := *s.CoatingTp
 				row.CoatingTp = &v
 			}
+			if s.EffectiveDiameter > 0 {
+				v := s.EffectiveDiameter
+				m := s.ApertureMargin
+				row.EffectiveDiameter = &v
+				row.ApertureMargin = &m
+			}
 			rows = append(rows, row)
 		}
 	}
@@ -323,6 +331,21 @@ func printRayDetailTable(rayDetails []RayDetailRow) {
 			tableColumn{header: "Tp", right: true},
 		)
 	}
+	hasAperture := false
+	for i := range rayDetails {
+		if rayDetails[i].EffectiveDiameter != nil {
+			hasAperture = true
+			break
+		}
+	}
+	apertureIdx := -1
+	if hasAperture {
+		apertureIdx = len(detailCols)
+		detailCols = append(detailCols,
+			tableColumn{header: "Eff.Ø[mm]", right: true},
+			tableColumn{header: "Margin[mm]", right: true},
+		)
+	}
 	hasErr := false
 	for i := range rayDetails {
 		if rayDetails[i].ErrorCode != "" {
@@ -330,7 +353,9 @@ func printRayDetailTable(rayDetails []RayDetailRow) {
 			break
 		}
 	}
+	errIdx := -1
 	if hasErr {
+		errIdx = len(detailCols)
 		detailCols = append(detailCols, tableColumn{header: "Err"})
 	}
 	for _, d := range rayDetails {
@@ -359,12 +384,12 @@ func printRayDetailTable(rayDetails []RayDetailRow) {
 			detailCols[21].cells = appendOptionalFloatCells(detailCols[21].cells, d.Ts)
 			detailCols[22].cells = appendOptionalFloatCells(detailCols[22].cells, d.Tp)
 		}
+		if hasAperture {
+			detailCols[apertureIdx].cells = appendOptionalFloatCells(detailCols[apertureIdx].cells, d.EffectiveDiameter)
+			detailCols[apertureIdx+1].cells = appendOptionalFloatCells(detailCols[apertureIdx+1].cells, d.ApertureMargin)
+		}
 		if hasErr {
-			idx := 14
-			if hasDetail {
-				idx = 23
-			}
-			detailCols[idx].cells = append(detailCols[idx].cells, d.ErrorCode)
+			detailCols[errIdx].cells = append(detailCols[errIdx].cells, d.ErrorCode)
 		}
 	}
 	fmt.Print(renderTable(detailCols))

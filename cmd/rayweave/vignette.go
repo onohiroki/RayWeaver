@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 
 	"github.com/onohiroki/rayweaver/internal/clispec"
 	"github.com/onohiroki/rayweaver/internal/types"
@@ -137,6 +138,15 @@ func runVignette(data []byte) {
 			fmt.Fprintf(os.Stderr, "rayweave[vignette]: warning: config %q: %s\n", cfg.ID, w)
 		}
 		warnFieldSkips(cfg.ID, res.FieldSolutions)
+		for _, f := range res.Fields {
+			vf := f.VignettingField
+			if len(vf.Clipping) == 0 {
+				continue
+			}
+			errOut("config %q: field %d (%g°): %d/%d survive, %d lost — %s",
+				cfg.ID, vf.FieldIndex, vf.AngleDeg, vf.GridSurviving, vf.GridTotal,
+				vf.GridTotal-vf.GridSurviving, formatClipCauses(vf.Clipping))
+		}
 
 		for _, s := range res.Surfaces {
 			if s.ComputedDiameter > unionDiam[s.ID] {
@@ -237,4 +247,38 @@ func runVignette(data []byte) {
 	withOutputMetadata(&output.Input, "vignette", subcmdArgs())
 
 	writeYAML(&output)
+}
+
+// formatClipCauses renders a field's clipping breakdown for the stderr line
+// next to the vignetting report. The same causes are written structured under
+// vignetting_result.fields[].clipping.
+func formatClipCauses(causes []types.ClipCause) string {
+	parts := make([]string, 0, len(causes))
+	for _, c := range causes {
+		switch c.Cause {
+		case types.ClipCauseAperture:
+			kind := c.ApertureKind
+			if kind == "" {
+				kind = "aperture"
+			}
+			s := fmt.Sprintf("surface %d (%s, Ø%.4g mm) ×%d", c.SurfaceID, kind, c.EffectiveDiameter, c.Count)
+			if c.WorstMargin != nil {
+				s += fmt.Sprintf(", worst margin %.4g mm", *c.WorstMargin)
+			}
+			parts = append(parts, s)
+		case types.ClipCauseFrame:
+			parts = append(parts, fmt.Sprintf("envelope ×%d", c.Count))
+		case types.ClipCauseMiss:
+			parts = append(parts, fmt.Sprintf("miss at surface %d ×%d", c.SurfaceID, c.Count))
+		case types.ClipCauseTIR:
+			parts = append(parts, fmt.Sprintf("TIR at surface %d ×%d", c.SurfaceID, c.Count))
+		default:
+			if c.SurfaceID > 0 {
+				parts = append(parts, fmt.Sprintf("other at surface %d ×%d", c.SurfaceID, c.Count))
+			} else {
+				parts = append(parts, fmt.Sprintf("other ×%d", c.Count))
+			}
+		}
+	}
+	return strings.Join(parts, "; ")
 }

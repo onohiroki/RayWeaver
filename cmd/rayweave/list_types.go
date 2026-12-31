@@ -95,7 +95,13 @@ type RayDetailRow struct {
 	CoatingRp        *float64          `json:"coating_rp,omitempty" yaml:"coating_rp,omitempty"`
 	CoatingTs        *float64          `json:"coating_ts,omitempty" yaml:"coating_ts,omitempty"`
 	CoatingTp        *float64          `json:"coating_tp,omitempty" yaml:"coating_tp,omitempty"`
-	ErrorCode        string            `json:"error_code,omitempty" yaml:"error_code,omitempty"`
+	// EffectiveDiameter/ApertureMargin are the enforced clear diameter and
+	// the signed radial clearance (mm, positive inside) recorded by the trace
+	// at this surface. Both are nil when the surface has no clear aperture (or
+	// the trace predates the fields).
+	EffectiveDiameter *float64 `json:"effective_diameter,omitempty" yaml:"effective_diameter,omitempty"`
+	ApertureMargin    *float64 `json:"aperture_margin,omitempty" yaml:"aperture_margin,omitempty"`
+	ErrorCode         string   `json:"error_code,omitempty" yaml:"error_code,omitempty"`
 }
 
 // raysListOutput is the structured (yaml/json) shape of `list rays`.

@@ -410,16 +410,26 @@ type SurfaceResult struct {
 	CoatingTs        *float64 `yaml:"coating_ts,omitempty"`         // coating power transmission s
 	CoatingTp        *float64 `yaml:"coating_tp,omitempty"`         // coating power transmission p
 
-	// Signed soft margins recorded by a SoftTrace ray (yaml:"-" so normal
-	// trace output is unchanged). Aperture/miss margins are in mm and TIR is
-	// in rad; a positive value is a pass with that clearance, zero is the
-	// boundary and negative is a violation.
+	// EffectiveDiameter is the clear diameter the trace enforced at this
+	// surface: fixed diameter, else computed diameter, else max cap (0 = no
+	// aperture). ApertureMargin is the signed radial clearance to that rim in
+	// the surface-local frame (EffectiveDiameter/2 - hypot(X, Y)): positive
+	// inside, zero on the rim and negative outside (a clip). Both are recorded
+	// whenever an aperture was enforced, so a trace result carries the margin
+	// `list rays` reports without re-tracing.
+	EffectiveDiameter float64 `yaml:"effective_diameter,omitempty"`
+	ApertureMargin    float64 `yaml:"aperture_margin,omitempty"`
 	HasApertureMargin bool    `yaml:"-"`
-	ApertureMargin    float64 `yaml:"-"`
-	HasTIRMargin      bool    `yaml:"-"`
-	TIRMargin         float64 `yaml:"-"`
-	HasMissMargin     bool    `yaml:"-"`
-	MissMargin        float64 `yaml:"-"`
+
+	// Signed soft margins recorded by a SoftTrace ray. Aperture/miss margins
+	// are in mm and TIR is in rad; a positive value is a pass with that
+	// clearance, zero is the boundary and negative is a violation. Aperture
+	// margins are always recorded (HasApertureMargin above); TIR and miss
+	// margins only exist on a soft trace.
+	HasTIRMargin  bool    `yaml:"-"`
+	TIRMargin     float64 `yaml:"-"`
+	HasMissMargin bool    `yaml:"-"`
+	MissMargin    float64 `yaml:"-"`
 }
 
 type RayResult struct {
@@ -3049,6 +3059,40 @@ type VignettingField struct {
 	BoundUpper           float64 `yaml:"bound_upper,omitempty"`
 	MarginalYLower       float64 `yaml:"marginal_y_lower,omitempty"`
 	MarginalYUpper       float64 `yaml:"marginal_y_upper,omitempty"`
+	// Clipping breaks the lost grid rays (GridTotal - GridSurviving) down by
+	// cause, sorted by count descending. It is omitted when no ray was lost.
+	Clipping []ClipCause `yaml:"clipping,omitempty"`
+}
+
+// ApertureKind values name the surface field a vignette clip enforced.
+const (
+	ApertureKindStop     = "stop"
+	ApertureKindFixed    = "fixed"
+	ApertureKindComputed = "computed"
+	ApertureKindMax      = "max"
+)
+
+// ClipCause values name why vignette grid rays were lost.
+const (
+	ClipCauseAperture = "aperture"
+	ClipCauseFrame    = "frame"
+	ClipCauseMiss     = "miss"
+	ClipCauseTIR      = "tir"
+	ClipCauseOther    = "other"
+)
+
+// ClipCause groups vignette grid rays lost for one reason. For an aperture
+// clip SurfaceID, ApertureKind and EffectiveDiameter name the limiting
+// surface and its enforced diameter, and WorstMargin is the most negative
+// signed clearance (mm) among the clipped rays. A miss/TIR names the failure
+// surface; a frame cut has no surface. Count is the number of lost rays.
+type ClipCause struct {
+	Cause             string   `yaml:"cause"`
+	SurfaceID         int      `yaml:"surface_id,omitempty"`
+	ApertureKind      string   `yaml:"aperture_kind,omitempty"`
+	EffectiveDiameter float64  `yaml:"effective_diameter,omitempty"`
+	Count             int      `yaml:"count"`
+	WorstMargin       *float64 `yaml:"worst_margin,omitempty"`
 }
 
 // DiameterState records one fit-managed surface's computed clear diameter

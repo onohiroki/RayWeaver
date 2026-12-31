@@ -554,6 +554,16 @@ Base columns: `Surf`, `x`, `y`, `z` (intersection position), `dx`, `dy`, `dz`
 per-surface intensity `Is`/`Ip`, the Jones vector, and the cumulative
 transmittance `Tcum s`/`Tcum p` from the entrance.
 
+When the trace recorded a clear aperture at any reached surface, two more
+columns follow: `Eff.Ø[mm]` (the effective diameter the trace enforced there:
+fixed diameter, else computed diameter, else max cap) and `Margin[mm]` (the
+signed radial clearance to that rim, `Eff.Ø/2 − local hit radius`). A positive
+margin is inside, `0` is on the rim and a negative margin means that surface
+clipped the ray. A surface with no aperture shows `-`. Both columns are omitted
+entirely for trace results that predate the fields; re-run `trace` to populate
+them. They are details only — the summary table and structured `summary` are
+unchanged.
+
 When the results carry detail data (a `--details` trace), the columns `Irs`,
 `Irp` (power reflection), `θ[°]` (angle of incidence), `n1`, `n2` and the
 Fresnel coefficients `Rs`, `Rp`, `Ts`, `Tp` are appended. An `Err` column is
@@ -602,7 +612,14 @@ details:
       n2: 1.63854
       rs: 0
       ...
+      effective_diameter: 10.0     # only when the surface has an aperture
+      aperture_margin: 1.25        # signed mm, positive inside / negative clipped
 ```
+
+`effective_diameter` and `aperture_margin` are absent on surfaces without an
+aperture and on trace results written before these fields; the csv detail block
+carries them as `effective_diameter,aperture_margin` columns before `error_code`
+with empty cells when absent.
 
 CSV emits a `Ray Summary:` block followed by a `Ray Detail:` block with
 one header row each.
