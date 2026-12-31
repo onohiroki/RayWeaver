@@ -417,7 +417,7 @@ func (o *Optimizer) spotDiffractionRatioRaw(x []float64) (float64, bool) {
 		for _, fe := range fields {
 			p := pupils[cfg.id]
 			pupilZ := o.gridCentring(cfg, p, fe.angle)
-			points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ,
+			points := dls.TraceFieldGridPointsWithTypeOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 				fe.angle, []float64{0, 1}, wl, o.gridMargin, o.numRays,
 				o.gridRotation, o.gridWorkers(), p.dia, fe.vig, types.GridPolar, o.searchTraceOptionsFor(cfg, surfaces))
 

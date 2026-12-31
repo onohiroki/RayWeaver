@@ -163,6 +163,13 @@ func GridCentre(rayDir types.Vec3, pupilZ, zStart float64) (x, y float64) {
 // applying the vignetting clip and the OPL normalization selection. It does
 // not trace anything. The returned samples are in a deterministic order.
 func Launch(spec LaunchSpec) []Sample {
+	return LaunchInto(spec, nil)
+}
+
+// LaunchInto is Launch writing into a caller-owned sample buffer. When dst has
+// enough capacity the backing array is reused, so a caller that traces grids
+// repeatedly can avoid allocating a new []Sample for every field/wavelength.
+func LaunchInto(spec LaunchSpec, dst []Sample) []Sample {
 	var pts []raymath.GridPoint
 	switch {
 	case spec.FanRays > 0:
@@ -197,7 +204,10 @@ func Launch(spec LaunchSpec) []Sample {
 		det = (ra / spec.ApertureRadius) * (rb / spec.ApertureRadius)
 	}
 
-	out := make([]Sample, 0, len(pts))
+	out := dst[:0]
+	if cap(out) < len(pts) {
+		out = make([]Sample, 0, len(pts))
+	}
 	for _, p := range pts {
 		x, y, area := p.X, p.Y, p.Area
 		if remap {

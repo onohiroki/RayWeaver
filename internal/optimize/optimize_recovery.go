@@ -325,7 +325,7 @@ func (o *Optimizer) chiefSoftMargin(cfg *config, surfaces []types.Surface, gc *g
 // quantile margin needed for min_survival of the rays to pass: the smallest
 // margin among the top ceil(min_survival·N) rays.
 func (o *Optimizer) softGridQuantileMargin(cfg *config, surfaces []types.Surface, gc *glass.Catalog, p appliedPupil, angle, pupilZ, wavelength float64, vig *types.VignettingDef) (float64, bool) {
-	points, _ := dls.TraceFieldSoftGridOptions(gc, surfaces, cfg.stopSurface, pupilZ,
+	points := dls.TraceFieldSoftGridPointsOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 		angle, []float64{0, 1}, wavelength, 1.0, o.numRays, o.gridRotation,
 		o.gridWorkers(), p.dia, vig, dls.DefaultSoftAperture, types.TraceOptions{})
 	if len(points) == 0 {
@@ -414,7 +414,7 @@ func (o *Optimizer) maxFieldStatus(x []float64) maxFieldStatusResult {
 			if !needGrid {
 				continue
 			}
-			points, _ := dls.TraceFieldGridWithTypeOptions(gc, surfaces, cfg.stopSurface,
+			points := dls.TraceFieldGridPointsWithTypeOptions(gc, surfaces, cfg.stopSurface,
 				pupilZ, angle, []float64{0, 1}, wl, 1.0, o.numRays, o.gridRotation,
 				o.gridWorkers(), p.dia, vig, types.GridPolar, types.TraceOptions{})
 			if len(points) == 0 {
