@@ -265,6 +265,7 @@ func (o *Optimizer) measureAutoWeightTerms(x []float64, traceOpts types.TraceOpt
 		cache = newEvalGridCache()
 		cache.traceOptions = traceOpts
 	}
+	defer cache.release()
 	var out []autoWeightMeasured
 	for ci := range o.configs {
 		cfg := &o.configs[ci]

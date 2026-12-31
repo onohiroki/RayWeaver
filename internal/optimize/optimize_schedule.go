@@ -422,6 +422,7 @@ func (o *Optimizer) spotDiffractionRatioRaw(x []float64) (float64, bool) {
 				o.gridRotation, o.gridWorkers(), p.dia, fe.vig, types.GridPolar, o.searchTraceOptionsFor(cfg, surfaces))
 
 			rms := dls.ComputeSpotRMS(points)
+			dls.ReleaseGridPoints(points)
 			if rms <= 0 || rms >= 1e6 {
 				// Degenerate grid (0 valid rays or fully vignetted field)
 				// → skip this field from the average rather than polluting

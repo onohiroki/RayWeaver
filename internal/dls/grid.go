@@ -480,8 +480,50 @@ func acquireSampleBuffer() []pupil.Sample {
 	return nil
 }
 
+// pointBufferPool reuses the []IPoint result slices handed out by
+// TraceField*Points*. IPoint has no pointer fields, so a released slice needs
+// no clearing. Callers that receive points must call ReleaseGridPoints when
+// done; callers that never release simply let the slice be collected as before.
+var pointBufferPool struct {
+	sync.Mutex
+	free [][]IPoint
+}
+
+var pointBufferPoolSize = max(16, 4*runtime.GOMAXPROCS(0))
+
+func acquirePointBuffer(n int) []IPoint {
+	pointBufferPool.Lock()
+	defer pointBufferPool.Unlock()
+	for i := len(pointBufferPool.free) - 1; i >= 0; i-- {
+		if cap(pointBufferPool.free[i]) >= n {
+			buf := pointBufferPool.free[i]
+			pointBufferPool.free[i] = pointBufferPool.free[len(pointBufferPool.free)-1]
+			pointBufferPool.free[len(pointBufferPool.free)-1] = nil
+			pointBufferPool.free = pointBufferPool.free[:len(pointBufferPool.free)-1]
+			return buf[:n:n]
+		}
+	}
+	return make([]IPoint, n)
+}
+
+// ReleaseGridPoints returns a grid-point slice from a TraceField*Points* call
+// to the reuse pool. The caller must not use points afterwards.
+func ReleaseGridPoints(points []IPoint) {
+	if cap(points) == 0 {
+		return
+	}
+	buf := points[:cap(points)]
+	pointBufferPool.Lock()
+	if len(pointBufferPool.free) < pointBufferPoolSize {
+		pointBufferPool.free = append(pointBufferPool.free, buf)
+	}
+	pointBufferPool.Unlock()
+}
+
 func releaseSampleBuffer(s []pupil.Sample) {
-	clear(s)
+	// pupil.Release has already dropped every pointer/string field; avoid a
+	// full clear of the large value structs, which cost ~0.1s of memory
+	// bandwidth on the demo run.
 	s = s[:0]
 	sampleBufferPool.Lock()
 	if len(sampleBufferPool.free) < sampleBufferPoolSize {
@@ -542,7 +584,7 @@ func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface 
 		solveMissedNodes(samples, surfaces, wavelength, gc)
 	}
 
-	points := make([]IPoint, len(samples))
+	points := acquirePointBuffer(len(samples))
 	for i, s := range samples {
 		if soft {
 			// A soft ray may carry Virtual/Missed surface results and still

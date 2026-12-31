@@ -93,6 +93,7 @@ func (o *Optimizer) evaluateResidualsDetailed(x []float64, includeConstraints bo
 	var allR []float64
 	var ev diag.Evaluation
 	cache := newEvalGridCacheWithOptions(o.traceOptions())
+	defer cache.release()
 	opticalTotal := 0.0
 	gapTotal := 0.0
 	for ci := range o.configs {

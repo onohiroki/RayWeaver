@@ -336,8 +336,17 @@ type Ray struct {
 	// to its refractive index at Wavelength, shared by every ray of one trace so
 	// TraceRay need not hit the catalog's locked index cache per surface per
 	// ray. Callers tracing many rays through the same system should fill it once.
-	IndexByMaterial   map[Material]float64 `yaml:"-"`
-	SkipApertureCheck bool                 `yaml:"-"`
+	IndexByMaterial map[Material]float64 `yaml:"-"`
+	// SurfaceIndices, when non-nil and parallel to surfaces, is each surface's
+	// material refractive index at Wavelength. Shared by every ray of one trace,
+	// it lets TraceRayInto resolve n1/n2 by surface position instead of hashing
+	// Material keys on every surface hit.
+	SurfaceIndices []float64 `yaml:"-"`
+	// PathRanks, when non-nil and parallel to Path, is each path entry's index
+	// in surfaces (-1 when absent), shared by every ray of one trace to avoid
+	// rescanning surfaces per ray.
+	PathRanks         []int `yaml:"-"`
+	SkipApertureCheck bool  `yaml:"-"`
 	// SkipComputedApertureCheck makes the trace use only the fixed diameter
 	// and the max cap: a fit surface's computed_diameter is ignored. The
 	// solver (optimize / escape / pso) sets it so clear apertures do not

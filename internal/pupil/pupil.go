@@ -282,6 +282,30 @@ func IndexByMaterial(engine *ray.Engine, surfaces []types.Surface, wavelength fl
 	return m
 }
 
+// surfaceIndices resolves each surface's material refractive index at
+// wavelength once per Trace call, matching ray.Engine.indexOf's fallback
+// semantics (missing map entry, nil catalog, or lookup error).
+func surfaceIndices(engine *ray.Engine, surfaces []types.Surface, wavelength float64, idxByMat map[types.Material]float64) []float64 {
+	if len(surfaces) == 0 {
+		return nil
+	}
+	out := make([]float64, len(surfaces))
+	for i := range surfaces {
+		mat := surfaces[i].Material
+		if n, ok := idxByMat[mat]; ok {
+			out[i] = n
+			continue
+		}
+		if engine == nil || engine.Glass == nil {
+			out[i] = 1.0
+			continue
+		}
+		n, _ := engine.Glass.RefractiveIndex(mat, wavelength)
+		out[i] = n
+	}
+	return out
+}
+
 // Trace traces every sample in parallel over `workers` goroutines, writing the
 // per-surface results, OPL (with the sample's launch-tilt delta removed) and
 // the last-surface intensity back into the slice by index, so the outcome is
@@ -303,6 +327,17 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 	// the read-only map with every ray so TraceRay skips the catalog's locked
 	// index cache on the per-surface, per-ray hot path.
 	idxByMat := IndexByMaterial(engine, surfaces, wavelength)
+	surfaceIdx := surfaceIndices(engine, surfaces, wavelength, idxByMat)
+	pathRanks := make([]int, len(path))
+	for i, id := range path {
+		pathRanks[i] = -1
+		for k := range surfaces {
+			if surfaces[k].ID == id {
+				pathRanks[i] = k
+				break
+			}
+		}
+	}
 
 	// Pre-allocate a single slab for all per-surface results and hand out
 	// sub-slices, one per ray.  This eliminates the per-ray allocation that
@@ -324,6 +359,8 @@ func Trace(engine *ray.Engine, path []int, surfaces []types.Surface,
 			Path:                      path,
 			Jones:                     pol,
 			IndexByMaterial:           idxByMat,
+			SurfaceIndices:            surfaceIdx,
+			PathRanks:                 pathRanks,
 			SkipApertureCheck:         s.SkipApertureCheck,
 			SkipComputedApertureCheck: s.SkipComputedApertureCheck,
 			IgnoreOpenApertureCaps:    s.IgnoreOpenApertureCaps,
@@ -404,6 +441,8 @@ func Release(samples []Sample) {
 	for i := range samples {
 		samples[i].Surfaces = nil
 		samples[i].Slab = nil
+		samples[i].Err = ""
+		samples[i].ErrorCode = ""
 	}
 	if len(slab) == 0 {
 		return

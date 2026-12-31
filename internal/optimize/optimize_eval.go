@@ -327,6 +327,21 @@ type wfKey struct {
 	frozenZ    float64
 }
 
+// release returns every cached grid-point slice to the dls pool. It is
+// idempotent so callers sharing one cache across several configs can release
+// it more than once safely.
+func (c *evalGridCache) release() {
+	if c == nil {
+		return
+	}
+	for k, pts := range c.spots {
+		if pts != nil {
+			dls.ReleaseGridPoints(pts)
+			c.spots[k] = nil
+		}
+	}
+}
+
 func newEvalGridCache() *evalGridCache {
 	return &evalGridCache{
 		spots:       make(map[gridKey][]dls.IPoint),
@@ -966,6 +981,7 @@ func (o *Optimizer) SpotFlatnessDiagnostics(x []float64) []types.SpotFlatnessRow
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
 	cache := newEvalGridCache()
+	defer cache.release()
 	var rows []types.SpotFlatnessRow
 	for _, n := range needs {
 		cfg := n.cfg
@@ -1033,6 +1049,7 @@ func (o *Optimizer) EvaluateMerit(x []float64) float64 {
 	gc := effectiveGC(o.gc, tempGC)
 	merit := 0.0
 	cache := newEvalGridCacheWithOptions(o.traceOptions())
+	defer cache.release()
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
@@ -1098,6 +1115,7 @@ func (o *Optimizer) MeritBreakdown(x []float64) map[string]float64 {
 	out := make(map[string]float64)
 	objTotal := 0.0
 	cache := newEvalGridCache()
+	defer cache.release()
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		surfaces := configSurfaces[cfg.id]
@@ -1201,6 +1219,7 @@ func (o *Optimizer) WavelengthBreakdown(x []float64) []types.WavelengthSummaryRo
 	configSurfaces, tempGC, pupils := o.applyVariables(x)
 	gc := effectiveGC(o.gc, tempGC)
 	cache := newEvalGridCache()
+	defer cache.release()
 	type key struct {
 		config     string
 		wavelength float64

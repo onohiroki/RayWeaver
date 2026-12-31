@@ -134,6 +134,11 @@ func (o *Optimizer) EvaluateMeritBatch(xs [][]float64) ([]float64, bool) {
 	}
 	wg.Wait()
 	if !o.traceEvalPreps(all) {
+		for pi := range all {
+			for ci := range all[pi] {
+				all[pi][ci].cache.release()
+			}
+		}
 		return nil, false
 	}
 	out := make([]float64, len(xs))
@@ -147,5 +152,10 @@ func (o *Optimizer) EvaluateMeritBatch(xs [][]float64) ([]float64, bool) {
 		}(i)
 	}
 	wg.Wait()
+	for pi := range all {
+		for ci := range all[pi] {
+			all[pi][ci].cache.release()
+		}
+	}
 	return out, true
 }

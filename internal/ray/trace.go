@@ -223,13 +223,17 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 	// the stack avoids a per-ray heap allocation on the hot pupil-trace path.
 	var rankBuf [16]int
 	var ranks []int
-	if len(ray.Path) <= len(rankBuf) {
-		ranks = rankBuf[:len(ray.Path)]
+	if ray.PathRanks != nil && len(ray.PathRanks) == len(ray.Path) {
+		ranks = ray.PathRanks
 	} else {
-		ranks = make([]int, len(ray.Path))
-	}
-	for i, id := range ray.Path {
-		ranks[i] = indexOfSurface(surfaces, id)
+		if len(ray.Path) <= len(rankBuf) {
+			ranks = rankBuf[:len(ray.Path)]
+		} else {
+			ranks = make([]int, len(ray.Path))
+		}
+		for i, id := range ray.Path {
+			ranks[i] = indexOfSurface(surfaces, id)
+		}
 	}
 
 	for i := 0; i < len(ray.Path); i++ {
@@ -252,10 +256,11 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			continue
 		}
 
-		currentSurf := findSurface(surfaces, currentID)
-		if currentSurf == nil {
+		rank := ranks[i]
+		if rank < 0 || rank >= len(surfaces) || surfaces[rank].ID != currentID {
 			return errAppend(string(ErrSurfaceNotFound), currentID), string(ErrSurfaceNotFound)
 		}
+		currentSurf := &surfaces[rank]
 
 		localOrigin := currentSurf.GlobalToLocal.MultiplyPoint(state.Origin)
 		localDir := currentSurf.GlobalToLocal.MultiplyVector(state.Direction).Normalize()
@@ -431,13 +436,28 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 		// leaving into M[i-1]. Fold-mirror surfaces rotate the beam frame so
 		// the ray keeps travelling +Z locally; localDir.Z < 0 therefore
 		// identifies ghost backward travel.
-		n1mat := materialBefore(surfaces, currentID)
-		n2mat := currentSurf.Material
-		if localDir.Z < 0 {
-			n1mat, n2mat = n2mat, n1mat
+		var n1, n2 float64
+		if ray.SurfaceIndices != nil && len(ray.SurfaceIndices) == len(surfaces) {
+			n2 = ray.SurfaceIndices[rank]
+			n1 = 1.0
+			for k := rank - 1; k >= 0; k-- {
+				if !surfaces[k].Reflects() {
+					n1 = ray.SurfaceIndices[k]
+					break
+				}
+			}
+			if localDir.Z < 0 {
+				n1, n2 = n2, n1
+			}
+		} else {
+			n1mat := materialBefore(surfaces, currentID)
+			n2mat := currentSurf.Material
+			if localDir.Z < 0 {
+				n1mat, n2mat = n2mat, n1mat
+			}
+			n1 = e.indexOf(ray, n1mat)
+			n2 = e.indexOf(ray, n2mat)
 		}
-		n1 := e.indexOf(ray, n1mat)
-		n2 := e.indexOf(ray, n2mat)
 
 		holographic := currentSurf.Holographic != nil && interaction == types.Transmit
 		thinLens := currentSurf.Type == types.ThinLens && interaction == types.Transmit && !holographic

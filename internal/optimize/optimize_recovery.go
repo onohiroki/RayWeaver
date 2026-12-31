@@ -328,6 +328,7 @@ func (o *Optimizer) softGridQuantileMargin(cfg *config, surfaces []types.Surface
 	points := dls.TraceFieldSoftGridPointsOptions(gc, surfaces, cfg.stopSurface, pupilZ,
 		angle, []float64{0, 1}, wavelength, 1.0, o.numRays, o.gridRotation,
 		o.gridWorkers(), p.dia, vig, dls.DefaultSoftAperture, types.TraceOptions{})
+	defer dls.ReleaseGridPoints(points)
 	if len(points) == 0 {
 		return recoveryStructuralMargin, false
 	}
@@ -418,6 +419,7 @@ func (o *Optimizer) maxFieldStatus(x []float64) maxFieldStatusResult {
 				pupilZ, angle, []float64{0, 1}, wl, 1.0, o.numRays, o.gridRotation,
 				o.gridWorkers(), p.dia, vig, types.GridPolar, types.TraceOptions{})
 			if len(points) == 0 {
+				dls.ReleaseGridPoints(points)
 				out.survival = 0
 				out.chiefOK = false
 				continue
@@ -428,6 +430,7 @@ func (o *Optimizer) maxFieldStatus(x []float64) maxFieldStatusResult {
 					ok++
 				}
 			}
+			dls.ReleaseGridPoints(points)
 			ratio := float64(ok) / float64(len(points))
 			if ratio < out.survival {
 				out.survival = ratio
