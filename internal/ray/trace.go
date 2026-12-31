@@ -147,6 +147,33 @@ func missMargin(surf *types.Surface, localOrigin, localDir types.Vec3) (float64,
 	return r - math.Sqrt(d2), true
 }
 
+// appendTraceError appends an error surface into the slab for the given
+// surface ID and returns the extended slab, so the caller always gets at least
+// one entry for extent calculations.
+func appendTraceError(surfs []types.SurfaceResult, errCode string, surfID int) []types.SurfaceResult {
+	sr := types.SurfaceResult{
+		SurfaceID:   surfID,
+		Interaction: types.Missed,
+		OPL:         0,
+		ErrorCode:   errCode,
+	}
+	if n := len(surfs); n > 0 {
+		last := &surfs[n-1]
+		sr.OPL = last.OPL
+		sr.Position = last.Position
+		sr.Direction = last.Direction
+		sr.Thickness = last.Thickness
+	}
+	return append(surfs, sr)
+}
+
+func prevOPLOf(surfs []types.SurfaceResult) float64 {
+	if n := len(surfs); n > 0 {
+		return surfs[n-1].OPL
+	}
+	return 0
+}
+
 // TraceRayInto is like TraceRay but appends per-surface results into dst and
 // returns the extended slice plus an error code (empty on success). When dst
 // is nil a new slice is allocated (same as TraceRay). Callers that trace many
@@ -160,39 +187,6 @@ func missMargin(surf *types.Surface, localOrigin, localDir types.Vec3) (float64,
 // truncate the last element.
 func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bool, dst []types.SurfaceResult) ([]types.SurfaceResult, string) {
 	surfs := dst
-
-	// errAppend appends an error surface into the slab for the given surface
-	// ID and returns the extended slab. Used by error return paths so the
-	// caller always gets at least one entry for extent calculations.
-	errAppend := func(errCode string, surfID int) []types.SurfaceResult {
-		sr := types.SurfaceResult{
-			SurfaceID:   surfID,
-			Interaction: types.Missed,
-			OPL:         0,
-			ErrorCode:   errCode,
-		}
-		if n := len(surfs); n > 0 {
-			last := &surfs[n-1]
-			sr.OPL = last.OPL
-			sr.Position = last.Position
-			sr.Direction = last.Direction
-			sr.Thickness = last.Thickness
-		}
-		return append(surfs, sr)
-	}
-
-	// Fast path: use the previous surface's OPL as the base for cumulative OPL.
-	prevOPL := func() float64 {
-		if n := len(surfs); n > 0 {
-			return surfs[n-1].OPL
-		}
-		return 0
-	}
-
-	// record is a shorthand that appends a SurfaceResult.
-	record := func(sr types.SurfaceResult) {
-		surfs = append(surfs, sr)
-	}
 
 	state := ray.Initial
 	jones := ray.Jones
@@ -246,19 +240,19 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 				Direction:   state.Direction.Normalize(),
 				Interaction: types.Transmit,
 				Thickness:   0,
-				OPL:         prevOPL(),
+				OPL:         prevOPLOf(surfs),
 				Jones:       jones,
 				Field:       field,
 				IntensityS:  1.0,
 				IntensityP:  1.0,
 			}
-			record(sr)
+			surfs = append(surfs, sr)
 			continue
 		}
 
 		rank := ranks[i]
 		if rank < 0 || rank >= len(surfaces) || surfaces[rank].ID != currentID {
-			return errAppend(string(ErrSurfaceNotFound), currentID), string(ErrSurfaceNotFound)
+			return appendTraceError(surfs, string(ErrSurfaceNotFound), currentID), string(ErrSurfaceNotFound)
 		}
 		currentSurf := &surfaces[rank]
 
@@ -284,7 +278,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 						Direction:   state.Direction,
 						Interaction: types.Virtual,
 						Thickness:   vt,
-						OPL:         prevOPL(),
+						OPL:         prevOPLOf(surfs),
 						Jones:       jones,
 						ErrorCode:   string(ErrMissedSurface),
 					}
@@ -292,7 +286,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 						sr.HasMissMargin = true
 						sr.MissMargin = margin
 					}
-					record(sr)
+					surfs = append(surfs, sr)
 					state.Origin = globalPos
 					continue
 				}
@@ -304,7 +298,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					Direction:   state.Direction,
 					Interaction: types.Missed,
 					Thickness:   0,
-					OPL:         prevOPL(),
+					OPL:         prevOPLOf(surfs),
 					Jones:       jones,
 					ErrorCode:   string(ErrMissedSurface),
 				}
@@ -312,10 +306,10 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					sr.HasMissMargin = true
 					sr.MissMargin = margin
 				}
-				record(sr)
+				surfs = append(surfs, sr)
 				continue
 			}
-			return errAppend(string(ErrMissedSurface), currentID), string(ErrMissedSurface)
+			return appendTraceError(surfs, string(ErrMissedSurface), currentID), string(ErrMissedSurface)
 		}
 		if i == 0 && t < 1e-12 {
 			if soft || ray.Lenient {
@@ -325,7 +319,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					Direction:   state.Direction,
 					Interaction: types.Missed,
 					Thickness:   t,
-					OPL:         prevOPL(),
+					OPL:         prevOPLOf(surfs),
 					Jones:       jones,
 					ErrorCode:   string(ErrMissedSurface),
 				}
@@ -335,10 +329,10 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 						sr.MissMargin = margin
 					}
 				}
-				record(sr)
+				surfs = append(surfs, sr)
 				continue
 			}
-			return errAppend(string(ErrMissedSurface), currentID), string(ErrMissedSurface)
+			return appendTraceError(surfs, string(ErrMissedSurface), currentID), string(ErrMissedSurface)
 		}
 
 		hitPoint := types.Vec3{
@@ -374,14 +368,14 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 							Direction:         state.Direction,
 							Interaction:       types.Missed,
 							Thickness:         t,
-							OPL:               prevOPL(),
+							OPL:               prevOPLOf(surfs),
 							Jones:             jones,
 							ErrorCode:         string(ErrApertureStop),
 							EffectiveDiameter: apertureDiameter,
 							ApertureMargin:    apertureMargin,
 							HasApertureMargin: true,
 						}
-						record(sr)
+						surfs = append(surfs, sr)
 						continue
 					}
 					// Record the hit before failing: the ray did reach this
@@ -390,13 +384,13 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					// it; returning the previous surface's position instead
 					// made a clipped fixed aperture look like a surface the
 					// beam never reached.
-					record(types.SurfaceResult{
+					surfs = append(surfs, types.SurfaceResult{
 						SurfaceID:         currentID,
 						Position:          currentSurf.LocalToGlobal.MultiplyPoint(hitPoint),
 						Direction:         state.Direction,
 						Interaction:       types.Missed,
 						Thickness:         t,
-						OPL:               prevOPL(),
+						OPL:               prevOPLOf(surfs),
 						Jones:             jones,
 						ErrorCode:         string(ErrApertureStop),
 						EffectiveDiameter: apertureDiameter,
@@ -493,7 +487,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 					interaction = types.Reflect
 					state.Direction = raymath.Reflect(localDir, normal)
 				} else {
-					surfs = errAppend(string(ErrTIR), currentID)
+					surfs = appendTraceError(surfs, string(ErrTIR), currentID)
 					if hasApertureMargin {
 						last := &surfs[len(surfs)-1]
 						last.HasApertureMargin = true
@@ -676,7 +670,7 @@ func (e *Engine) TraceRayInto(ray types.Ray, surfaces []types.Surface, detail bo
 			sr.OPL = prev.OPL + segmentOPL
 		}
 
-		record(sr)
+		surfs = append(surfs, sr)
 		state.Origin = globalPos
 	}
 

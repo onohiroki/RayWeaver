@@ -520,6 +520,45 @@ func ReleaseGridPoints(points []IPoint) {
 	pointBufferPool.Unlock()
 }
 
+// gridTraceScratch holds the per-trace ray engine and path slice. Both are
+// constant for a trace and discarded afterwards; pooling them removes two
+// allocations from every grid trace (thousands per optimisation run).
+type gridTraceScratch struct {
+	engine ray.Engine
+	path   []int
+}
+
+var gridTraceScratchPool struct {
+	sync.Mutex
+	free []*gridTraceScratch
+}
+
+var gridTraceScratchPoolSize = max(16, 4*runtime.GOMAXPROCS(0))
+
+func acquireGridTraceScratch(gc *glass.Catalog, surfaces []types.Surface) *gridTraceScratch {
+	gridTraceScratchPool.Lock()
+	var s *gridTraceScratch
+	if n := len(gridTraceScratchPool.free); n > 0 {
+		s = gridTraceScratchPool.free[n-1]
+		gridTraceScratchPool.free[n-1] = nil
+		gridTraceScratchPool.free = gridTraceScratchPool.free[:n-1]
+	} else {
+		s = new(gridTraceScratch)
+	}
+	gridTraceScratchPool.Unlock()
+	s.engine = ray.Engine{Glass: gc}
+	s.path = BuildPathInto(s.path, surfaces)
+	return s
+}
+
+func releaseGridTraceScratch(s *gridTraceScratch) {
+	gridTraceScratchPool.Lock()
+	if len(gridTraceScratchPool.free) < gridTraceScratchPoolSize {
+		gridTraceScratchPool.free = append(gridTraceScratchPool.free, s)
+	}
+	gridTraceScratchPool.Unlock()
+}
+
 func releaseSampleBuffer(s []pupil.Sample) {
 	// pupil.Release has already dropped every pointer/string field; avoid a
 	// full clear of the large value structs, which cost ~0.1s of memory
@@ -533,8 +572,10 @@ func releaseSampleBuffer(s []pupil.Sample) {
 }
 
 func traceGridRaysMode(gc *glass.Catalog, surfaces []types.Surface, stopSurface int, pupilZ float64, fieldAngle float64, fieldDir []float64, wavelength float64, apertureMargin float64, numRays int, rotationOffset float64, skipApertureCheck, skipComputedApertureCheck, virtualMiss bool, workers int, gridType types.GridType, epdOverride float64, vig *types.VignettingDef, fanRays int, fanInset float64, gridRings, gridSpokes int, soft bool, softAperture float64, needExtents bool, opts types.TraceOptions) ([]IPoint, map[int]float64) {
-	engine := ray.NewEngine(gc, nil)
-	p := BuildPath(surfaces)
+	scratch := acquireGridTraceScratch(gc, surfaces)
+	defer releaseGridTraceScratch(scratch)
+	engine := &scratch.engine
+	p := scratch.path
 
 	rayDir := raymath.DirectionFromField(fieldAngle, fieldDir)
 

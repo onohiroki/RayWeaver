@@ -106,13 +106,22 @@ func PupilGrid(numRays int, apertureRadius float64, gridType types.GridType, rot
 // (true, (i+1)/rings). The device's ray kernel samples the rim, so a CPU run
 // that reproduces it sets outerRim.
 func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType, rotationOffset float64, rings, spokes int, outerRim bool) []GridPoint {
+	return PupilGridOuterInto(nil, numRays, apertureRadius, gridType, rotationOffset, rings, spokes, outerRim)
+}
+
+// PupilGridOuterInto is PupilGridOuter writing into dst when it has enough
+// capacity, so repeated traces can reuse the grid-point buffer.
+func PupilGridOuterInto(dst []GridPoint, numRays int, apertureRadius float64, gridType types.GridType, rotationOffset float64, rings, spokes int, outerRim bool) []GridPoint {
 	switch gridType {
 	case types.GridSquare:
 		n := int(math.Sqrt(float64(numRays)))
 		if n < 2 {
 			n = 2
 		}
-		var out []GridPoint
+		out := dst[:0]
+		if cap(out) < n*n {
+			out = make([]GridPoint, 0, n*n)
+		}
 		for i := 0; i < n; i++ {
 			for j := 0; j < n; j++ {
 				x := (float64(i)+0.5)/float64(n)*2 - 1
@@ -135,7 +144,10 @@ func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType
 		// left the +x rim unsampled (measured on a 3.448 mm pupil at 32 rays:
 		// x ∈ [-2.95, +2.52]).
 		nx := int(math.Ceil(2*apertureRadius/dx)) + 1
-		out := make([]GridPoint, 0, numRays)
+		out := dst[:0]
+		if cap(out) < numRays {
+			out = make([]GridPoint, 0, numRays)
+		}
 		for i := 0; i < n; i++ {
 			y := -apertureRadius + (float64(i)+0.5)*dy
 			// Stagger alternate rows by ±dx/4 about the axis: the half-cell
@@ -161,9 +173,9 @@ func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType
 			rings, spokes = ResolvePolarDims(numRays, rings, spokes)
 		}
 		if explicitRings {
-			var out []GridPoint
 			capHint := 1 + rings*spokes
-			if capHint > 0 {
+			out := dst[:0]
+			if cap(out) < capHint {
 				out = make([]GridPoint, 0, capHint)
 			}
 			out = append(out, GridPoint{X: 0, Y: 0, Area: 0}) // centre (chief ray)
@@ -183,7 +195,7 @@ func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType
 			}
 			return out
 		}
-		return PolarGridMid(rings, spokes, apertureRadius, rotationOffset, outerRim)
+		return PolarGridMidInto(dst, rings, spokes, apertureRadius, rotationOffset, outerRim)
 	}
 }
 
@@ -193,10 +205,19 @@ func PupilGridOuter(numRays int, apertureRadius float64, gridType types.GridType
 // each sample carries the cell weight r/radius. It is the explicit-dimension
 // counterpart of PupilGridOuter's legacy polar branch.
 func PolarGridMid(rings, spokes int, apertureRadius, rotationOffset float64, outerRim bool) []GridPoint {
+	return PolarGridMidInto(nil, rings, spokes, apertureRadius, rotationOffset, outerRim)
+}
+
+// PolarGridMidInto is PolarGridMid writing into dst when it has enough
+// capacity.
+func PolarGridMidInto(dst []GridPoint, rings, spokes int, apertureRadius, rotationOffset float64, outerRim bool) []GridPoint {
 	if rings < 1 || spokes < 1 || apertureRadius <= 0 {
 		return nil
 	}
-	out := make([]GridPoint, 0, rings*spokes)
+	out := dst[:0]
+	if cap(out) < rings*spokes {
+		out = make([]GridPoint, 0, rings*spokes)
+	}
 	for i := 0; i < rings; i++ {
 		r := (float64(i) + 0.5) / float64(rings) * apertureRadius
 		if outerRim {
@@ -219,6 +240,11 @@ func PolarGridMid(rings, spokes int, apertureRadius, rotationOffset float64, out
 // unit direction (dirX, dirY) (zero direction defaults to +Y). Every sample
 // carries uniform weight Area = 1. An odd count includes the centre ray.
 func FanGrid(numRays int, radius, inset, dirX, dirY float64) []GridPoint {
+	return FanGridInto(nil, numRays, radius, inset, dirX, dirY)
+}
+
+// FanGridInto is FanGrid writing into dst when it has enough capacity.
+func FanGridInto(dst []GridPoint, numRays int, radius, inset, dirX, dirY float64) []GridPoint {
 	if numRays < 1 || radius <= 0 {
 		return nil
 	}
@@ -231,10 +257,17 @@ func FanGrid(numRays int, radius, inset, dirX, dirY float64) []GridPoint {
 		dirX, dirY = 0, 1
 	}
 	if numRays == 1 {
-		return []GridPoint{{Area: 1}}
+		out := dst[:0]
+		if cap(out) < 1 {
+			out = make([]GridPoint, 0, 1)
+		}
+		return append(out, GridPoint{Area: 1})
 	}
 	half := float64(numRays-1) / 2
-	out := make([]GridPoint, 0, numRays)
+	out := dst[:0]
+	if cap(out) < numRays {
+		out = make([]GridPoint, 0, numRays)
+	}
 	for i := 0; i < numRays; i++ {
 		off := (float64(i) - half) / half * inset * radius
 		out = append(out, GridPoint{X: dirX * off, Y: dirY * off, Area: 1})
