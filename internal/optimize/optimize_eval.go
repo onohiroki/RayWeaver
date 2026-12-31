@@ -252,6 +252,9 @@ type gridKey struct {
 // on the Optimizer) to stay race-free; the cached traces are pure functions of
 // the evaluation's surfaces and frozen pupil.
 type evalGridCache struct {
+	// mu guards the maps while fillGridJobsCPU stores concurrently traced
+	// grids. Readers run after precomputeGrids has joined its workers.
+	mu sync.Mutex
 	// traceOptions are the trace relaxations this evaluation uses: the search
 	// evaluation sets the optimiser's options (crossed-surface rays allowed),
 	// while post-solve reports and diagnostics leave the zero value (physical).
@@ -588,14 +591,30 @@ func (o *Optimizer) fillGridJobsGPU(jobs []gridJob, cfg *config, surfaces []type
 }
 
 // fillGridJobsCPU traces the jobs the device could not represent, in parallel
-// with bounded concurrency.
+// with bounded concurrency. The actual concurrent traces are bounded process-
+// wide by gridTraceSem inside traceGridJobCPU; the per-evaluation fan-out here
+// should therefore not shrink to GOMAXPROCS/jacobian_workers, or a sweep with
+// fewer active columns than jacobian_workers leaves most cores idle.
 func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []types.Surface, gc *glass.Catalog, cache *evalGridCache, p appliedPupil) {
-	workers := o.gridWorkers()
-	if workers > len(jobs) {
-		workers = len(jobs)
+	workers := len(jobs)
+	if workers > runtime.GOMAXPROCS(0) {
+		workers = runtime.GOMAXPROCS(0)
 	}
 	if workers < 1 {
 		workers = 1
+	}
+	traceJob := func(job gridJob) {
+		opts := o.gridTraceOptionsFor(cache, cfg, surfaces, job.physical)
+		points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job, opts)
+		cache.mu.Lock()
+		cache.spots[job.key] = points
+		cache.mu.Unlock()
+	}
+	if workers == 1 {
+		for _, job := range jobs {
+			traceJob(job)
+		}
+		return
 	}
 	ch := make(chan gridJob, len(jobs))
 	for _, j := range jobs {
@@ -603,18 +622,13 @@ func (o *Optimizer) fillGridJobsCPU(jobs []gridJob, cfg *config, surfaces []type
 	}
 	close(ch)
 
-	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for w := 0; w < workers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for job := range ch {
-				opts := o.gridTraceOptionsFor(cache, cfg, surfaces, job.physical)
-				points := o.traceGridJobCPU(cfg, surfaces, gc, p, &job, opts)
-				mu.Lock()
-				cache.spots[job.key] = points
-				mu.Unlock()
+				traceJob(job)
 			}
 		}()
 	}
