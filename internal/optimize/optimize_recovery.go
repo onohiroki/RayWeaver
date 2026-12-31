@@ -234,7 +234,8 @@ func (o *Optimizer) softMarginScore(x []float64) (score float64, feasible bool, 
 	if len(o.configs) == 0 {
 		return recoveryNoConditionMargin, true, true
 	}
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	score = recoveryNoConditionMargin
 	feasible = true
@@ -381,7 +382,8 @@ func (o *Optimizer) maxFieldStatus(x []float64) maxFieldStatusResult {
 	if len(o.configs) == 0 {
 		return maxFieldStatusResult{survival: 1, chiefOK: true}
 	}
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	out := maxFieldStatusResult{survival: 1, chiefOK: true}
 	checked := false

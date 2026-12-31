@@ -364,7 +364,9 @@ func (o *Optimizer) freezeFieldAngles() {
 		x := o.InitialState()
 		o.UpdatePupils(x)
 		var tempGC *glass.Catalog
-		surfaces, tempGC, _ = o.applyVariables(x)
+		var applyBuf *applyVarsBuf
+		surfaces, tempGC, _, applyBuf = o.applyVariablesPooled(x)
+		defer applyBuf.release()
 		gc = effectiveGC(o.gc, tempGC)
 	}
 	for ci := range o.configs {
@@ -456,7 +458,8 @@ func (o *Optimizer) VerifyFieldResolutions(x []float64) {
 	if len(o.configs) == 0 {
 		return
 	}
-	configSurfaces, tempGC, _ := o.applyVariables(x)
+	configSurfaces, tempGC, _, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
@@ -675,7 +678,8 @@ func (o *Optimizer) FieldThroughputs(x []float64, rayCount int) []FieldThroughpu
 	if rayCount <= 0 {
 		rayCount = o.numRays
 	}
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	o.updateGlassRoles(configSurfaces, gc)
 

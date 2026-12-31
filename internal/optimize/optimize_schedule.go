@@ -301,7 +301,8 @@ func (o *Optimizer) scheduleMetric(x []float64, iter int) float64 {
 	case "phase":
 		return o.phase
 	case "glass_role":
-		configSurfaces, tempGC, _ := o.applyVariables(x)
+		configSurfaces, tempGC, _, applyBuf := o.applyVariablesPooled(x)
+		defer applyBuf.release()
 		gc := effectiveGC(o.gc, tempGC)
 		total := 0.0
 		for ci := range o.configs {
@@ -342,7 +343,8 @@ func (o *Optimizer) spotDiffractionRatio(x []float64) (float64, bool) {
 // (0.61·λ/NA) across all configs and fields.  The second return value reports
 // whether any valid data was found (all configs with at least one traced grid).
 func (o *Optimizer) spotDiffractionRatioRaw(x []float64) (float64, bool) {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 
 	var weightedSum, totalWeight float64
@@ -596,7 +598,8 @@ func (o *Optimizer) fieldClearanceValidity(cfg *config, surfaces []types.Surface
 // region where the real merit has no rays — the reason it can drive the ramp
 // out of a broken starting design.
 func (o *Optimizer) rayValidity(x []float64) float64 {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 
 	// A document that declares beam_clearance terms in some configs defines the

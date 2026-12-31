@@ -22,8 +22,9 @@ type evalPrep struct {
 }
 
 // prepareEval applies x and collects the grid work without tracing it.
-func (o *Optimizer) prepareEval(x []float64) []evalPrep {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+// The returned buffer must be released after the prepared surfaces are done.
+func (o *Optimizer) prepareEval(x []float64) ([]evalPrep, *applyVarsBuf) {
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
 	gc := effectiveGC(o.gc, tempGC)
 	cache := newEvalGridCacheWithOptions(o.traceOptions())
 	preps := make([]evalPrep, 0, len(o.configs))
@@ -40,7 +41,7 @@ func (o *Optimizer) prepareEval(x []float64) []evalPrep {
 			jobs:     o.collectGridJobs(cfg, surfaces, gc),
 		})
 	}
-	return preps
+	return preps, applyBuf
 }
 
 // traceEvalPreps traces every grid of every prepared particle in one device
@@ -121,6 +122,7 @@ func (o *Optimizer) EvaluateMeritBatch(xs [][]float64) ([]float64, bool) {
 		return nil, false
 	}
 	all := make([][]evalPrep, len(xs))
+	bufs := make([]*applyVarsBuf, len(xs))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i := range xs {
@@ -129,15 +131,16 @@ func (o *Optimizer) EvaluateMeritBatch(xs [][]float64) ([]float64, bool) {
 		go func(i int) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			all[i] = o.prepareEval(xs[i])
+			all[i], bufs[i] = o.prepareEval(xs[i])
 		}(i)
 	}
 	wg.Wait()
 	if !o.traceEvalPreps(all) {
 		for pi := range all {
-			for ci := range all[pi] {
-				all[pi][ci].cache.release()
+			if len(all[pi]) > 0 {
+				all[pi][0].cache.release()
 			}
+			bufs[pi].release()
 		}
 		return nil, false
 	}
@@ -153,9 +156,10 @@ func (o *Optimizer) EvaluateMeritBatch(xs [][]float64) ([]float64, bool) {
 	}
 	wg.Wait()
 	for pi := range all {
-		for ci := range all[pi] {
-			all[pi][ci].cache.release()
+		if len(all[pi]) > 0 {
+			all[pi][0].cache.release()
 		}
+		bufs[pi].release()
 	}
 	return out, true
 }

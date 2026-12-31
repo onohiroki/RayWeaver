@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/onohiroki/rayweaver/internal/dls"
 	"github.com/onohiroki/rayweaver/internal/glass"
@@ -138,6 +139,66 @@ func (o *Optimizer) applyVariables(x []float64) (map[string][]types.Surface, *gl
 	return o.applyVariablesInto(x, nil)
 }
 
+// applyVarsBuf recycles the per-evaluation surface copies and pupil map. The
+// optimisation evaluates the same configs thousands of times per run; without
+// reuse every evaluation allocated a fresh surface slice per config (the
+// largest remaining transient allocation after the grid caches).
+type applyVarsBuf struct {
+	surfaces   map[string][]types.Surface
+	pupils     map[string]appliedPupil
+	linkValues map[string]float64
+	pooled     bool
+}
+
+var applyVarsPool = sync.Pool{New: func() any { return &applyVarsBuf{} }}
+
+func (b *applyVarsBuf) release() {
+	if b == nil || b.pooled {
+		return
+	}
+	b.pooled = true
+	applyVarsPool.Put(b)
+}
+
+// pruneApplyMap drops entries left by a different optimizer (with other config
+// ids) so a pooled buffer does not accumulate stale surface slices forever.
+func pruneApplyMap[V any](m map[string]V, configs []config) {
+	if len(m) <= len(configs) {
+		return
+	}
+	for id := range m {
+		found := false
+		for ci := range configs {
+			if configs[ci].id == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			delete(m, id)
+		}
+	}
+}
+
+// applyVariablesPooled is applyVariables using recycled buffers. Callers must
+// call buf.release() after they have finished reading the returned slices.
+func (o *Optimizer) applyVariablesPooled(x []float64) (map[string][]types.Surface, *glass.Catalog, map[string]appliedPupil, *applyVarsBuf) {
+	buf := applyVarsPool.Get().(*applyVarsBuf)
+	buf.pooled = false
+	if buf.surfaces == nil {
+		buf.surfaces = make(map[string][]types.Surface, len(o.configs))
+	} else {
+		pruneApplyMap(buf.surfaces, o.configs)
+	}
+	if buf.pupils == nil {
+		buf.pupils = make(map[string]appliedPupil, len(o.configs))
+	} else {
+		pruneApplyMap(buf.pupils, o.configs)
+	}
+	cs, gc, pupils := o.applyVariablesWith(x, buf.surfaces, buf.pupils, buf)
+	return cs, gc, pupils, buf
+}
+
 // applyVariablesInto is applyVariables writing into a caller-owned buffer: dst
 // is reused when it already holds a slice for a config, so a caller that applies
 // the variables tens of thousands of times per batch (the seed's evaluation)
@@ -148,6 +209,13 @@ func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surfa
 	if configSurfaces == nil {
 		configSurfaces = make(map[string][]types.Surface, len(o.configs))
 	}
+	pupils := make(map[string]appliedPupil, len(o.configs))
+	return o.applyVariablesWith(x, configSurfaces, pupils, nil)
+}
+
+// applyVariablesWith is the shared body of applyVariables / applyVariablesInto
+// / applyVariablesPooled. configSurfaces and pupils are filled in place.
+func (o *Optimizer) applyVariablesWith(x []float64, configSurfaces map[string][]types.Surface, pupils map[string]appliedPupil, buf *applyVarsBuf) (map[string][]types.Surface, *glass.Catalog, map[string]appliedPupil) {
 	for ci := range o.configs {
 		cfg := &o.configs[ci]
 		s := configSurfaces[cfg.id]
@@ -159,10 +227,34 @@ func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surfa
 		for j, src := range cfg.surfaces {
 			cp := src
 			if src.Coefficients != nil {
-				cp.Coefficients = append([]float64(nil), src.Coefficients...)
+				var coefs []float64
+				if j < len(s) {
+					coefs = s[j].Coefficients
+				}
+				if cap(coefs) >= len(src.Coefficients) {
+					coefs = coefs[:len(src.Coefficients)]
+				} else {
+					coefs = make([]float64, len(src.Coefficients))
+				}
+				copy(coefs, src.Coefficients)
+				cp.Coefficients = coefs
+			} else {
+				cp.Coefficients = nil
 			}
 			if src.Decenter != nil {
-				cp.Decenter = append([]types.DecenterStep(nil), src.Decenter...)
+				var dec []types.DecenterStep
+				if j < len(s) {
+					dec = s[j].Decenter
+				}
+				if cap(dec) >= len(src.Decenter) {
+					dec = dec[:len(src.Decenter)]
+				} else {
+					dec = make([]types.DecenterStep, len(src.Decenter))
+				}
+				copy(dec, src.Decenter)
+				cp.Decenter = dec
+			} else {
+				cp.Decenter = nil
 			}
 			// Overlay the frozen dependent stop diameter (F-number / NA aperture)
 			// on every evaluation copy. The declared base cfg.surfaces never
@@ -182,7 +274,6 @@ func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surfa
 		configSurfaces[cfg.id] = s
 	}
 
-	pupils := make(map[string]appliedPupil, len(o.configs))
 	for ci := range o.configs {
 		pupils[o.configs[ci].id] = pupilFromModel(o.configs[ci].pupilModel)
 	}
@@ -301,7 +392,19 @@ func (o *Optimizer) applyVariablesInto(x []float64, dst map[string][]types.Surfa
 	// (or other linked) variables via scale*source+offset. Linked variables
 	// are processed in definition order so that a link can reference another
 	// link that appears earlier.
-	linkValues := make(map[string]float64, len(o.linkedVariables))
+	var linkValues map[string]float64
+	if len(o.linkedVariables) > 0 {
+		if buf != nil {
+			if buf.linkValues == nil {
+				buf.linkValues = make(map[string]float64, len(o.linkedVariables))
+			} else {
+				clear(buf.linkValues)
+			}
+			linkValues = buf.linkValues
+		} else {
+			linkValues = make(map[string]float64, len(o.linkedVariables))
+		}
+	}
 	for _, lk := range o.linkedVariables {
 		if lk.SourceIndex < 0 {
 			continue

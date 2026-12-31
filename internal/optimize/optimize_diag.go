@@ -87,7 +87,8 @@ func (o *Optimizer) BuildCycleDiagnostics(x []float64) diag.Evaluation {
 // named constraint table in the same applyVariables pass.
 func (o *Optimizer) evaluateResidualsDetailed(x []float64, includeConstraints bool) ([]float64, diag.Evaluation) {
 	collect := o.diagEnabled() || includeConstraints
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 
 	var allR []float64
@@ -433,7 +434,8 @@ func (o *Optimizer) collectSolveDiagnostics() *diag.Solves {
 // value, error and metadata of every declared constraint (inactive declared
 // rows carry residual 0 and are not evaluated).
 func (o *Optimizer) ComputeConstraintsDetailed(x []float64) ([]float64, []diag.Constraint) {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	res, details := o.constraintResidualsDetailed(configSurfaces, gc, pupils, true)
 	return res, details

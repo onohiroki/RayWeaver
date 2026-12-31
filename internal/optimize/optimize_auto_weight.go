@@ -256,7 +256,8 @@ func (o *Optimizer) isDegenerateTermValue(term *meritTerm, val float64) bool {
 // measureAutoWeightTerms measures every active scheduled term at x. The
 // returned rows are in deterministic config/source/term order.
 func (o *Optimizer) measureAutoWeightTerms(x []float64, traceOpts types.TraceOptions, search bool) []autoWeightMeasured {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	var cache *evalGridCache
 	if search {

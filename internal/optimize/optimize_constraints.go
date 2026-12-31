@@ -65,7 +65,8 @@ func (o *Optimizer) UpdateRegionActiveSet(x []float64) {
 	if o.regionActiveCfg == nil || len(o.regionActive) == 0 {
 		return
 	}
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	defaults := constraint.EffectiveDefaults(o.regionActiveCfg)
 
@@ -174,7 +175,8 @@ func (o *Optimizer) SetConstraintMultipliers(lambdas []float64) {
 }
 
 func (o *Optimizer) ComputeConstraints(x []float64) []float64 {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 	res, _ := o.constraintResidualsDetailed(configSurfaces, gc, pupils, false)
 	return res
@@ -206,7 +208,8 @@ type ConstraintViolation struct {
 // FinalConstraintViolations evaluates the active constraints at x and returns
 // those whose weighted residual magnitude exceeds tol.
 func (o *Optimizer) FinalConstraintViolations(x []float64, tol float64) []ConstraintViolation {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 
 	var out []ConstraintViolation
@@ -260,7 +263,8 @@ type FeasibilityConstraintViolation struct {
 // returns those violated beyond the escape feasibility tolerance, with the
 // measured value and relative violation for diagnostics.
 func (o *Optimizer) FeasibilityConstraintDetails(x []float64) []FeasibilityConstraintViolation {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 
 	var out []FeasibilityConstraintViolation
@@ -328,7 +332,8 @@ func (o *Optimizer) FeasibilityConstraintViolations(x []float64) []ConstraintVio
 // ones, so callers (e.g. the optimize command) can record the actual value the
 // constraint reached (for example the final vignetting factor).
 func (o *Optimizer) FinalConstraintMeasurements(x []float64) []types.ConstraintMeasurement {
-	configSurfaces, tempGC, pupils := o.applyVariables(x)
+	configSurfaces, tempGC, pupils, applyBuf := o.applyVariablesPooled(x)
+	defer applyBuf.release()
 	gc := effectiveGC(o.gc, tempGC)
 
 	var out []types.ConstraintMeasurement
