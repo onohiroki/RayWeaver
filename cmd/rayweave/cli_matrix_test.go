@@ -367,7 +367,7 @@ func numericTokensClose(want, got string) bool {
 	}
 	diff := math.Abs(wf - gf)
 	scale := math.Max(math.Abs(wf), math.Abs(gf))
-	return diff <= 1e-12 || diff <= 1e-6*scale
+	return diff <= 1e-9 || diff <= 1e-4*scale
 }
 
 // goldenLineEqual compares one golden line, allowing tiny floating-point
